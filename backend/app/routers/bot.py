@@ -72,10 +72,12 @@ from app.services.marketing_service import marketing_service
 from app.services.order_service import (
     balances_of, calculate_order_total, charge_order_total, generate_order_number, loyalty_tier_of, made_before,
     pay_with_balance, platform_earnings, refuse_another_price, refuse_booking_for_oneself, refuse_more_requests, refuse_more_unpaid,
-    refuse_options_to_choose, refuse_suspended, required_options, service_price, team_for, who_earns,
+    refuse_options_to_choose, refuse_suspended, required_options, service_price, take_the_sale_booked, team_for, who_earns,
 )
 from app.services.ledger import announce_written, write_down
-from app.services.payment_confirmation import confirm_if_paid, confirm_payment, refuse_to_confirm_ones_own
+from app.services.payment_confirmation import (
+    confirm_if_paid, confirm_payment, refuse_to_cancel_ones_own, refuse_to_confirm_ones_own,
+)
 from app.services.operations_service import current_orders_of, open_dispute
 from app.services.payment_deadline import (
     asks_for_gold, cancelled_since, latest_schedule, payment_expired, set_price, waits_for_receiver,
@@ -543,6 +545,11 @@ async def create_bot_order(
                 expected_to_pay=data.expected_to_pay,
             )
             total_gold = payment.to_pay
+    elif service and data.advertiser_discord_id:
+        try:
+            sale = await take_the_sale_booked(db, service, region.value, total_gold, customer_id=user.id if user else None)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
     loyalty = payment.loyalty if payment else None
     if user and not data.advertiser_discord_id:
         await refuse_more_unpaid(db, user)
@@ -1173,6 +1180,7 @@ async def update_bot_order(
         if new_status == OrderStatus.ROLLING:
             refuse_if_assigned(order, data.booster_discord_id)
         refuse_to_confirm_ones_own(order, new_status, admin)
+        await refuse_to_cancel_ones_own(db, order, new_status, admin)
         await execute_status_transition(
             db=db,
             order=order,

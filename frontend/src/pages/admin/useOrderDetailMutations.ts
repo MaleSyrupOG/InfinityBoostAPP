@@ -1,11 +1,11 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ordersApi, adminApi, customerExperienceApi } from '../../services/api'
-import type { CameWith, OrderPayment } from '../../services/api'
+import type { OrderPayment, PaymentConfirmed } from '../../services/api'
 import type { Toast } from '../../components/admin/shared'
 import { GAVE_IT_BACK } from '../../components/admin/NoSeatLeft'
 import type { Team } from '../../utils/team'
 import type { OrderForm } from './OrderActionButtons'
-import { apiReason } from '../../utils/apiError'
+import { apiReason, cameNoAnswer, goldReason } from '../../utils/apiError'
 import { QUERY_KEYS } from '../../constants/queryKeys'
 
 interface UseOrderDetailMutationsParams {
@@ -93,7 +93,7 @@ export function useOrderDetailMutations({
     },
     onError: (error: any) => {
       invalidateAll()  // the team goes first and can be saved already
-      addToast({ type: 'error', title: 'Payment failed', message: apiReason(error, error.message) })
+      addToast({ type: 'error', title: cameNoAnswer(error) ? 'It may be saved already' : 'Payment failed', message: goldReason(error, error.message) })
     },
   })
 
@@ -137,7 +137,7 @@ export function useOrderDetailMutations({
   })
 
   const confirmPaymentMutation = useMutation({
-    mutationFn: ({ orderId, came }: { orderId: string; came?: CameWith }) => adminApi.confirmPayment(orderId, came),
+    mutationFn: ({ orderId, came }: { orderId: string; came?: PaymentConfirmed }) => adminApi.confirmPayment(orderId, came),
     onSuccess: (_answer, { came }) => {
       invalidateAll()
       setConfirmPaymentTarget(null)

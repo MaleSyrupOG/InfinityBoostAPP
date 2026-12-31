@@ -7,6 +7,7 @@ from collections.abc import Sequence
 logger = logging.getLogger(__name__)
 from datetime import datetime, timedelta, timezone
 from sqlalchemy import select, and_, or_, func, exists, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -16,8 +17,10 @@ from app.models.marketing import (
     AffiliateTier, AFFILIATE_TIERS,
     SeasonalEvent, EventSpecialService, EventReward, EventRewardClaim
 )
+from app.models.order import Order
 from app.models.service import Service
 from app.models.user import User
+from app.permissions import raised_its_price, said_that_it_was_paid
 
 
 class MarketingService:
@@ -527,9 +530,9 @@ class MarketingService:
 
     async def track_referral(
         self, db: AsyncSession, affiliate_code: str, referred_user_id: uuid.UUID,
-        source: str | None = None
+        source: str | None = None, *, commit: bool = True,
     ) -> AffiliateReferral | None:
-        """Track a new referral."""
+        """Track a new referral. commit=False: it is saved with the order that brings the code, or not at all."""
         affiliate = await self.get_affiliate_by_code(db, affiliate_code)
         if not affiliate or not affiliate.is_active:
             return None
@@ -551,10 +554,17 @@ class MarketingService:
             referral_code_used=affiliate.get_active_code(),
             referral_source=source
         )
-        db.add(referral)
-        affiliate.total_referrals += 1
-        await db.commit()
-        await db.refresh(referral)
+        try:
+            async with db.begin_nested():  # a customer has one: their link can be saving it at this moment, and their order goes on
+                db.add(referral)
+                await db.flush()
+        except IntegrityError:
+            return None
+        await db.execute(
+            update(Affiliate).where(Affiliate.id == affiliate.id).values(total_referrals=Affiliate.total_referrals + 1))
+        if commit:
+            await db.commit()
+            await db.refresh(referral)
         return referral
 
     async def _check_affiliate_tier_upgrade(self, db: AsyncSession, affiliate: Affiliate):
@@ -711,6 +721,9 @@ class MarketingService:
 
         # Check if affiliate is active
         if not affiliate.is_active:
+            return None
+        theirs = await db.get(User, affiliate.user_id)
+        if await said_that_it_was_paid(db, theirs, order_id) or await raised_its_price(db, theirs, await db.get(Order, order_id)):
             return None
 
         # Check if commission already exists for this order

@@ -570,12 +570,13 @@ WAITS = "Order {} waits for its payment. Its team goes on when it is paid."
 
 def _money(order: Order, **values) -> dict:
     return {
-        "type": "payment", "gold_amount": order.total_gold, "character_received": "Bank", "realm_received": "Illidan", "without_code": True, **values,
+        "type": "payment", "gold_amount": order.total_gold, "character_received": "Bank", "realm_received": "Illidan", "without_code": True,
+        "arrived_before": 0, **values,
     }
 
 
 PAID = {
-    "Confirm Payment": lambda order, admin, bot, by: admin.post(f"/admin/orders/{order.id}/confirm-payment", json={"without_code": True}),
+    "Confirm Payment": lambda order, admin, bot, by: admin.post(f"/admin/orders/{order.id}/confirm-payment", json={"without_code": True, "left": order.total_gold}),
     "Record Payment": lambda order, admin, bot, by: admin.post("/transactions", json=_money(order, order_id=str(order.id))),
     "Discord": lambda order, admin, bot, by: bot.post("/bot/transactions", json=_money(
         order, order_number=order.order_number, confirmed_by_discord_id=by.discord_id,

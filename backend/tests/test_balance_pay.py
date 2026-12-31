@@ -98,7 +98,7 @@ async def _pay(customer_client, admin_client, order):
     """What is left to pay, if there is anything, is sent and verified."""
     if order["total_gold"]:
         await _ok(customer_client.post(f"/orders/{order['id']}/submit-payment"))
-        await _ok(admin_client.post(f"/admin/orders/{order['id']}/confirm-payment", json={"without_code": True}))
+        await _ok(admin_client.post(f"/admin/orders/{order['id']}/confirm-payment", json={"without_code": True, "left": order["total_gold"]}))
 
 
 async def _shown_before_the_roll(booster_client, bot_client, order):

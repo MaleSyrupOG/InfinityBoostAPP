@@ -31,7 +31,7 @@ function ToHandOver({ gold }: { gold: Gold }) {
       </p>
       {gold.is_late && (
         <p className="text-red-400">
-          It was due on <When at={gold.before} />. Hand it over now: until then you cannot collect other orders.
+          It was due on <When at={gold.before} />. Hand it over now: you can collect other orders again when an admin writes it down.
         </p>
       )}
       <ToWhom gold={gold} />
@@ -78,6 +78,7 @@ const TEXTS: Record<Gold['state'], (gold: Gold) => ReactNode> = {
   handed_over: (gold) => (
     <>
       <p>You said that you handed it over. An admin is checking it.</p>
+      {gold.is_late && <p>You said it when its day had passed, so you can collect other orders again when an admin writes it down.</p>}
       {gold.is_cancelled && gold.commission > 0 && (
         <p>
           The order was cancelled, so there is no commission. If you kept your {formatGold(gold.commission)}, hand them over too, or you owe them

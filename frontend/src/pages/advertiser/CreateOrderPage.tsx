@@ -140,6 +140,8 @@ function CreateOrderPage() {
       toast.error(apiReason(error, 'Failed to create order'))
       // The bundle may have ended or been sold out since the page was opened.
       if (error.response?.status === 400) queryClient.invalidateQueries({ queryKey: ['bundles'] })
+      // And so may the sale of a service, or its price
+      if ([400, 409].includes(error.response?.status)) for (const key of ['flashSales', 'services']) queryClient.invalidateQueries({ queryKey: [key] })
     },
   })
 
@@ -162,6 +164,7 @@ function CreateOrderPage() {
       faction,
       region,
       total_gold: createForm.total_gold,
+      expected_price: service && !isAgreed ? createForm.total_gold : undefined,
       advertiser_collects: collects || undefined,
       notes: createForm.notes || undefined,
     })

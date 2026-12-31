@@ -266,8 +266,8 @@ async def test_somebody_new_in_discord_buys_at_the_price_of_the_sale(clients, ca
 @pytest.mark.parametrize("order, gold", [
     ({"service_id": None, "service_name": "[CUSTOM] A raid"}, 0),
     ({"service_id": None, "service_name": "[ADVERTISER] A raid", "advertiser_discord_id": "900000000000000999"}, 700),
-    ({"advertiser_discord_id": "900000000000000999"}, 700),  # agreed with the customer for a service of the catalogue
-], ids=["custom", "advertiser", "advertiser with a service"])
+    ({"advertiser_discord_id": "900000000000000999"}, 1000),  # the whole price of a service of the catalogue: the sale gives it nothing
+], ids=["custom", "advertiser", "advertiser at the whole price"])
 async def test_an_agreed_price_is_kept(clients, catalogue, running, order, gold):
     service, sale = await catalogue(), await running()
 
@@ -277,6 +277,52 @@ async def test_an_agreed_price_is_kept(clients, catalogue, running, order, gold)
     saved = await _saved(clients, bought)
     assert (saved.total_gold, saved.flash_sale_id) == (gold, None)
     assert await _uses(clients.db, sale) == 0
+
+
+def _an_advertiser_books(where: str, service, gold: int, advertiser_client, bot_client, customer: str, **more):
+    character = {"character_name": "Friendly", "character_realm": "Silvermoon", "region": "eu", "faction": "horde", "total_gold": gold}
+    if where == "web":
+        return advertiser_client.post("/advertiser/orders", json={
+            **character, "customer_discord_id": customer, "service_id": str(service.id), **more})
+    return bot_client.post("/bot/orders", json={
+        **character, "discord_id": customer, "discord_username": "Customer", "service_id": str(service.id), "service_name": service.name,
+        "advertiser_discord_id": "900000000000100005"})
+
+
+@pytest.mark.parametrize("gold", [800, 700], ids=["the price of the sale", "less than it"])
+@pytest.mark.parametrize("where", ["web", "discord"])
+async def test_what_an_advertiser_books_below_the_whole_price_uses_the_sale(where, gold, clients, catalogue, running, advertiser_client):
+    service, sale = await catalogue(), await running(max_uses=5)
+
+    order = await _saved(clients, await _an_advertiser_books(where, service, gold, advertiser_client, clients.bot, NEWCOMER))
+
+    assert (order.total_gold, order.flash_sale_id, await _uses(clients.db, sale)) == (gold, sale.id, 1)
+    # One unpaid order of each customer, as when they buy it themselves
+    again = await _an_advertiser_books(where, service, gold, advertiser_client, clients.bot, NEWCOMER, character_realm="Draenor")
+    assert again.status_code == 400 and again.json()["detail"] == (
+        f"The order {order.order_number} of this customer already has the price of this sale and its payment is not confirmed yet. They can order "
+        "again when it is, or if that order is cancelled.")
+    before = await _uses(clients.db, sale)  # what is refused is not undone here, as it is out of a test
+    cancelled = await clients.bot.patch(f"/bot/orders/{order.order_number}", json={"status": "cancelled"})
+    assert cancelled.status_code == 200 and await _uses(clients.db, sale) == before - 1
+
+
+async def test_the_page_of_an_advertiser_hears_that_the_sale_ended(clients, catalogue, running, advertiser_client):
+    """It wrote the price of the sale, and somebody took the last one."""
+    service, sale = await catalogue(), await running(max_uses=1)
+
+    def books(customer: str, **more):
+        return _an_advertiser_books("web", service, 800, advertiser_client, clients.bot, customer, **more)
+
+    await _saved(clients, await books(NEWCOMER, expected_price=800))
+    late = await books("900000000000000778", expected_price=800)
+
+    assert (late.status_code, late.json()["detail"]) == (
+        409, "The sale of this service has ended. The price is now 1,000g. Please check it and order again.")
+    assert (await _uses(clients.db, sale), await _orders_of(clients.db, service)) == (1, 1)
+    # What they agree with their customer after that is theirs to say
+    agreed = await _saved(clients, await books("900000000000000778"))
+    assert (agreed.total_gold, agreed.flash_sale_id, await _uses(clients.db, sale)) == (800, None, 1)
 
 
 # ------------------------------------------------------------------------------ what Discord reads

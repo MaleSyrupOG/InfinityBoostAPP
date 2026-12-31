@@ -11,13 +11,15 @@ import logging
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, Query
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.owner import is_owner
 from app.services.auth import get_admin_user, has_role
-from app.models.order import Order
+from app.models.audit import AuditAction, AuditLog
+from app.models.order import Order, OrderStatus, OrderTransitionHistory
+from app.models.transaction import Transaction, TransactionType
 from app.models.user import User
 
 logger = logging.getLogger(__name__)
@@ -115,6 +117,38 @@ def leaves_its_gold(admin: User, order: Order) -> bool:
 def refuse_gold_of_ones_own(admin: User, order: Order) -> None:
     if leaves_its_gold(admin, order):
         raise HTTPException(403, GOLD_OF_YOUR_OWN)
+
+
+async def said_that_it_was_paid(db: AsyncSession, who: User, order_id: UUID) -> bool:
+    """Did they write down the gold of this order, or confirm it without writing any? Nobody is paid for having brought the customer of an
+    order that they said was paid. Not the owner, who may be the only admin."""
+    wrote = select(Transaction.id).where(
+        Transaction.order_id == order_id, Transaction.type == TransactionType.PAYMENT, Transaction.confirmed_by == who.id)
+    confirmed = select(OrderTransitionHistory.id).where(
+        OrderTransitionHistory.order_id == order_id, OrderTransitionHistory.actor_id == who.id,
+        OrderTransitionHistory.to_value == OrderStatus.CONFIRMED.value,
+        or_(OrderTransitionHistory.from_value.is_(None), OrderTransitionHistory.from_value == OrderStatus.PENDING.value))
+    return not is_owner(who.discord_id) and bool(await db.scalar(select(or_(wrote.exists(), confirmed.exists()))))
+
+
+async def raised_its_price(db: AsyncSession, who: User, order: Order) -> bool:
+    """Did they raise the price of this order after it was confirmed, with gold that nobody has written down yet? Then nobody else has looked at
+    that price, and the commission of an affiliate is a part of it. Not the owner, who may be the only admin."""
+    if is_owner(who.discord_id) or (order.gold_paid or 0) >= order.total_gold:
+        return False
+    confirmed_at = await db.scalar(select(func.max(OrderTransitionHistory.created_at)).where(
+        OrderTransitionHistory.order_id == order.id, OrderTransitionHistory.to_value == OrderStatus.CONFIRMED.value,
+        or_(OrderTransitionHistory.from_value.is_(None), OrderTransitionHistory.from_value == OrderStatus.PENDING.value)))
+    prices = await db.scalars(select(AuditLog.details).where(
+        AuditLog.action == AuditAction.ORDER_PRICE_SET.value, AuditLog.resource_id == str(order.id), AuditLog.user_id == who.id,
+        *([AuditLog.created_at > confirmed_at] if confirmed_at else [])))
+    return any((one.get("new_total_gold") or 0) > (one.get("old_total_gold") or 0) for one in prices)
+
+
+def refuse_ones_own_tier(admin: User, who: UUID) -> None:
+    """A tier is what they earn with each order, or what they pay for theirs."""
+    if pays_themselves(admin, who):
+        raise HTTPException(403, "Nobody changes their own tier: another admin, or the owner, does it.")
 
 
 async def discord_admin(db: AsyncSession, discord_id: str | None, permission: str) -> User:

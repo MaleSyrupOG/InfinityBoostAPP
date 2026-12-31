@@ -131,8 +131,9 @@ export const advertiserPaymentsApi = {
     api.post(`/advertiser-payments/${paymentId}/mark-sent`),
   getCode: (paymentId: string) =>
     api.get<{ payment_code: string; expires_at: string }>(`/advertiser-payments/${paymentId}/code`),
-  cancel: (paymentId: string) =>
-    api.post(`/advertiser-payments/${paymentId}/cancel`),
+  /** `neverArrived`: its gold is marked as sent, and the admin says that it is not there. */
+  cancel: (paymentId: string, neverArrived: boolean) =>
+    api.post(`/advertiser-payments/${paymentId}/cancel`, { never_arrived: neverArrived }),
   list: (params?: { status?: string; advertiser_id?: string; page?: number; page_size?: number }) =>
     api.get<{ payments: AdvertiserPayout[]; total: number }>('/advertiser-payments', { params, headers: historyHeaders }),
   /** The ones that are not over, all of them. */
@@ -140,7 +141,8 @@ export const advertiserPaymentsApi = {
     api.get<{ payments: AdvertiserPayout[]; total: number }>('/advertiser-payments/open', { headers: historyHeaders }),
   renewCode: (paymentId: string) =>
     api.post<{ payment_code: string }>(`/advertiser-payments/${paymentId}/renew-code`),
-  writeDownPaidBack: (data: { advertiser_id: string; amount: number }) =>
+  /** `had`: all that they had had when the admin looked at them. */
+  writeDownPaidBack: (data: { advertiser_id: string; amount: number; had: number }) =>
     api.post<{ amount: number; owes: number; unpaid: number }>('/advertiser-payments/paid-back', data),
   initiateBulk: (items: { advertiser_id: string; amount: number; notes?: string; order_ids?: string[] }[]) =>
     api.post<{ results: AdvertiserBulkInitiateResult[] }>('/advertiser-payments/initiate-bulk', { items }),

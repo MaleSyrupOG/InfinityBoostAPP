@@ -35,6 +35,17 @@ export function apiReason(error: unknown, fallback: string): string {
   return typeof reason === 'string' && reason ? showTimes(reason) : fallback
 }
 
+/** Nobody knows if it was saved: its answer was lost on the way, or the server failed. */
+export function cameNoAnswer(error: unknown): boolean {
+  const status = (error as { response?: { status?: number } } | null)?.response?.status
+  return !status || status >= 500
+}
+
+/** Why gold is not written down. Without an answer it can be, and whoever reads that it is not writes it a second time. */
+export function goldReason(error: unknown, fallback = 'The gold could not be written down. Try again.'): string {
+  return cameNoAnswer(error) ? 'No answer came, so this gold may be written down already. Look at what there is now before you write more.' : apiReason(error, fallback)
+}
+
 /** What was asked for does not exist, and asking again does not help: the API says so, or that its id is no id. */
 export function isNotThere(error: unknown): boolean {
   return [404, 422].includes((error as { response?: { status?: number } } | null)?.response?.status ?? 0)

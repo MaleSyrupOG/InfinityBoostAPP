@@ -76,6 +76,7 @@ test('a service writes its price as a pack does, and it can still be changed', a
 
   await expect(page.getByRole('status')).toContainText('WOW-0077');
   expect(booked()).toEqual([expect.objectContaining({ service_id: KEY, region: 'eu', faction: 'alliance', total_gold: 70_000 })]);
+  expect(booked()[0]).not.toHaveProperty('expected_price');  // they agreed it with their customer
 });
 
 test('another region has other prices: the one that they agreed stays, and the one of the list follows it', async ({ page }) => {
@@ -147,6 +148,35 @@ test('a service that is on sale has the price of the website', async ({ page }) 
   await expect(what(page).locator('option')).toHaveText(['Custom Order', 'Mythic+ 10 (60,000g)', 'Áççentüated Raid (500,000g)', 'Weekly Pack (120,000g)']);
   await what(page).selectOption(KEY);
   await expect(gold(page)).toHaveValue('60000');
+});
+
+test('a sale that ended while they booked says it, and its service has its whole price', async ({ page }) => {
+  const why = 'The sale of this service has ended. The price is now 80,000g. Please check it and order again.';
+  const sale = {
+    id: 'sale-1', name: 'Weekend', discount_type: 'percentage', discount_value: 25, applies_to: 'services', category: null, service_ids: [KEY], starts_at: '2026-01-01T00:00:00',
+    ends_at: '2126-01-01T00:00:00', is_active: true,
+  };
+  let sales = [sale];
+  const { booked } = await openForm(page, { answers: {
+    '/marketing/flash-sales': () => ({ json: { flash_sales: sales } }),
+    'POST /advertiser/orders': ({ expected_price }: { expected_price?: number }) => {
+      if (expected_price === 80_000) return { json: { id: 'o-1', order_number: 'WOW-0077', status: 'pending', total_gold: 80_000, message: '' } };
+      sales = [];
+      return { status: 409, json: { detail: why } };
+    },
+  } });
+  await fillCustomer(page);
+  await region(page).selectOption('eu');
+  await faction(page).selectOption('horde');
+  await what(page).selectOption(KEY);
+  await expect(gold(page)).toHaveValue('60000');
+  await send(page).click();
+
+  await expect(page.getByText(why)).toBeVisible();
+  await expect(gold(page)).toHaveValue('80000');
+  await send(page).click();
+  await expect(page.getByRole('status')).toContainText('WOW-0077');
+  expect(booked().map(({ total_gold, expected_price }) => [total_gold, expected_price])).toEqual([[60_000, 60_000], [80_000, 80_000]]);
 });
 
 test('what is not sold in the new region is taken off', async ({ page }) => {

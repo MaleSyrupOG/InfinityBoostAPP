@@ -232,15 +232,20 @@ class Row:
     channel: tuple = ()  # what the admins read in Discord: channel(told)
 
 
+def _seen(w, more: dict) -> dict:
+    """What was written down before of the same."""
+    return {"arrived_before": 0 if more.get("type") == "payout" else w.order.gold_paid or 0}
+
+
 def _pay(where: str, gold: int = 100_000, **more):
     """Every way of writing down what the customer sent."""
     def do(w):
         if where == "discord":
             return w.bot.post("/bot/transactions", json={
                 **PAYING, "order_number": w.number, "gold_amount": gold, "confirmed_by_discord_id": w.people.admin.discord_id,
-                **more,
+                **_seen(w, more), **more,
             })
-        return w.admin.post(where, json={**PAYING, "order_id": w.id, "gold_amount": gold, **{"type": "payment", **more}})
+        return w.admin.post(where, json={**PAYING, "order_id": w.id, "gold_amount": gold, **{"type": "payment", **_seen(w, more), **more}})
     return do
 
 
@@ -407,7 +412,7 @@ TABLE = {
     "the payment is confirmed": Row(
         order=SAYS_PAID, customer=PAID,
         ways={
-            "Confirm Payment": lambda w: w.admin.post(f"/admin/orders/{w.id}/confirm-payment", json={"without_code": True}),
+            "Confirm Payment": lambda w: w.admin.post(f"/admin/orders/{w.id}/confirm-payment", json={"without_code": True, "left": w.order.total_gold}),
             "Record Payment": _pay("/transactions"),
             "/admin confirm": _pay("discord"), "the status": _status("confirmed"), "Override": _override("confirmed"),
             "the status in Discord": _in_discord(status="confirmed"),
@@ -557,8 +562,8 @@ TABLE = {
     "an admin writes down a payout by hand": Row(  # of an order from before the places of the boosters
         order={"status": OrderStatus.COMPLETED, "gold_paid": 100_000, "has": "booster", "place": None},
         booster=hears("", discord="booster-payout", bell=False),
-        ways={"Record Payment": _pay("/transactions", type="payout"),
-              "/admin payout": _pay("discord", type="payout")},
+        ways={"Record Payment": _pay("/transactions", 65_000, type="payout"),
+              "/admin payout": _pay("discord", 65_000, type="payout")},
     ),
     "the booster writes how it goes": Row(
         order={**PLAYING, "has": "booster"}, customer=hears("Progress Update"),
@@ -673,7 +678,7 @@ TABLE = {
     "an advertiser pays gold back": Row(
         order={**ARRIVED, **ENDED}, advertiser=hears("Gold Paid Back"),
         ways={"Advertiser Payouts": lambda w: w.admin.post("/advertiser-payments/paid-back", json={
-            "advertiser_id": str(w.people.advertiser.id), "amount": 5_000})},
+            "advertiser_id": str(w.people.advertiser.id), "amount": 5_000, "had": 15_000})},
     ),
 }
 

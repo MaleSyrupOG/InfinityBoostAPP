@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { adminApi, type Order } from '../../services/api'
-import { apiReason } from '../../utils/apiError'
+import { goldReason } from '../../utils/apiError'
 import GoldCode, { NO_CODE, cameWith, saysCode } from './GoldCode'
 import HandOverForm from './HandOverForm'
 
@@ -23,6 +23,7 @@ export default function LateGold({ order }: { order: Order }) {
       gold_amount: parseInt(form.get('amount') as string),
       character_received: form.get('character') as string,
       realm_received: form.get('realm') as string,
+      arrived_before: order.gold_paid,
       ...cameWith(code),
     }),
     onSuccess: () => close(),
@@ -50,6 +51,7 @@ export default function LateGold({ order }: { order: Order }) {
   if (order.hand_over) return <HandOverForm order={order} title="Record Gold That Arrived" onDone={close} onCancel={close} />
   return (
     <form
+      key={order.gold_paid}  // what somebody else wrote down can be this gold: they look at it again
       aria-label="Gold for a cancelled order"
       className="border border-gray-700 rounded-lg p-4 space-y-3 text-sm"
       onSubmit={(e) => {
@@ -67,7 +69,7 @@ export default function LateGold({ order }: { order: Order }) {
         </div>
       ))}
       <GoldCode order={order} value={code} onChange={setCode} />
-      {save.isError && <p role="alert" className="text-red-400">{apiReason(save.error, 'The gold could not be written down. Try again.')}</p>}
+      {save.isError && <p role="alert" className="text-red-400">{goldReason(save.error)}</p>}
       <div className="flex gap-2">
         <button type="button" onClick={close} className="btn-secondary flex-1">Cancel</button>
         <button type="submit" disabled={save.isPending || !saysCode(code)} className="btn-primary flex-1 disabled:opacity-50">

@@ -20,7 +20,7 @@ from app.services.booster_stats import refresh_completed_counts
 from app.services.collected_notices import announce_cancelled, announce_lower_commission, what_the_customer_gets_back
 from app.services.collected_orders import collected_by
 from app.services.customer_tier_service import get_customer_completed_count
-from app.services.dispute_refunds import balance_left
+from app.services.dispute_refunds import all_went_back, balance_left
 from app.services.marketing_service import marketing_service
 from app.services.notification_service import notify_order_status_change
 from app.services import raid_notices, raid_seats
@@ -180,7 +180,7 @@ async def settle_completion(db: AsyncSession, order: Order) -> Earned:
 
     # Process affiliate commission if customer was referred. An advertiser is the one who brought them to an order that they
     # book: the affiliate is paid for the ones that the customer makes, and so is the friend (pay_reward).
-    if order.total_gold and order.total_gold > 0 and not order.by_advertiser:
+    if order.total_gold and order.total_gold > 0 and not order.by_advertiser and not await all_went_back(db, order):
         await marketing_service.process_affiliate_commission(
             db, order.id, order.customer_id, order.total_gold
         )

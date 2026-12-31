@@ -302,7 +302,9 @@ export default function DisputesTab() {
                 {dispute.gives_back && (
                   <p className="mb-3 text-sm text-gray-300">{whatGoesBack(dispute.order_number, dispute.gives_back, dispute.run)}</p>
                 )}
-                <form onSubmit={(e) => {
+                {dispute.is_about_them ? (
+                  <p className="text-sm text-gray-400">You did this order, or led it, so another admin solves its dispute.</p>
+                ) : <form onSubmit={(e) => {
                   e.preventDefault()
                   const formData = new FormData(e.currentTarget)
                   resolveDisputeMutation.mutate({
@@ -346,7 +348,7 @@ export default function DisputesTab() {
                       {resolveDisputeMutation.isPending ? 'Resolving...' : 'Resolve Dispute'}
                     </button>
                   </div>
-                </form>
+                </form>}
               </div>
             )}
 

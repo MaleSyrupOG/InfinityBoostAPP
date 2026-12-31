@@ -37,7 +37,7 @@ from app.services.order_service import (
 )
 from app.services.assignment_service import log_assignment, refuse_if_finished, refuse_unfit_booster
 from app.services.booster_payouts import refuse_if_paid
-from app.services.payment_confirmation import confirm_payment, refuse_to_confirm_ones_own
+from app.services.payment_confirmation import confirm_payment, refuse_to_cancel_ones_own, refuse_to_confirm_ones_own
 from app.services.payment_deadline import restart_period
 from app.services.raid_prices import refuse_raids
 from app.services.roll_service import give_order, hand_over, refuse_if_assigned, refuse_without_booster, reset_round
@@ -638,6 +638,7 @@ async def override_order_status(
         raise HTTPException(409, "If its gold has to go back, cancel the order. If the hand-over was a mistake, undo it in Transactions.")
 
     refuse_to_confirm_ones_own(order, data.status, admin)
+    await refuse_to_cancel_ones_own(db, order, data.status, admin)
 
     old_status, earned = order.status, None
 

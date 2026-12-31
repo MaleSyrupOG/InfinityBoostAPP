@@ -207,7 +207,7 @@ test.describe('Admin Payment Confirm/Reject (Story 2.5)', () => {
     await page.getByLabel('Code that came with the gold').fill('PAY-ABC123');
     const sent = page.waitForRequest('**/confirm-payment');
     await page.getByRole('button', { name: /confirm payment/i }).last().click();
-    expect((await sent).postDataJSON()).toEqual({ payment_code: 'PAY-ABC123' });
+    expect((await sent).postDataJSON()).toEqual({ payment_code: 'PAY-ABC123', left: 50000 });
 
     expect(errors).toEqual([]);
   });

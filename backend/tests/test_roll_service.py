@@ -14,6 +14,7 @@ from app.models.order import (
     BoosterRole, Faction, Order, OrderBooster, OrderBoosterStatus, OrderRoll, OrderStatus, Region,
 )
 from app.models.user import User
+from app.services import roll_service
 from app.utils.code_generation import generate_payment_code
 from app.websocket import manager
 
@@ -382,3 +383,14 @@ async def test_solo_roll_seconds_has_the_bounds_of_group_roll_seconds():
         Settings(**required, solo_roll_seconds=9)
     with pytest.raises(ValidationError):
         Settings(**required, solo_roll_seconds=3601)
+
+
+async def test_a_roll_is_a_number_of_the_generator_of_the_system(db_session, customer_user, booster_user, booster2_user, test_service, monkeypatch):
+    """What another roll was, or when it was made, says nothing of the next one."""
+    drawn = iter([0, 99])
+    monkeypatch.setattr(roll_service.secrets, "randbelow", lambda most: next(drawn) if most == 100 else None)
+    order = await _order(db_session, customer_user.id, test_service.id)
+
+    rolls = [await roll_service.add_roll(db_session, order, who, "tank") for who in (booster_user, booster2_user)]
+
+    assert [roll.roll_value for roll in rolls] == [1, 100]

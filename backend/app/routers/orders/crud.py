@@ -44,7 +44,7 @@ from app.services.collected_notices import announce_handed_over, announce_paid_t
 from app.services.collected_orders import say_it_was_handed_over, say_it_was_paid, say_who_collects
 from app.services.dispute_refunds import given_back, gold_to_give
 from app.services.operations_service import LATE, operations_service
-from app.services.payment_confirmation import confirm_payment, refuse_to_confirm_ones_own
+from app.services.payment_confirmation import confirm_payment, refuse_to_cancel_ones_own, refuse_to_confirm_ones_own
 from app.services.payment_deadline import refuse_without_price
 from app.services.raid_prices import refuse_raids
 from app.services.raid_seats import refuse_to_cancel, say_which_seat
@@ -425,6 +425,10 @@ async def create_order(
 
     # Refused before anything is taken: ignored, the customer would think that it counts.
     code = await read_code(db, user, data.referral_code) if data.referral_code else None
+    if code and code.affiliate:  # saved with the order, and before its balances: an affiliate is locked before the people
+        await marketing_service.track_referral(
+            db=db, affiliate_code=code.text, referred_user_id=user.id, source="order_checkout", commit=False,
+        )
 
     # Without an amount, as much of each balance as the price takes
     def most(used: bool, amount: int | None) -> int:
@@ -535,11 +539,6 @@ async def create_order(
     await announce_balance(order)
     if order.paid_with_balance:
         await tell_paid_with_balance(db, order)
-
-    if code and code.affiliate:
-        await marketing_service.track_referral(
-            db=db, affiliate_code=code.text, referred_user_id=user.id, source="order_checkout",
-        )
 
     # Discord: a covered order is confirmed already, and any other one gets its payment ticket
     if user.discord_id and order.paid_with_balance:
@@ -694,6 +693,7 @@ async def cancel_own_order(db: AsyncSession, order_id: UUID, current_user: User,
             status_code=400,
             detail="Only pending orders can be cancelled",
         )
+    await refuse_to_cancel_ones_own(db, order, OrderStatus.CANCELLED, current_user)  # an admin can have taken it back to pending
 
     # Save IDs to local vars BEFORE commit (MissingGreenlet prevention)
     ws_customer_id = str(order.customer_id)
@@ -781,6 +781,7 @@ async def update_order(
         elif data.status == OrderStatus.IN_PROGRESS and not names_booster:
             refuse_without_booster(order)
         refuse_to_confirm_ones_own(order, data.status, user)
+        await refuse_to_cancel_ones_own(db, order, data.status, user)
         await execute_status_transition(
             db=db,
             order=order,

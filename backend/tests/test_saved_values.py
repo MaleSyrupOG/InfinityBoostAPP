@@ -128,6 +128,7 @@ NOT_SAVED = {
     "OrderCreate.expected_price", "OrderCreate.expected_to_pay", "BotOrderCreate.expected_to_pay", "SendRefund.amount",
     "BotOrderUpdate.deleted_channel_id", "RunStart.payments_seen", "ConfirmPayment.payment_code", "TransactionCreate.payment_code",
     "BotTransactionCreate.payment_code", "BotTransactionCreate.arrived_before", "TransactionCreate.arrived_before",
+    "ConfirmPayment.left", "CreateOrderRequest.expected_price", "PaidBackRequest.had",
     # A step is one of a list, which their routes look at.
     "BotTrackingUpdate.step", "LiveTrackingUpdate.step",
     # How many minutes from now.

@@ -26,7 +26,6 @@ from app.schemas.raid import (
 from app.schemas.order import CheckoutOrderResponse, OrderOwnerResponse
 from app.services import raid_crew, raid_night, raid_notices, raid_runs, raid_seats
 from app.services.auth import discord_account, get_current_user
-from app.services.marketing_service import marketing_service
 from app.services.order_notices import open_payment_ticket
 from app.services.referral_service import read_code
 from app.services.team_sync import announce_status
@@ -155,10 +154,8 @@ async def _seat_order(db: AsyncSession, number: int, data: SeatBuy, who: User, s
         return made, False
     # Refused before anything is taken: ignored, the customer would think that it counts
     code = await read_code(db, who, data.referral_code) if data.referral_code else None
-    order = await raid_seats.buy_seat(db, number, data, who, source, code.text if code and not code.affiliate else None)
+    order = await raid_seats.buy_seat(db, number, data, who, source, code)
     await db.commit()
-    if code and code.affiliate:
-        await marketing_service.track_referral(db, affiliate_code=code.text, referred_user_id=who.id, source="raid_seat")
     await db.refresh(order)
     await _announce_seat(db, order, tasks)
     return order, True

@@ -32,6 +32,7 @@ from app.models.notification import Notification
 from app.models.order import ActorType, Faction, Order, OrderStatus, Region, _utc_now_naive
 from app.models.user import User, UserRole
 from app.routers.orders._settlement import announce_end, finish_order
+from app.services.marketing_service import marketing_service
 from app.services.referral_service import pay_reward, use_friend_code
 from app.services.state_machine import execute_status_transition
 from app.utils.code_generation import generate_payment_code
@@ -434,11 +435,11 @@ async def _pay(where: str, order: Order, gold: int, admin_client, bot_client, ad
     """Every route that records a payment."""
     if where == "discord":
         answer = await bot_client.post("/bot/transactions", json={
-            **PAYING, "order_number": order.order_number, "gold_amount": gold, "confirmed_by_discord_id": admin_user.discord_id,
+            **PAYING, "order_number": order.order_number, "gold_amount": gold, "arrived_before": order.gold_paid, "confirmed_by_discord_id": admin_user.discord_id,
         })
     else:
         answer = await admin_client.post(where, json={
-            **PAYING, "order_id": str(order.id), "gold_amount": gold, "type": "payment",
+            **PAYING, "order_id": str(order.id), "gold_amount": gold, "arrived_before": order.gold_paid, "type": "payment",
         })
     assert answer.status_code == 200, answer.text
 
@@ -475,7 +476,7 @@ async def test_gold_that_is_given_back_and_paid_again_counts_once(
     assert (await admin_client.post(f"/orders/{order.id}/complete")).status_code == 200
 
     given_back = await admin_client.post("/transactions", json={
-        **PAYING, "order_id": str(order.id), "gold_amount": 60_000, "type": "refund",
+        **PAYING, "order_id": str(order.id), "gold_amount": 60_000, "arrived_before": 100_000, "type": "refund",
     })
     assert given_back.status_code == 200, given_back.text
     assert await balances(*friends) == [10_000, 10_000]  # it is not taken back
@@ -682,6 +683,75 @@ async def test_the_order_window_takes_the_code_of_an_affiliate(leo, affiliate, w
     owners = await db_session.scalars(select(AffiliateReferral.affiliate_id).where(AffiliateReferral.referred_user_id == leo.id))
     assert list(owners) == [affiliate.id]
     assert await db_session.scalar(select(func.count()).select_from(Referral).where(Referral.referred_id == leo.id)) == 0
+
+
+async def test_the_code_of_an_affiliate_is_saved_with_its_order_or_none_is(leo, affiliate, web, test_service, monkeypatch, db_session):
+    asked = {
+        "order_id": str(uuid.uuid4()), "service_id": str(test_service.id), "character_name": "Friendly", "character_realm": "Silvermoon",
+        "faction": "horde", "region": "eu", "referral_code": affiliate.referral_code,
+    }
+
+    who, theirs = leo.id, affiliate.id
+
+    async def fails(*_, **__):
+        raise RuntimeError("the database went away")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(marketing_service, "track_referral", fails)
+        with pytest.raises(RuntimeError):
+            await web(leo, "POST", "/orders/", json=asked)
+    await db_session.rollback()
+    await db_session.refresh(leo)
+    assert await db_session.scalar(select(func.count(Order.id)).where(Order.customer_id == who)) == 0
+
+    again = await web(leo, "POST", "/orders/", json=asked)
+
+    assert again.status_code == 200, again.text
+    assert await db_session.scalar(select(AffiliateReferral.affiliate_id).where(AffiliateReferral.referred_user_id == who)) == theirs
+
+
+async def test_nor_is_it_saved_if_its_order_is_refused_after_it(leo, affiliate, web, test_service, db_session):
+    asked = {
+        "service_id": str(test_service.id), "character_name": "Friendly", "character_realm": "Silvermoon", "faction": "horde", "region": "eu",
+        "referral_code": affiliate.referral_code,
+    }
+    who, brings = leo.id, affiliate.id
+
+    refused = await web(leo, "POST", "/orders/", json={**asked, "expected_to_pay": 1})
+    await db_session.rollback()  # as the session of a request that was refused
+
+    assert refused.status_code == 409 and refused.json()["detail"].startswith("What is left to pay has changed"), refused.text
+    assert await db_session.scalar(select(func.count(AffiliateReferral.id)).where(AffiliateReferral.referred_user_id == who)) == 0
+    assert await db_session.scalar(select(Affiliate.total_referrals).where(Affiliate.id == brings)) == 0
+
+
+async def test_somebody_who_comes_twice_at_once_comes_once_and_keeps_their_order(session_factory, together):
+    """Their link and their order say it at the same moment: the second one is not saved, and what goes with it is."""
+    from tests.test_raid_seats import _second_waits  # it imports this module
+
+    brings, leo = await together.person("Brings"), await together.person("Leo")
+    async with session_factory() as db:
+        db.add(theirs := Affiliate(user_id=brings.id, referral_code=uuid.uuid4().hex[:10].upper(), is_active=True))
+        await db.commit()
+
+    async def link(db):
+        db.add(AffiliateReferral(affiliate_id=theirs.id, referred_user_id=leo.id, referral_code_used="LINK"))
+        await db.flush()
+
+    async def order(db):
+        (await db.get(User, leo.id)).discord_username = "Leo, who ordered"
+        assert await marketing_service.track_referral(db, theirs.referral_code, leo.id, "order_checkout", commit=False) is None
+
+    try:
+        assert await _second_waits(session_factory, link, order) is None
+        async with session_factory() as db:
+            assert (await db.get(User, leo.id)).discord_username == "Leo, who ordered"
+            assert list(await db.scalars(select(AffiliateReferral.referral_code_used).where(AffiliateReferral.referred_user_id == leo.id))) == ["LINK"]
+    finally:
+        async with session_factory() as db:
+            await db.execute(text("DELETE FROM affiliate_referrals WHERE affiliate_id = :one"), {"one": theirs.id})
+            await db.execute(text("DELETE FROM affiliates WHERE id = :one"), {"one": theirs.id})
+            await db.commit()
 
 
 @pytest.mark.parametrize("case, reason", [

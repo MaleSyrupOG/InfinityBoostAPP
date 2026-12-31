@@ -23,14 +23,18 @@ class CameWith(BaseModel):
 
 
 class GivenBy(BaseModel):
-    """What they say of the gold of an order that its advertiser collects, or did (services/collected_orders.py)."""
+    # Of an order that its advertiser collects, or did (services/collected_orders.py)
     given_by: Literal["customer", "advertiser"] | None = None
-    arrived_before: int | None = Field(None, ge=0)  # what was paid of the order when they opened the form
+    # What was paid of the order when they looked at it or, for a payout by hand, what was paid by hand of it. Without it nothing is written
+    # down (services/ledger.py): the same gold would be in the order twice
+    arrived_before: int | None = Field(None, ge=0)
 
 
 class ConfirmPayment(CameWith):
     """The payment that the customer says they sent. Without a body when no gold arrives: a balance covers the order."""
     model_config = ConfigDict(strict=True)
+
+    left: int | None = Field(None, ge=0)  # what was left to pay when they looked at it: it is what they say that arrived
 
 
 class TransactionCreate(CameWith, GivenBy, TransactionBase):

@@ -33,7 +33,7 @@ def _to_hand_over(order: dict) -> list[str]:
     what = "all " if order["is_cancelled"] and not order["arrived"] else ""
     lines.append(f"**Hand over {what}{left}{'' if order['is_late'] else f' before {before}'}.**")
     if order["is_late"]:
-        lines.append(f"It was due on {before}. Hand it over now: until then you cannot collect other orders.")
+        lines.append(f"It was due on {before}. Hand it over now: you can collect other orders again when an admin writes it down.")
     lines.append(_to_whom(order))
     if order["is_cancelled"] and order["commission"]:
         lines.append(f"If you keep your {_g(order['commission'])}, you owe them, and they come off your next commissions.")
@@ -60,6 +60,8 @@ def _arrived(order: dict) -> list[str]:
 
 def _handed_over(order: dict) -> list[str]:
     return ["You said that you handed it over. An admin is checking it."] + ([
+        "You said it when its day had passed, so you can collect other orders again when an admin writes it down."
+    ] if order["is_late"] else []) + ([
         f"The order was cancelled, so there is no commission. If you kept your {_g(order['commission'])}, hand them over too, or you owe them and "
         "they come off your next commissions."
     ] if order["is_cancelled"] and order["commission"] else [])

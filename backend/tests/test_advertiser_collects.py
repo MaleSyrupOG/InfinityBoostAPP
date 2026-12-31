@@ -329,9 +329,51 @@ async def test_whoever_is_late_collects_no_other_order(side, book, made, places,
         409, f"Ana says that they paid you for {order.order_number} on {_when(since)}. Hand it over, or tell an admin with /ticket if "
              "they did not.")
 
-    order.handed_over_at = _now()  # what is left is of the admins
+    order.handed_over_at = since + timedelta(hours=23)  # they said it in time, and what is left is of the admins
     await db_session.commit()
     await _ok(book(side))
+
+
+@pytest.mark.parametrize("side", SIDES)
+async def test_whoever_was_late_is_late_until_the_gold_is_written_down(side, book, desk, places, us, as_user, db_session):  # noqa: F811
+    """What they say of it does not change how long they have had it, however many times they say it."""
+    await desk.open()
+    await _ok(desk.paid())
+    order = await desk.fresh()
+    order.payment_submitted_at = order.collected_at = since = _now() - timedelta(hours=25)
+    await db_session.commit()
+    says = f"You said that you handed over the gold of {order.order_number} when its day had passed. You can collect another order when an admin writes it down."
+
+    await _ok(desk.handed())
+    assert _refusal(await book(side, character_name="Another")) == (409, says)
+    row, = (await _ok(as_user(us.admin).get("/admin/hand-overs")))["orders"]
+    assert (row["hand_over"]["state"], row["hand_over"]["is_late"]) == ("handed_over", True)  # the admins read it too
+    await desk.decide("not_arrived")
+    assert _refusal(await book(side, character_name="Another"))[1].startswith(f"You have had the gold of {order.order_number} since {_when(since)}")
+    await _ok(desk.handed())
+    assert _refusal(await book(side, character_name="Another")) == (409, says)
+
+    await desk.hand(80_000)
+    await _ok(book(side, character_name="Another"))
+
+
+@pytest.mark.parametrize("back, may", [("in time", True), ("late", False)])
+async def test_whoever_said_it_in_time_says_it_again_in_time(back, may, book, made, places):
+    since = _now() - timedelta(hours=30)
+    said = since + (timedelta(hours=20) if back == "in time" else timedelta(hours=28))  # an admin did not find it, and they looked again
+    await made(payment_submitted_at=since, collected_at=since, handed_over_at=said)
+
+    assert (await book()).status_code == (200 if may else 409)
+
+
+async def test_the_unpaid_orders_of_who_says_it_late_go_to_an_admin(booked, made, places, db_session):
+    order, since = await booked(), _now() - timedelta(hours=30)
+    await made(payment_submitted_at=since, collected_at=since, handed_over_at=_now(), character_name="Late")
+
+    await main.run_payment_deadlines(db_session)
+
+    await db_session.refresh(order)
+    assert (order.advertiser_collects, _name(order.pay_to)) == (False, "Goldvault-Draenor")
 
 
 async def test_a_day_is_what_they_have_to_hand_it_over(book, made, places):
@@ -441,7 +483,7 @@ def desk(as_user, bot_client, us, places, booked, db_session, test_service):  # 
             return await _ok(bot_client.patch(f"/bot/orders/{self.order.order_number}", json={"total_gold": gold}))
 
         async def refund_by_hand(self, gold: int, **more) -> None:
-            await _ok(self.write(gold, None, type="refund", arrived_before=None, payment_code=None, **more))
+            await _ok(self.write(gold, None, type="refund", payment_code=None, **more))
 
         async def cancel(self) -> None:
             await _ok(as_user(us.admin).patch(f"/orders/{self.order.id}", json={"status": "cancelled", "reason": "The raid is closed"}))
@@ -451,8 +493,14 @@ def desk(as_user, bot_client, us, places, booked, db_session, test_service):  # 
             sent = await _ok(as_user(us.admin).post(f"/orders/{self.order.id}/refund/send", json={"amount": gold}))
             await _ok(as_user(us.ana).post(f"/orders/{self.order.id}/refund/confirm", json={"code": sent["code"]}))
 
+        async def had(self) -> int:
+            """What Bruno has had in all: the page of the admins says it."""
+            return int(await db_session.scalar(select(func.sum(AdvertiserPayment.amount)).where(
+                AdvertiserPayment.advertiser_id == us.bruno.id, AdvertiserPayment.status == "confirmed")) or 0)
+
         async def pays_back(self, gold: int) -> dict:
-            return await _ok(as_user(us.admin).post("/advertiser-payments/paid-back", json={"advertiser_id": str(us.bruno.id), "amount": gold}))
+            return await _ok(as_user(us.admin).post("/advertiser-payments/paid-back", json={
+                "advertiser_id": str(us.bruno.id), "amount": gold, "had": await self.had()}))
 
         async def complete(self) -> None:
             """Boris does it, and he is paid."""
@@ -1154,7 +1202,8 @@ async def test_what_cannot_be_paid_back(gold, who, status, says, desk, as_user, 
         us.bruno.roles, us.bruno.admin_permissions = [*us.bruno.roles, "admin"], [MANAGE_PAYMENTS]
         await db_session.commit()
 
-    answer = await as_user(getattr(us, who)).post("/advertiser-payments/paid-back", json={"advertiser_id": str(us.bruno.id), "amount": gold})
+    answer = await as_user(getattr(us, who)).post("/advertiser-payments/paid-back", json={
+        "advertiser_id": str(us.bruno.id), "amount": gold, "had": await desk.had()})
 
     assert _refusal(answer) == (status, says)
 
@@ -1167,7 +1216,7 @@ async def test_the_owner_writes_down_what_they_pay_back(desk, as_user, us, monke
     await db_session.commit()
     monkeypatch.setattr(get_settings(), "owner_discord_id", us.bruno.discord_id)
 
-    await _ok(as_user(us.bruno).post("/advertiser-payments/paid-back", json={"advertiser_id": str(us.bruno.id), "amount": 5_000}))
+    await _ok(as_user(us.bruno).post("/advertiser-payments/paid-back", json={"advertiser_id": str(us.bruno.id), "amount": 5_000, "had": 20_000}))
 
 
 async def test_gold_that_was_paid_back_is_in_the_audit_log(desk, us, db_session):
@@ -1203,7 +1252,7 @@ async def test_an_admin_says_who_gave_the_gold_and_what_they_saw(side, desk, ref
     await desk.open(side)
 
     await refused(409, SAY_WHO, given_by=None)
-    await refused(409, SAY_WHO, arrived_before=None)
+    await refused(409, "Nothing says how much was written down when you looked at this order. Load the page again.", arrived_before=None)
     await desk.hand(40_000)
     await refused(
         409, "40,000g of this order was written down a moment ago. Look at it again before you write more.", 40_000, arrived_before=0)
@@ -1269,7 +1318,7 @@ async def test_an_ordinary_order_has_no_hand_over(side, desk, as_user, us):  # n
     assert _refusal(await desk.paid()) == (403, "Not authorized")
     assert _refusal(await as_user(us.admin).post(f"/admin/hand-overs/{desk.order.order_number}", json={"what": "paid", "reason": "x"})) == (
         409, "An admin collects the gold of this order.")
-    await _ok(desk.write(100_000, None, arrived_before=None))  # and what a page or the bot of before sends goes on
+    await _ok(desk.write(100_000, None))
     assert (await desk.fresh()).status == OrderStatus.CONFIRMED
 
 
@@ -1297,16 +1346,17 @@ DOORS = {
 }
 WITH_THE_GOLD = {
     "/admin setprice": (lambda d: d.bot.patch(f"/bot/orders/{d.number}", json={"total_gold": 80_000}), HAS_PAID),
-    "a refund by hand": (lambda d: d.admin.post("/transactions", json={**PAYING, "order_id": d.id, "gold_amount": 1, "type": "refund"}), None),
+    "a refund by hand": (lambda d: d.admin.post("/transactions", json={**PAYING, "order_id": d.id, "gold_amount": 1, "type": "refund", "arrived_before": d.paid}), None),
     "a refund by hand in Discord": (lambda d: d.bot.post("/bot/transactions", json={
-        **PAYING, "order_number": d.number, "gold_amount": 1, "type": "refund", "confirmed_by_discord_id": d.us.admin.discord_id}), None),
+        **PAYING, "order_number": d.number, "gold_amount": 1, "type": "refund", "arrived_before": d.paid,
+        "confirmed_by_discord_id": d.us.admin.discord_id}), None),
 }
 
 
 @pytest.fixture
 def door(desk, as_user, bot_client, us):  # noqa: F811
     def open_it(do):
-        return do(SimpleNamespace(admin=as_user(us.admin), bot=bot_client, id=str(desk.order.id), number=desk.order.order_number, us=us))
+        return do(SimpleNamespace(admin=as_user(us.admin), bot=bot_client, id=str(desk.order.id), number=desk.order.order_number, us=us, paid=desk.order.gold_paid or 0))
     return open_it
 
 

@@ -4,7 +4,10 @@ Covers:
 - Every way of saying that gold came or did not, of giving it back and of changing the price, on the web and in Discord
 - The gold of a seat that somebody else has, an order that starts paid, what was written down by mistake, and the refund of a dispute
 - The owner of the website can: they may be the only admin
-- What moves no gold stays: an order that a balance covers, one that is paid already, and cancelling
+- What moves no gold stays: an order that a balance covers, one that is paid already, and cancelling while a customer could
+- Cancelling it once somebody has begun it, or a seat after the limit of its run, is for another admin too, also if it was taken back
+- Who did an order, or led it, does not solve its dispute
+- Nobody is paid for having brought the customer of an order whose gold they wrote down, nor of a price that nobody else has looked at
 
 The mails that the addon saw have the same rule (test_arrived_mail.py), and so has who is paid (test_nobody_pays_themselves.py).
 """
@@ -18,8 +21,12 @@ from sqlalchemy import func, select
 
 from app.config import get_settings
 from app.models.audit import AuditLog
+from app.models.customer import Referral
+from app.models.marketing import Affiliate, AffiliateEarning, AffiliateReferral
+from app.models.notification import Notification
 from app.models.operations import Dispute, DisputeCategory, DisputeStatus
-from app.models.order import Order, OrderStatus
+from app.models.order import BoosterRole, Order, OrderBooster, OrderBoosterStatus, OrderStatus
+from app.models.raid import RaidSignup
 from app.models.transaction import Transaction
 from app.models.user import User, UserRole
 from app.permissions import MANAGE_ORDERS, MANAGE_PAYMENTS
@@ -27,7 +34,7 @@ from tests.test_friend_reward import account, web  # noqa: F401  fixtures
 from tests.test_raid_boosters import booster  # noqa: F401  a fixture
 from tests.test_raid_prices import buy, new_raid, raid  # noqa: F401  fixtures
 from tests.test_raid_runs import edit, form, schedule  # noqa: F401  fixtures
-from tests.test_raid_seats import at, buys, confirm, eva, leo, seat_of, sent, too_late  # noqa: F401  fixtures
+from tests.test_raid_seats import at, buys, confirm, eva, leo, reserved, seat_of, sent, too_late  # noqa: F401  fixtures
 from tests.test_rates_and_rewards import saved  # noqa: F401  the tiers of a new database
 from tests.test_roll_expiry import _new_order, _now
 from tests.test_team_invitations import _ok, _refusal, as_user, person  # noqa: F401  fixtures
@@ -79,7 +86,11 @@ def does(as_user, client, bot_client):  # noqa: F811
 
 
 def _gold(order: Order, **more) -> dict:
-    return {"order_number": order.order_number, "gold_amount": 40_000, "character_received": "Bank", "realm_received": "Draenor", **more}
+    before = 0 if more.get("type") == "payout" else order.gold_paid or 0
+    return {
+        "order_number": order.order_number, "gold_amount": 40_000, "character_received": "Bank", "realm_received": "Draenor", "arrived_before": before,
+        **more,
+    }
 
 
 def _web(**more):
@@ -115,7 +126,7 @@ WAYS = {
     "a refund by hand": (PAID, _web(type="refund")),
     "a refund by hand in Discord": (PAID, _discord(type="refund")),
     "gold of a cancelled order": ({"status": OrderStatus.CANCELLED}, _web(without_code=True)),
-    "Confirm Payment": (SENT, _button("confirm-payment", without_code=True)),
+    "Confirm Payment": (SENT, _button("confirm-payment", without_code=True, left=100_000)),
     "Reject Payment": (SENT, _button("reject-payment", reason="It is not there")),
     "Override Status": ({}, _button("override-status", status="confirmed", reason="I have it")),
     "the status": ({}, lambda order, who: ("PATCH", f"/orders/{order.id}", {"status": "confirmed"})),
@@ -212,7 +223,7 @@ async def test_the_list_of_transactions_offers_no_undo_of_theirs(hers, as_user, 
 
 
 @pytest.mark.parametrize("way", [
-    lambda order, who: ("POST", f"/admin/orders/{order.id}/confirm-payment", {"without_code": True, "give_back": True}),
+    lambda order, who: ("POST", f"/admin/orders/{order.id}/confirm-payment", {"without_code": True, "give_back": True, "left": order.total_gold}),
     _web(without_code=True, give_back=True), _discord(without_code=True, give_back=True),
 ], ids=["Confirm Payment", "Record Payment", "/admin confirm"])
 async def test_the_gold_of_a_seat_that_is_taken_goes_back_with_another_admin(way, too_late, does, goldie, admin_user, db_session):  # noqa: F811
@@ -328,3 +339,296 @@ async def test_the_booster_of_an_order_is_nobody_of_these(hers, does, goldie, cu
     await db_session.commit()
 
     await _ok(does(goldie, order, _web(without_code=True)))
+
+
+# ------------------------------------------------------------------------------------------- once it is being played
+
+
+CANCELS = {
+    "the status": lambda order, who: ("PATCH", f"/orders/{order.id}", {"status": "cancelled", "reason": "I do not want it"}),
+    "Override Status": _button("override-status", status="cancelled", reason="I do not want it"),
+    "/admin cancel": lambda order, who: ("PATCH", f"/bot/orders/{order.order_number}", {"status": "cancelled"}),
+}
+each_cancel = pytest.mark.parametrize("way", CANCELS.values(), ids=CANCELS)
+NOT_ONES_OWN = "It is your own order: once somebody has begun it, another admin, or the owner, cancels it."
+NOT_THE_SEAT = "It is your own seat, and its limit to cancel has passed: another admin, or the owner, cancels it."
+
+
+@pytest.fixture
+def played(hers, booster_user):
+    """Paid with the balance of its customer, and somebody is doing it."""
+    async def make(which: str) -> Order:
+        return await hers(which, **{**PAID, "status": OrderStatus.IN_PROGRESS, "loyalty_balance_used": 50_000, "booster_id": booster_user.id})
+    return make
+
+
+@BOTH
+@each_cancel
+async def test_an_order_that_is_being_played_is_cancelled_by_another_admin(which, way, played, does, goldie, admin_user, db_session):
+    order = await played(which)
+    customer = await db_session.get(User, order.customer_id)
+    before = customer.loyalty_balance
+
+    assert _refusal(await does(goldie, order, way)) == (403, NOT_ONES_OWN)
+
+    await db_session.refresh(order), await db_session.refresh(customer)
+    assert (order.status, customer.loyalty_balance) == (OrderStatus.IN_PROGRESS, before)
+    await _ok(does(admin_user, order, way))
+    await db_session.refresh(customer)
+    assert (order.status, customer.loyalty_balance) == (OrderStatus.CANCELLED, before + 50_000)
+
+
+@BOTH
+@each_cancel
+async def test_one_that_was_taken_back_was_begun_all_the_same(which, way, hers, does, goldie, admin_user, booster_user):
+    order = await hers(which, **PAID, booster_id=booster_user.id)
+    for status in ("in_progress", "confirmed", "pending"):
+        await _ok(does(goldie, order, _button("override-status", status=status, reason="Nobody does it")))
+
+        if status != "in_progress":
+            assert _refusal(await does(goldie, order, way)) == (403, NOT_ONES_OWN)
+    if which == "customer":  # the button of its customer too
+        assert _refusal(await does(goldie, order, lambda order, who: ("POST", f"/orders/{order.id}/cancel", None))) == (403, NOT_ONES_OWN)
+    await _ok(does(admin_user, order, way))
+
+
+@BOTH
+@each_cancel
+async def test_the_owner_cancels_theirs(which, way, played, does, goldie, monkeypatch):
+    monkeypatch.setattr(get_settings(), "owner_discord_id", goldie.discord_id)
+
+    await _ok(does(goldie, await played(which), way))
+
+
+@each_cancel
+async def test_a_seat_is_theirs_to_cancel_until_the_limit_of_its_run(way, schedule, edit, leo, reserved, does, goldie, admin_user, db_session):  # noqa: F811
+    run = await schedule()
+    order = await reserved(leo, run)
+    order.customer_id = goldie.id
+    before = order.raid_run.cancel_until
+    order.raid_run.cancel_until = _now() - timedelta(minutes=1)
+    await db_session.commit()
+
+    assert _refusal(await does(goldie, order, way)) == (403, NOT_THE_SEAT)
+    await db_session.refresh(order)
+    assert order.status == OrderStatus.CONFIRMED
+
+    order.raid_run.cancel_until = before
+    await db_session.commit()
+    await _ok(does(goldie, order, way))  # as any customer can
+
+
+# --------------------------------------------------------------------------------------------- who did it, or led it
+
+ANSWERS = ["no_action", "redo_service", "booster_warning", "full_refund"]
+IT_IS_ABOUT_THEM = "You did this order, or led it, so another admin solves its dispute."
+
+
+@pytest.mark.parametrize("how", ["booster", "in its team", "left it"])
+async def test_who_did_an_order_does_not_solve_its_dispute(how, disputed, goldie, booster_user, as_user, admin_client, monkeypatch, db_session):  # noqa: F811
+    first, second = await disputed("customer"), await disputed("customer")
+    for dispute in (first, second):
+        order = await db_session.get(Order, dispute.order_id)
+        order.customer_id = dispute.customer_id = booster_user.id
+        if how == "booster":
+            order.booster_id = goldie.id
+        else:
+            order.required_boosters = 2
+            db_session.add(OrderBooster(
+                order_id=order.id, booster_id=goldie.id, accepted_at=_now(), role=BoosterRole.MDPS,
+                status=OrderBoosterStatus.ACTIVE if how == "in its team" else OrderBoosterStatus.REASSIGNED,
+            ))
+    await db_session.commit()
+
+    for answer in ANSWERS:
+        assert _refusal(await _resolve(as_user(goldie), first, resolution_type=answer)) == (403, IT_IS_ABOUT_THEM)
+    await db_session.refresh(first)
+    assert first.status == DisputeStatus.OPEN
+    read = await _ok(as_user(goldie).get(f"/operations/disputes/{first.id}"))
+    assert (read["is_about_them"], (await _ok(admin_client.get(f"/operations/disputes/{first.id}")))["is_about_them"]) == (True, False)
+    await _ok(_resolve(admin_client, first, resolution_type="no_action"))
+    monkeypatch.setattr(get_settings(), "owner_discord_id", goldie.discord_id)
+    await _ok(_resolve(as_user(goldie), second, resolution_type="no_action"))
+
+
+async def test_who_was_only_invited_solves_it(disputed, goldie, booster_user, as_user, db_session):  # noqa: F811
+    dispute = await disputed("customer")
+    order = await db_session.get(Order, dispute.order_id)
+    order.customer_id, order.required_boosters = booster_user.id, 2
+    db_session.add(OrderBooster(order_id=order.id, booster_id=goldie.id, role=BoosterRole.MDPS, status=OrderBoosterStatus.DECLINED))
+    await db_session.commit()
+
+    await _ok(_resolve(as_user(goldie), dispute, resolution_type="no_action"))
+
+
+@pytest.mark.parametrize("how, solves", [("leader", False), ("accepted", False), ("finished", False), ("declined", True)])
+async def test_who_leads_a_run_or_has_a_spot_in_it_does_not_solve_the_dispute_of_one_of_its_seats(  # noqa: F811
+    how, solves, schedule, leo, reserved, goldie, as_user, admin_client, db_session,
+):
+    run = await schedule()
+    order = await reserved(leo, run)
+    if how == "leader":
+        order.raid_run.leader_id = goldie.id
+    else:
+        db_session.add(RaidSignup(run_id=order.raid_run_id, booster_id=goldie.id, character_class="mage", spec="frost", status=how))
+    db_session.add(dispute := Dispute(
+        order_id=order.id, customer_id=leo.id, category=DisputeCategory.TIMING, subject="Late", description="Nobody has come", status=DisputeStatus.OPEN))
+    await db_session.commit()
+
+    if solves:
+        await _ok(_resolve(as_user(goldie), dispute, resolution_type="no_action"))
+        return
+    assert _refusal(await _resolve(as_user(goldie), dispute, resolution_type="no_action")) == (403, IT_IS_ABOUT_THEM)
+    await _ok(_resolve(admin_client, dispute, resolution_type="no_action"))
+
+
+# ------------------------------------------------------------------------------------ who brought its customer
+
+
+@pytest.fixture
+async def brought(goldie, account, db_session):  # noqa: F811
+    """Leo came with the code of Goldie, as an affiliate and as a friend."""
+    leo = await account("Leo")
+    db_session.add(theirs := Affiliate(user_id=goldie.id, referral_code="GOLDIE", available_balance=0))
+    await db_session.flush()
+    db_session.add_all([
+        AffiliateReferral(affiliate_id=theirs.id, referred_user_id=leo.id, referral_code_used="GOLDIE"),
+        Referral(referrer_id=goldie.id, referred_id=leo.id, referral_code="GOLDIE2", reward_rate_bp=1000, reward_limit=50_000),
+    ])
+    await db_session.commit()
+    return leo, theirs
+
+
+@pytest.fixture
+def ends(as_user, admin_client, booster_user, test_service, db_session):  # noqa: F811
+    """An order for them that starts paid, made by an admin, and that ends well."""
+    async def make(leo: User, by: User) -> Order:
+        made = await _ok(as_user(by).post("/admin/orders", json={
+            "service_id": str(test_service.id), "customer_discord_id": leo.discord_id, "total_gold": 100_000, "character_name": "Leochar",
+            "character_realm": "Draenor", "region": "eu", "faction": "horde"}))
+        order = await db_session.scalar(select(Order).where(Order.order_number == made["order_number"]))
+        order.status, order.booster_id = OrderStatus.IN_PROGRESS, booster_user.id
+        await db_session.commit()
+        await _ok(admin_client.post(f"/orders/{order.id}/complete"))
+        return order
+    return make
+
+
+async def _given(db_session, who: User, theirs: Affiliate) -> tuple[int, int]:
+    await db_session.refresh(who), await db_session.refresh(theirs)
+    return theirs.available_balance, who.loyalty_balance
+
+
+async def test_nobody_is_paid_for_bringing_the_customer_of_gold_that_they_wrote_down(brought, ends, goldie, db_session):
+    leo, theirs = brought
+
+    await ends(leo, goldie)
+
+    assert await _given(db_session, goldie, theirs) == (0, 0)
+    assert await db_session.scalar(select(AffiliateEarning.id)) is None
+    await db_session.refresh(leo)
+    assert leo.loyalty_balance == 10_000  # the friend did nothing of it, and gets what they were promised
+
+
+async def test_with_another_admin_who_writes_it_they_are(brought, ends, goldie, admin_user, db_session):
+    leo, theirs = brought
+
+    await ends(leo, admin_user)
+
+    assert await _given(db_session, goldie, theirs) == (5_000, 10_000)
+
+
+async def test_the_owner_is_paid_too(brought, ends, goldie, monkeypatch, db_session):
+    monkeypatch.setattr(get_settings(), "owner_discord_id", goldie.discord_id)
+    leo, theirs = brought
+
+    await ends(leo, goldie)
+
+    assert await _given(db_session, goldie, theirs) == (5_000, 10_000)
+
+
+async def test_saying_that_it_is_paid_without_its_gold_counts_the_same(brought, hers, does, goldie, admin_client, booster_user, db_session):
+    """An admin can confirm an order without writing its gold down."""
+    leo, theirs = brought
+    order = await hers("customer")
+    order.customer_id = leo.id
+    await db_session.commit()
+    await _ok(does(goldie, order, _button("override-status", status="confirmed", reason="They paid")))
+    order.status, order.booster_id = OrderStatus.IN_PROGRESS, booster_user.id
+    await db_session.commit()
+
+    await _ok(admin_client.post(f"/orders/{order.id}/complete"))
+
+    assert await _given(db_session, goldie, theirs) == (0, 0)
+
+
+@pytest.mark.parametrize("when, price, is_written, is_the_owner, gets", [
+    ("once it was confirmed", 200_000, False, False, 0),
+    ("once it was confirmed", 200_000, True, False, 10_000),
+    ("once it was confirmed", 60_000, False, False, 3_000),
+    ("before", 200_000, False, False, 10_000),
+    ("once it was confirmed", 200_000, False, True, 10_000),
+])
+async def test_the_commission_is_not_of_a_price_that_only_they_have_looked_at(
+    when, price, is_written, is_the_owner, gets, brought, hers, does, goldie, admin_user, admin_client, booster_user, monkeypatch, db_session,
+):
+    """Whoever confirms the order looks at its price, and so does who writes down its gold. A lower one gives nobody more."""
+    leo, theirs = brought
+    order = await hers("customer")
+    order.customer_id = leo.id
+    await db_session.commit()
+    if is_the_owner:
+        monkeypatch.setattr(get_settings(), "owner_discord_id", goldie.discord_id)
+
+    async def sets_it():
+        await _ok(does(goldie, order, lambda order, who: ("PATCH", f"/bot/orders/{order.order_number}", {"total_gold": price})))
+
+    if when == "before":
+        await sets_it()
+    await _ok(does(admin_user, order, _button("override-status", status="confirmed", reason="They paid")))
+    if when != "before":
+        await sets_it()
+    if is_written:
+        await _ok(does(admin_user, order, _web(without_code=True, gold_amount=price)))
+    order.status, order.booster_id = OrderStatus.IN_PROGRESS, booster_user.id
+    await db_session.commit()
+
+    await _ok(admin_client.post(f"/orders/{order.id}/complete"))
+
+    assert (await _given(db_session, goldie, theirs))[0] == gets
+
+
+async def test_a_friend_reads_the_part_that_they_did_get(brought, hers, does, goldie, web, admin_user, admin_client, booster_user, db_session):  # noqa: F811
+    """Another admin wrote the first part of the gold down, and they the last one: only of the first one they have something."""
+    leo, theirs = brought
+    order = await hers("customer", status=OrderStatus.IN_PROGRESS, booster_id=booster_user.id, gold_paid=40_000)
+    order.customer_id = leo.id
+    await db_session.commit()
+    await _ok(admin_client.post(f"/orders/{order.id}/complete"))
+    assert (await _given(db_session, goldie, theirs))[1] == 4_000
+
+    await _ok(does(goldie, order, _web(without_code=True, gold_amount=60_000)))
+
+    await db_session.refresh(leo)
+    assert ((await _given(db_session, goldie, theirs))[1], leo.loyalty_balance) == (4_000, 10_000)
+    page = (await web(goldie, "GET", "/customer/referral")).json()
+    assert (page["total_reward"], [one["reward"] for one in page["referrals"]]) == (4_000, [4_000])
+
+
+async def test_gold_that_a_friend_writes_down_after_the_order_is_only_for_the_other(brought, hers, does, goldie, web, admin_client, booster_user, db_session):  # noqa: F811
+    leo, theirs = brought
+    order = await hers("customer", status=OrderStatus.IN_PROGRESS, booster_id=booster_user.id)
+    order.customer_id = leo.id
+    await db_session.commit()
+    await _ok(admin_client.post(f"/orders/{order.id}/complete"))
+    assert (await _given(db_session, goldie, theirs))[1] == 0
+
+    await _ok(does(goldie, order, _web(without_code=True, gold_amount=100_000)))
+
+    await db_session.refresh(leo)
+    assert ((await _given(db_session, goldie, theirs))[1], leo.loyalty_balance) == (0, 10_000)
+    # What each one reads is what they have
+    told = {row.user_id: row.message for row in await db_session.scalars(select(Notification).where(Notification.title.startswith("You got")))}
+    assert set(told) == {leo.id} and "so did the friend" not in told[leo.id]
+    page = (await web(goldie, "GET", "/customer/referral")).json()
+    assert (page["total_reward"], [(one["claimed"], one["reward"]) for one in page["referrals"]]) == (0, [(True, 0)])

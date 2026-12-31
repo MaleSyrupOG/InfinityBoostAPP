@@ -447,7 +447,7 @@ async def test_gold_that_came_twice_is_said_apart(killed, says, started, night, 
     order = (await _orders(db_session, night))[1]
     wrote = await admin_client.post("/transactions", json={
         "order_number": order.order_number, "character_received": "Bank", "realm_received": "Draenor", "without_code": True, "type": "payment",
-        "gold_amount": 10_000})
+        "gold_amount": 10_000, "arrived_before": order.gold_paid})
     assert wrote.status_code == 200, wrote.text
     await reports(killed=killed)
     await _forget(db_session, told)
@@ -466,11 +466,11 @@ async def test_the_price_of_a_reserved_seat_is_what_was_paid(when, started, nigh
         await reports()
         await closes()
     order = (await _orders(db_session, night))[1]
-    write = {"order_number": order.order_number, "character_received": "Bank", "realm_received": "Draenor", "without_code": True}
+    write = {"order_number": order.order_number, "character_received": "Bank", "realm_received": "Draenor", "without_code": True, "arrived_before": 400_000}
 
     for body in (
         {**write, "type": "refund", "gold_amount": 100_000}, {**write, "type": "payment", "gold_amount": 5, "total_gold": 500_000},
-        {**write, "type": "refund", "gold_amount": 100_000, "total_gold": 300_000}, {**write, "type": "payout", "gold_amount": 5},
+        {**write, "type": "refund", "gold_amount": 100_000, "total_gold": 300_000}, {**write, "type": "payout", "gold_amount": 5, "arrived_before": 0},
     ):
         refused = await admin_client.post("/transactions", json=body)
         assert refused.status_code == 409, (body, refused.text)
@@ -483,7 +483,7 @@ async def test_the_price_of_a_reserved_seat_is_what_was_paid(when, started, nigh
     if when == "closed":
         assert extra.refund["amount"] == 7
     else:
-        assert (await admin_client.post("/transactions", json={**write, "type": "refund", "gold_amount": 7})).status_code == 200
+        assert (await admin_client.post("/transactions", json={**write, "type": "refund", "gold_amount": 7, "arrived_before": 400_007})).status_code == 200
 
 
 async def test_an_unpaid_seat_with_another_price_gives_back_no_more_than_it(crew, buys, sent, confirm, eva, ana, admin_client, done, admin_user, db_session):  # noqa: F811
@@ -492,7 +492,7 @@ async def test_an_unpaid_seat_with_another_price_gives_back_no_more_than_it(crew
     order = await buys(eva, run, "Shared loot", "Voidheart")
     paid = await admin_client.post("/transactions", json={
         "order_number": order.order_number, "character_received": "Bank", "realm_received": "Draenor", "without_code": True, "type": "payment",
-        "gold_amount": 150_000, "total_gold": 150_000,
+        "gold_amount": 150_000, "total_gold": 150_000, "arrived_before": 0,
     })
     assert paid.status_code == 200, paid.text
     await its_hour(db_session, run)

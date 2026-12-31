@@ -467,7 +467,7 @@ async def test_every_message_and_list_until_it_is_paid_says_the_bundle(  # noqa:
     await db_session.commit()
     web = f"/orders/{order.id}"
 
-    await _ok(admin.post(f"/admin{web}/confirm-payment", json={"without_code": True}))
+    await _ok(admin.post(f"/admin{web}/confirm-payment", json={"without_code": True, "left": order.total_gold}))
     recommended = await _ok(admin.get(f"/operations/booster-recommendations/{order.id}"))
     assert recommended["service_name"] == NAME
     await _ok(admin.post(f"/admin{web}/assign", params={"booster_id": str(booster_user.id)}))
@@ -523,7 +523,7 @@ async def test_a_payout_made_by_hand_says_the_bundle(  # noqa: F811
     await db_session.commit()
 
     await _ok(clients["admin"].post("/transactions", json={
-        "order_id": str(order.id), "type": "payout", "gold_amount": 100, "character_received": "Alt",
+        "order_id": str(order.id), "type": "payout", "gold_amount": 100, "arrived_before": 0, "character_received": "Alt",
         "realm_received": "Silvermoon",
     }))
 

@@ -456,7 +456,10 @@ export default function UsersTab() {
                 <div className="text-xs text-gray-400">
                   Gold sold: {formatGold((selectedUser.total_advertised_gold ?? 0))}. The tier depends on their orders of the last 30 days, not on it.
                 </div>
-                {hasPermission(user, 'MANAGE_TIERS') && (isOwner || !selectedUser.is_owner) && <div className="flex items-center gap-2">
+                {hasPermission(user, 'MANAGE_TIERS') && !isOwner && selectedUser.id === user?.id && (
+                  <p className="text-sm text-gray-400">Nobody changes their own tier: another admin, or the owner, does it.</p>
+                )}
+                {hasPermission(user, 'MANAGE_TIERS') && (isOwner || !(selectedUser.is_owner || selectedUser.id === user?.id)) && <div className="flex items-center gap-2">
                   <select
                     value={selectedUser.advertiser_tier}
                     onChange={(e) =>

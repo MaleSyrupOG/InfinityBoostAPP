@@ -38,7 +38,7 @@ async def test_roll_invites_start_and_four_receipts(
     path, botpath = "/orders/" + oid, "/bot/orders/" + num
     assert order["required_boosters"] == 4 and order["total_gold"] == 50000
     await post(admin_client, "/transactions", {
-        "type": "payment", "order_id": oid, "gold_amount": 50000,
+        "type": "payment", "order_id": oid, "gold_amount": 50000, "arrived_before": 0,
         "character_received": "Tester", "realm_received": "Silvermoon", "without_code": True,
     })
     opened = await post(bot_client, botpath + "/start-roll", {"roll_duration_minutes": 5})
@@ -119,7 +119,7 @@ async def test_roll_invites_start_and_four_receipts(
         assert info["pending_earnings"] == 8125 and info["completed_orders"] == 1
 
     await post(bot_client, "/bot/transactions", {
-        "order_number": num, "gold_amount": 32500, "type": "payout", "character_received": "Tester",
+        "order_number": num, "gold_amount": 32500, "type": "payout", "arrived_before": 0, "character_received": "Tester",
         "realm_received": "Silvermoon", "confirmed_by_discord_id": "900000000000100003",
     }, 409)
     bp = "/booster-payments"

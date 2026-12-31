@@ -15,7 +15,7 @@ from app.services.auth import get_advertiser_or_admin, refuse_outside_the_server
 from app.services.order_notices import open_payment_ticket
 from app.services.order_service import (
     bundle_contents, find_or_create_customer, generate_order_number, given_before, refuse_booking_for_oneself, sell_bundle,
-    team_for, who_earns,
+    take_the_sale_booked, team_for, who_earns,
 )
 from app.services.raid_prices import refuse_raids
 from app.services.state_machine import record_transition
@@ -111,6 +111,7 @@ class CreateOrderRequest(BaseModel):
     faction: Faction
     region: Region
     total_gold: int = Field(..., gt=0, le=MAX_NUMBER)
+    expected_price: int | None = Field(None, ge=0)  # the one that the page wrote by itself, if they did not write another one
     # They collect the gold of the customer, and hand it over less their commission. An admin has to allow it.
     advertiser_collects: bool = False
     notes: OrderNotes | None = None
@@ -449,6 +450,13 @@ async def create_order_for_customer(
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
         team = team_for(*(item.service for item in bundle.sorted_items))
+    sale = None
+    if service:
+        try:
+            sale = await take_the_sale_booked(
+                db, service, data.region.value, data.total_gold, customer_id=customer.id, listed=data.expected_price)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
     notes = f"{booked_by}\n{data.notes or ''}"
     if bundle:
         notes = f"{CUSTOM_REQUEST}[BUNDLE] {bundle.name}\n\n{bundle_contents(bundle)}\n\n{notes}"
@@ -469,6 +477,7 @@ async def create_order_for_customer(
         service_id=data.service_id,
         game_id=service.game_id if service else None,
         bundle_id=bundle.id if bundle else None,
+        flash_sale_id=sale.id if sale else None,
         status=OrderStatus.PENDING,
         total_gold=data.total_gold,
         gold_paid=0,
@@ -499,7 +508,7 @@ async def create_order_for_customer(
         details={
             "source": "web", "service_id": str(service.id) if service else None, "character_name": data.character_name,
             "region": data.region.value, "total_gold": data.total_gold,
-            **({"advertiser_collects": True} if data.advertiser_collects else {}),
+            **({"advertiser_collects": True} if data.advertiser_collects else {}), **({"flash_sale": sale.name} if sale else {}),
         },
     )
     await db.commit()

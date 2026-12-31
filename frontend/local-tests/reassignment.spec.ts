@@ -49,7 +49,7 @@ test('Reassign an active order across open sessions and queue one payout', { tag
   });
   const path = '/orders/' + order.id;
   await api(admin.page, '/transactions', 'POST', {
-    type: 'payment', order_id: order.id, gold_amount: 50000,
+    type: 'payment', order_id: order.id, gold_amount: 50000, arrived_before: 0,
     character_received: 'Localtest', realm_received: 'Silvermoon', without_code: true,
   });
   // The local bot opens the roll of a paid order. Naming the booster ends it and starts the order.

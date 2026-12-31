@@ -615,9 +615,9 @@ class AffiliateEarning(Base):
     )
 
     # Earning details
-    order_gold: Mapped[int] = mapped_column(Integer)  # Order value
+    order_gold: Mapped[int] = mapped_column(BigInteger)  # Order value
     commission_rate: Mapped[int] = mapped_column(Integer)  # Rate at time of purchase
-    commission_gold: Mapped[int] = mapped_column(Integer)  # Actual commission earned
+    commission_gold: Mapped[int] = mapped_column(BigInteger)  # Actual commission earned
 
     # Status
     status: Mapped[str] = mapped_column(String(20), default="pending")  # pending, approved, paid, cancelled
@@ -641,7 +641,7 @@ class AffiliatePayout(Base):
     )
 
     # Payout details
-    amount: Mapped[int] = mapped_column(Integer)
+    amount: Mapped[int] = mapped_column(BigInteger)
     payout_method: Mapped[str] = mapped_column(String(50))  # "gold", "paypal", "bank", etc.
     payout_details: Mapped[dict | None] = mapped_column(JSONB, nullable=True)  # Method-specific details
 

@@ -12,13 +12,15 @@ from app.models.user import User
 from app.permissions import refuse_gold_of_ones_own
 from app.schemas.transaction import TransactionCreate
 from app.services.audit_service import log_transaction_event
-from app.services.booster_payouts import guard_manual_payout
+from app.services.booster_payouts import guard_manual_payout, paid_by_hand
 from app.services.collected_notices import announce_customer_paid_an_admin, announce_hand_over, announce_lower_commission
-from app.services.collected_orders import take_from_advertiser, who_gave_it, write_hand_over
+from app.services.collected_orders import refuse_if_it_changed, take_from_advertiser, who_gave_it, write_hand_over
+from app.services.dispute_refunds import all_went_back, gold_to_give
+from app.services.marketing_service import marketing_service
 from app.services.order_notices import announce_payment, announce_payout_by_hand
 from app.services.payment_confirmation import (
-    came_without_code, confirm_if_paid, refuse_on_cancelled, refuse_refund_of_a_seat, refuse_refund_of_more, with_mark, write_down_gold,
-    write_down_late_gold,
+    came_without_code, confirm_if_paid, nobody_looked, refuse_on_cancelled, refuse_refund_of_a_seat, refuse_refund_of_more, with_mark,
+    write_down_gold, write_down_late_gold,
 )
 from app.services.payment_deadline import restart_period, set_price
 from app.services.raid_seats import end_without_seat, refuse_without_seat
@@ -43,6 +45,24 @@ class Written:
     gave_back: bool  # no seat was left for it, so the order ended with it
 
 
+async def _refuse_what_they_did_not_see(db: AsyncSession, order: Order, data: TransactionCreate) -> None:
+    """Two admins who write the same gold, or one who sends it again because the answer was lost, would have it in the order twice. The gold
+    of its customer does not change with a payout: that one is compared with what was paid by hand."""
+    if data.arrived_before is None:
+        raise nobody_looked("order")
+    now = await paid_by_hand(db, order.id) if data.type == TransactionType.PAYOUT else order.gold_paid or 0
+    refuse_if_it_changed(now, data.arrived_before)
+
+
+async def _refuse_more_than_a_dispute_left(db: AsyncSession, order: Order, data: TransactionCreate) -> None:
+    """While gold of a dispute waits to be given, what an admin gives is of it. Any other return is another line."""
+    left = (await gold_to_give(db, order)).get(order.id) if data.type == TransactionType.REFUND else None
+    if left and data.gold_amount > left:
+        raise HTTPException(
+            409, f"A dispute gave back gold of this order, and {left:,}g of it is left to give. Write that down first, and any other gold apart.",
+        )
+
+
 async def write_down(
     db: AsyncSession, order: Order, data: TransactionCreate, admin: User, source: Source, **mail,
 ) -> Written:
@@ -54,9 +74,11 @@ async def write_down(
         raise HTTPException(400, "Only gold that arrived for a seat goes back like this, and its price does not change")
     if data.type == TransactionType.PAYMENT and not data.give_back:
         await refuse_without_seat(db, order)
+    await _refuse_what_they_did_not_see(db, order, data)
     refuse_on_cancelled(order, data.type, data.total_gold)
     refuse_refund_of_more(order, data.type, data.gold_amount)
     refuse_refund_of_a_seat(order, data.type, data.gold_amount)
+    await _refuse_more_than_a_dispute_left(db, order, data)
     giver = await who_gave_it(db, order, data.type, data.gold_amount, data, data.total_gold)
     handed_over = giver is not None and giver.id == order.advertiser_id
     without_code = data.type == TransactionType.PAYMENT and came_without_code(order, data)
@@ -64,7 +86,8 @@ async def write_down(
         await end_without_seat(db, order, admin)
     booster = None  # of a payout, if the order names none
     if data.type == TransactionType.PAYOUT:
-        booster = await guard_manual_payout(db, order, admin, data.character_received, data.realm_received, data.booster_discord_id)
+        booster = await guard_manual_payout(
+            db, order, admin, data.gold_amount, data.character_received, data.realm_received, data.booster_discord_id)
 
     transaction = Transaction(
         order_id=order.id,
@@ -105,6 +128,8 @@ async def write_down(
     elif data.type == TransactionType.REFUND:
         order.gold_paid -= data.gold_amount  # there is as much: refuse_refund_of_more
         restart_period(order)  # what was given back has to be paid again
+        if await all_went_back(db, order):  # as when a dispute gives it back
+            await marketing_service.reverse_affiliate_commission(db, order.id)
     # A payout does not change what the customer paid
     if data.type == TransactionType.PAYMENT or data.total_gold is not None:
         await confirm_if_paid(db, order, admin, _CONFIRMED.get(source))

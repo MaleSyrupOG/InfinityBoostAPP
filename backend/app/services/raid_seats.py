@@ -42,7 +42,7 @@ from app.services.raid_runs import (
     refuse_other_faction, run_of_number,
 )
 from app.services.marketing_service import marketing_service
-from app.services.referral_service import use_friend_code
+from app.services.referral_service import Code, use_friend_code
 from app.wow_classes import CLASSES, role_of
 
 if TYPE_CHECKING:
@@ -267,9 +267,9 @@ async def asked_before(db: AsyncSession, number: int, data: SeatBuy, who: User) 
     return await given_before(db, data.order_id, who.discord_id, is_this)
 
 
-async def buy_seat(db: AsyncSession, number: int, data: SeatBuy, who: User, source: str, friend_code: str | None = None) -> Order:
+async def buy_seat(db: AsyncSession, number: int, data: SeatBuy, who: User, source: str, code: Code | None = None) -> Order:
     """The order of a seat. It holds nothing until its payment is sent, and it is theirs when that is confirmed: at once, if the balance
-    covers it all. The caller commits, and tells it (announce_seat)."""
+    covers it all. `code`: who brought them (referral_service.read_code). The caller commits, and tells it (announce_seat)."""
     from app.services.payment_confirmation import confirm_payment  # it imports what imports this module
     from app.services.state_machine import record_transition
 
@@ -285,13 +285,15 @@ async def buy_seat(db: AsyncSession, number: int, data: SeatBuy, who: User, sour
     except ValueError as e:
         raise HTTPException(400, str(e))
     refuse_another_price(data.expected_price, price.total)
+    if code and code.affiliate:  # before its balances, as in the order window
+        await marketing_service.track_referral(db, affiliate_code=code.text, referred_user_id=who.id, source="raid_seat", commit=False)
     payment = await pay_with_balance(
         db, who, price.total, affiliate=price.total if data.use_affiliate_balance else 0,
         milestones=price.total if data.use_loyalty_balance else 0, expected_to_pay=data.expected_to_pay,
     )
     await refuse_more_unpaid(db, who)
-    if friend_code:
-        await use_friend_code(db, who, friend_code)
+    if code and not code.affiliate:
+        await use_friend_code(db, who, code.text)
     loyalty = payment.loyalty
     # The discount is of the whole price: what is of the item is what the price would be without it
     alone = price.total - (item.price if item else 0)

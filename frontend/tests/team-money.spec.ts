@@ -149,6 +149,13 @@ test('a dispute of an order of theirs gives gold back with another admin', async
   await expect(panel.getByRole('button', { name: 'Resolve Dispute' })).toBeVisible();
 });
 
+test('who did an order reads that another admin solves its dispute', async ({ page }) => {
+  const panel = await openDispute(page, { is_about_them: true });
+
+  await expect(panel).toContainText(readFileSync('../backend/app/routers/operations.py', 'utf8').match(/"(You did this order, .+?)"/)![1]);
+  await expect(panel.getByRole('button', { name: 'Resolve Dispute' })).toHaveCount(0);
+});
+
 const KEY = {
   id: '00000000-0000-4000-8000-000000000002', name: 'Weekly Key', category: 'RAID', description: 'A run.', plain_description: null,
   price_eu: 100000, price_us: 100000, price_kr: 0, price_tw: 0, is_active: true, image_url: null, sort_order: 1, options: [],

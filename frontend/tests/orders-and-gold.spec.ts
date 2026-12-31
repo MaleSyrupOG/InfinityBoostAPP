@@ -323,7 +323,7 @@ test('Transactions has five figures, and each row says in words what it is and w
 const refund = (n: number, how: string, more: object = {}) => ({
   id: `o-${n}`, order_number: `WOW-010${n}`, status: 'cancelled', service_name: 'Mythic+ 10', character_name: 'Árthás', character_realm: 'Argent Dawn', region: 'eu', faction: 'horde', customer: n === 1 ? LONG : `Buyer ${n}`,
   customer_id: `c-${n}`, advertiser_id: null, advertiser: null, gold: 10000 * n, since: `2026-12-2${n}T10:00:00`, how, refund: how === 'receipt' ? { status: 'pending', amount: 10000 * n, sent_at: null, expires_at: null, confirmed_at: null } : null,
-  gold_to_give: how === 'by_hand' ? 10000 * n : 0, seat: null, ...more,
+  gold_to_give: how === 'by_hand' ? 10000 * n : 0, gold_paid: 50000, seat: null, ...more,
 });
 const block = (page: Page) => page.getByRole('region', { name: 'Refunds to Send' });
 const rowOf = (page: Page, number: string) => block(page).getByRole('listitem').filter({ hasText: number });
@@ -339,7 +339,7 @@ test('who only manages the payments gives the gold back from the list, and gets 
     },
     'POST /transactions': ({ gold_amount }: { gold_amount: number }) => {
       const left = all[2].gold - gold_amount;
-      all = left ? [...all.slice(0, 2), { ...all[2], gold: left, gold_to_give: left }] : all.slice(0, 2);
+      all = left ? [...all.slice(0, 2), { ...all[2], gold: left, gold_to_give: left, gold_paid: all[2].gold_paid - gold_amount }] : all.slice(0, 2);
       return { json: {} };
     },
   }, CLERK);
@@ -363,11 +363,12 @@ test('who only manages the payments gives the gold back from the list, and gets 
   await third.getByLabel('Gold that you gave').fill('10000');
   await third.getByRole('button', { name: 'Write Down the Refund' }).click();
   await expect(third).toContainText('20,000g');
-  expect(asked.find(({ method, path }) => method === 'POST' && path === '/transactions')!.body).toEqual({
-    order_id: 'o-3', type: 'refund', gold_amount: 10000, character_received: 'Árthás', realm_received: 'Argent Dawn',
-  });
   await third.getByRole('button', { name: 'Write Down the Refund' }).click();
   await expect(third).toHaveCount(0);
+  const refunded = { order_id: 'o-3', type: 'refund', character_received: 'Árthás', realm_received: 'Argent Dawn' };
+  expect(asked.filter(({ method, path }) => method === 'POST' && path === '/transactions').map(({ body }) => body)).toEqual([
+    { ...refunded, gold_amount: 10000, arrived_before: 50000 }, { ...refunded, gold_amount: 20000, arrived_before: 40000 },
+  ]);
   expect(await fitsTheScreen(page)).toBe(true);
 });
 

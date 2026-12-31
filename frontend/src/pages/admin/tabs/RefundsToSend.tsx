@@ -12,7 +12,7 @@ import { FailedQuery } from '../../../components/ui/QueryError'
 import { formatDateTime, formatGold, receiverName } from '../../../utils/format'
 import { ANOTHER_ADMIN_WRITES, leavesItsGold } from '../../../utils/permissions'
 
-/** The part of an order that the refund and the gold of a dispute read: whoever only manages the payments cannot ask for the order. */
+/** The part of an order that the refund reads: whoever only manages the payments cannot ask for the order. */
 const asOrder = (row: RefundRow) => row as unknown as Order
 
 /** Who gets it, where in the game, how much and since when, and how it is given: with the code of a receipt, or written down by hand. */
@@ -64,7 +64,7 @@ function Row({ row, isAsked, isAskedAlone }: { row: RefundRow; isAsked: boolean;
       )}
       {canGive && isOpen !== null && (
         <div ref={form} hidden={!isOpen} className="scroll-my-4">
-          {row.how === 'receipt' ? <OrderRefund order={asOrder(row)} admin /> : <DisputeRefund order={asOrder(row)} canWrite isOwn={false} />}
+          {row.how === 'receipt' ? <OrderRefund order={asOrder(row)} admin /> : <DisputeRefund order={row} canWrite isOwn={false} />}
         </div>
       )}
     </li>

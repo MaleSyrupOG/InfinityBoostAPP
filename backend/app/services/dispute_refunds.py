@@ -105,6 +105,18 @@ async def left_of(db: AsyncSession, *disputes: Dispute) -> dict[UUID, Parts]:
     return left
 
 
+async def all_went_back(db: AsyncSession, order: Order) -> bool:
+    """Is nothing left of what the customer paid, once what its disputes decided is given and with what an admin wrote down as given? Then
+    nobody earns for having brought them."""
+    if order.raid_run_id:
+        return not order.booster_pay_base  # its price goes down with what goes back
+    back = (await _back_of(db, [order.id]))[order.id]
+    if not (back.gold or back.balance or back.refunds):
+        return False
+    paid = order.gold_paid or 0 if order.gold_paid or back.in_the_ledger else order.total_gold  # as in left_of
+    return paid <= max(0, back.gold - back.given(None)) and not sum(_balance_left(order, back.balance))
+
+
 async def gold_that_waits(db: AsyncSession, *orders: Order) -> dict[UUID, tuple[int, datetime]]:
     """The gold that the disputes of each of these orders gave back, that is still in it and that nobody has written down as given
     (refunds_to_give.py lists it), and since when. Not of a seat nor of a cancelled order, which have a receipt (Order.refund)."""

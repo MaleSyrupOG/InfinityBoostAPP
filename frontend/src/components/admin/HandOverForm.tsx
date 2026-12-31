@@ -1,7 +1,7 @@
 import { useEffect, useId, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { adminApi, ordersApi, type Order } from '../../services/api'
-import { apiReason } from '../../utils/apiError'
+import { goldReason } from '../../utils/apiError'
 import { isBundleOrder } from '../../utils/bundle'
 import { counted, formatGold } from '../../utils/format'
 import { isWhole, refreshHandOvers } from '../../utils/handOver'
@@ -133,7 +133,7 @@ export default function HandOverForm({ order: listed, title = 'Record Payment', 
         </div>
       </div>
       <GoldCode order={order} value={code} onChange={setCode} />
-      {save.isError && <p role="alert" className="text-red-400">{apiReason(save.error, 'The gold could not be written down. Try again.')}</p>}
+      {save.isError && <p role="alert" className="text-red-400">{goldReason(save.error)}</p>}
       <div className="flex gap-2">
         <button type="button" onClick={onCancel} className="btn-secondary flex-1">Cancel</button>
         <button type="submit" disabled={save.isPending || !giver || !saysCode(code)} className="btn-primary flex-1 disabled:opacity-50">

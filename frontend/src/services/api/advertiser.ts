@@ -59,6 +59,8 @@ export interface CreateAdvertiserOrderData {
   faction: 'alliance' | 'horde'
   region: 'eu' | 'us' | 'kr' | 'tw'
   total_gold: number
+  /** The price that the page wrote by itself, if they did not write another one: a sale can end while they book. */
+  expected_price?: number
   advertiser_collects?: boolean
   notes?: string
   order_id?: string  // see useOrderId

@@ -411,7 +411,7 @@ async def test_no_direct_payout_bypass(
         result = await admin_client.post(f"/admin/orders/{order.id}/pay-all")
     else:
         result = await admin_client.post("/" + path, json={
-            "order_id": str(order.id), "type": "payout", "gold_amount": 10000,
+            "order_id": str(order.id), "type": "payout", "gold_amount": 10000, "arrived_before": 0,
             "character_received": "Payout", "realm_received": "Silvermoon",
         })
     assert result.status_code == 409

@@ -153,6 +153,7 @@ async def test_admin_record_payment_transaction(
             "character_received": "GoldChar",
             "realm_received": "Silvermoon",
             "payment_code": order.verification_code,
+            "arrived_before": 0,
         },
     )
     assert resp.status_code == 200
@@ -195,6 +196,7 @@ async def test_payment_auto_confirms_order_when_fully_paid(
             "character_received": "PayChar",
             "realm_received": "Silvermoon",
             "payment_code": order.verification_code,
+            "arrived_before": 0,
         },
     )
     assert resp.status_code == 200
@@ -234,6 +236,7 @@ async def test_admin_record_refund_decreases_gold_paid(
             "order_id": str(order.id),
             "type": "refund",
             "gold_amount": 30000,
+            "arrived_before": order.gold_paid,
             "character_received": "RefundChar",
             "realm_received": "Silvermoon",
         },

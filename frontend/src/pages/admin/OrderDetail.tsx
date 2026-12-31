@@ -1,6 +1,6 @@
 import { orderStatus, soldAs } from '../../utils/status'
 import StatusBadge, { TeamStatusBadge } from '../../components/ui/StatusBadge'
-import { counted, formatGold, goldPaid, isPaidWithBalance, orderPrice, receiverName, regionAndFaction } from '../../utils/format'
+import { counted, formatGold, goldPaid, isPaidWithBalance, orderPrice, receiverName, regionAndFaction, utcDate } from '../../utils/format'
 import { ROUTES } from '../../constants/routes'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useParams, useNavigate } from 'react-router'
@@ -30,7 +30,7 @@ import DisputeRefund from '../../components/admin/DisputeRefund'
 import LateGold from '../../components/admin/LateGold'
 import { formatLocalTime } from '../../utils/orderTime'
 import { isCollected, isWhole } from '../../utils/handOver'
-import { ANOTHER_ADMIN_WRITES, hasGoldToWrite, leavesItsGold, whoGives } from '../../utils/permissions'
+import { ANOTHER_ADMIN_CANCELS, ANOTHER_ADMIN_WRITES, hasGoldToWrite, leavesItsGold, whoGives } from '../../utils/permissions'
 import { ArrowLeft } from 'lucide-react'
 import { useOrderDetailMutations } from './useOrderDetailMutations'
 import OrderActionButtons, { type OrderForm } from './OrderActionButtons'
@@ -277,8 +277,12 @@ export default function OrderDetail() {
     : order.status === 'in_progress' ? ['rolling'] : ['rolling', 'in_progress', 'completed']
   // Without its gold, that it is paid is for another admin to say
   const cannotConfirm = isOwn && order.status === 'pending' && order.gold_paid < order.total_gold
+  // And that it ends once it has begun, or after the limit of a seat. The API refuses one that was taken back since then too
+  const cannotCancel = isOwn && (['in_progress', 'completed'].includes(order.status)
+    || !!order.seat && order.status !== 'pending' && utcDate(order.seat.cancel_until) <= new Date())
   const isBeingDone = order.status === 'in_progress' && !order.seat
-  const canCancel = !['cancelled', 'completed'].includes(order.status) && !(order.seat && order.status === 'in_progress')
+  const canEnd = !['cancelled', 'completed'].includes(order.status) && !(order.seat && order.status === 'in_progress')
+  const canCancel = canEnd && !cannotCancel
 
   return (
     <>
@@ -330,6 +334,7 @@ export default function OrderDetail() {
             onCancel={() => setCancelTarget(order)}
           />
         </div>
+        {canEnd && cannotCancel && <p className="text-sm text-gray-400">{ANOTHER_ADMIN_CANCELS}</p>}
 
         {/* The form of a button, under the buttons */}
         {openForm && (
@@ -381,6 +386,7 @@ export default function OrderDetail() {
               <div className="card p-5">
                 <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">Record Payment</h2>
                 <form
+                  key={`${order.gold_paid} of ${order.total_gold}`}  // another admin changed it meanwhile: they look at it again
                   onSubmit={(e) => {
                     e.preventDefault()
                     const form = e.target as HTMLFormElement
@@ -391,6 +397,7 @@ export default function OrderDetail() {
                       gold_amount: parseInt(formData.get('amount') as string),
                       character_received: formData.get('character') as string,
                       realm_received: formData.get('realm') as string,
+                      arrived_before: order.gold_paid,
                       ...cameWith(goldCode),
                       ...(seatGone(order) ? { give_back: true } : {}),
                     }
@@ -525,7 +532,7 @@ export default function OrderDetail() {
                     >
                       <option value="">Select status...</option>
                       {['pending', 'confirmed', 'rolling', 'in_progress', 'completed', 'cancelled']
-                        .filter((s) => s !== order.status && !refusedTargets.includes(s) && !(cannotConfirm && s === 'confirmed'))
+                        .filter((s) => s !== order.status && !refusedTargets.includes(s) && !(cannotConfirm && s === 'confirmed') && !(cannotCancel && s === 'cancelled'))
                         .map((s) => (
                           <option key={s} value={s}>
                             {orderStatus(s).label}

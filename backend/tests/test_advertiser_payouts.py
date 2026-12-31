@@ -213,7 +213,7 @@ async def test_what_is_left_of_a_part_is_paid_once(bulk, admin_client, earned, p
     new = await earned()
     assert await start(bulk, new, amount=25_000) == f"Only 15,000g is {why}"
     assert await start(bulk, new, amount=15_000) is None
-    assert (await admin_client.post(f"/advertiser-payments/{rest.id}/cancel")).status_code == 200
+    assert (await admin_client.post(f"/advertiser-payments/{rest.id}/cancel", json={"never_arrived": True})).status_code == 200
     assert await start(bulk, new, amount=25_000) is None
     assert await _statuses(db_session, seller) == [CONFIRMED, CANCELLED, CANCELLED, CANCELLED, PENDING]
 

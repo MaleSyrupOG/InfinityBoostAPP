@@ -434,7 +434,7 @@ async def test_the_end_of_an_order_says_nothing_of_the_debt_of_another_one(world
 async def test_gold_that_is_paid_back_says_what_is_left(gold, says, world, reads):  # noqa: F811
     w = await world(**{**ARRIVED, **ENDED})
 
-    await _do(lambda w: w.admin.post("/advertiser-payments/paid-back", json={"advertiser_id": str(w.people.advertiser.id), "amount": gold}), w)
+    await _do(lambda w: w.admin.post("/advertiser-payments/paid-back", json={"advertiser_id": str(w.people.advertiser.id), "amount": gold, "had": 15_000}), w)
 
     assert (await reads("advertiser")).startswith(says)
 
@@ -443,7 +443,7 @@ async def test_a_commission_that_is_paid_back_says_when_it_is_paid(world, reads)
     """Its order goes on: until it is completed there is no commission."""
     w = await world(**ARRIVED)
 
-    await _do(lambda w: w.admin.post("/advertiser-payments/paid-back", json={"advertiser_id": str(w.people.advertiser.id), "amount": 15_000}), w)
+    await _do(lambda w: w.admin.post("/advertiser-payments/paid-back", json={"advertiser_id": str(w.people.advertiser.id), "amount": 15_000, "had": 15_000}), w)
 
     assert await reads("advertiser") == (
         f"An admin has the 15,000g that you paid back. You owe nothing now. The 15,000g that you had kept of {w.number} is paid to you when it is "

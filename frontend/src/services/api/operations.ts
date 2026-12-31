@@ -28,6 +28,8 @@ export interface Dispute {
   gives_back?: { gold: number; balance: number; is_cancelled: boolean } | null
   /** The order is of the admin who looks at it, so another one decides what gold it gives back. */
   is_own?: boolean
+  /** They did that order, or led it, so another one solves its dispute. */
+  is_about_them?: boolean
   category: string
   subject: string
   status: string

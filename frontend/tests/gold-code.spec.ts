@@ -23,8 +23,9 @@ const OTHER = 'This is not the code of order WOW-0100: the gold is of another on
 
 type Sent = { path: string; body: Record<string, unknown> | null };
 
-/** Opens a page. Returns what it sends. `order` is what the API says of the order: a test can change it. */
-async function open(page: Page, path: string, server: { order: Record<string, unknown>; refuse?: string; history?: { list: unknown[] } }, user: object = { ...ADMIN, is_owner: true }) {
+/** Opens a page. Returns what it sends. `order` is what the API says of the order: a test can change it. `saved` is what the order is once
+ *  the next thing that is sent is saved, and its answer is lost on the way. */
+async function open(page: Page, path: string, server: { order: Record<string, unknown>; refuse?: string; status?: number; history?: { list: unknown[] }; saved?: Record<string, unknown> }, user: object = { ...ADMIN, is_owner: true }) {
   const sent: Sent[] = [];
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.routeWebSocket('**/ws/orders', () => {});
@@ -33,7 +34,12 @@ async function open(page: Page, path: string, server: { order: Record<string, un
     const { pathname } = new URL(route.request().url());
     if (route.request().method() === 'POST') {
       sent.push({ path: pathname, body: route.request().postDataJSON() });
-      if (server.refuse) return route.fulfill({ status: 400, json: { detail: server.refuse } });
+      if (server.saved) {
+        server.order = server.saved;
+        server.saved = undefined;
+        return route.abort('connectionreset');
+      }
+      if (server.refuse) return route.fulfill({ status: server.status ?? 400, json: { detail: server.refuse } });
       return route.fulfill({ json: { ...server.order } });
     }
     const { verification_code: _, ...listed } = server.order;  // the lists have no code
@@ -66,7 +72,7 @@ test('the window says whose the gold is, and asks for its code', async ({ page }
   await confirm.click();
 
   await expect(dialog).toBeHidden();
-  expect(sent).toEqual([{ path: '/admin/orders/order-1/confirm-payment', body: { payment_code: 'pay-abc123' } }]);
+  expect(sent).toEqual([{ path: '/admin/orders/order-1/confirm-payment', body: { payment_code: 'pay-abc123', left: 50000 } }]);
 });
 
 test('the code of another order is refused, and the window stays to write it again', async ({ page }) => {
@@ -96,7 +102,78 @@ test('gold without a code is confirmed only if the admin says so', async ({ page
   await page.getByRole('alertdialog').getByRole('button', { name: 'Confirm Payment' }).click();
 
   await expect(page.getByRole('alertdialog')).toBeHidden();
-  expect(sent[0].body).toEqual({ without_code: true });
+  expect(sent[0].body).toEqual({ without_code: true, left: 50000 });
+});
+
+test('a price that changed is read before the payment is confirmed, and the code is written again', async ({ page }) => {
+  const why = '70,000g is left to pay of this order now, and not 50,000g. Look at it again before you confirm it.';
+  const server = { order: ORDER as Record<string, unknown>, refuse: undefined as string | undefined, status: 409 };
+  const sent = await open(page, '/admin/orders/order-1', server);
+  await page.getByRole('button', { name: 'Confirm Payment' }).click();
+  await code(page).fill('PAY-ABC123');
+  const dialog = page.getByRole('alertdialog'), confirm = dialog.getByRole('button', { name: 'Confirm Payment' });
+  server.order = { ...ORDER, total_gold: 100000 };
+  server.refuse = why;
+  await confirm.click();
+
+  await expect(page.getByText(why)).toBeVisible();
+  await expect(whose(page)).toContainText('70,000g');
+  await expect(code(page)).toHaveValue('');
+  await expect(confirm).toBeDisabled();
+  server.refuse = undefined;
+  await code(page).fill('PAY-ABC123');
+  await confirm.click();
+
+  await expect(dialog).toBeHidden();
+  expect(sent.map(({ body }) => body)).toEqual([{ payment_code: 'PAY-ABC123', left: 50000 }, { payment_code: 'PAY-ABC123', left: 70000 }]);
+});
+
+test('gold that another admin wrote down meanwhile is read before more is written', async ({ page }) => {
+  const why = '20,000g of this order was written down a moment ago. Look at it again before you write more.';
+  const server = { order: { ...ORDER, payment_submitted_at: null } as Record<string, unknown>, refuse: undefined as string | undefined, status: 409 };
+  const sent = await open(page, '/admin/orders/order-1', server);
+  await page.getByRole('button', { name: 'Record Payment' }).click();
+  const form = page.locator('form'), amount = form.locator('input[name="amount"]');
+  const write = async () => {
+    await form.locator('input[name="character"]').fill('Bank');
+    await form.locator('input[name="realm"]').fill('Draenor');
+    await code(page).fill('PAY-ABC123');
+    await form.getByRole('button', { name: 'Record Payment' }).click();
+  };
+  await expect(amount).toHaveValue('50000');
+  server.order = { ...server.order, gold_paid: 50000 };
+  server.refuse = why;
+  await write();
+
+  await expect(page.getByText(why)).toBeVisible();
+  await expect(amount).toHaveValue('30000');  // what is left now, and nothing of what they had written
+  await expect(form.locator('input[name="character"]')).toHaveValue('');
+  server.refuse = undefined;
+  await write();
+
+  await expect(page.getByText('Payment recorded')).toBeVisible();
+  expect(sent.map(({ body }) => [body!.gold_amount, body!.arrived_before])).toEqual([[50000, 30000], [30000, 50000]]);
+});
+
+const LOST = 'No answer came, so this gold may be written down already. Look at what there is now before you write more.';
+
+test('nobody reads that a payment failed when its answer was lost, and what is written down is there to see', async ({ page }) => {
+  const order = { ...ORDER, payment_submitted_at: null };
+  const sent = await open(page, '/admin/orders/order-1', { order, saved: { ...order, gold_paid: 50000 } });
+  await page.getByRole('button', { name: 'Record Payment' }).click();
+  await expect(whose(page)).toContainText('30,000g');
+  const form = page.locator('form');
+  await form.locator('input[name="amount"]').fill('20000');
+  await form.locator('input[name="character"]').fill('Bank');
+  await form.locator('input[name="realm"]').fill('Draenor');
+  await code(page).fill('PAY-ABC123');
+  await form.getByRole('button', { name: 'Record Payment' }).click();
+
+  await expect(page.getByText(LOST)).toBeVisible();
+  await expect(page.getByText('Payment failed')).toHaveCount(0);
+  await expect(whose(page)).toContainText('Written down already50,000g');
+  await expect(form.locator('input[name="character"]')).toHaveValue('');
+  expect(sent).toHaveLength(1);
 });
 
 test('the page of the order says it afterwards, and only of that payment', async ({ page }) => {
@@ -136,7 +213,7 @@ for (const [name, order] of [
     await expect(whose(page)).toHaveCount(0);
     await page.getByRole('alertdialog').getByRole('button', { name: 'Confirm Payment' }).click();
     await expect(page.getByRole('alertdialog')).toBeHidden();
-    expect(sent.map((one) => one.path)).toEqual(['/admin/orders/order-1/confirm-payment']);
+    expect(sent).toEqual([{ path: '/admin/orders/order-1/confirm-payment', body: null }]);
   });
 }
 
@@ -155,7 +232,7 @@ test('the payment that is written by hand asks for it too', async ({ page }) => 
 
   await expect(page.getByText('Payment recorded')).toBeVisible();
   expect(sent).toEqual([{ path: '/transactions', body: {
-    order_id: 'order-1', type: 'payment', gold_amount: 50000, character_received: 'Bank', realm_received: 'Draenor', payment_code: 'PAY-ABC123',
+    order_id: 'order-1', type: 'payment', gold_amount: 50000, character_received: 'Bank', realm_received: 'Draenor', payment_code: 'PAY-ABC123', arrived_before: 30000,
   } }]);
 });
 
@@ -179,12 +256,31 @@ test('gold that arrives for a cancelled order is written down and then given bac
 
   await expect(form).toHaveCount(0);
   expect(sent).toEqual([{ path: '/transactions', body: {
-    order_id: 'order-1', type: 'payment', gold_amount: 45000, character_received: 'Bank', realm_received: 'Draenor', payment_code: 'PAY-ABC123',
+    order_id: 'order-1', type: 'payment', gold_amount: 45000, character_received: 'Bank', realm_received: 'Draenor', payment_code: 'PAY-ABC123', arrived_before: 0,
   } }]);
   const refund = page.getByRole('region', { name: 'Order refund' });
   await expect(refund).toContainText('45,000g');
   await expect(refund.getByRole('button', { name: 'Generate refund code' })).toBeVisible();
 });
+
+for (const answer of ['is lost', 'is an error of the server']) {
+  test(`gold for it whose answer ${answer} may be written down already, and the form says how much is`, async ({ page }) => {
+    const saved = { ...CANCELLED, gold_paid: 45000, refund: { status: 'pending', amount: 45000, sent_at: null, expires_at: null, confirmed_at: null } };
+    const server = { order: CANCELLED as Record<string, unknown>, ...(answer === 'is lost' ? { saved } : { refuse: 'Internal server error', status: 500 }) };
+    await open(page, '/admin/orders/order-1', server);
+    await page.getByRole('button', { name: 'Record Gold That Arrived' }).click();
+    const form = page.getByRole('form', { name: 'Gold for a cancelled order' });
+    await expect(whose(page)).not.toContainText('Written down already');
+    for (const [label, value] of [['Gold that arrived', '45000'], ['Character that received it', 'Bank'], ['Its realm', 'Draenor']]) await form.getByLabel(label).fill(value);
+    await code(page).fill('PAY-ABC123');
+    if (answer !== 'is lost') server.order = saved;
+    await form.getByRole('button', { name: 'Save' }).click();
+
+    await expect(form.getByRole('alert')).toHaveText(LOST);
+    await expect(whose(page)).toContainText('Written down already45,000g');
+    await expect(form.getByLabel('Gold that arrived')).toHaveValue('');
+  });
+}
 
 test('what the API refuses is read next to the form', async ({ page }) => {
   await open(page, '/admin/orders/order-1', { order: CANCELLED, refuse: OTHER });
@@ -369,6 +465,28 @@ test('nor is their order confirmed without its gold', async ({ page }) => {
   await page.getByRole('button', { name: 'Override Status' }).click();
   await expect(statuses.filter({ hasText: 'Confirmed' })).toBeAttached();
 });
+
+const SEAT = {
+  run_number: 12, run_name: 'RUN-12', run_status: 'scheduled', seat: 'VIP', item: null, start_at: '2027-01-05T20:00:00', cancel_until: '2126-01-04T20:00:00', returned: 0, return_why: null,
+};
+const PLAYED = { ...ORDER, status: 'in_progress', gold_paid: 80000, booster_id: 'booster-1', payment_submitted_at: null };
+for (const [name, order, whom, cancels] of [
+  ['that has begun', PLAYED, BUYER, false], ['that has begun, for the owner', PLAYED, { ...ADMIN, is_owner: true }, true],
+  ['that is confirmed', { ...PLAYED, status: 'confirmed' }, BUYER, true],
+  ['of a seat until its limit', { ...PLAYED, status: 'confirmed', booster_id: null, seat: SEAT }, BUYER, true],
+  ['of a seat after its limit', { ...PLAYED, status: 'confirmed', booster_id: null, seat: { ...SEAT, cancel_until: '2026-12-26T18:00:00' } }, BUYER, false],
+] as const) {
+  test(`an order of theirs ${name} is ${cancels ? 'theirs' : 'for another admin'} to cancel`, async ({ page }) => {
+    await open(page, '/admin/orders/order-1', { order: { ...order, customer_id: ADMIN.id } }, whom);
+    await page.getByRole('button', { name: 'Override Status' }).click();
+    const statuses = page.getByLabel('Target status').getByRole('option');
+    await expect(statuses.first()).toBeAttached();
+
+    await expect(page.getByRole('button', { name: 'Cancel Order' })).toHaveCount(cancels ? 1 : 0);
+    await expect(statuses.filter({ hasText: 'Cancelled' })).toHaveCount(cancels ? 1 : 0);
+    await expect(page.getByText('It is your own order: another admin, or the owner, cancels it now.')).toHaveCount(cancels ? 0 : 1);
+  });
+}
 
 test('the owner does it, and so does whoever has an order that a balance covers', async ({ page }) => {
   await open(page, '/admin/orders/order-1', { order: { ...ORDER, customer_id: ADMIN.id } });

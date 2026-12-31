@@ -22,7 +22,7 @@ import { QUERY_KEYS } from '../../../constants/queryKeys'
 import { refreshHandOvers } from '../../../utils/handOver'
 import ActivePayouts from './ActivePayouts'
 import GoldWithAdvertisers from './GoldWithAdvertisers'
-import { apiReason } from '../../../utils/apiError'
+import { apiReason, cameNoAnswer, goldReason } from '../../../utils/apiError'
 import { copy } from '../../../utils/copy'
 
 // ---------------------------------------------------------------------------
@@ -134,6 +134,8 @@ export default function AdvertiserPaysTab() {
   const withThem = useMemo(() => (handOversData?.data?.orders ?? []).filter((row) => row.hand_over.since), [handOversData])
   const lateOf = (id: string) => withThem.find((row) => row.advertiser.id === id && row.hand_over.is_late)
   const { data: advertiserEarningsData, isLoading: earningsLoading } = earningsQuery
+  // As they are now, and not as when it was opened: another admin can write gold of theirs meanwhile
+  const whoPaysBack = paysBack && (((advertiserEarningsData?.data?.advertisers ?? []) as AdvertiserEarning[]).find(({ id }) => id === paysBack.id) ?? paysBack)
   const { data: advertiserPaymentsData, isLoading: paymentsLoading } = paymentsQuery
 
   // A notice about that gold opens its place, and what is over it can take the whole screen
@@ -178,7 +180,7 @@ export default function AdvertiserPaysTab() {
   })
 
   const paidBackMutation = useMutation({
-    mutationFn: (data: { advertiser_id: string; amount: number }) => advertiserPaymentsApi.writeDownPaidBack(data),
+    mutationFn: (data: { advertiser_id: string; amount: number; had: number }) => advertiserPaymentsApi.writeDownPaidBack(data),
     onSuccess: ({ data }) => {
       addToast({
         type: 'success', title: `${formatGold(data.amount)} written down`,
@@ -187,22 +189,24 @@ export default function AdvertiserPaysTab() {
       setPaysBack(null)
     },
     onError: (error: Error) => {
-      addToast({ type: 'error', title: 'The gold was not written down', message: apiReason(error, 'Try again.') })
+      addToast({ type: 'error', title: cameNoAnswer(error) ? 'It may be saved already' : 'The gold was not written down', message: goldReason(error, 'Try again.') })
     },
     onSettled: () => refreshHandOvers(queryClient),
   })
 
   const cancelAdvertiserPaymentMutation = useMutation({
-    mutationFn: (paymentId: string) => advertiserPaymentsApi.cancel(paymentId),
+    mutationFn: (payout: AdvertiserPayout) => advertiserPaymentsApi.cancel(payout.id, !!payout.sent_at),
     onSuccess: () => {
       addToast({ type: 'success', title: 'Payout cancelled' })
       setSelectedPaymentId(null)
-      refresh()
     },
     onError: (error: Error) => {
       addToast({ type: 'error', title: 'Cancel failed', message: apiReason(error, error.message) })
     },
-    onSettled: () => setCancelTarget(null),
+    onSettled: () => {
+      setCancelTarget(null)
+      refresh()  // it can be marked as sent since they opened the list, and then the question is another one
+    },
   })
 
   // Mark-sent from the panel of a payout (for pending payments)
@@ -464,15 +468,16 @@ export default function AdvertiserPaysTab() {
   function paymentPanelFooter(row: AdvertiserPayout) {
     // Its code ran out after the gold was sent: until this one is cancelled, its orders get no other payout.
     const ranOutSent = row.status === 'expired' && !!row.sent_at
-    const canCancel = row.status === 'pending' || row.status === 'awaiting_confirmation' || ranOutSent
+    const isOfTheirs = paysThemselves(user, row.advertiser_id)
+    const canCancel = !isOfTheirs && (row.status === 'pending' || row.status === 'awaiting_confirmation' || ranOutSent)
     const canMarkSent = row.status === 'pending'
     // Who started it is who gives its code to the advertiser
     const isTheirs = row.admin_id === user?.id
     const canViewCode = isTheirs && (row.status === 'pending' || row.status === 'awaiting_confirmation')
     return (
       <div className="flex flex-wrap gap-2">
-        {canMarkSent && paysThemselves(user, row.advertiser_id) && <p className="w-full text-sm text-gray-400">{ANOTHER_ADMIN_PAYS}</p>}
-        {canMarkSent && !paysThemselves(user, row.advertiser_id) && (
+        {canMarkSent && isOfTheirs && <p className="w-full text-sm text-gray-400">{ANOTHER_ADMIN_PAYS}</p>}
+        {canMarkSent && !isOfTheirs && (
           <button
             onClick={() => markSentFromHistoryMutation.mutate(row.id)}
             disabled={markSentFromHistoryMutation.isPending}
@@ -491,7 +496,7 @@ export default function AdvertiserPaysTab() {
             {viewCodeMutation.isPending ? 'Loading...' : 'View Code'}
           </button>
         )}
-        {isTheirs && ranOutSent && (
+        {isTheirs && ranOutSent && !isOfTheirs && (
           <button
             onClick={() => renewCodeMutation.mutate(row.id)}
             disabled={renewCodeMutation.isPending}
@@ -857,7 +862,7 @@ export default function AdvertiserPaysTab() {
 
       <ConfirmAction
         isOpen={cancelTarget !== null}
-        onConfirm={() => cancelTarget && cancelAdvertiserPaymentMutation.mutate(cancelTarget.id)}
+        onConfirm={() => cancelTarget && cancelAdvertiserPaymentMutation.mutate(cancelTarget)}
         onCancel={() => setCancelTarget(null)}
         title="Cancel Payout"
         message={cancelTarget ? [
@@ -872,19 +877,22 @@ export default function AdvertiserPaysTab() {
 
       {/* Gold that an advertiser gives back */}
       <SlidePanel isOpen={paysBack !== null} onClose={() => setPaysBack(null)} title={`Gold Paid Back: ${paysBack?.discord_username ?? ''}`}>
-        {paysBack && (
+        {whoPaysBack && (
           <form
+            key={whoPaysBack.had}  // what somebody else wrote down can be this gold: they look at it again
             className="space-y-4"
             onSubmit={(e) => {
               e.preventDefault()
-              paidBackMutation.mutate({ advertiser_id: paysBack.id, amount: parseInt(new FormData(e.currentTarget).get('amount') as string) })
+              paidBackMutation.mutate({
+                advertiser_id: whoPaysBack.id, amount: parseInt(new FormData(e.currentTarget).get('amount') as string), had: whoPaysBack.had,
+              })
             }}
           >
             <p className="text-sm text-gray-300 break-words">
-              {paysBack.discord_username} {paysBack.owes ? `owes ${formatGold(paysBack.owes)}` : 'owes nothing now'}. What is above that is commission that
+              {whoPaysBack.discord_username} {whoPaysBack.owes ? `owes ${formatGold(whoPaysBack.owes)}` : 'owes nothing now'}. What is above that is commission that
               you pay them later.
             </p>
-            {withThem.filter((row) => row.advertiser.id === paysBack.id).map((row) => (
+            {withThem.filter((row) => row.advertiser.id === whoPaysBack.id).map((row) => (
               <p key={row.id} className="text-sm text-yellow-400 break-words">
                 They have {formatGold(goldWith(row))} of {row.customer}. If this gold is of {row.order_number}, write it down there.
               </p>

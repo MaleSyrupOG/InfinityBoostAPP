@@ -90,7 +90,7 @@ test('the terms say what the commission of an affiliate is, and nothing of payin
   const [reward, commission, ...more] = await page.locator('#rewards p').allTextContents();
   expect(more).toEqual([]);
   expect(reward).toContain('It pays your next orders, and once given it is not taken back.');
-  expect(commission).toBe('The commission of an affiliate is different: it is balance for their own orders, and it is taken back if a dispute gives back all the gold of its order.');
+  expect(commission).toBe('The commission of an affiliate is different: it is balance for their own orders, and it is taken back if all the gold of its order goes back to the customer.');
 });
 
 for (const width of [390, 768, 1366]) {

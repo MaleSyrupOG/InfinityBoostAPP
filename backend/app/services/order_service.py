@@ -289,6 +289,7 @@ async def charge_order_total(
 
 async def take_the_sale(
     db: AsyncSession, work_out: Callable[[], Awaitable[OrderPrice]], *, customer_id: UUID | None, by_import: bool = False,
+    by_advertiser: bool = False,
 ) -> OrderPrice:
     """The price that `work_out` gives, with the use of its sale counted. As charge_order_total, whatever is sold: a seat of a run too."""
     while True:
@@ -304,12 +305,38 @@ async def take_the_sale(
                     f"The order {unpaid} of this customer already has the price of this sale and its payment is not "
                     "confirmed yet. Write a price in total_gold, or import this row when it is"
                 )
+            if unpaid and by_advertiser:
+                raise ValueError(
+                    f"The order {unpaid} of this customer already has the price of this sale and its payment is not confirmed yet. They can order "
+                    "again when it is, or if that order is cancelled."
+                )
             if unpaid:
                 raise ValueError(
                     f"Your order {unpaid} already has the price of this sale and its payment is not confirmed yet. "
                     "You can order again when it is, or if you cancel that order."
                 )
         return price
+
+
+async def take_the_sale_booked(
+    db: AsyncSession, service: Service, region: str, agreed: int, *, customer_id: UUID | None, listed: int | None = None,
+) -> FlashSale | None:
+    """An advertiser agrees on the price with their customer, and one below the whole price of a service on sale uses that sale, as if the
+    customer bought it. Returns it, for Order.flash_sale_id.
+
+    `listed` is the price that the page wrote by itself, if they did not write another one: the sale can end while they fill in the form.
+    Raises ValueError as take_the_sale.
+    """
+    async def work_out() -> OrderPrice:
+        full = service.get_price(region)
+        sale = await marketing_service.get_flash_sale_for_service(db, service.id, service.category.value)
+        total = service_price(service, region, sale)
+        if listed is not None and listed != total:
+            ended = "The sale of this service has ended. " if not sale and listed < full else ""
+            raise HTTPException(409, f"{ended}The price is now {total:,}g. Please check it and order again.")
+        return OrderPrice(total=total, full=full, sale=sale if agreed < full else None)
+
+    return (await take_the_sale(db, work_out, customer_id=customer_id, by_advertiser=True)).sale
 
 
 async def sell_bundle(

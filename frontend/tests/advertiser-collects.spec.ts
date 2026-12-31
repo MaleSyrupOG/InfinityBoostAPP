@@ -126,7 +126,7 @@ const STATES: Record<string, { what: Case; advertiser: string[]; button?: string
   },
   'they are late': {
     what: { order: { payment_submitted_at: at(-30) }, gold: { state: 'to_hand_over', ...LATE }, collected: { has: 100000, before: LATE.before } }, button: 'I Handed It Over',
-    advertiser: ['Hand it over now: until then you cannot collect other orders.'],
+    advertiser: ['Hand it over now: you can collect other orders again when an admin writes it down.'],
     customer: [new RegExp(`${BRUNO} had until .* to hand your gold to an admin. Tell us with /ticket in Discord.`)],
   },
   'nobody receives it': {
@@ -136,6 +136,11 @@ const STATES: Record<string, { what: Case; advertiser: string[]; button?: string
   'they handed it over': {
     what: { order: MARKED, gold: { state: 'handed_over', ...SINCE }, collected: { has: 100000, before: SINCE.before } },
     advertiser: ['You said that you handed it over. An admin is checking it.'], customer: [new RegExp(`Paid to ${BRUNO}`)],
+  },
+  'they handed it over late': {
+    what: { order: { payment_submitted_at: at(-30) }, gold: { state: 'handed_over', ...LATE }, collected: { has: 100000, before: LATE.before } },
+    advertiser: ['An admin is checking it.', 'You said it when its day had passed, so you can collect other orders again when an admin writes it down.'],
+    customer: [new RegExp(`Paid to ${BRUNO}`)],
   },
   'an admin has it': {
     what: { order: { status: 'confirmed', gold_paid: 100000 }, gold: { state: 'arrived', arrived: 80000, kept: 20000, left: 0, collect_with: null } },
@@ -582,6 +587,31 @@ test('whoever is told that a part was written down meanwhile looks at it, and wr
   expect(server.sent.map(({ body }) => body)).toMatchObject([{ gold_amount: 40000, arrived_before: 0 }, { gold_amount: 30000, arrived_before: 40000 }]);
 });
 
+/** The next POST to this path is saved, and its answer is lost. */
+const loses = (page: Page, path: string, saves: () => void) => page.route((url) => url.pathname === path, (route) => {
+  if (route.request().method() !== 'POST') return route.fallback();
+  saves();
+  return route.abort('connectionreset');
+});
+const LOST = 'No answer came, so this gold may be written down already. Look at what there is now before you write more.';
+
+test('a part whose answer was lost may be written down already, and the form says how much is', async ({ page }) => {
+  const server = await pays(page, [ROW], []);
+  await loses(page, '/transactions', () => {
+    server.answers['/admin/hand-overs'] = { orders: [{ ...ROW, gold_paid: 40000, hand_over: { ...ROW.hand_over, arrived: 40000, left: 40000 } }] };
+  });
+  await listed(page).getByRole('button', { name: 'Write It Down' }).click();
+  const form = page.getByRole('form', { name: 'Write It Down' });
+  await form.getByRole('radio', { name: `${BRUNO}, its advertiser` }).check();
+  await form.getByLabel('Gold that arrived').fill('40000');
+  await form.getByLabel('Code that came with the gold').fill(CODE);
+  await form.getByRole('button', { name: 'Write It Down' }).click();
+
+  await expect(form.getByRole('alert')).toHaveText(LOST);
+  await expect(form.getByRole('group', { name: 'Whose gold it is' })).toContainText('Written down already40,000g');
+  await expect(form.getByLabel('Gold that arrived')).toHaveValue('');
+});
+
 test('each form that is open has its own code', async ({ page }) => {
   await pays(page, [ROW, { ...ROW, id: 'order-2', order_number: 'WOW-0013' }], []);
   for (const number of ['WOW-0012', 'WOW-0013']) await listed(page, number).getByRole('button', { name: 'Write It Down' }).click();
@@ -754,7 +784,45 @@ test('a debt is the first of the list, and the gold that is paid back is written
   await page.getByRole('button', { name: 'Write It Down' }).last().click();
 
   await expect(page.getByText('They owe nothing now.')).toBeVisible();
-  expect(server.sent).toEqual([{ path: '/advertiser-payments/paid-back', body: { advertiser_id: 'dario', amount: 20000 } }]);
+  expect(server.sent).toEqual([{ path: '/advertiser-payments/paid-back', body: { advertiser_id: 'dario', amount: 20000, had: 60000 } }]);
+});
+
+test('gold that another admin wrote down meanwhile is read before more is paid back', async ({ page }) => {
+  const debtor = { ...EARNER, id: 'dario', discord_username: 'Darío', unpaid: 0, owes: 20000, had: 60000 };
+  const server = await pays(page, [], [debtor]);
+  await page.getByRole('row').filter({ hasText: 'Darío' }).click();
+  await page.getByRole('button', { name: 'Write Down Gold Paid Back' }).click();
+  const gold = page.getByLabel('Gold that you have received');
+  await gold.fill('20000');
+  Object.assign(debtor, { owes: 5000, had: 45000 });
+  server.refuse = { status: 409, detail: 'Darío has had 45,000g in all now, and not 60,000g. Look at it again before you write more.' };
+  await page.getByRole('button', { name: 'Write It Down' }).last().click();
+
+  await expect(page.getByText('Look at it again before you write more.')).toBeVisible();
+  await expect(page.getByText('Darío owes 5,000g. What is above that is commission that you pay them later.')).toBeVisible();
+  await expect(gold).toHaveValue('');
+  server.refuse = undefined;
+  server.replies['/advertiser-payments/paid-back'] = { amount: 5000, owes: 0, unpaid: 0 };
+  await gold.fill('5000');
+  await page.getByRole('button', { name: 'Write It Down' }).last().click();
+  await expect(page.getByText('They owe nothing now.')).toBeVisible();
+  expect(server.sent.map(({ body }) => body)).toEqual([
+    { advertiser_id: 'dario', amount: 20000, had: 60000 }, { advertiser_id: 'dario', amount: 5000, had: 45000 }]);
+});
+
+test('nobody reads that gold was not paid back when its answer was lost', async ({ page }) => {
+  const debtor = { ...EARNER, id: 'dario', discord_username: 'Darío', unpaid: 0, owes: 20000, had: 60000 };
+  await pays(page, [], [debtor]);
+  await loses(page, '/advertiser-payments/paid-back', () => { Object.assign(debtor, { owes: 5000, had: 45000 }); });
+  await page.getByRole('row').filter({ hasText: 'Darío' }).click();
+  await page.getByRole('button', { name: 'Write Down Gold Paid Back' }).click();
+  await page.getByLabel('Gold that you have received').fill('15000');
+  await page.getByRole('button', { name: 'Write It Down' }).last().click();
+
+  await expect(page.getByText(LOST)).toBeVisible();
+  await expect(page.getByText('The gold was not written down')).toHaveCount(0);
+  await expect(page.getByText('Darío owes 5,000g.')).toBeVisible();
+  await expect(page.getByLabel('Gold that you have received')).toHaveValue('');
 });
 
 // ------------------------------------------------------------------------------------ the order, and the ledger

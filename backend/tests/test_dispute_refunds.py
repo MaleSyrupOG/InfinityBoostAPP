@@ -18,7 +18,7 @@ import uuid
 
 import pytest
 from fastapi import HTTPException
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, text
 
 from app.models.audit import AuditLog
 from app.models.marketing import Affiliate, AffiliateEarning, AffiliateReferral
@@ -33,6 +33,7 @@ from app.services.operations_service import operations_service
 from app.services.order_service import platform_earnings
 from app.services.state_machine import execute_status_transition
 from tests.test_friend_reward import account, bought, web  # noqa: F401  fixtures
+from tests.test_payment_deadline import _migration_sql
 from tests.test_raid_seats import _second_waits
 from tests.test_roll_expiry import _new_order
 from tests.test_who_hears import told  # noqa: F401  a fixture
@@ -166,6 +167,7 @@ async def test_a_second_dispute_gives_back_what_is_left(paid_with, solve, balanc
     await db_session.commit()
     written = await admin_client.post("/transactions", json={
         "order_number": order.order_number, "type": "refund", "gold_amount": 60_000, "character_received": "Friendly", "realm_received": "Silvermoon",
+        "arrived_before": 60_000,
     })
     assert written.status_code in (200, 201), written.text
     await db_session.refresh(order)
@@ -215,6 +217,7 @@ async def test_gold_that_was_given_while_they_talked_is_of_that_dispute(paid_wit
     before = (await admin_client.get("/transactions/stats/summary")).json()["pending_refunds"]
     await admin_client.post("/transactions", json={
         "order_number": order.order_number, "type": "refund", "gold_amount": 60_000, "character_received": "Friendly", "realm_received": "Silvermoon",
+        "arrived_before": 60_000,
     })
 
     solved = await admin_client.post(f"/operations/disputes/{dispute.id}/resolve", json={"resolution_notes": NOTES, **FULL})
@@ -247,6 +250,7 @@ async def test_the_order_says_the_gold_that_is_still_to_be_given(paid_with, solv
         assert (await waits(), await is_open()) == (left, says)
         written = await admin_client.post("/transactions", json={
             "order_id": str(order.id), "type": "refund", "gold_amount": gold, "character_received": order.character_name, "realm_received": order.character_realm,
+            "arrived_before": order.gold_paid,
         })
         assert written.status_code == 200, written.text
 
@@ -407,6 +411,107 @@ async def test_the_shares_and_the_commissions_do_as_before(paid_with, solve, acc
     await db_session.refresh(earning)
     await db_session.refresh(friend)
     assert (earning.status, friend.available_balance) == ("cancelled", 0)
+
+
+@pytest.fixture
+def brought(account, paid_with, db_session):  # noqa: F811
+    """An order of 100,000g of a customer who came with the code of an affiliate, who has nothing yet."""
+    async def make(**values) -> tuple[Affiliate, Order]:
+        seller = await account("Seller", role=UserRole.ADVERTISER, roles=["customer", "advertiser"])
+        leo, order = await paid_with(100_000, 0, 0, **{"status": OrderStatus.IN_PROGRESS, **values})
+        db_session.add(theirs := Affiliate(user_id=seller.id, referral_code=uuid.uuid4().hex[:10].upper(), available_balance=0))
+        await db_session.flush()
+        db_session.add(AffiliateReferral(affiliate_id=theirs.id, referred_user_id=leo.id, referral_code_used=theirs.referral_code))
+        await db_session.commit()
+        return theirs, order
+    return make
+
+
+@pytest.fixture
+def keeps(db_session):
+    """What an affiliate has, and how each commission of theirs is."""
+    async def read(theirs: Affiliate) -> tuple[int, list[str]]:
+        await db_session.refresh(theirs)
+        rows = await db_session.scalars(
+            select(AffiliateEarning.status).where(AffiliateEarning.affiliate_id == theirs.id).execution_options(populate_existing=True))
+        return theirs.available_balance, list(rows)
+    return read
+
+
+@pytest.mark.parametrize("answers, left", [
+    ([part(100_000)], 0), ([part(100_000, "redo_service")], 0), ([part(40_000), part(60_000)], 0), ([FULL], 0),
+    ([{**FULL, "refund_amount": 1}], 5_000), ([part(99_999)], 5_000), ([{"resolution_type": "no_action"}], 5_000),
+], ids=["all of it as a part", "all of it with another answer", "all of it in two", "all of it", "a part, called all", "almost all", "nothing"])
+async def test_the_commission_of_an_affiliate_goes_back_when_nothing_is_left(answers, left, brought, solve, keeps, admin_client):
+    """Whatever the answer is called."""
+    theirs, order = await brought()
+    assert (await admin_client.post(f"/orders/{order.id}/complete")).status_code == 200
+    assert await keeps(theirs) == (5_000, ["pending"])
+
+    for answer in answers:
+        assert (solved := await solve(order, answer)).status_code == 200, solved.text
+
+    assert await keeps(theirs) == (left, ["pending" if left else "cancelled"])
+
+
+@pytest.mark.parametrize("answer, left", [(FULL, 0), (part(100_000), 0), (part(30_000), 5_000)], ids=["all of it", "all, as a part", "a part"])
+async def test_an_order_whose_gold_went_back_already_gives_no_commission(answer, left, brought, solve, keeps, admin_client):
+    theirs, order = await brought()
+    assert (await solve(order, answer)).status_code == 200
+
+    assert (await admin_client.post(f"/orders/{order.id}/complete")).status_code == 200
+
+    assert await keeps(theirs) == (left, ["pending"] if left else [])
+
+
+@pytest.mark.parametrize("answer, given, left", [
+    (None, [100_000], 0), (None, [40_000, 60_000], 0), (None, [99_999], 5_000), (part(40_000), [40_000, 60_000], 0), (part(40_000), [40_000], 5_000),
+], ids=["all of it", "in two", "almost all", "what a dispute decided, and the rest", "only what a dispute decided"])
+async def test_the_commission_goes_back_with_the_gold_that_an_admin_gives_back(answer, given, left, brought, solve, keeps, admin_client):
+    """The same as with a dispute, when somebody writes the return down after the order is completed."""
+    theirs, order = await brought()
+    assert (await admin_client.post(f"/orders/{order.id}/complete")).status_code == 200
+    if answer:
+        assert (await solve(order, answer)).status_code == 200
+    assert await keeps(theirs) == (5_000, ["pending"])
+
+    there_is = 100_000
+    for gold in given:
+        written = await admin_client.post("/transactions", json={
+            "order_id": str(order.id), "type": "refund", "gold_amount": gold, "arrived_before": there_is,
+            "character_received": "Friendly", "realm_received": "Silvermoon",
+        })
+        assert written.status_code in (200, 201), written.text
+        there_is -= gold
+
+    assert await keeps(theirs) == (left, ["pending" if left else "cancelled"])
+
+
+async def test_an_order_of_more_gold_than_32_bits_ends_and_is_given_back(brought, solve, keeps, admin_client, db_session):
+    theirs, order = await brought(total_gold=3_000_000_000, gold_paid=3_000_000_000)
+
+    assert (done := await admin_client.post(f"/orders/{order.id}/complete")).status_code == 200, done.text
+    assert await keeps(theirs) == (150_000_000, ["pending"])
+    solved = await solve(order, FULL)
+
+    assert (solved.status_code, solved.json()["refund_amount"]) == (200, 3_000_000_000), solved.text
+    assert await keeps(theirs) == (0, ["cancelled"])
+
+
+async def test_the_migration_makes_them_as_big_as_an_order_and_goes_back(db_session):
+    names = {"disputes": ["refund_amount", "refund_balance"], "affiliate_earnings": ["commission_gold", "order_gold"], "affiliate_payouts": ["amount"]}
+
+    async def kinds() -> set[str]:
+        rows = await db_session.execute(text(
+            "SELECT table_name, column_name, data_type FROM information_schema.columns WHERE table_name = ANY(:tables)"), {"tables": list(names)})
+        return {kind for table, column, kind in rows if column in names[table]}
+
+    assert await kinds() == {"bigint"}
+    for step, now in (("DOWNGRADE", {"integer"}), ("UPGRADE", {"bigint"})):
+        for statement in _migration_sql("088_gold_of_64_bits", step):
+            await db_session.execute(text(statement))
+        assert await kinds() == now
+    assert _migration_sql("088_gold_of_64_bits", "down_revision") == "087_one_application_form"
 
 
 # --------------------------------------------------------------------------------- two at the same moment

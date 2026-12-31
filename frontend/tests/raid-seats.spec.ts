@@ -364,7 +364,7 @@ test('an admin gives back the gold of a seat that is taken, with its code', asyn
   await asks.getByLabel('Code that came with the gold').fill('PAY-SEAT01');
   await asks.getByRole('button', { name: 'Give the Gold Back' }).click();
 
-  await expect.poll(() => sent.filter(({ path }) => path.endsWith('confirm-payment')).map(({ body }) => body)).toEqual([{ payment_code: 'PAY-SEAT01', give_back: true }]);
+  await expect.poll(() => sent.filter(({ path }) => path.endsWith('confirm-payment')).map(({ body }) => body)).toEqual([{ payment_code: 'PAY-SEAT01', left: ORDER.total_gold, give_back: true }]);
   await expect(page.getByRole('button', { name: 'Assign Booster' })).toHaveCount(0);
   await expect(page.getByText('The order is cancelled, and its gold is written down')).toBeVisible();
   await expect(page.getByText('Payment confirmed', { exact: true })).toHaveCount(0);

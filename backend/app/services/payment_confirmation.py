@@ -11,9 +11,9 @@ from app.models.audit import AuditAction, AuditLog
 from app.models.order import ActorType, Order, OrderStatus, _utc_now_naive
 from app.models.transaction import Transaction, TransactionType
 from app.models.user import User
-from app.permissions import refuse_gold_of_ones_own
-from app.schemas.transaction import CameWith
-from app.services.state_machine import execute_status_transition
+from app.permissions import MANAGE_ORDERS, has_permission, leaves_its_gold, refuse_gold_of_ones_own
+from app.schemas.transaction import CameWith, ConfirmPayment
+from app.services.state_machine import execute_status_transition, first_started_at
 
 # Saved in the history of the order.
 PAID_WITH_BALANCE = "Paid in full with balance"
@@ -31,6 +31,11 @@ def came_without_code(order: Order, said: CameWith) -> bool:
     if not said.without_code:
         raise HTTPException(400, "Write the code that came with the gold, or say that it came without one.")
     return True
+
+
+def nobody_looked(at: str) -> HTTPException:
+    """A page from before it had to say what whoever writes gold down saw of it."""
+    return HTTPException(409, f"Nothing says how much was written down when you looked at this {at}. Load the page again.")
 
 
 def with_mark(notes: str | None, without_code: bool) -> str | None:
@@ -114,6 +119,17 @@ def refuse_to_confirm_ones_own(order: Order, new_status: OrderStatus, admin: Use
         refuse_gold_of_ones_own(admin, order)
 
 
+async def refuse_to_cancel_ones_own(db: AsyncSession, order: Order, new_status: OrderStatus, admin: User | None) -> None:
+    """For every way of cancelling: an admin does with their own order what its customer could. Once it has been played, also if it was taken
+    back since then, or the limit of a seat has passed, another admin says it: its gold and its balance go back with that."""
+    if new_status != OrderStatus.CANCELLED or not admin or not leaves_its_gold(admin, order) or not has_permission(admin, MANAGE_ORDERS):
+        return
+    if order.status == OrderStatus.IN_PROGRESS or await db.scalar(select(first_started_at()).where(Order.id == order.id)):
+        raise HTTPException(403, "It is your own order: once somebody has begun it, another admin, or the owner, cancels it.")
+    if order.raid_run and order.status != OrderStatus.PENDING and order.raid_run.cancel_until <= _utc_now_naive():
+        raise HTTPException(403, "It is your own seat, and its limit to cancel has passed: another admin, or the owner, cancels it.")
+
+
 async def confirm_if_paid(db: AsyncSession, order: Order, admin: User, reason: str | None = None) -> bool:
     """After a payment, or another price: if what arrived is the whole price now, the order is paid.
 
@@ -130,7 +146,7 @@ async def confirm_if_paid(db: AsyncSession, order: Order, admin: User, reason: s
 
 
 async def confirm_payment(
-    db: AsyncSession, order: Order, admin: User | None, client_ip: str | None, said: CameWith = CameWith(),
+    db: AsyncSession, order: Order, admin: User | None, client_ip: str | None, said: ConfirmPayment = ConfirmPayment(),
 ) -> None:
     """PENDING to CONFIRMED. No admin: the balance covers the order, so nobody has to check a payment.
 
@@ -141,6 +157,13 @@ async def confirm_payment(
     outstanding = order.total_gold - (order.gold_paid or 0)
     if admin and (outstanding > 0 or said.give_back):  # without gold there is nothing to write down
         refuse_gold_of_ones_own(admin, order)
+    if admin and outstanding > 0:  # what they looked for in the game: its price can be another one since then
+        if said.left is None:
+            raise nobody_looked("order")
+        if said.left != outstanding:
+            raise HTTPException(
+                409, f"{outstanding:,}g is left to pay of this order now, and not {said.left:,}g. Look at it again before you confirm it.",
+            )
     without_code = outstanding > 0 and came_without_code(order, said)
     if order.raid_run_id or said.give_back:  # before anything is written: the change of its status looks at it again
         from app.services.raid_seats import end_without_seat, refuse_without_seat  # it imports this module

@@ -80,12 +80,19 @@ def why_they_cannot_collect(user: User) -> str | None:
     return None
 
 
+def is_late(order: Order) -> bool:
+    """The rule of late_order, for one that was read."""
+    since, said = order.payment_submitted_at, order.handed_over_at
+    return order.gold_with_advertiser and since < _utc_now_naive() - LATE and (said is None or said > since + LATE)
+
+
 async def late_order(db: AsyncSession, advertiser_id: UUID) -> Order | None:
-    """The first order whose gold they have had for more than a day without saying that they handed it over."""
+    """The first order whose gold they have had for more than a day without saying in time that they handed it over. Saying it after that
+    changes nothing: they are late until an admin writes it down."""
     return await db.scalar(
         select(Order).where(
-            Order.advertiser_id == advertiser_id, Order.gold_with_advertiser, Order.handed_over_at.is_(None),
-            Order.payment_submitted_at < _utc_now_naive() - LATE,
+            Order.advertiser_id == advertiser_id, Order.gold_with_advertiser, Order.payment_submitted_at < _utc_now_naive() - LATE,
+            or_(Order.handed_over_at.is_(None), Order.handed_over_at > Order.payment_submitted_at + LATE),
         ).order_by(Order.payment_submitted_at).limit(1)
     )
 
@@ -127,6 +134,11 @@ async def collects_with(db: AsyncSession, advertiser: User | None, region: Regio
         )
     if late := await late_order(db, advertiser.id):
         since = time_mark(late.payment_submitted_at)
+        if late.handed_over_at:
+            raise HTTPException(
+                409, f"You said that you handed over the gold of {late.order_number} when its day had passed. You can collect another order "
+                     "when an admin writes it down.",
+            )
         if late.collected_at:
             raise HTTPException(
                 409, f"You have had the gold of {late.order_number} since {since}. Hand it over before you collect another order.",
@@ -312,10 +324,10 @@ async def refuse_while_they_have_it(db: AsyncSession, order: Order) -> None:
         )
 
 
-def refuse_if_it_changed(order: Order, arrived_before: int) -> None:
-    """`arrived_before`: what whoever writes gold down saw in the order. Two admins who write the same part would start it with half of
-    its gold."""
-    if meanwhile := (order.gold_paid or 0) - arrived_before:
+def refuse_if_it_changed(now: int, arrived_before: int) -> None:
+    """`now` is what is written down of an order, and `arrived_before` what whoever writes gold down saw. Two admins who write the same part
+    would start it with half of its gold."""
+    if meanwhile := now - arrived_before:
         what = f"{meanwhile:,}g of this order was written down a moment ago" if meanwhile > 0 else "The gold of this order changed a moment ago"
         raise HTTPException(409, f"{what}. Look at it again before you write more.")
 
@@ -333,11 +345,10 @@ async def who_gave_it(
         await refuse_while_they_have_it(db, order)
     if kind != TransactionType.PAYMENT:
         return None
-    if said.given_by is None or said.arrived_before is None:
+    if said.given_by is None:
         raise HTTPException(409, LOAD_AGAIN)
     if total_gold is not None and total_gold != order.total_gold:
         raise HTTPException(409, "Change the price on its own, before the gold is written down.")
-    refuse_if_it_changed(order, said.arrived_before)
     customer, advertiser = await _people(db, order)
     name = advertiser.discord_username
     if said.given_by == "customer":
@@ -599,7 +610,6 @@ async def hand_overs(db: AsyncSession, orders: Sequence[Order]) -> dict[UUID, Ha
     for order in collected:
         summary, kept, owes = _summary(order, sums), sums.kept.get(order.id, 0), owed.get(order.advertiser_id, 0)
         mark, to = order.payment_submitted_at if order.gold_with_advertiser else None, vaults[order.region, order.faction]
-        waits_for_them = mark is not None and order.handed_over_at is None
         seen[order.id] = HandOver(
             **summary, customer=names[order.customer_id], price=order.total_gold, keep=order_commission(order, 0),
             commission=calculate_commission(order.total_gold, order.advertiser_commission_rate_bp or 0),
@@ -607,7 +617,7 @@ async def hand_overs(db: AsyncSession, orders: Sequence[Order]) -> dict[UUID, Ha
             arrived=max(0, (order.gold_paid or 0) + sums.returned.get(order.id, 0) - kept),
             code=order.verification_code if order.advertiser_collects else None,
             collect_with=PayTo(**order.pay_to) if order.hand_over_state == State.TO_COLLECT and order.pay_to else None, to=to, since=mark,
-            is_late=waits_for_them and mark < _utc_now_naive() - LATE, only_customer_says=mark is not None and order.collected_at is None,
+            is_late=is_late(order), only_customer_says=mark is not None and order.collected_at is None,
             can_say_paid=can_say_it_was_paid(order), owes=owes, pay_back_to=to if owes else None,
         )
     return seen

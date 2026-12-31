@@ -123,7 +123,8 @@ async def test_the_five_figures_are_the_sum_of_the_rows(  # noqa: F811
 
     async def writes(order: Order, kind: str, gold: int, **more) -> None:
         await _ok(admin_client.post("/transactions", json={
-            "order_id": str(order.id), "type": kind, "gold_amount": gold, "character_received": "Friendly", "realm_received": "Silvermoon", **more}))
+            "order_id": str(order.id), "type": kind, "gold_amount": gold, "character_received": "Friendly", "realm_received": "Silvermoon",
+            "arrived_before": 0 if kind == "payout" else order.gold_paid, **more}))
 
     # Orders of every status, one that its advertiser collects, and what he pays back of it
     for status in OrderStatus:
@@ -133,7 +134,7 @@ async def test_the_five_figures_are_the_sum_of_the_rows(  # noqa: F811
     await db_session.commit()
     # An admin who confirms what the customer says that they sent does not write the character that has it
     said = await bought(customer_user, 30_000, status=OrderStatus.PENDING, gold_paid=0, booster_id=None, payment_submitted_at=_now())
-    await _ok(admin_client.post(f"/admin/orders/{said.id}/confirm-payment", json={"without_code": True}))
+    await _ok(admin_client.post(f"/admin/orders/{said.id}/confirm-payment", json={"without_code": True, "left": 30_000}))
     await desk.open()
     await _ok(desk.paid())
     await desk.hand(80_000)
@@ -265,7 +266,7 @@ async def test_a_payout_with_a_code_says_whom_it_paid_and_so_do_the_ones_of_befo
 async def test_only_characters_are_in_the_ones_that_received_the_most(bought, customer_user, test_service, admin_client, summary, db_session):  # noqa: F811
     """An admin who confirms a payment, or creates an order that was paid, writes no character: it was one called "Admin confirmation-N/A"."""
     waits, order = [await bought(customer_user, 90_000, status=OrderStatus.PENDING, gold_paid=0, booster_id=None, payment_submitted_at=_now()) for _ in range(2)]
-    await _ok(admin_client.post(f"/admin/orders/{waits.id}/confirm-payment", json={"without_code": True}))
+    await _ok(admin_client.post(f"/admin/orders/{waits.id}/confirm-payment", json={"without_code": True, "left": 90_000}))
     await _ok(admin_client.post("/admin/orders", json={
         "service_id": str(test_service.id), "total_gold": 70_000, "customer_discord_id": customer_user.discord_id, "character_name": "Thrall",
         "character_realm": "Draenor", "faction": "horde", "region": "eu"}))
@@ -330,7 +331,8 @@ async def test_whoever_only_manages_the_payments_gives_back_each_kind_from_the_l
     await _ok(as_user(customer_user).post(f"/orders/{gone.id}/refund/confirm", json={"code": sent_["code"]}))
     for gold, left in ((5_000, 15_000), (15_000, None)):
         await _ok(as_user(clerk).post("/transactions", json={
-            "order_id": str(disputed.id), "type": "refund", "gold_amount": gold, "character_received": "Friendly", "realm_received": "Silvermoon"}))
+            "order_id": str(disputed.id), "type": "refund", "gold_amount": gold, "character_received": "Friendly", "realm_received": "Silvermoon",
+            "arrived_before": disputed.gold_paid}))
         assert {one["order_number"]: one["gold"] for one in await waiting()} == {
             seat.order_number: 200_000, **({disputed.order_number: left} if left else {})}
 
@@ -387,6 +389,21 @@ async def test_nobody_gives_the_gold_of_their_own_order_from_the_list(cancelled,
     writes = await as_user(clerk).post("/transactions", json={
         "order_id": str(disputed.id), "type": "refund", "gold_amount": 20_000, "character_received": "Friendly", "realm_received": "Silvermoon"})
     assert _refusal(sends) == _refusal(writes) == (403, GOLD_OF_YOUR_OWN)
+
+
+async def test_what_a_dispute_gave_back_is_written_down_from_the_list_in_parts(bought, solve, customer_user, clerk, as_user, waiting):  # noqa: F811
+    """Whoever only manages the payments has nothing else to say how much they saw with: the page of the order is not for them."""
+    disputed = await bought(customer_user, 60_000, status=OrderStatus.COMPLETED)
+    assert (await solve(disputed, part(20_000))).status_code == 200
+
+    for part_of_it, saw in ((15_000, 60_000), (5_000, 45_000)):
+        row = (await waiting())[0]
+        assert (row["how"], row["gold_paid"]) == ("by_hand", saw)
+        await _ok(as_user(clerk).post("/transactions", json={
+            "order_id": row["id"], "type": "refund", "gold_amount": part_of_it, "character_received": "Friendly", "realm_received": "Silvermoon",
+            "arrived_before": row["gold_paid"]}))
+
+    assert await waiting() == []
 
 
 async def test_the_list_is_for_who_manages_the_payments(person, as_user, customer_client):  # noqa: F811
@@ -484,7 +501,8 @@ async def test_gold_that_nobody_has_to_give_is_not_told(paid_with, solve, hears_
         db_session.add(dispute)
         await db_session.commit()
         await _ok(admin_client.post("/transactions", json={
-            "order_id": str(order.id), "type": "refund", "gold_amount": 60_000, "character_received": "Friendly", "realm_received": "Silvermoon"}))
+            "order_id": str(order.id), "type": "refund", "gold_amount": 60_000, "character_received": "Friendly", "realm_received": "Silvermoon",
+            "arrived_before": 60_000}))
         await _ok(admin_client.post(f"/operations/disputes/{dispute.id}/resolve", json={"resolution_notes": "They have it already", **FULL}))
 
     assert (await solve((await paid_with(gold=0))[1], FULL)).status_code == 200
@@ -505,7 +523,8 @@ async def test_a_second_dispute_is_told_only_if_it_gives_more_gold(paid_with, so
     assert await hears_of_gold() == [first, second]
 
     await _ok(admin_client.post("/transactions", json={
-        "order_id": str(order.id), "type": "refund", "gold_amount": 35_000, "character_received": "Friendly", "realm_received": "Silvermoon"}))
+        "order_id": str(order.id), "type": "refund", "gold_amount": 35_000, "character_received": "Friendly", "realm_received": "Silvermoon",
+        "arrived_before": 60_000}))
     assert (await solve(order, part(25_000))).status_code == 200  # the rest of the gold
     third = _goes_back(order, 25_000)
     assert await hears_of_gold() == [first, second, third]
@@ -546,7 +565,8 @@ async def test_the_reminder_counts_what_a_dispute_gave_back_until_it_is_written_
     for day, gold, says, left in ((3, 5_000, "2 people have waited for their gold for more than 24 hours: 55,000g in all.", "15,000"),
                                   (4, 15_000, "1 person has waited for their gold for more than 24 hours: 40,000g in all.", None)):
         await _ok(admin_client.post("/transactions", json={
-            "order_id": str(order.id), "type": "refund", "gold_amount": gold, "character_received": "Friendly", "realm_received": "Silvermoon"}))
+            "order_id": str(order.id), "type": "refund", "gold_amount": gold, "character_received": "Friendly", "realm_received": "Silvermoon",
+            "arrived_before": order.gold_paid}))
         assert await reads(day) == (says, [line.format(gold=left, number=order.order_number, since=time_mark(decided))] if left else [])
     assert gone.order_number in told.of("admin-notice")[0]["message"]
 
@@ -581,7 +601,8 @@ async def test_that_gold_waits_since_the_oldest_dispute_that_nobody_has_given(pa
     assert await waits() == [(60_000, decided[0])]
     for given, left in ((5_000, [(55_000, decided[0])]), (15_000, [(40_000, decided[1])]), (10_000, [(30_000, decided[1])]), (30_000, [])):
         await _ok(admin_client.post("/transactions", json={
-            "order_id": str(order.id), "type": "refund", "gold_amount": given, "character_received": "Friendly", "realm_received": "Silvermoon"}))
+            "order_id": str(order.id), "type": "refund", "gold_amount": given, "character_received": "Friendly", "realm_received": "Silvermoon",
+            "arrived_before": order.gold_paid}))
         assert await waits() == left
 
 

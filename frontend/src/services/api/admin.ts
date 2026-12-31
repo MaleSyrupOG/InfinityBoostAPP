@@ -21,9 +21,15 @@ export interface CreateTransactionData extends CameWith {
   notes?: string
   total_gold?: number  // Override order total (for price negotiations)
   payment_method?: 'trade' | 'mail'
-  /** Of an order that its advertiser collects, or did: who gave the gold, and how much was written down when the form was opened. */
+  /** Of an order that its advertiser collects, or did: who gave the gold. */
   given_by?: 'customer' | 'advertiser'
-  arrived_before?: number
+  /** How much of the order was written down when the admin looked at it: the API writes nothing if it is another one now. */
+  arrived_before: number
+}
+
+/** The payment that a customer says they sent, with what was left to pay when the admin looked at it. */
+export interface PaymentConfirmed extends CameWith {
+  left: number
 }
 
 export interface OrderPayment extends Omit<CreateTransactionData, 'type'> {
@@ -205,7 +211,7 @@ export interface HandOverRow extends Pick<
 /** Gold that goes back to a customer. `how`: with the code of a receipt, written down by hand, in Advertiser Payouts because its advertiser
  *  collected the order, or not until its raid run is closed. */
 export interface RefundRow extends Pick<
-  Order, 'id' | 'order_number' | 'status' | 'character_name' | 'character_realm' | 'region' | 'faction' | 'customer_id' | 'advertiser_id' | 'seat'
+  Order, 'id' | 'order_number' | 'status' | 'character_name' | 'character_realm' | 'region' | 'faction' | 'customer_id' | 'advertiser_id' | 'seat' | 'gold_paid'
 > {
   service_name: string
   customer: string
@@ -336,7 +342,7 @@ export const adminApi = {
     api.get<{ reviews: AdminReview[]; total: number; stats: AdminReviewStats | null }>('/admin/reviews', { params }),
 
   // Payment confirmation/rejection
-  confirmPayment: (orderId: string, came?: CameWith) =>
+  confirmPayment: (orderId: string, came?: PaymentConfirmed) =>
     api.post(`/admin/orders/${orderId}/confirm-payment`, came),
   rejectPayment: (orderId: string, reason: string) =>
     api.post(`/admin/orders/${orderId}/reject-payment`, { reason }),

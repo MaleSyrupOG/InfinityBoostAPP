@@ -24,8 +24,9 @@ from app.models.operations import (
     SLAConfig, SLABreach, SLABreachStatus
 )
 from app.models.order import (
-    BoosterRole, Order, OrderBooster, OrderBoosterStatus, OrderStatus, OrderTransitionHistory, TransitionType,
+    FORMER_BOOSTER_STATUSES, BoosterRole, Order, OrderBooster, OrderBoosterStatus, OrderStatus, OrderTransitionHistory, TransitionType,
 )
+from app.models.raid import IN_THE_RUN, RaidRun, RaidSignup
 from app.services.assembly_service import IN_TEAM, booster_order_filter
 from app.services.dispute_refunds import split
 
@@ -79,6 +80,20 @@ def takes_part(user_id: uuid.UUID):
         OrderBooster.booster_id == user_id, Order.raid_run_id.is_not(None),
     )
     return or_(Dispute.customer_id == user_id, Dispute.booster_id == user_id, Dispute.order_id.in_(teams), Dispute.order_id.in_(runs))
+
+
+async def did_or_led(db: AsyncSession, user_id: uuid.UUID, *orders: uuid.UUID) -> set[uuid.UUID]:
+    """Which of these orders this person did, or led, also if somebody took their place since: a dispute is about who did it. Not who was only
+    invited. Of a seat of a raid run, it is who leads the run or has a spot in it."""
+    places = select(OrderBooster.order_id).where(OrderBooster.booster_id == user_id, or_(
+        OrderBooster.status.not_in([OrderBoosterStatus.INVITED, *FORMER_BOOSTER_STATUSES]), OrderBooster.had_left,
+        and_(OrderBooster.status == OrderBoosterStatus.REASSIGNED, OrderBooster.accepted_at.is_not(None)),
+    ))
+    runs = select(RaidRun.id).where(RaidRun.leader_id == user_id)
+    spots = select(RaidSignup.run_id).where(RaidSignup.booster_id == user_id, RaidSignup.status.in_(IN_THE_RUN))
+    return set(await db.scalars(select(Order.id).where(Order.id.in_(orders), or_(
+        Order.booster_id == user_id, Order.id.in_(places), Order.raid_run_id.in_(runs), Order.raid_run_id.in_(spots),
+    ))))
 
 
 OVER = (DisputeStatus.RESOLVED, DisputeStatus.CLOSED)

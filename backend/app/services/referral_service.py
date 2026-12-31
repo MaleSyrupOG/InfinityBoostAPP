@@ -22,6 +22,7 @@ from app.models.marketing import Affiliate, AffiliateReferral
 from app.models.notification import NotificationType
 from app.models.order import Order, OrderStatus
 from app.models.user import User, generate_referral_code
+from app.permissions import said_that_it_was_paid
 from app.services.audit_service import log_audit_event
 from app.services.marketing_service import marketing_service
 from app.services.notification_service import notify_person
@@ -171,6 +172,9 @@ async def referral_info(db: AsyncSession, user: User) -> dict:
         .order_by(Referral.created_at.desc())
     )).all()
     used = await db.scalar(select(Referral).where(Referral.referred_id == user.id))
+    # Of the gold that they wrote down themselves they have nothing, and of a part that another admin wrote they do
+    got = {one.id: max(0, one.reward_amount - one.reward_not_given) if one.reward_not_given and await _said_it_was_paid(db, one)
+           else one.reward_amount for one in brought}
     reward = await current_reward(db)
     how = HOW_IT_WORKS
     if any(one.any_order and not one.reward_claimed for one in (*brought, used) if one):
@@ -182,10 +186,10 @@ async def referral_info(db: AsyncSession, user: User) -> dict:
         "reward": reward,
         "how_it_works": how if reward else f"{NO_REWARD}. Whoever used a code before still gets what they were promised.",
         "total_referrals": len(brought),
-        "total_reward": sum(one.reward_amount for one in brought),
+        "total_reward": sum(got.values()),
         "referrals": [{
             "username": one.referred.discord_username, "joined_at": one.created_at,
-            "promise": promise_text(one), "claimed": one.reward_claimed, "reward": one.reward_amount,
+            "promise": promise_text(one), "claimed": one.reward_claimed, "reward": got[one.id],
         } for one in brought],
         "used": {
             "promise": promise_text(used, YOURS), "claimed": used.reward_claimed, "reward": used.reward_amount,
@@ -197,9 +201,14 @@ async def referral_info(db: AsyncSession, user: User) -> dict:
 # ------------------------------------------------------------------------------------------ paying it
 
 
+async def _said_it_was_paid(db: AsyncSession, referral: Referral) -> bool:
+    """Did the friend who gave the code write down the gold of the order that gives its reward? Then only the other one gets it."""
+    return await said_that_it_was_paid(db, await db.get(User, referral.referrer_id), referral.reward_order_id)
+
+
 async def pay_reward(db: AsyncSession, order: Order) -> int:
     """An order was completed, or paid after it: if it is the first one that somebody who used a code makes, the two get their
-    gold.
+    gold. Not the one who brought the other, if they wrote down the gold of that order.
 
     Returns what each one gets now. It can be called again: an admin can write down a payment once the order is completed,
     and it adds what is missing. The referral is locked first, so two orders of the same friend that end at once wait for each
@@ -226,6 +235,8 @@ async def pay_reward(db: AsyncSession, order: Order) -> int:
             select(User).where(User.id.in_((referral.referrer_id, referral.referred_id)), User.deleted_at.is_(None)).order_by(User.id)
             .with_for_update(key_share=True).execution_options(populate_existing=True)
         )).all()
+        if await _said_it_was_paid(db, referral):
+            people = [one for one in people if one.id != referral.referrer_id]
         referral.reward_not_given += gold * (2 - len(people))
         for person in people:
             person.loyalty_balance = (person.loyalty_balance or 0) + gold
@@ -257,14 +268,15 @@ async def announce_reward(db: AsyncSession, order: Order, tasks: BackgroundTasks
             return
         gold = f"{given or referral.reward_amount:,}g"
         where = "It is in your milestone balance, which pays your next orders."
-        too = "" if referral.referrer.deleted_at else ", and so did the friend who gave you their code"
+        alone = referral.referrer.deleted_at or await _said_it_was_paid(db, referral)
+        too = "" if alone else ", and so did the friend who gave you their code"
         for person, message, theirs in (
             (referral.referred, f"You got {gold} for your order{too}. {where}", order),
             # Without the number: the order is not theirs.
             (referral.referrer, f"{referral.referred.discord_username} completed an order, and you got {gold} for bringing them. "
                                 f"{where}", None),
         ):
-            if person.deleted_at:
+            if person.deleted_at or person is referral.referrer and alone:
                 continue
             await notify_person(db, person, NotificationType.REFERRAL_REWARD, f"You got {gold}", message, tasks, order=theirs)
             await manager.send_personal({"type": "balance_update", "data": {}}, str(person.id))

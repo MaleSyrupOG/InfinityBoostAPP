@@ -631,6 +631,28 @@ async def test_gold_without_a_seat_is_given_back_with_a_button(fake_bot, fake_ap
     assert "/admin refund" in gives.followup.send.call_args.kwargs["embed"].description
 
 
+async def test_with_gold_of_it_written_down_already_it_asks_if_this_is_other_gold(fake_bot, fake_api, event):  # noqa: F811
+    """The command again would write the same gold a second time, and twice as much would go back."""
+    from cogs.admin import AdminCog
+
+    fake_api.responses |= {
+        "get_gold": gold(gold_paid=100_000, seat=seat(no_seat_left="No seat left: the last seat of RUN-12 is taken")),
+        "create_transaction": {"transaction_id": "12345678-1", "order_status": "cancelled", "gold_paid": 200_000, "total_gold": 400_000, "refund_open": True},
+    }
+    made = event(user_id=5)
+    made.user.display_name = "Boss"
+    await AdminCog.confirm_payment.callback(AdminCog(fake_bot), made, "WOW-0042", 100_000, "Bank", "Draenor", code="PAY-SEAT01")
+
+    await button(made.followup.send.call_args.kwargs["view"], "Give the Gold Back").callback(gives := event(user_id=5))
+
+    asks = gives.response.edit_message.call_args.kwargs
+    assert asks["embed"].title == "Is This Other Gold? WOW-0042" and "100,000g of this order is written down already" in asks["embed"].description
+    assert fake_api.called("create_transaction") == []
+    await button(asks["view"], "It Is Other Gold: Write It Down").callback(event(user_id=5))
+    sent, = fake_api.called("create_transaction")[0][0]
+    assert (sent["give_back"], sent["arrived_before"]) == (True, 100_000)
+
+
 async def test_the_window_to_give_it_back_asks_for_the_code_if_it_was_not_said():
     shown = ask_to_give_back(gold(seat=seat(no_seat_left="No seat left")), {**SENT, "payment_code": None})
 

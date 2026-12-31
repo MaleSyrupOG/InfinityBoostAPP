@@ -105,7 +105,7 @@ COMMANDS = {
     AdminCog.cancel_order: ((NUMBER, "Too late"), "patch", "/bot/orders/WOW-0001"),
     AdminCog.complete_order: ((NUMBER,), "patch", "/bot/orders/WOW-0001"),
     AdminCog.set_price: ((NUMBER, 5000), "patch", "/bot/orders/WOW-0001"),
-    AdminCog.record_payout: ((NUMBER, 5000, "Alt", "Draenor"), "post", "/bot/transactions"),
+    AdminCog.record_payout: ((NUMBER, 5000, "Alt", "Draenor"), "get", "/bot/transactions/WOW-0001"),
     AdminCog.view_summary: ((), "get", "/bot/stats/orders"),
     UtilitiesCog.manual_report: ((), "get", "/bot/stats/orders"),
     ApplicationsCog.view_applications: ((), "get", "/bot/applications"),
@@ -361,6 +361,7 @@ def finished(api, make_order):
     def order(**values) -> None:
         api.answers["/bot/orders/WOW-0001"] = (200, make_order(**{"status": "completed", **values}))
         api.answers["/bot/orders/WOW-0001/group"] = (404, {"detail": "Not a group"})
+        api.answers["get", "/bot/transactions/WOW-0001"] = (200, {"order_number": NUMBER, "transactions": []})
     return order
 
 

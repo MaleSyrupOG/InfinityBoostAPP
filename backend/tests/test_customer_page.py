@@ -76,6 +76,7 @@ def went_back(web, bot_client):  # noqa: F811
 async def _gives(admin_client, order, gold: int, kind: str = "refund") -> None:
     written = await admin_client.post("/transactions", json={
         "order_number": order.order_number, "type": kind, "gold_amount": gold, "character_received": "Friendly", "realm_received": "Silvermoon",
+        "arrived_before": order.gold_paid,
         **({"payment_code": order.verification_code} if kind == "payment" else {}),
     })
     assert written.status_code in (200, 201), written.text

@@ -24,7 +24,7 @@ from app.permissions import is_their_own
 from app.schemas.transaction import TransactionCreate
 from app.services.addon_codes import COPPER, MOST, ArrivedCode, ArrivedMail, Name
 from app.services.character_service import get_character_by_discord_id, same_character
-from app.services.collected_orders import never_arrived, refuse_if_it_changed, summaries
+from app.services.collected_orders import never_arrived, summaries
 from app.services.commission_service import kept_of
 from app.services.ledger import Written, announce_written, write_down
 from app.services.raid_seats import seat_is_taken
@@ -129,7 +129,6 @@ async def _write(
     """As with the form. The caller has locked the order."""
     if mail.copper < COPPER:
         raise HTTPException(400, "It is less than 1g.")
-    refuse_if_it_changed(order, arrived_before)
     (sender, _, realm), (character, _, at_realm) = mail.sender.partition("-"), receiver.partition("-")
     return await write_down(db, order, TransactionCreate(
         order_number=order.order_number, gold_amount=mail.copper // COPPER, payment_code=order.verification_code, given_by=given_by,

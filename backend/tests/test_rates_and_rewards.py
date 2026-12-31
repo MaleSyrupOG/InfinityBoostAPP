@@ -5,6 +5,7 @@ Covers:
 - Each tier, or milestone, asks for more orders than the one before, and the refusal says which one does not
 - What a change does to who already has it: nobody loses a tier or a milestone, nor gets the same one twice
 - What a customer reads about a milestone is what its settings say
+- Nobody changes their own tier, as an advertiser or as a customer: another admin does it, or the owner
 """
 
 from __future__ import annotations
@@ -18,7 +19,9 @@ import httpx
 import pytest
 from fastapi import BackgroundTasks
 from sqlalchemy import delete, select, update
+from sqlalchemy.exc import IntegrityError
 
+from app.config import get_settings
 from app.database import get_db
 from app.main import app
 from app.models.audit import AuditAction, AuditLog
@@ -29,10 +32,12 @@ from app.models.marketing import (
 from app.models.notification import Notification
 from app.models.order import Faction, Order, OrderStatus, Region, _utc_now_naive
 from app.models.user import User, UserRole
+from app.permissions import MANAGE_TIERS
 from app.routers.orders import _helpers
 from app.routers.orders._helpers import (
     Earned, _process_customer_loyalty_tier, _process_customer_milestones, announce_earned,
 )
+from app.services import customer_milestone_service
 from app.services.auth import create_access_token
 from app.services.customer_milestone_service import check_and_award_milestones
 from app.utils.code_generation import generate_payment_code
@@ -256,6 +261,73 @@ async def test_only_a_milestone_that_is_on_is_given_at_once(admin_client, buyer,
     assert changed.status_code == 200, changed.text
 
     assert await awarded(CustomerMilestone.TENTH_ORDER) == got
+
+
+@pytest.mark.parametrize("why", [IntegrityError("INSERT", {}, Exception("uq_user_milestone")), RuntimeError("the database went away")], ids=["it is theirs already", "it fails"])
+async def test_one_who_does_not_get_it_takes_it_from_nobody_else(why, admin_client, buyer, awarded, monkeypatch, db_session):
+    """The others have theirs, whatever happens with the ones that come after them: each one is saved before the next."""
+    people = [buyer]
+    for name in ("Second", "Third"):
+        db_session.add(user := User(
+            id=uuid.uuid4(), discord_id=f"9{uuid.uuid4().int % 10**17:017d}", discord_username=name, role=UserRole.CUSTOMER,
+            roles=["customer"], is_guild_member=True, loyalty_balance=0,
+        ))
+        await db_session.flush()
+        for order in await db_session.scalars(select(Order).where(Order.customer_id == buyer.id)):
+            db_session.add(Order(**{
+                "id": uuid.uuid4(), "order_number": f"WOW-R{uuid.uuid4().hex[:7].upper()}", "customer_id": user.id, "status": OrderStatus.COMPLETED,
+                "verification_code": generate_payment_code(),
+                **{name: getattr(order, name) for name in ("service_id", "total_gold", "gold_paid", "character_name", "character_realm", "faction", "region")},
+            }))
+        people.append(user)
+    await db_session.commit()
+    everybody = {one.id for one in people}
+    reward, given = customer_milestone_service.apply_milestone_reward, []
+
+    async def not_to_the_second(db, achievement):
+        given.append(achievement.user_id)
+        if len(given) == 2:
+            raise why
+        await reward(db, achievement)
+
+    monkeypatch.setattr(customer_milestone_service, "apply_milestone_reward", not_to_the_second)
+
+    changed = await _save(admin_client, MILESTONE, "tenth_order", order_threshold=6, reward_value=1200, retroactive=True)
+    assert changed.status_code == 200, changed.text
+
+    assert len(given) == 3 and await awarded(CustomerMilestone.TENTH_ORDER) == [1200, 1200]
+    got = {one: await db_session.scalar(select(User.loyalty_balance).where(User.id == one)) for one in given}
+    assert list(got.values()) == [1200, 0, 1200] and set(got) == everybody
+
+
+@pytest.mark.parametrize("path, model", [("/admin/tiers", "advertiser_tier"), (LOYALTY, "customer_loyalty_tier")], ids=["advertiser", "customer"])
+async def test_nobody_changes_their_own_tier(path, model, client, saved, admin_client, monkeypatch, db_session):
+    goldie = User(
+        id=uuid.uuid4(), discord_id="912345678901234567", discord_username="Goldie", role=UserRole.ADMIN,
+        roles=["customer", "advertiser", "admin"], admin_permissions=[MANAGE_TIERS], is_guild_member=True, advertiser_tier=AdvertiserTier.BRONZE,
+    )
+    other = User(
+        id=uuid.uuid4(), discord_id="912345678901234568", discord_username="Bruno", role=UserRole.ADVERTISER, roles=["customer", "advertiser"],
+        is_guild_member=True, advertiser_tier=AdvertiserTier.BRONZE,
+    )
+    db_session.add_all([goldie, other])
+    await db_session.commit()
+    before = getattr(goldie, model)
+
+    def gives(who: User):
+        return client.post(
+            f"{path}/override/{who.id}", json={"new_tier": "diamond", "reason": "They work well"},
+            headers={"Authorization": f"Bearer {create_access_token({'sub': goldie.discord_id})}"})
+
+    refused = await gives(goldie)
+
+    assert (refused.status_code, refused.json()["detail"]) == (403, "Nobody changes their own tier: another admin, or the owner, does it.")
+    await db_session.refresh(goldie)
+    assert getattr(goldie, model) == before
+    for allowed in (await gives(other), await admin_client.post(f"{path}/override/{goldie.id}", json={"new_tier": "gold", "reason": "They work well"})):
+        assert allowed.status_code == 200, allowed.text
+    monkeypatch.setattr(get_settings(), "owner_discord_id", goldie.discord_id)
+    assert (await gives(goldie)).json()["changed"] is True
 
 
 async def _give(db_session, order: Order, what, **more) -> list[dict]:

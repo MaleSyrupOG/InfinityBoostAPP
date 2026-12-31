@@ -173,39 +173,43 @@ async def _retroactive_milestone_award(
             awarded_count = 0
             for user_id in user_ids:
                 try:
-                    achievement = CustomerMilestoneAchievement(
-                        user_id=user_id,
-                        milestone=milestone,
-                        order_id=None,
-                        reward_type=reward_type,
-                        reward_value=reward_value,
-                        reward_applied=False,
-                        achieved_at=_utc_now_naive(),
-                    )
-                    db.add(achievement)
-                    await db.flush()
+                    # Each one on their own, and saved before the next: what fails takes nothing from the others, and nobody waits for all
+                    async with db.begin_nested():
+                        achievement = CustomerMilestoneAchievement(
+                            user_id=user_id,
+                            milestone=milestone,
+                            order_id=None,
+                            reward_type=reward_type,
+                            reward_value=reward_value,
+                            reward_applied=False,
+                            achieved_at=_utc_now_naive(),
+                        )
+                        db.add(achievement)
+                        await db.flush()
 
-                    await customer_milestone_service.apply_milestone_reward(db, achievement)
+                        await customer_milestone_service.apply_milestone_reward(db, achievement)
 
-                    await log_audit_event(
-                        db=db,
-                        action=AuditAction.MILESTONE_ACHIEVED,
-                        resource_type="user",
-                        resource_id=str(user_id),
-                        details={
-                            "milestone": milestone.value,
-                            "threshold": order_threshold,
-                            "reward_type": reward_type,
-                            "reward_value": reward_value,
-                            "trigger": "retroactive_award",
-                        },
-                    )
+                        await log_audit_event(
+                            db=db,
+                            action=AuditAction.MILESTONE_ACHIEVED,
+                            resource_type="user",
+                            resource_id=str(user_id),
+                            details={
+                                "milestone": milestone.value,
+                                "threshold": order_threshold,
+                                "reward_type": reward_type,
+                                "reward_value": reward_value,
+                                "trigger": "retroactive_award",
+                            },
+                        )
+                    await db.commit()
                     awarded_count += 1
                 except IntegrityError:
-                    await db.rollback()
                     logger.debug("Milestone %s already awarded to user %s (concurrent award)", milestone.value, user_id)
+                except Exception:
+                    await db.rollback()
+                    logger.exception("Milestone %s could not be given to user %s", milestone.value, user_id)
 
-            await db.commit()
             logger.info("Retroactive milestone award complete: %s awarded to %d customers", milestone.value, awarded_count)
     except Exception:
         logger.exception("Retroactive milestone award failed for %s", milestone.value)

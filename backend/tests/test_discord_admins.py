@@ -385,6 +385,7 @@ async def test_the_price_and_the_gold_write_who_did_it(bot_client, admin_user, b
     priced = await bot_client.patch(f"/bot/orders/{order.order_number}", json={"total_gold": 90_000})
     paid = await bot_client.post("/bot/transactions", json={
         "order_number": order.order_number, "gold_amount": 90_000, "character_received": "Bank", "realm_received": "Draenor", "without_code": True,
+        "arrived_before": 0,
         "confirmed_by_discord_id": admin_user.discord_id,
     })
 
@@ -404,10 +405,10 @@ async def test_a_movement_by_hand_writes_who_did_it_on_both_sides(
     type, action, source, path, bot_client, admin_client, admin_user, bought, customer_user, db_session,  # noqa: F811
 ):
     """The web wrote only the change of the price, and not the gold."""
-    order = await bought(customer_user, gold_paid=50_000)
+    order = await bought(customer_user, gold_paid=50_000, status=OrderStatus.COMPLETED if type == "payout" else OrderStatus.IN_PROGRESS)
 
     answer = await (admin_client if source == "web" else bot_client).post(path, json={
-        "order_number": order.order_number, "gold_amount": 20_000, "type": type, "character_received": "Bank",
+        "order_number": order.order_number, "gold_amount": 20_000, "arrived_before": 0 if type == "payout" else 50_000, "type": type, "character_received": "Bank",
         "realm_received": "Draenor", "payment_code": order.verification_code, **({"confirmed_by_discord_id": admin_user.discord_id} if source == "discord" else {}),
     })
 
@@ -425,7 +426,7 @@ async def test_a_movement_that_changes_the_price_writes_both(admin_client, bough
     order = await bought(customer_user, gold_paid=0, status=OrderStatus.PENDING, booster_id=None, started_at=None)
 
     answer = await admin_client.post("/transactions", json={
-        "order_id": str(order.id), "gold_amount": 90_000, "total_gold": 90_000, "character_received": "Bank",
+        "order_id": str(order.id), "gold_amount": 90_000, "total_gold": 90_000, "arrived_before": 0, "character_received": "Bank",
         "realm_received": "Draenor", "without_code": True,
     })
 

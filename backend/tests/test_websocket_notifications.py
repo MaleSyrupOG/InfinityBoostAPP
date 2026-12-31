@@ -78,7 +78,7 @@ class TestStatusTransitionWebSocketNotification:
 
         with patch("app.routers.admin.orders.manager") as mock_manager:
             mock_manager.notify_order_update = AsyncMock()
-            resp = await admin_client.post(f"/admin/orders/{order.id}/confirm-payment", json={"without_code": True})
+            resp = await admin_client.post(f"/admin/orders/{order.id}/confirm-payment", json={"without_code": True, "left": order.total_gold})
 
         assert resp.status_code == 200
         mock_manager.notify_order_update.assert_awaited_once()
@@ -141,7 +141,7 @@ class TestWebSocketFailureDoesNotFailRequest:
             mock_manager.notify_order_update = AsyncMock(
                 side_effect=RuntimeError("WebSocket connection dead")
             )
-            resp = await admin_client.post(f"/admin/orders/{order.id}/confirm-payment", json={"without_code": True})
+            resp = await admin_client.post(f"/admin/orders/{order.id}/confirm-payment", json={"without_code": True, "left": order.total_gold})
 
         assert resp.status_code == 200
         mock_manager.notify_order_update.assert_awaited_once()

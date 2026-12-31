@@ -24,6 +24,9 @@ export const leavesItsGold = (
 /** What they read where the buttons would be, in the words of the API (GOLD_OF_YOUR_OWN). */
 export const ANOTHER_ADMIN_WRITES = 'It is your own order: another admin, or the owner, writes down its gold and its price.'
 
+/** And once their order has begun, or the limit of their seat has passed, another admin cancels it too. */
+export const ANOTHER_ADMIN_CANCELS = 'It is your own order: another admin, or the owner, cancels it now.'
+
 /** Once it is being done, there is no gold to write down in an order, nor a price to change. */
 export const hasGoldToWrite = (order: { status: string }) => !['in_progress', 'completed'].includes(order.status)
 

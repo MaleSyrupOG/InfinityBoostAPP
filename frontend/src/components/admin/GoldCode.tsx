@@ -39,6 +39,8 @@ export default function GoldCode({ order, gold, value, onChange }: GoldCodeProps
     ['Character', `${order.character_name}-${order.character_realm}`],
     ['Service', soldAs(order)],
     ...(gold === undefined ? [] : [['Gold', formatGold(gold)] as [string, string]]),
+    // This gold can be of it: another admin was first, or the answer to the first try was lost
+    ...(order.gold_paid > 0 ? [['Written down already', formatGold(order.gold_paid)] as [string, string]] : []),
   ]
 
   return (

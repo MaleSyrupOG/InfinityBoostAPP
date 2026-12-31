@@ -5,6 +5,7 @@ Covers:
 - The ledger, the Audit Log, Transactions and /admin payments keep who it was
 - Nobody pays themselves, as in every other payout, and the owner can
 - An order that has its booster asks for nothing, and only says no to another one
+- It is only of an order that is completed, and all of them together are not more than what its boosters earn
 - A seat of a raid run is not one of these: the boosters of its run are paid apart
 """
 
@@ -50,9 +51,10 @@ async def boris(person) -> User:  # noqa: F811
 
 @pytest.fixture
 def pays(as_user, bot_client, admin_user):  # noqa: F811
-    def send(side: str, order: Order, booster: User | str | None = None, who: User | None = None):
+    def send(side: str, order: Order, booster: User | str | None = None, who: User | None = None, gold: int = 65_000, before: int = 0):
         gold = {
-            "order_number": order.order_number, "gold_amount": 65_000, "type": "payout", "character_received": "Someone", "realm_received": "Draenor",
+            "order_number": order.order_number, "gold_amount": gold, "type": "payout", "character_received": "Someone", "realm_received": "Draenor",
+            "arrived_before": before,
             **({"booster_discord_id": booster if isinstance(booster, str) else booster.discord_id} if booster else {}),
         }
         who = who or admin_user
@@ -137,13 +139,47 @@ async def test_nobody_names_themselves(side, pays, old, person, monkeypatch, db_
 async def test_an_order_with_its_booster_asks_for_nothing(side, pays, bought, customer_user, booster_user, boris, heard, db_session):  # noqa: F811
     order = await bought(customer_user, 100_000, status=OrderStatus.COMPLETED)
 
-    await _ok(pays(side, order))
-    await _ok(pays(side, order, booster_user))
-    assert _refusal(await pays(side, order, boris)) == (409, "This order has its booster, and a payout of it is theirs: TestBooster.")
+    await _ok(pays(side, order, gold=40_000))
+    await _ok(pays(side, order, booster_user, gold=25_000, before=40_000))
+    assert _refusal(await pays(side, order, boris, before=65_000)) == (409, "This order has its booster, and a payout of it is theirs: TestBooster.")
 
     # The order says who it is, and the ledger as before
     assert [paid.booster_id for paid in await _written(db_session, order)] == [None, None]
     assert heard == [("booster-payout", booster_user.discord_id)] * 2
+
+
+@BOTH
+@pytest.mark.parametrize("status", [
+    OrderStatus.PENDING, OrderStatus.CONFIRMED, OrderStatus.ROLLING, OrderStatus.IN_PROGRESS, OrderStatus.CANCELLED], ids=lambda one: one.value)
+async def test_only_an_order_that_is_completed_is_paid(side, status, pays, bought, customer_user, boris, db_session):  # noqa: F811
+    order = await bought(customer_user, 100_000, booster_id=None, status=status)
+
+    refused = await pays(side, order, boris)
+
+    why = "Use the customer refund flow for cancelled orders." if status == OrderStatus.CANCELLED else (
+        f"Nobody is paid for this order yet: it is {status.value.replace('_', ' ')}. Its booster is paid once it is completed.")
+    assert _refusal(refused) == (409, why)
+    assert await _written(db_session, order) == []
+
+
+@BOTH
+async def test_all_of_them_are_what_its_booster_earns(side, pays, old, boris, db_session):
+    most = "Its boosters earn 65,000g, and {}. A payout cannot be of more than that."
+
+    assert _refusal(await pays(side, old, boris, gold=65_001)) == (409, most.format("nobody has written any down"))
+    await _ok(pays(side, old, boris, gold=60_000))
+    assert _refusal(await pays(side, old, boris, gold=5_001, before=60_000)) == (409, most.format("60,000g is written down already"))
+    await _ok(pays(side, old, boris, gold=5_000, before=60_000))
+    assert [paid.gold_amount for paid in await _written(db_session, old)] == [60_000, 5_000]
+
+
+async def test_an_old_team_without_its_places_is_paid_all_of_it(pays, bought, customer_user, boris, db_session):  # noqa: F811
+    """What each one earns, for all of them: nobody knows who they were. The web writes it: the command is for one booster."""
+    order = await bought(customer_user, 100_000, booster_id=None, status=OrderStatus.COMPLETED, required_boosters=2, loyalty_balance_used=20_000)
+
+    await _ok(pays("web", order, boris, gold=78_000))
+
+    assert _refusal(await pays("web", order, boris, gold=1, before=78_000))[0] == 409
 
 
 @BOTH

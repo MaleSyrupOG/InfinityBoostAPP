@@ -3,7 +3,7 @@ import uuid
 import enum
 from datetime import datetime, timezone
 from sqlalchemy import (
-    Column, String, Integer, Boolean, DateTime, Text, ForeignKey,
+    BigInteger, Column, String, Integer, Boolean, DateTime, Text, ForeignKey,
     Enum as SQLEnum, JSON, UniqueConstraint
 )
 from sqlalchemy.dialects.postgresql import UUID
@@ -84,10 +84,10 @@ class Dispute(Base):
         SQLEnum(DisputeResolution), nullable=True
     )
     resolution_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
-    refund_amount: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    refund_amount: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     # How much of it was balance, which its customer has again since then. The rest is gold, which an admin gives them in the game. None: it
     # was solved before a dispute gave back any balance, or its seat waits for its run to be closed, or was cancelled while it did
-    refund_balance: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    refund_balance: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
     # Discord integration
     discord_channel_id: Mapped[str | None] = mapped_column(String(50), nullable=True)

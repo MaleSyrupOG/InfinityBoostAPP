@@ -522,6 +522,7 @@ async def renew_expired_code(
         raise HTTPException(404, "Payout not found")
     if payment.admin_id != admin.id:
         raise HTTPException(403, "Only the initiating admin can renew this code")
+    refuse_to_pay_oneself(admin, payment.booster_id)
     if not payment.sent_at or not (payment.is_expired or payment.status == PaymentStatus.EXPIRED):
         raise HTTPException(409, "Only expired codes on sent payouts can be renewed")
     if payment.order_ids is not None:
@@ -562,6 +563,7 @@ async def cancel_payment(
 
     if not payment:
         raise HTTPException(status_code=404, detail="Payout not found")
+    refuse_to_pay_oneself(admin, payment.booster_id)  # it would be owed to them again
 
     if payment.sent_at and payment.status in (PaymentStatus.AWAITING_CONFIRMATION, PaymentStatus.EXPIRED):
         raise HTTPException(409, "Gold already marked sent. Confirm receipt or renew the expired code.")

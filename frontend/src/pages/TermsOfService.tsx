@@ -60,7 +60,7 @@ const sections = [
   {
     id: 'rewards',
     title: '12. Rewards',
-    content: <><p>A reward, for a milestone or for bringing a friend, is gold added to your balance when the order that gives it is completed. It pays your next orders, and once given it is not taken back. The reward for bringing a friend is for the first completed order that the friend makes themselves, and an affiliate earns a commission on the orders that their customers make themselves. An order that an advertiser books pays only the advertiser for bringing the customer. Whoever used the code of a friend gets what they were promised that day, also if the reward changes later.</p><p className="mt-2">The commission of an affiliate is different: it is balance for their own orders, and it is taken back if a dispute gives back all the gold of its order.</p></>,
+    content: <><p>A reward, for a milestone or for bringing a friend, is gold added to your balance when the order that gives it is completed. It pays your next orders, and once given it is not taken back. The reward for bringing a friend is for the first completed order that the friend makes themselves, and an affiliate earns a commission on the orders that their customers make themselves. An order that an advertiser books pays only the advertiser for bringing the customer. Whoever used the code of a friend gets what they were promised that day, also if the reward changes later.</p><p className="mt-2">The commission of an affiliate is different: it is balance for their own orders, and it is taken back if all the gold of its order goes back to the customer.</p></>,
   },
   {
     id: 'contact',

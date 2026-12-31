@@ -395,12 +395,12 @@ async def test_a_notice_that_fails_does_not_stop_the_others(apart, monkeypatch):
 async def test_the_same_gold_is_not_paid_back_twice(apart):
     await _ok(apart.write("web", 80_000))
     pays = lambda: apart.admin.post(  # noqa: E731
-        "/advertiser-payments/paid-back", json={"advertiser_id": str(apart.people["bruno"].id), "amount": 15_000})
+        "/advertiser-payments/paid-back", json={"advertiser_id": str(apart.people["bruno"].id), "amount": 15_000, "had": 20_000})
 
     first, second = await apart.one_after_the_other(pays, pays, whose="advertiser")
 
     assert first.status_code == 200, first.text
-    assert _refusal(second) == (409, "Bruno has had 5,000g in all, so they cannot pay back more.")
+    assert _refusal(second) == (409, "Bruno has had 5,000g in all now, and not 20,000g. Look at it again before you write more.")
     assert await apart.payouts() == [20_000, -15_000]
 
 
@@ -411,7 +411,7 @@ async def test_gold_that_is_paid_back_while_a_payout_starts(first, apart):
     await apart.set(status=OrderStatus.COMPLETED, completed_at=_now())
     bruno = str(apart.people["bruno"].id)
     ways = [
-        lambda: apart.admin.post("/advertiser-payments/paid-back", json={"advertiser_id": bruno, "amount": 20_000}),
+        lambda: apart.admin.post("/advertiser-payments/paid-back", json={"advertiser_id": bruno, "amount": 20_000, "had": 20_000}),
         lambda: apart.admin.post("/advertiser-payments/initiate", json={"advertiser_id": bruno, "amount": 20_000}),
     ]
 
@@ -434,7 +434,7 @@ async def test_no_payout_starts_with_what_is_paid_back_of_an_order_that_goes_on(
 
 
 def _pays_back(apart):
-    return apart.admin.post("/advertiser-payments/paid-back", json={"advertiser_id": str(apart.people["bruno"].id), "amount": 20_000})
+    return apart.admin.post("/advertiser-payments/paid-back", json={"advertiser_id": str(apart.people["bruno"].id), "amount": 20_000, "had": 20_000})
 
 
 @pytest.mark.parametrize("first", ["the end", "paid back"])

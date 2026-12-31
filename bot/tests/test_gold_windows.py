@@ -3,6 +3,8 @@
 Covers:
 - /admin confirm shows the character, the service, the gold and the code of the order, and asks for the code that came with it
 - With the code in the command it is written down at once, and the API says if it is the one of another order
+- What they read of the order goes with the gold, and if some is written down already it asks if this is other gold: a command that is sent
+  again because its answer was lost would write the same gold twice. So does /admin payout
 - Gold that came without a code is confirmed only if the admin says so
 - The gold of a cancelled order is written down as it is, and not as a payment
 - /admin refund gives the code of the return, once, or another one for a code that was lost
@@ -90,6 +92,7 @@ async def _write(shown, code: str) -> None:
 @pytest.mark.parametrize("how", ["in the window", "in the command"])
 async def test_the_code_is_written_as_it_was_pasted_and_the_api_looks_at_it(how, confirm, fake_api):
     if how == "in the command":
+        fake_api.responses["get_gold"] = {**GOLD, "gold_paid": 0}
         shown = await confirm(code=" pay-abc123 ")
     else:
         shown = await confirm()
@@ -101,6 +104,99 @@ async def test_the_code_is_written_as_it_was_pasted_and_the_api_looks_at_it(how,
     assert told.title == "Payment Recorded" and "fully confirmed" in told.description
     assert embed_fields(told)["Character"] == "Thrall-Draenor" and embed_fields(told)["Code"] == "It is the one of the order"
     assert shown.closed == (how == "in the window")  # nobody writes the same gold twice with the window
+
+
+async def test_with_gold_in_the_order_the_command_asks_if_this_is_other_gold(confirm, fake_api):
+    """The code came with the command, so nothing else would be asked."""
+    shown = await confirm(code="PAY-ABC123")
+
+    assert fake_api.called("create_transaction") == [] and all(shown.private)
+    asks = shown.said[0]
+    assert asks.title == f"Is This Other Gold? {NUMBER}" and "20,000g of this order is written down already" in asks.description
+    assert embed_fields(asks)["Gold"] == "50,000g arrived. 50,000g of 70,000g is left to pay"
+    assert [one.label for one in shown.view.children] == ["It Is Other Gold: Write It Down"]
+
+    await button(shown, "It Is Other Gold: Write It Down").callback(shown.event)
+
+    (sent,), _ = fake_api.called("create_transaction")[0]
+    assert (sent["payment_code"], sent["arrived_before"]) == ("PAY-ABC123", 20000)
+    assert shown.said[-1].title == "Payment Recorded" and shown.closed == 1
+
+
+async def test_what_they_read_goes_with_the_gold(confirm, fake_api):
+    shown = await confirm()
+    assert embed_fields(shown.said[0])["Written Down Already"] == "20,000g"
+
+    await _write(shown, "PAY-ABC123")
+
+    (sent,), _ = fake_api.called("create_transaction")[0]
+    assert sent["arrived_before"] == 20000
+
+
+@pytest.fixture
+def pays(window, fake_api, make_order):
+    def use(*before: int):
+        fake_api.responses.update(
+            get_order=make_order(order_number=NUMBER, status="completed", booster_discord_id="333", booster_earnings=65000), get_group=None,
+            create_transaction={"transaction_id": "t-12345678"}, get_transactions={"order_number": NUMBER, "transactions": [
+                {"type": "payment", "gold_amount": 100000}, *({"type": "payout", "gold_amount": gold} for gold in before)]})
+        return window(AdminCog.record_payout, NUMBER, 25000, "Alt", "Draenor")
+    return use
+
+
+async def test_a_payout_says_what_was_paid_by_hand_before(pays, fake_api):
+    shown = await pays()
+
+    (sent,), _ = fake_api.called("create_transaction")[0]
+    assert (sent["type"], sent["arrived_before"]) == ("payout", 0) and shown.said[0].title == "Booster Payout Recorded"
+
+
+async def test_with_a_payout_in_the_order_it_asks_if_this_is_another(pays, fake_api):
+    shown = await pays(30000, 10000)
+
+    assert fake_api.called("create_transaction") == [] and all(shown.private)
+    assert shown.said[0].title == f"Is This Other Gold? {NUMBER}" and "40,000g of this order is written down already" in shown.said[0].description
+    assert embed_fields(shown.said[0])["Gold"] == "25,000g paid to its booster"  # what is too much, the API says
+
+    await button(shown, "It Is Other Gold: Write It Down").callback(shown.event)
+
+    (sent,), _ = fake_api.called("create_transaction")[0]
+    assert sent["arrived_before"] == 40000 and shown.said[-1].title == "Booster Payout Recorded"
+
+
+async def test_a_payout_that_is_refused_can_be_sent_again(pays, fake_api):
+    shown = await pays(30000)
+    fake_api.responses["create_transaction"] = {"error": "Its boosters earn 65,000g, and 50,000g is written down already."}
+
+    await button(shown, "It Is Other Gold: Write It Down").callback(shown.event)
+
+    assert shown.said[-1] == "Its boosters earn 65,000g, and 50,000g is written down already." and shown.closed == 0
+
+
+AGAIN = "Use the command again: it says what the order has now."
+MEANWHILE = "5,000g of this order was written down a moment ago. Look at it again before you write more."
+
+
+@pytest.mark.parametrize("which", ["payment", "payout"])
+async def test_a_window_with_what_the_order_does_not_have_any_more_closes(which, confirm, pays, fake_api):
+    """It would send the same number each time, and be refused each time."""
+    shown = await confirm(code="PAY-ABC123") if which == "payment" else await pays(30000)
+    fake_api.responses["create_transaction"] = {"error": MEANWHILE}
+
+    await button(shown, "It Is Other Gold: Write It Down").callback(shown.event)
+
+    assert shown.said[-1] == f"{MEANWHILE} {AGAIN}" and shown.closed == 1
+    await button(shown, "It Is Other Gold: Write It Down").callback(shown.event)
+    assert len(fake_api.called("create_transaction")) == 1
+
+
+async def test_and_so_does_the_one_that_asks_for_the_code(confirm, fake_api):
+    fake_api.responses["create_transaction"] = {"error": MEANWHILE}
+    shown = await confirm()
+
+    await _write(shown, "PAY-ABC123")
+
+    assert shown.said[-1] == f"{MEANWHILE} {AGAIN}" and shown.closed == 1
 
 
 async def test_gold_without_a_code_is_confirmed_only_if_the_admin_says_so(confirm, fake_api):

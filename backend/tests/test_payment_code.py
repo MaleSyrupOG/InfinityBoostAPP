@@ -52,14 +52,14 @@ def confirm(admin_client, bot_client, admin_user, order):
     """Every way of saying that the gold of a customer arrived."""
     def by(way: str, gold: int = 100_000, **code):
         if way == "Confirm Payment":
-            return admin_client.post(f"/admin/orders/{order.id}/confirm-payment", json=code)
+            return admin_client.post(f"/admin/orders/{order.id}/confirm-payment", json={"left": order.total_gold - order.gold_paid, **code})
         if way == "Record Payment":
             return admin_client.post("/transactions", json={
-                **PAYING, "order_id": str(order.id), "gold_amount": gold, "type": "payment", **code,
+                **PAYING, "order_id": str(order.id), "gold_amount": gold, "arrived_before": order.gold_paid, "type": "payment", **code,
             })
         return bot_client.post("/bot/transactions", json={
             **PAYING, "order_number": order.order_number, "gold_amount": gold, "confirmed_by_discord_id": admin_user.discord_id,
-            **code,
+            "arrived_before": order.gold_paid, **code,
         })
     return by
 
@@ -173,7 +173,7 @@ async def test_a_payout_and_a_refund_have_no_code(kind, confirm, order, booster_
     order.status, order.gold_paid, order.booster_id = OrderStatus.COMPLETED, 100_000, booster_user.id
     await db_session.commit()
 
-    await _ok(confirm("Record Payment", 1_000, type=kind))
+    await _ok(confirm("Record Payment", 1_000, type=kind, **({"arrived_before": 0} if kind == "payout" else {})))
 
 
 async def test_before_confirming_the_admin_reads_whose_the_gold_is(bot_client, order, person):  # noqa: F811

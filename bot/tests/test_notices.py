@@ -77,7 +77,8 @@ async def test_no_command_of_an_admin_repeats_the_message_of_the_backend(
         status=status, booster_discord_id="111", discord_channel_id="77",
     ))
     admin_api.answers[asked] = (200, answer)
-    admin_api.answers["get", "/bot/orders/WOW-0001/gold"] = (200, {**GOLD, "status": status})
+    admin_api.answers["get", "/bot/orders/WOW-0001/gold"] = (200, {**GOLD, "gold_paid": 0, "status": status})
+    admin_api.answers["get", "/bot/transactions/WOW-0001"] = (200, {"order_number": NUMBER, "transactions": []})
     args = COMMANDS[command][0]
 
     said, in_the_ticket = await run(command, *((NUMBER, booster_member) if what == "assign" else args))

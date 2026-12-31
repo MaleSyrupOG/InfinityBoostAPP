@@ -7,8 +7,8 @@ from discord.ext import commands
 from cogs.base import BaseCog, is_admin, refused
 from cogs.orders import add_how_to_pay, add_payment_deadline, asks_for_gold, sent_button
 from gold import (
-    STAYED, WITHOUT_CODE, CodeView, GiveBackView, GiverView, ReturnView, ask_for_code, ask_to_give_back, ask_to_return, ask_who_gave_it,
-    nothing_to_return, write_down,
+    STAYED, WITHOUT_CODE, CodeView, GiveBackView, GiverView, OtherGoldView, ReturnView, ask_first, ask_for_code, ask_if_it_is_other_gold,
+    ask_to_give_back, ask_to_return, ask_who_gave_it, nothing_to_return, refusal, write_down,
 )
 from gold_by_mail import ArrivedView, what_arrived
 from paid_to_advertiser import named
@@ -221,17 +221,18 @@ class AdminCog(BaseCog):
             "notes": f"Confirmed by {interaction.user.display_name}",
             "payment_code": code,
             "without_code": False,
+            "arrived_before": gold["gold_paid"],  # what they read here: another admin can write the same gold meanwhile
         }
         if total_gold is not None:
             sent["total_gold"] = total_gold
         if given_by:
             sent["given_by"] = given_by
-        if gold.get("collected_by"):
-            sent["arrived_before"] = gold["gold_paid"]  # what they read here: another admin can write the same gold meanwhile
         if gold.get("collected_by") and not given_by:
             await interaction.followup.send(embed=ask_who_gave_it(gold, sent), view=GiverView(self.api, gold, sent), ephemeral=True)
         elif (gold.get("seat") or {}).get("no_seat_left"):
             await interaction.followup.send(embed=ask_to_give_back(gold, sent), view=GiveBackView(self.api, gold, sent), ephemeral=True)
+        elif code and (asks := ask_first(self.api, gold, sent)):
+            await interaction.followup.send(**asks, ephemeral=True)
         elif code:
             await write_down(interaction, self.api, gold, sent)
         else:
@@ -537,7 +538,11 @@ class AdminCog(BaseCog):
                 ephemeral=True,
             )
             return
-        booster_earnings = order["booster_earnings"]
+        ledger = await self.api.get_transactions(order_number, interaction.user.id)
+        if await refused(interaction, ledger, NOT_READ):
+            return
+        booster_earnings, before = order["booster_earnings"], sum(
+            one["gold_amount"] for one in ledger["transactions"] if one["type"] == "payout")
 
         # Create payout transaction record
         transaction_data = {
@@ -547,29 +552,41 @@ class AdminCog(BaseCog):
             "character_received": booster_character,
             "realm_received": booster_realm,
             "confirmed_by_discord_id": str(interaction.user.id),
-            "notes": f"Payout to booster for order {order_number}"
+            "notes": f"Payout to booster for order {order_number}",
+            "arrived_before": before,
         }
         if booster:
             transaction_data["booster_discord_id"] = str(booster.id)
 
-        # Without a booster it is sent too: the API says that one is missing only if there is nothing else to say
-        result = await self.api.create_transaction(transaction_data)
-        if not result or "error" in result:
-            reason = result["error"] if result else "Failed to record payout."
-            await interaction.followup.send(reason, ephemeral=True)
-            return
+        async def record(event: discord.Interaction) -> bool:
+            """As write_down: False if the API refused it."""
+            # Without a booster it is sent too: the API says that one is missing only if there is nothing else to say
+            result = await self.api.create_transaction(transaction_data)
+            if not result or "error" in result:
+                # Without an answer it can have been saved
+                reason, is_over = refusal(result["error"]) if result else ("Failed to record payout.", True)
+                await event.followup.send(reason, ephemeral=True)
+                return is_over
 
-        embed = discord.Embed(
-            title="Booster Payout Recorded",
-            description=f"Payout recorded for order **{order_number}**",
-            color=discord.Color.green()
-        )
-        embed.add_field(name="Amount Paid", value=f"{gold_amount:,}g", inline=True)
-        embed.add_field(name="Booster Payout", value=f"{booster_earnings:,}g", inline=True)
-        embed.add_field(name="Sent To", value=as_text(f"{booster_character}-{booster_realm}"), inline=True)
-        embed.add_field(name="Booster", value=f"<@{booster.id if booster else order['booster_discord_id']}>", inline=True)
+            embed = discord.Embed(
+                title="Booster Payout Recorded",
+                description=f"Payout recorded for order **{order_number}**",
+                color=discord.Color.green()
+            )
+            embed.add_field(name="Amount Paid", value=f"{gold_amount:,}g", inline=True)
+            embed.add_field(name="Booster Payout", value=f"{booster_earnings:,}g", inline=True)
+            embed.add_field(name="Sent To", value=as_text(f"{booster_character}-{booster_realm}"), inline=True)
+            embed.add_field(name="Booster", value=f"<@{booster.id if booster else order['booster_discord_id']}>", inline=True)
 
-        await interaction.followup.send(embed=embed, ephemeral=True)
+            await event.followup.send(embed=embed, ephemeral=True)
+            return True
+
+        if before:
+            await interaction.followup.send(
+                embed=ask_if_it_is_other_gold(order_number, before, f"{gold_amount:,}g paid to its booster"),
+                view=OtherGoldView(self.api, record), ephemeral=True)
+        else:
+            await record(interaction)
 
         # The backend tells the booster
 

@@ -24,7 +24,7 @@ from app.models.raid import NOT_CLOSED, RaidRun
 from app.models.transaction import Transaction, TransactionType
 from app.models.user import User
 from app.permissions import NOBODY_PAYS_THEMSELVES, is_their_own, pays_themselves, refuse_to_pay_oneself
-from app.services.assembly_service import estimated_share
+from app.services.assembly_service import estimated_share, share_to_lock
 from app.services.auth import ACCOUNT_IS_SUSPENDED, has_role
 from app.services.character_service import get_character_by_discord_id, same_character
 from app.wording import counted
@@ -314,19 +314,37 @@ async def _whom_it_pays(db: AsyncSession, order: Order, discord_id: str | None) 
 
 
 async def guard_manual_payout(
-    db: AsyncSession, order: Order, admin: User, character: str, realm: str, booster_discord_id: str | None,
+    db: AsyncSession, order: Order, admin: User, gold: int, character: str, realm: str, booster_discord_id: str | None,
 ) -> User | None:
-    """A payout by hand is only of an order without places, and not of the admin who writes it down: that is whose the order is, or
-    whose the character that gets the gold. Returns whom it pays if the order does not say it."""
+    """A payout by hand is only of an order that is completed and has no places, and not of the admin who writes it down: that is whose the
+    order is, or whose the character that gets the gold. All of them are not more than what its boosters earn, which is when paid_orders says
+    that it is paid. Returns whom it pays if the order does not say it."""
     if order.raid_run:
         raise HTTPException(409, f"This order is a seat of {order.raid_run.name}. Booster Payouts pays its boosters, once the run is closed")
     if await db.scalar(select(OrderBooster.id).where(OrderBooster.order_id == order.id).limit(1)):
         raise HTTPException(409, "Use Booster Payouts. Only the recipient can confirm this payout.")
+    if order.status != OrderStatus.COMPLETED:
+        raise HTTPException(
+            409, f"Nobody is paid for this order yet: it is {order.status.value.replace('_', ' ')}. Its booster is paid once it is completed.",
+        )
     named = await _whom_it_pays(db, order, booster_discord_id)
     theirs = await get_character_by_discord_id(db, admin.discord_id)
     is_theirs = theirs and same_character(f"{character}-{realm}", *theirs.names)
     refuse_to_pay_oneself(admin, admin.id if is_theirs else named.id if named else order.booster_id)
+    most, before = share_to_lock(order) * max(order.required_boosters, 1), await paid_by_hand(db, order.id)
+    if before + gold > most:
+        raise HTTPException(
+            409, f"Its boosters earn {most:,}g, and {f'{before:,}g is written down already' if before else 'nobody has written any down'}. "
+                 "A payout cannot be of more than that.",
+        )
     return named
+
+
+async def paid_by_hand(db: AsyncSession, order_id: UUID) -> int:
+    """The gold of the payouts of an order in the ledger. One without places has only the ones by hand."""
+    return int(await db.scalar(select(func.sum(Transaction.gold_amount)).where(
+        Transaction.order_id == order_id, Transaction.type == TransactionType.PAYOUT,
+    )) or 0)
 
 
 async def payout_recorded(db: AsyncSession, order_id: UUID) -> bool:

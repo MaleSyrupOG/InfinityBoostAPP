@@ -25,7 +25,7 @@ const doing = { [`/orders/${DOING.id}`]: DOING, [`/orders/${DOING.id}/history`]:
 const draft = payout(1, { status: 'pending', sent_at: null, confirmed_at: null });
 const sent = payout(1, { status: 'awaiting_confirmation', confirmed_at: null });
 
-const CASES: { what: string; path: string; answers: object; call: string; press: (page: Page) => Promise<void>; says: (string | RegExp)[]; yes: string }[] = [
+const CASES: { what: string; path: string; answers: object; call: string; press: (page: Page) => Promise<void>; says: (string | RegExp)[]; yes: string; body?: object }[] = [
   {
     what: 'the key of a partner', path: '/admin/system/partners', answers: { '/admin/partners': [PARTNER] }, call: 'DELETE /admin/partners/g-1', yes: 'Revoke',
     press: (page) => page.getByRole('button', { name: 'Revoke' }).click(), says: ['Guild of Zoë', 'stops working at once', 'cannot be turned on again', 'go on'],
@@ -56,7 +56,7 @@ const CASES: { what: string; path: string; answers: object; call: string; press:
   {
     what: 'a payout of an advertiser whose gold was sent', path: '/admin/payments/advertiser', answers: { '/advertiser-payments/open': { payments: [sent], total: 1 } }, call: 'POST /advertiser-payments/payout-1/cancel',
     press: async (page) => { await page.getByRole('region', { name: 'Active Payouts' }).getByRole('button', { name: 'Manage' }).click(); await page.getByRole('button', { name: 'Cancel Payout' }).click(); },
-    says: ['This gold is marked as sent', 'only if it never arrived', 'could be paid twice'], yes: 'Cancel Payout',
+    says: ['This gold is marked as sent', 'only if it never arrived', 'could be paid twice'], yes: 'Cancel Payout', body: { never_arrived: true },
   },
   {
     what: 'an order that is done, in its page', path: `/admin/orders/${DOING.id}`, answers: doing, call: `POST /orders/${DOING.id}/complete`, yes: 'Complete Order',
@@ -64,7 +64,7 @@ const CASES: { what: string; path: string; answers: object; call: string; press:
   },
 ];
 
-for (const { what, path, answers, call, press, says, yes } of CASES) {
+for (const { what, path, answers, call, press, says, yes, body } of CASES) {
   test(`it asks before: ${what}`, async ({ page }) => {
     let grey = 0;
     page.on('dialog', (dialog) => { grey += 1; dialog.dismiss(); });
@@ -85,6 +85,7 @@ for (const { what, path, answers, call, press, says, yes } of CASES) {
     await (isInPanel ? page.getByRole('dialog').getByRole('button', { name: /^(Remove|Cancel Payout|Complete)$/ }).click() : press(page));
     await question(page).getByRole('button', { name: yes, exact: true }).click();
     await expect.poll(calls).toBe(1);
+    if (body) expect(asked.find((one) => `${one.method} ${one.path}` === call)!.body).toEqual(body);
     await expect(question(page)).toHaveCount(0);
   });
 }

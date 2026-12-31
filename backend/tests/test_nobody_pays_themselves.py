@@ -3,6 +3,8 @@
 Covers:
 - They cannot open a payout to themselves, nor mark one as sent, whoever opened it: as a booster and as an advertiser
 - In a list of several theirs is left out, and it says so. The others go on
+- Nor cancel one, nor make another code for it: it would be owed to them again
+- One that was sent is only cancelled by who says that its gold never arrived, and the Audit Log keeps who did it
 - Nor write down by hand a payout of an order that they did, on the web and in Discord
 - The owner of the website can: they may be the only admin
 - Payouts of before stay as they are: whoever got one still says that they have the gold
@@ -14,15 +16,18 @@ from __future__ import annotations
 
 import json
 import uuid
+from datetime import timedelta
 
 import pytest
 from sqlalchemy import select
 
 from app.config import get_settings
 from app.models.advertiser_payment import AdvertiserPayment
+from app.models.audit import AuditLog
 from app.models.booster_character import BoosterCharacter
 from app.models.booster_payment import BoosterPayment, PaymentStatus
 from app.models.marketing import AdvertiserTier
+from app.models.notification import Notification
 from app.models.order import OrderStatus
 from app.models.transaction import Transaction
 from app.models.user import User, UserRole
@@ -96,6 +101,70 @@ async def test_the_owner_can_pay_themselves(side, goldie, is_owed, as_user, monk
     await _ok(as_user(goldie).post(f"/{side}-payments/{opened['id']}/mark-sent"))
 
 
+@pytest.mark.parametrize("side", SIDES)
+async def test_a_payout_to_oneself_is_cancelled_by_another_admin(side, goldie, is_owed, as_user, admin_client, monkeypatch, db_session):  # noqa: F811
+    asked, base = await is_owed(side, goldie), f"/{side}-payments"
+    opened = await _ok(admin_client.post(f"{base}/initiate", json=asked))
+
+    assert _refusal(await as_user(goldie).post(f"{base}/{opened['id']}/cancel")) == (403, WHY)
+
+    payout = await db_session.get(_model(side), uuid.UUID(opened["id"]))
+    assert payout.status == "pending"
+    await _ok(admin_client.post(f"{base}/{opened['id']}/cancel"))
+    again = await _ok(admin_client.post(f"{base}/initiate", json=asked))
+    monkeypatch.setattr(get_settings(), "owner_discord_id", "912345678901234567")
+    goldie.discord_id = "912345678901234567"
+    await _ok(as_user(goldie).post(f"{base}/{again['id']}/cancel"))
+
+
+@pytest.mark.parametrize("side", SIDES)
+async def test_nor_do_they_make_another_code_for_it(side, goldie, is_owed, as_user, db_session):  # noqa: F811
+    """She had opened it when she could."""
+    asked = await is_owed(side, goldie)
+    payment = _model(side)(**{f"{side}_id": goldie.id}, admin_id=goldie.id, amount=asked["amount"], order_ids=json.dumps(asked["order_ids"]))
+    payment.status = PaymentStatus.PENDING if side == "booster" else "pending"
+    db_session.add(payment)
+    payment.mark_as_sent()
+    payment.expires_at = payment.sent_at - timedelta(hours=1)
+    await db_session.commit()
+
+    assert _refusal(await as_user(goldie).post(f"/{side}-payments/{payment.id}/renew-code")) == (403, WHY)
+
+
+async def test_a_payout_that_was_sent_is_cancelled_by_who_says_that_it_never_arrived(
+    goldie, is_owed, person, as_user, admin_client, admin_user, db_session,
+):  # noqa: F811
+    asked = await is_owed("advertiser", goldie)
+    opened = await _ok(admin_client.post("/advertiser-payments/initiate", json=asked))
+    path = f"/advertiser-payments/{opened['id']}"
+    await _ok(admin_client.post(f"{path}/mark-sent"))
+    other = await person("Olga", "admin", role=UserRole.ADMIN, admin_permissions=[MANAGE_PAYMENTS])
+
+    for answer in (await admin_client.post(f"{path}/cancel"), await admin_client.post(f"{path}/cancel", json={"never_arrived": False})):
+        assert _refusal(answer) == (409, "Its gold is marked as sent. Say that it never arrived to cancel it, or it could be paid twice.")
+    assert _refusal(await as_user(goldie).post(f"{path}/cancel", json={"never_arrived": True})) == (403, WHY)
+
+    await _ok(as_user(other).post(f"{path}/cancel", json={"never_arrived": True}))
+
+    entry, = await db_session.scalars(select(AuditLog).where(AuditLog.resource_id == opened["id"], AuditLog.action == "payout_cancelled"))
+    assert (entry.user_name, entry.resource_name, entry.details) == (
+        "Olga", "Goldie", {"advertiser_name": "Goldie", "amount": 15_000, "was_sent": True, "reason": "never_arrived"})
+    # Whoever had opened it does not find it by themselves
+    told = await db_session.scalar(select(Notification).where(Notification.user_id == admin_user.id))
+    assert told.title == "Do Not Send This Payout" and "15,000g to Goldie" in told.message and "never arrived" in told.message
+
+
+async def test_one_that_was_not_sent_is_cancelled_as_before(goldie, is_owed, admin_client, db_session):
+    opened = await _ok(admin_client.post("/advertiser-payments/initiate", json=await is_owed("advertiser", goldie)))
+
+    await _ok(admin_client.post(f"/advertiser-payments/{opened['id']}/cancel"))
+
+    entry, = await db_session.scalars(select(AuditLog).where(AuditLog.resource_id == opened["id"], AuditLog.action == "payout_cancelled"))
+    assert entry.details == {"advertiser_name": "Goldie", "amount": 15_000, "was_sent": False, "reason": "admin_cancelled"}
+    # Who cancels their own knows it
+    assert await db_session.scalar(select(Notification.id).where(Notification.title == "Do Not Send This Payout")) is None
+
+
 async def test_one_of_before_stays_as_it_is(goldie, is_owed, as_user, db_session):  # noqa: F811
     """She opened it and sent it when she could."""
     asked = await is_owed("booster", goldie)
@@ -117,7 +186,7 @@ async def test_one_of_before_stays_as_it_is(goldie, is_owed, as_user, db_session
 def by_hand(as_user, bot_client):  # noqa: F811
     async def send(side: str, who: User, order, character: str = "Someone"):
         gold = {"order_number": order.order_number, "gold_amount": 5_000, "type": "payout", "character_received": character,
-                "realm_received": "Draenor"}
+                "realm_received": "Draenor", "arrived_before": 0}
         if side == "web":
             return await as_user(who).post("/transactions", json=gold)
         return await bot_client.post("/bot/transactions", json={**gold, "confirmed_by_discord_id": who.discord_id})

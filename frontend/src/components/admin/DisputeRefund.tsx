@@ -1,18 +1,22 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { adminApi, type Order } from '../../services/api'
-import { apiReason } from '../../utils/apiError'
+import { goldReason } from '../../utils/apiError'
 import { formatGold } from '../../utils/format'
 import { ANOTHER_ADMIN_WRITES, whoGives } from '../../utils/permissions'
 
 /** Gold that a dispute gave back of an order that goes on, or is done: an admin gives it in the game, all at once or in parts, and writes it
  *  down here, on the page of the order or in Transactions. What is cancelled and a seat of a raid run have a receipt instead (OrderRefund). */
-export default function DisputeRefund({ order, canWrite, isOwn }: { order: Order; canWrite: boolean; isOwn: boolean }) {
+export default function DisputeRefund({ order, canWrite, isOwn }: {
+  order: Pick<Order, 'id' | 'gold_to_give' | 'gold_paid' | 'character_name' | 'character_realm'>
+  canWrite: boolean
+  isOwn: boolean
+}) {
   const queryClient = useQueryClient()
   const gold = order.gold_to_give ?? 0
   const save = useMutation({
     mutationFn: (form: FormData) => adminApi.recordTransaction({
       order_id: order.id, type: 'refund', gold_amount: parseInt(form.get('amount') as string),
-      character_received: form.get('character') as string, realm_received: form.get('realm') as string,
+      character_received: form.get('character') as string, realm_received: form.get('realm') as string, arrived_before: order.gold_paid,
     }),
     onSettled: () => {
       for (const key of ['order', 'admin-orders', 'admin-transactions', 'admin-transaction-stats']) {
@@ -37,7 +41,7 @@ export default function DisputeRefund({ order, canWrite, isOwn }: { order: Order
   ]
   return (
     <form
-      key={gold}  // after a part of it, the rest
+      key={`${gold} of ${order.gold_paid}`}  // after a part of it, the rest, whoever wrote that part down
       aria-label="Gold of a dispute"
       className="rounded-lg border border-wow-gold/30 bg-wow-gold/5 p-4 space-y-3 text-sm break-words"
       onSubmit={(e) => {
@@ -52,7 +56,7 @@ export default function DisputeRefund({ order, canWrite, isOwn }: { order: Order
           <input id={`given-${name}-${order.id}`} name={name} defaultValue={value} required className="input w-full" {...limits} />
         </div>
       ))}
-      {save.isError && <p role="alert" className="text-red-400">{apiReason(save.error, 'The gold could not be written down. Try again.')}</p>}
+      {save.isError && <p role="alert" className="text-red-400">{goldReason(save.error)}</p>}
       <button type="submit" disabled={save.isPending} className="btn-primary w-full disabled:opacity-50">
         {save.isPending ? 'Saving…' : 'Write Down the Refund'}
       </button>

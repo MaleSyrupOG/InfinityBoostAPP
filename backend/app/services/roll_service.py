@@ -1,5 +1,5 @@
 """One set of roll rules, shared by the web routes and the bot routes."""
-import random
+import secrets
 import uuid
 from dataclasses import dataclass
 from datetime import timedelta
@@ -257,7 +257,7 @@ async def add_roll(db: AsyncSession, order: Order, user: User, role: GameRole) -
         seconds = settings.group_roll_seconds if order.required_boosters > 1 else settings.solo_roll_seconds
         order.roll_ends_at = now + timedelta(seconds=seconds)
 
-    roll = OrderRoll(order_id=order.id, booster_id=user.id, role=role, roll_value=random.randint(1, 100))
+    roll = OrderRoll(order_id=order.id, booster_id=user.id, role=role, roll_value=secrets.randbelow(100) + 1)
     db.add(roll)
     await db.flush()
     return roll

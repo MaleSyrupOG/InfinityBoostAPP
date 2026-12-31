@@ -46,10 +46,11 @@ export default function PaymentDetailPanel({
     const owner = currentAdmin?.id === row.admin_id
     const draft = row.status === 'pending'
     const canViewCode = owner && (draft || row.status === 'awaiting_confirmation')
-    const canRenew = owner && row.status === 'expired' && !!row.sent_at
+    const isOfTheirs = paysThemselves(currentAdmin, row.booster_id)
+    const canRenew = owner && row.status === 'expired' && !!row.sent_at && !isOfTheirs
     return (
       <div className="flex flex-wrap gap-2">
-        {draft && (paysThemselves(currentAdmin, row.booster_id) ? (
+        {draft && (isOfTheirs ? (
           <p className="w-full text-sm text-gray-400">{ANOTHER_ADMIN_PAYS}</p>
         ) : (
           <button
@@ -79,7 +80,7 @@ export default function PaymentDetailPanel({
             Renew Code
           </button>
         )}
-        {draft && (
+        {draft && !isOfTheirs && (
           <button
             onClick={() => setIsCancelling(true)}
             disabled={updating}

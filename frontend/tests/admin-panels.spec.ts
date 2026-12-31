@@ -110,7 +110,7 @@ test('from a dispute to the gold that was given: the order says how much is left
 
   const refund = { order_id: ID, type: 'refund', character_received: 'Árthás', realm_received: 'Argent Dawn' };
   expect(asked.filter(({ method, path }) => method === 'POST' && path === '/transactions').map(({ body }) => body)).toEqual([
-    { ...refund, gold_amount: 20000 }, { ...refund, gold_amount: 30000 },
+    { ...refund, gold_amount: 20000, arrived_before: ORDER.gold_paid }, { ...refund, gold_amount: 30000, arrived_before: ORDER.gold_paid - 20000 },
   ]);
 });
 
@@ -139,6 +139,42 @@ test('a refund that is refused says why, and keeps what was written', async ({ p
 
   await expect(form.getByRole('alert')).toHaveText('A refund cannot be of more gold than the customer has paid: 0g');
   await expect(form.getByLabel('Its realm')).toHaveValue('Silvermoon');
+});
+
+test('a refund whose answer was lost may be written down already, and the form has what is left', async ({ page }) => {
+  const order = { ...ORDER, status: 'completed', gold_paid: 80000, gold_to_give: 50000 };
+  await as(page, `/admin/orders/${ID}`, { [`/orders/${ID}`]: () => ({ json: order }) });
+  await page.route('**/transactions', (route) => {
+    Object.assign(order, { gold_paid: 60000, gold_to_give: 30000 });
+    return route.abort('connectionreset');
+  });
+  const form = page.getByRole('form', { name: 'Gold of a dispute' });
+  await form.getByLabel('Gold that you gave').fill('20000');
+  await form.getByRole('button', { name: 'Write Down the Refund' }).click();
+
+  await expect(form.getByRole('alert')).toHaveText('No answer came, so this gold may be written down already. Look at what there is now before you write more.');
+  await expect(form.getByLabel('Gold that you gave')).toHaveValue('30000');
+});
+
+test('gold that another admin gave meanwhile is read before more of it is written', async ({ page }) => {
+  const order = { ...ORDER, status: 'completed', gold_paid: 80000, gold_to_give: 50000 };
+  const { asked } = await as(page, `/admin/orders/${ID}`, {
+    [`/orders/${ID}`]: () => ({ json: order }),
+    'POST /transactions': () => {
+      if (order.gold_paid === 60000) return { json: {} };
+      Object.assign(order, { gold_paid: 60000, gold_to_give: 30000 });
+      return { status: 409, json: { detail: 'The gold of this order changed a moment ago. Look at it again before you write more.' } };
+    },
+  });
+  const form = page.getByRole('form', { name: 'Gold of a dispute' });
+  await expect(form.getByLabel('Gold that you gave')).toHaveValue('50000');
+  await form.getByRole('button', { name: 'Write Down the Refund' }).click();
+
+  await expect(form.getByRole('alert')).toContainText('Look at it again');
+  await expect(form.getByLabel('Gold that you gave')).toHaveValue('30000');
+  await form.getByRole('button', { name: 'Write Down the Refund' }).click();
+  await expect.poll(() => asked.filter(({ method, path }) => method === 'POST' && path === '/transactions').map(({ body }) => [body.gold_amount, body.arrived_before]))
+    .toEqual([[50000, 80000], [30000, 60000]]);
 });
 
 test('Disputes is in the menu of Orders with the number of the open ones, and Command Center opens it', async ({ page }) => {

@@ -341,6 +341,13 @@ test('the tier of an advertiser is chosen by the admins of the tiers, and the on
   await look('Olga');
   await expect(tiers()).toHaveCount(0);
 
+  // Nor their own, as an advertiser
+  await page.unrouteAll();
+  await open(page, '/admin/people/users', ['MANAGE_USERS', 'MANAGE_TIERS'], { '/admin/users': [{ ...seller, ...ADMIN, roles: ['customer', 'advertiser', 'admin'], is_owner: false }, seller] });
+  await look(ADMIN.discord_username);
+  await expect(detail(page)).toContainText('Nobody changes their own tier: another admin, or the owner, does it.');
+  await expect(tiers()).toHaveCount(0);
+
   await page.unrouteAll();
   await open(page, '/admin/people/users', [], { ...people, 'POST /admin/tiers/override/owner-1': { changed: true } }, OWNER);
   await look('Olga');

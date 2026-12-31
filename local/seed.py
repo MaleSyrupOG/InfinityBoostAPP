@@ -13,7 +13,7 @@ from app.models.booster_character import BoosterCharacter
 from app.models.game import Game
 from app.models.order import Region
 from app.schemas.raid import AcceptBooster, RunLeader, RunSells, RunWrite, SeatBuy, SignupWrite
-from app.schemas.transaction import CameWith
+from app.schemas.transaction import ConfirmPayment
 from app.services import raid_crew, raid_runs, raid_seats
 from app.services.payment_confirmation import confirm_payment
 from app.services.raid_prices import price_from_list
@@ -60,7 +60,7 @@ async def example_run(db: AsyncSession) -> None:
         ), people[key], "web")
         order.payment_submitted_at = datetime.now(timezone.utc).replace(tzinfo=None)
         if key in crowd.SEATS_OF_THE_EXAMPLE:
-            await confirm_payment(db, order, admin, None, CameWith(payment_code=order.verification_code))
+            await confirm_payment(db, order, admin, None, ConfirmPayment(payment_code=order.verification_code, left=order.total_gold))
         await db.commit()
 
 

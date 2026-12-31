@@ -11,7 +11,7 @@
 4. Si el pedido se cancela después, el cliente lo recupera todo y el anunciante devuelve la comisión que se quedó: se le descuenta de las siguientes o la entrega.
 5. Una vez al día se recuerda a los administradores, con mención, quién espera su oro desde hace más de 24 horas y qué anunciantes no han entregado el de sus clientes.
 
-Decidido también por el dueño: si un anunciante desaparece con el oro, un administrador de los pagos decide cada vez si la plataforma lo devuelve, con un motivo que oyen los demás. Y el anunciante tiene 24 horas para entregarlo. Si va tarde no cobra pedidos nuevos, y los suyos que nadie ha pagado pasan a un administrador. Si debe oro, tampoco cobra pedidos nuevos.
+Decidido también por el dueño: si un anunciante desaparece con el oro, un administrador de los pagos decide cada vez si la plataforma lo devuelve, con un motivo que oyen los demás. Y el anunciante tiene 24 horas para entregarlo. Si va tarde no cobra pedidos nuevos, y los suyos que nadie ha pagado pasan a un administrador. Va tarde hasta que un administrador apunta el oro: decir después de las 24 horas que lo entregó no lo cambia. Si debe oro, tampoco cobra pedidos nuevos.
 
 | Palabra | Qué es | En la web |
 |---|---|---|

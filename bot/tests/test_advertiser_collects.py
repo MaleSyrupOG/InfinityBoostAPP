@@ -408,12 +408,15 @@ STATES = {
         f"**Hand over 80,000g before {at(BEFORE)}.**", "An admin will tell you which character receives it.",
         "You keep 20,000g: it is your commission."], "I Handed It Over"),
     "late": ({**WITH_THEM, "before": OVER, "is_late": True}, [
-        "**Hand over 80,000g.**", f"It was due on {at(OVER)}. Hand it over now: until then you cannot collect other orders.", TO_VAULT,
+        "**Hand over 80,000g.**", f"It was due on {at(OVER)}. Hand it over now: you can collect other orders again when an admin writes it down.", TO_VAULT,
         "You keep 20,000g: it is your commission."], "I Handed It Over"),
     "cancelled": ({**WITH_THEM, **CANCELLED}, [
         "This order was cancelled, so its customer gets everything back.", f"**Hand over all 100,000g before {at(BEFORE)}.**", TO_VAULT,
         "If you keep your 20,000g, you owe them, and they come off your next commissions."], "I Handed It Over"),
     "handed over": ({**WITH_THEM, "state": "handed_over"}, ["You said that you handed it over. An admin is checking it."], None),
+    "handed over, late": ({**WITH_THEM, "state": "handed_over", "before": OVER, "is_late": True}, [
+        "You said that you handed it over. An admin is checking it.",
+        "You said it when its day had passed, so you can collect other orders again when an admin writes it down."], None),
     "handed over, cancelled": ({**WITH_THEM, **CANCELLED, "state": "handed_over"}, [
         "You said that you handed it over. An admin is checking it.",
         "The order was cancelled, so there is no commission. If you kept your 20,000g, hand them over too, or you owe them and they come off your "
@@ -788,7 +791,23 @@ async def test_an_ordinary_order_is_asked_nothing_new(confirm, fake_api):
     shown = await confirm(80_000, {**ORDER, "collected_by": None, "hand_over": None}, _saved(80_000, "pending"), code="PAY-7F3K9Q2M")
 
     (sent,), _ = fake_api.called("create_transaction")[0]
-    assert not {"given_by", "arrived_before"} & sent.keys() and shown.said[0].title == "Payment Recorded"
+    assert "given_by" not in sent and sent["arrived_before"] == 0 and shown.said[0].title == "Payment Recorded"
+
+
+async def test_with_a_part_of_the_hand_over_it_asks_if_this_is_other_gold(confirm, fake_api):
+    """Also when they say who gave it in the window, and the code is in the command."""
+    order = {**ORDER, "gold_paid": 50_000}
+
+    for said in ({"given_by": "advertiser"}, {}):
+        shown = await confirm(30_000, order, _saved(100_000), code="PAY-7F3K9Q2M", **said)
+        if not said:
+            await button(shown, "Bruno, its advertiser").callback(shown.event)
+        assert shown.said[-1].title == f"Is This Other Gold? {NUMBER}" and fake_api.called("create_transaction") == []
+
+    await button(shown, "It Is Other Gold: Write It Down").callback(shown.event)
+
+    (sent,), _ = fake_api.called("create_transaction")[0]
+    assert (sent["given_by"], sent["arrived_before"]) == ("advertiser", 50_000)
 
 
 # ------------------------------------------------------------------------------------------------- it goes back

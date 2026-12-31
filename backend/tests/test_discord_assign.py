@@ -84,9 +84,16 @@ async def _add_slot(db_session, order: Order, booster, status: OrderBoosterStatu
 async def _pay_by_hand(bot_client, order: Order, admin, gold: int = 65000, **named):
     """What /admin payout sends. `named`: whom it pays, if the order does not say it."""
     return await bot_client.post("/bot/transactions", json={
-        "order_number": order.order_number, "gold_amount": gold, "type": "payout",
+        "order_number": order.order_number, "gold_amount": gold, "type": "payout", "arrived_before": 0,
         "character_received": "Alt", "realm_received": "Silvermoon", "confirmed_by_discord_id": admin.discord_id, **named,
     })
+
+
+async def _was_paid_by_hand(db_session, order: Order, admin, gold: int = 65000) -> None:
+    """Of before a payout waited for the end of its order: some of them were written down while it was being done, or without a booster."""
+    db_session.add(Transaction(
+        order_id=order.id, type=TransactionType.PAYOUT, gold_amount=gold, character_received="Alt", realm_received="Silvermoon", confirmed_by=admin.id))
+    await db_session.commit()
 
 
 async def _exported(bot_client, order: Order) -> list[str]:
@@ -456,7 +463,7 @@ async def test_an_order_paid_by_hand_keeps_its_booster(
 ):
     """The payout went to the booster of that moment. A new one would be paid for the same order."""
     order = await _order(db_session, customer_user, test_service, OrderStatus.IN_PROGRESS, booster2_user)
-    assert (await _pay_by_hand(bot_client, order, admin_user)).status_code == 200
+    await _was_paid_by_hand(db_session, order, admin_user)
     before = await _picture(db_session, order)
 
     if side == "discord":
@@ -477,9 +484,9 @@ async def test_an_order_paid_by_hand_keeps_its_booster(
 async def test_the_web_names_nobody_on_an_order_paid_by_hand(
     was, by, admin_client, bot_client, db_session, customer_user, booster_user, admin_user, test_service,
 ):
-    """The payout can be recorded before the order has a booster. They would be paid on top of it."""
+    """The payout could be recorded before the order had a booster. They would be paid on top of it."""
     order = await _order(db_session, customer_user, test_service, was)
-    assert (await _pay_by_hand(bot_client, order, admin_user, booster_discord_id=booster_user.discord_id)).status_code == 200
+    await _was_paid_by_hand(db_session, order, admin_user)
     before = await _picture(db_session, order)
 
     if by == "assign":
@@ -573,7 +580,7 @@ async def test_an_order_paid_by_hand_is_not_paid_again(
     order = await _order(db_session, customer_user, test_service, OrderStatus.IN_PROGRESS, booster_user)
     order.gold_paid = order.total_gold
     await db_session.commit()
-    assert (await _pay_by_hand(bot_client, order, admin_user, gold)).status_code == 200
+    await _was_paid_by_hand(db_session, order, admin_user, gold)
     if again:
         # The admin repeats /admin assign, to have a ticket.
         assert (await _name(bot_client, order, booster_user)).status_code == 200

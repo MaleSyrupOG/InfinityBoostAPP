@@ -26,6 +26,7 @@ from app.services.audit_service import log_audit_event
 from app.services.collected_notices import announce_paid_back, tell_not_to_send
 from app.services.commission_service import ENDED, advertiser_totals, kept_while_they_go_on, open_commission_filter, paid_commissions
 from app.services.notification_service import notify_person, send_discord_notification
+from app.services.payment_confirmation import nobody_looked
 from app.wording import PAYOUT_STATES
 
 router = APIRouter(
@@ -129,9 +130,14 @@ class BulkInitiateResponse(BaseModel):
     results: list[BulkInitiateResult]
 
 
+class CancelPayoutRequest(BaseModel):
+    never_arrived: bool = False  # of one that was sent: they looked for its gold, and it can be paid again
+
+
 class PaidBackRequest(BaseModel):
     advertiser_id: UUID
     amount: int = Field(..., gt=0, le=999_999_999)
+    had: int | None = None  # what they had had in all when the admin looked at them (/admin/advertiser-earnings)
     notes: str | None = Field(None, max_length=2000)
 
 
@@ -364,6 +370,12 @@ async def write_down_paid_back(
     had = int(await db.scalar(select(func.sum(AdvertiserPayment.amount)).where(
         AdvertiserPayment.advertiser_id == advertiser.id, AdvertiserPayment.status == AdvertiserPaymentStatus.CONFIRMED.value,
     )) or 0)
+    if data.had is None:
+        raise nobody_looked("advertiser")
+    if data.had != had:  # the same gold would be written twice, by another admin or by one whose answer was lost
+        raise HTTPException(
+            409, f"{advertiser.discord_username} has had {max(0, had):,}g in all now, and not {data.had:,}g. Look at it again before you write more.",
+        )
     if data.amount > had:
         raise HTTPException(409, f"{advertiser.discord_username} has had {max(0, had):,}g in all, so they cannot pay back more.")
     left, later = max(0, data.amount - (await advertiser_totals(db, advertiser))["owes"]), []
@@ -475,6 +487,7 @@ async def renew_expired_code(
         raise HTTPException(404, "Payout not found")
     if payment.admin_id != admin.id:
         raise HTTPException(403, "Only the initiating admin can renew this code")
+    refuse_to_pay_oneself(admin, payment.advertiser_id)
     ran_out = payment.status in STARTED and payment.is_expired or payment.status == AdvertiserPaymentStatus.EXPIRED.value
     if not payment.sent_at or not ran_out:
         raise HTTPException(409, "Only expired codes on sent payouts can be renewed")
@@ -494,11 +507,13 @@ async def renew_expired_code(
 async def cancel_payment(
     payment_id: UUID,
     background_tasks: BackgroundTasks,
+    data: CancelPayoutRequest | None = None,
     admin: User = require_permission(MANAGE_PAYMENTS),
     db: AsyncSession = Depends(get_db),
     _rl=Depends(rate_limit_payment_mutations),
 ):
-    """Cancel a pending payment. If the advertiser knew of it, they hear it."""
+    """Cancel a payout that nobody confirmed: its orders wait in the queue again. One that was sent only if the admin says that its gold never
+    arrived. If the advertiser knew of it, they hear it, and so does whoever opened it if it was not them."""
     # Locked: two admins can cancel it at once, and the advertiser hears it once. Or they confirm it at that moment.
     result = await db.execute(
         select(AdvertiserPayment).options(selectinload(AdvertiserPayment.advertiser))
@@ -509,12 +524,31 @@ async def cancel_payment(
     if not payment:
         raise HTTPException(status_code=404, detail="Payout not found")
 
+    refuse_to_pay_oneself(admin, payment.advertiser_id)  # it would be owed to them again
     if payment.status == AdvertiserPaymentStatus.CONFIRMED.value:
         raise HTTPException(status_code=400, detail="Cannot cancel a confirmed payout")
+    if payment.status == AdvertiserPaymentStatus.CANCELLED.value:  # somebody did it a moment before
+        return {"message": "Payout cancelled", "status": payment.status}
+    was_sent = payment.sent_at is not None
+    if was_sent and not (data and data.never_arrived):
+        raise HTTPException(409, "Its gold is marked as sent. Say that it never arrived to cancel it, or it could be paid twice.")
 
     was_started = payment.status in STARTED and not payment.is_expired
     payment.cancel()
+    await log_audit_event(
+        db, AuditAction.PAYOUT_CANCELLED, admin, resource_type="advertiser_payment", resource_id=str(payment.id),
+        resource_name=payment.advertiser.discord_username, details={
+            "advertiser_name": payment.advertiser.discord_username, "amount": payment.amount, "was_sent": was_sent,
+            "reason": "never_arrived" if was_sent else "admin_cancelled",
+        },
+    )
+    opener = await db.get(User, payment.admin_id) if payment.admin_id != admin.id else None
     await db.commit()
+    if opener:
+        await tell_not_to_send(
+            db, opener, payment.advertiser.discord_username, payment, "advertiser", background_tasks,
+            f"{admin.discord_username} says that its gold never arrived" if was_sent else f"{admin.discord_username} cancelled it",
+        )
     if was_started:
         await notify_person(
             db, payment.advertiser, NotificationType.PAYMENT_RECEIVED, "Payout Cancelled",

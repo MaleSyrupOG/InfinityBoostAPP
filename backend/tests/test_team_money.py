@@ -244,7 +244,7 @@ async def test_nobody_is_told_to_pay_by_hand_what_cannot_be(solo, exported, admi
 
     assert _left_out(await exported(order)) == [(order.order_number, "nobody has a share of it in Booster Payouts", [])]
     by_hand = await admin_client.post("/transactions", json={
-        "order_id": str(order.id), "type": "payout", "gold_amount": 65000, "character_received": "Alt",
+        "order_id": str(order.id), "type": "payout", "gold_amount": 65000, "arrived_before": 0, "character_received": "Alt",
         "realm_received": "Silvermoon",
     })
     assert by_hand.status_code == 409

@@ -224,7 +224,7 @@ const owes = (payouts: { status: string; amount: number }[]) => {
   } } };
 };
 const AD_PAYOUT = {
-  id: 'a-1', advertiser_id: 'dario', advertiser_name: 'Darío', admin_id: 'clerk', admin_name: 'Clerk', amount: 60000, status: 'pending', created_at: at(-1), sent_at: null, confirmed_at: null,
+  id: 'a-1', advertiser_id: 'dario', advertiser_name: 'Darío', admin_id: 'clerk', admin_name: 'Clerk', amount: 60000, status: 'pending', created_at: at(-1), sent_at: null as string | null, confirmed_at: null,
   expires_at: at(23), notes: null, kind: 'payout', kept_order_number: null,
 };
 const advertisers = (page: Page, who: keyof typeof PEOPLE, earners: object[], payouts: (typeof AD_PAYOUT)[], width?: number) => open(page, who, '/admin/payments/advertiser', {
@@ -319,7 +319,7 @@ test('a booster who manages the payments reads that another admin pays them', as
   await page.getByRole('button', { name: 'Manage' }).click();
   const panel = page.getByRole('dialog');
   await expect(panel).toContainText(ONESELF);
-  await expect(panel.getByRole('button', { name: 'Mark as Sent' })).toHaveCount(0);
+  for (const name of ['Mark as Sent', 'Cancel Payout']) await expect(panel.getByRole('button', { name })).toHaveCount(0);
 });
 
 test('and so does an advertiser', async ({ page }) => {
@@ -336,8 +336,27 @@ test('and so does an advertiser', async ({ page }) => {
   await page.getByRole('button', { name: 'Close' }).last().click();
   await page.getByRole('button', { name: 'Manage' }).click();  // the payout that is open. The press on their row opened the same panel again
   await expect(page.getByRole('dialog', { name: 'Payout Detail' })).toContainText(ONESELF);
-  await expect(page.getByRole('button', { name: 'Mark as Sent' })).toHaveCount(0);
+  for (const name of ['Mark as Sent', 'Cancel Payout']) await expect(page.getByRole('button', { name })).toHaveCount(0);
 });
+
+for (const who of ['clerk', 'owner'] as const) {
+  test(`a payout of theirs whose code ran out after it was sent is ${who === 'owner' ? 'theirs' : 'for another admin'} to send again`, async ({ page }) => {
+    const id = PEOPLE[who].id, ranOut = { status: 'expired', sent_at: at(-30), expires_at: at(-6), admin_id: id };
+    const shows = who === 'owner' ? 1 : 0;
+    await boosters(page, who, [], [{ ...PAYOUT, ...ranOut, booster_id: id, booster_name: 'Themselves' }]);
+    await page.getByRole('button', { name: 'Manage' }).click();
+    const panel = page.getByRole('dialog');
+    await expect(panel.getByRole('button', { name: 'Close', exact: true })).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Renew Code' })).toHaveCount(shows);
+
+    await page.unrouteAll();
+    await advertisers(page, who, [EARNER], [{ ...AD_PAYOUT, ...ranOut, advertiser_id: id, advertiser_name: 'Themselves' }]);
+    await page.getByRole('tab', { name: 'History' }).click();
+    await page.getByRole('row').filter({ hasText: 'Themselves' }).click();
+    await expect(panel.getByRole('button', { name: 'Close', exact: true })).toBeVisible();
+    for (const name of ['Renew Code', 'Cancel Payout']) await expect(panel.getByRole('button', { name })).toHaveCount(shows);
+  });
+}
 
 test('the owner of the website can pay themselves', async ({ page }) => {
   await boosters(page, 'owner', [{ ...QUEUED, booster_id: 'clerk', booster_name: 'Clerk' }], []);

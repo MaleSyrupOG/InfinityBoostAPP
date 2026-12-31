@@ -32,7 +32,7 @@ from app.models.raid import RaidRun, RaidRunPrice, RaidSeat
 from app.models.transaction import Transaction
 from app.models.user import User
 from app.schemas.raid import RunVersion, SeatBuy
-from app.schemas.transaction import CameWith
+from app.schemas.transaction import ConfirmPayment
 from app.services import arrived_mail, raid_notices, raid_runs, raid_seats
 from app.services.addon_codes import ARRIVED, ArrivedCode
 from app.services.payment_confirmation import confirm_payment
@@ -105,7 +105,8 @@ def sent(web, db_session):  # noqa: F811
 @pytest.fixture
 def confirm(admin_client):
     async def send(order: Order, **said):
-        return await admin_client.post(f"/admin/orders/{order.id}/confirm-payment", json={"payment_code": order.verification_code, **said})
+        return await admin_client.post(f"/admin/orders/{order.id}/confirm-payment", json={
+            "payment_code": order.verification_code, "left": order.total_gold - (order.gold_paid or 0), **said})
     return send
 
 
@@ -343,6 +344,19 @@ async def test_the_code_of_who_brought_them_counts(kind, schedule, eva, account,
     came = select(func.count(Referral.id)).where(Referral.referred_id == eva.id) if kind == "friend" else \
         select(func.count(AffiliateReferral.id)).where(AffiliateReferral.referred_user_id == eva.id)
     assert await db_session.scalar(came) == 1
+
+
+@BOTH
+async def test_the_code_of_an_affiliate_is_not_saved_if_their_seat_is_refused_after_it(side, schedule, eva, account, seat_of, db_session):  # noqa: F811
+    run, brings, who = await schedule(), await account("Brings", referral_code="SEAT2026"), eva.id
+    db_session.add(Affiliate(user_id=brings.id, referral_code="SEAT2026", is_active=True))
+    await db_session.commit()
+
+    refused = await seat_of(eva, run, side=side, referral_code="SEAT2026", expected_to_pay=1)
+    await db_session.rollback()  # as the session of a request that was refused
+
+    assert _why(refused)[0] == 409 and _why(refused)[1].startswith("What is left to pay has changed")
+    assert await db_session.scalar(select(func.count(AffiliateReferral.id)).where(AffiliateReferral.referred_user_id == who)) == 0
 
 
 @BOTH
@@ -675,13 +689,13 @@ async def test_the_others_are_cancelled_when_it_is_taken(what, schedule, form, e
 
 
 def _by_the_web(order):
-    return "POST", f"/admin/orders/{order.id}/confirm-payment", {"payment_code": order.verification_code}
+    return "POST", f"/admin/orders/{order.id}/confirm-payment", {"payment_code": order.verification_code, "left": order.total_gold}
 
 
 def _with_the_ledger(order):
     return "POST", "/transactions", {
         "order_number": order.order_number, "gold_amount": order.total_gold, "payment_code": order.verification_code,
-        "character_received": "Bank", "realm_received": "Draenor",
+        "character_received": "Bank", "realm_received": "Draenor", "arrived_before": order.gold_paid or 0,
     }
 
 
@@ -983,7 +997,7 @@ async def rush(apart, session_factory, admin_user):  # noqa: F811
 async def _confirm(db, order_id, admin) -> None:
     """As the route: it locks the order first."""
     order = await db.scalar(select(Order).where(Order.id == order_id).with_for_update())
-    await confirm_payment(db, order, admin, None, CameWith(payment_code=order.verification_code))
+    await confirm_payment(db, order, admin, None, ConfirmPayment(payment_code=order.verification_code, left=order.total_gold))
 
 
 async def _second_waits(session_factory, first, second) -> HTTPException | None:

@@ -235,8 +235,8 @@ async def _price_from_bot(clients, order, total):
     return await clients.bot.patch(f"/bot/orders/{order.order_number}", json={"total_gold": total})
 
 
-TRADE = {"gold_amount": 1000, "character_received": "Bank", "realm_received": "Silvermoon", "without_code": True}
-REFUND = {**TRADE, "gold_amount": 40000, "type": "refund"}
+TRADE = {"gold_amount": 1000, "arrived_before": 0, "character_received": "Bank", "realm_received": "Silvermoon", "without_code": True}
+REFUND = {**TRADE, "gold_amount": 40000, "arrived_before": 40000, "type": "refund"}
 
 
 async def _price_with_a_bot_transaction(clients, order, total):

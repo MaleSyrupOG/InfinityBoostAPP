@@ -1,6 +1,7 @@
 """The windows where an admin writes down the gold of an order, or gives back the one of a cancelled order.
 
-Both begin with whose the gold is: with several payments alike, only the code of the order says it. The gold of an order that its
+Both begin with whose the gold is: with several payments alike, only the code of the order says it. What they read of the order goes with the
+gold (`arrived_before`), and the API writes nothing if it changed since then. The gold of an order that its
 advertiser collects, or did, comes from them or from its customer, and that changes what it is: the admin says it first. The API
 decides everything: who can do it, if the code is right and what the order becomes. Nobody else sees these messages.
 """
@@ -99,16 +100,19 @@ class GiveBackView(OnceView):
 
     @discord.ui.button(label="Give the Gold Back", style=discord.ButtonStyle.danger)
     async def give_back(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if self.sent["payment_code"]:
+        if not self.sent["payment_code"]:
+            await interaction.response.send_message(
+                embed=ask_for_code(self.gold, self.sent), view=CodeView(self.api, self.gold, self.sent), ephemeral=True)
+        elif asks := ask_first(self.api, self.gold, self.sent):
+            await interaction.response.edit_message(**asks)
+            self.stop()
+        else:
             await self.once(interaction, lambda event: write_down(event, self.api, self.gold, self.sent))
-            return
-        await interaction.response.send_message(
-            embed=ask_for_code(self.gold, self.sent), view=CodeView(self.api, self.gold, self.sent), ephemeral=True)
 
 
-def ask_for_code(gold: dict, sent: dict) -> discord.Embed:
-    """Before anything is saved."""
-    number, order, arrived = gold["order_number"], gold.get("hand_over"), f"{sent['gold_amount']:,}g arrived."
+def _what_arrived(gold: dict, sent: dict) -> tuple[str, str]:
+    """What this gold does to the order, and what is left of it."""
+    order, arrived = gold.get("hand_over"), f"{sent['gold_amount']:,}g arrived."
     text = "This order is cancelled, and stays so. The gold is written down to give it back.\n\n" if gold["status"] == "cancelled" else ""
     if sent.get("give_back"):
         text = "No seat is left for it: the order is cancelled, and the gold is written down to give it back.\n\n"
@@ -128,17 +132,34 @@ def ask_for_code(gold: dict, sent: dict) -> discord.Embed:
         if order and order["state"] != "arrived":
             text = f"{named(gold['collected_by']['name'])} does not collect this order any more: what is left is paid to you, and their commission " \
                    "is paid when it is completed.\n\n"
+    return text, money
+
+
+def ask_for_code(gold: dict, sent: dict) -> discord.Embed:
+    """Before anything is saved."""
+    text, money = _what_arrived(gold, sent)
     embed = whose(
-        f"Whose Is This Gold? {number}", gold,
+        f"Whose Is This Gold? {gold['order_number']}", gold,
         f"{text}Write the code that came with the gold. If it is not the one of this order, nothing is saved.",
     )
     embed.add_field(name="Gold", value=money, inline=False)
+    if gold["gold_paid"]:
+        embed.add_field(name="Written Down Already", value=f"{gold['gold_paid']:,}g", inline=True)
     embed.add_field(name="Code of the Order", value=f"`{gold['code']}`", inline=True)
     return embed
 
 
+CHANGED = "Look at it again before you write more"  # how the API ends that refusal (collected_orders.py)
+
+
+def refusal(why: str) -> tuple[str, bool]:
+    """What the API refused, and if the window is over with it: what it read of the order is not so any more, and it would send it each time."""
+    is_over = CHANGED in why
+    return f"{why} Use the command again: it says what the order has now." if is_over else why, is_over
+
+
 async def write_down(interaction: discord.Interaction, api, gold: dict, sent: dict) -> bool:
-    """Send it to the API, and say what happened. False if it was refused. The interaction was answered already."""
+    """Send it to the API, and say what happened. False if it was refused and can be tried again. The interaction was answered already."""
     number, received = gold["order_number"], f"{sent['gold_amount']:,}g"
     result = await api.create_transaction(sent)
     if not result:  # it can have been saved, with an answer that did not arrive
@@ -150,8 +171,9 @@ async def write_down(interaction: discord.Interaction, api, gold: dict, sent: di
     if "error" in result:
         page = f"\n[Advertiser Payouts]({Config.FRONTEND_URL}/admin/payments/advertiser#gold-with-advertisers)" if any(
             name in result["error"] for name in ONLY_ON_THE_WEB) else ""
-        await interaction.followup.send(result["error"] + page, ephemeral=True)
-        return False
+        why, is_over = refusal(result["error"])
+        await interaction.followup.send(why + page, ephemeral=True)
+        return is_over
 
     late, is_open = result["order_status"] == "cancelled", result.get("refund_open", True)
     order = gold.get("hand_over") if sent.get("given_by") == "advertiser" else None
@@ -196,6 +218,38 @@ async def write_down(interaction: discord.Interaction, api, gold: dict, sent: di
     return True
 
 
+def ask_if_it_is_other_gold(number: str, already: int, money: str) -> discord.Embed:
+    """The command brought all that it needs, and the order has gold of the same kind: it can be this one, if they use the command again because
+    its answer did not come, or if another admin was first."""
+    embed = discord.Embed(
+        title=f"Is This Other Gold? {number}", color=discord.Color.gold(),
+        description=f"{already:,}g of this order is written down already, as `/admin payments` says. If this gold is one of those, do nothing.",
+    )
+    embed.add_field(name="Gold", value=money, inline=False)
+    return embed
+
+
+class OtherGoldView(OnceView):
+    def __init__(self, api, work):
+        """`work`: as in OnceView.once."""
+        super().__init__(api)
+        self.work = work
+
+    @discord.ui.button(label="It Is Other Gold: Write It Down", style=discord.ButtonStyle.success)
+    async def write(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self.once(interaction, self.work)
+
+
+def ask_first(api, gold: dict, sent: dict) -> dict | None:
+    """The window of a payment that has its code, if some gold is written down already. None: write it down."""
+    if not gold["gold_paid"]:
+        return None
+    return {
+        "embed": ask_if_it_is_other_gold(gold["order_number"], gold["gold_paid"], _what_arrived(gold, sent)[1]),
+        "view": OtherGoldView(api, lambda event: write_down(event, api, gold, sent)),
+    }
+
+
 class GiverView(OnceView):
     """Who gave the gold of an order that its advertiser collects, or did. Then it asks for the code, if it was not in the
     command."""
@@ -217,10 +271,12 @@ class GiverView(OnceView):
 
     async def gave_it(self, interaction: discord.Interaction, who: str) -> None:
         sent = {**self.sent, "given_by": who}
-        if sent["payment_code"]:
+        asks = ask_first(self.api, self.gold, sent) if sent["payment_code"] else {
+            "embed": ask_for_code(self.gold, sent), "view": CodeView(self.api, self.gold, sent)}
+        if not asks:
             await self.once(interaction, lambda event: write_down(event, self.api, self.gold, sent))
             return
-        await interaction.response.edit_message(embed=ask_for_code(self.gold, sent), view=CodeView(self.api, self.gold, sent))
+        await interaction.response.edit_message(**asks)
         self.stop()
 
 

@@ -27,7 +27,7 @@ from app.services.commission_service import (
     HIGHEST_AFFILIATE_RATE_BP, platform_rate_bp, refuse_rate_at_a_loss, refuse_reward_at_a_loss,
 )
 from app.services.referral_service import reward_config
-from app.permissions import require_permission, MANAGE_TIERS
+from app.permissions import refuse_ones_own_tier, require_permission, MANAGE_TIERS
 from app.validation import MAX_NUMBER, UtcDateTime, refuse_out_of_order
 
 logger = logging.getLogger(__name__)
@@ -291,6 +291,7 @@ async def override_advertiser_tier(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     refuse_to_touch(user.discord_id, admin)
+    refuse_ones_own_tier(admin, user.id)
     if not has_role(user, "advertiser"):
         raise HTTPException(status_code=400, detail="User is not an advertiser")
 
@@ -484,6 +485,7 @@ async def override_customer_loyalty_tier(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     refuse_to_touch(user.discord_id, admin)
+    refuse_ones_own_tier(admin, user.id)
 
     old_tier = normalize_customer_tier(user.customer_loyalty_tier)
 

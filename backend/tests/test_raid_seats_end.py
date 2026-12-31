@@ -433,7 +433,7 @@ async def test_whoever_changes_a_seat_reads_it_also_if_another_one_fails(
         await db_session.commit()
     gold = {
         "order_number": order.order_number, "gold_amount": 400_000, "payment_code": order.verification_code, "character_received": "Bank",
-        "realm_received": "Draenor",
+        "realm_received": "Draenor", "arrived_before": 0,
     }
     settle, broken, number, theirs = _settlement.settle_cancellation, other.id, order.order_number, other.order_number
 
@@ -665,7 +665,7 @@ async def test_a_part_of_the_payment_is_a_payment_when_the_run_moves(schedule, e
     run = await schedule()
     order = await buys(eva, run)
     await admin_client.post("/transactions", json={
-        "order_number": order.order_number, "gold_amount": 5, "payment_code": order.verification_code, "character_received": "Bank", "realm_received": "Draenor",
+        "order_number": order.order_number, "gold_amount": 5, "arrived_before": 0, "payment_code": order.verification_code, "character_received": "Bank", "realm_received": "Draenor",
     })
 
     await _move(admin_client, run, _in(days=9))

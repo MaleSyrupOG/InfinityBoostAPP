@@ -152,7 +152,7 @@ test('a raid run with eight customers and twenty boosters, from the calendar to 
   await expect(seat).toContainText('The seat is yours when an admin confirms your payment.');
 
   const sells = Object.fromEntries((await as('customer', 'GET', `/raids/${run.number}`)).sells.map((line: { name: string }) => [line.name, line]));
-  const orders: Record<string, { id: string; order_number: string; price: number; verification_code: string }> = {};
+  const orders: Record<string, { id: string; order_number: string; price: number; total_gold: number; verification_code: string }> = {};
   const mine = (await as('customer', 'GET', `/raids/${run.number}/seat`)).seat;
   orders.customer = { ...(await as('admin', 'GET', `/orders/${mine.order_id}`)), price: 1_200_000 };
   for (const [key, [character_name, type, item]] of Object.entries(CUSTOMERS)) {
@@ -176,8 +176,8 @@ test('a raid run with eight customers and twenty boosters, from the calendar to 
   await admin.getByLabel('Code that came with the gold').fill(orders.customer.verification_code);
   await admin.getByRole('alertdialog').getByRole('button', { name: 'Confirm Payment' }).click();
   await expect(seat).toContainText('Your seat is reserved.', { timeout: 15_000 });
-  for (const [key, { id, verification_code }] of Object.entries(orders)) {
-    if (key !== 'customer') await as('admin', 'POST', `/admin/orders/${id}/confirm-payment`, { payment_code: verification_code });
+  for (const [key, { id, verification_code, total_gold }] of Object.entries(orders)) {
+    if (key !== 'customer') await as('admin', 'POST', `/admin/orders/${id}/confirm-payment`, { payment_code: verification_code, left: total_gold });
   }
   const anybody = await open(address());
   await anybody.goto(`/raids/${run.number}`);

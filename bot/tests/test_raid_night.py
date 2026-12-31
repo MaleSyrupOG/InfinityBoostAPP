@@ -605,6 +605,9 @@ async def test_gold_that_comes_for_a_seat_that_is_closed_goes_back(fake_bot, fak
     made.user.display_name = "Boss"
 
     await AdminCog.confirm_payment.callback(AdminCog(fake_bot), made, "WOW-0042", 7, "Bank", "Draenor", code="PAY-SEAT01")
+    asked_ = made.followup.send.call_args.kwargs
+    assert asked_["embed"].title == "Is This Other Gold? WOW-0042"
+    await asked_["view"].write.callback(made)
 
     said_ = made.followup.send.call_args.kwargs["embed"].description
     assert "The run of this seat is over, so this gold goes back." in said_ and "/admin refund" in said_ and "reserved" not in said_
