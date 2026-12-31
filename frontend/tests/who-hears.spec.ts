@@ -78,7 +78,7 @@ test('Booster Payouts shows the payout with the wrong amount, and why', async ({
   const payouts = [
     payout({ wrong_amount: 'I got 80,000g' }), payout({ id: 'p-2', booster_name: 'Fede', order_numbers: ['WOW-2'], orders: [{ order_number: 'WOW-2', order_id: 'order-2', run_number: null }] }),
   ];
-  await open(page, 'admin', '/admin/payments/booster', {
+  await open(page, 'admin', '/admin/payments/booster?tab=history', {
     '/booster-payments/queue': { queue: [], active_payments: payouts },
     '/booster-payments': { payments: payouts, total: 2 },
     '/admin/booster-earnings': { orders: [], booster_totals: [] },

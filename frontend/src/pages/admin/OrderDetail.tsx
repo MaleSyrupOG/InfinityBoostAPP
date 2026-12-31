@@ -2,9 +2,10 @@ import { orderStatus, soldAs } from '../../utils/status'
 import StatusBadge, { TeamStatusBadge } from '../../components/ui/StatusBadge'
 import { counted, formatGold, goldPaid, isPaidWithBalance, orderPrice, receiverName, regionAndFaction } from '../../utils/format'
 import { ROUTES } from '../../constants/routes'
-import { useEffect, useRef, useState, useMemo } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useParams, useNavigate } from 'react-router'
 import { canChangeTeam, canReassignBooster, isCurrentBooster, orderTeam } from '../../utils/orderBoosters'
+import { seatText } from '../../utils/raids'
 import { rolesText, sameTeam, teamProblem, teamToSave, type Team } from '../../utils/team'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../context/AuthContext'
@@ -90,13 +91,13 @@ export default function OrderDetail() {
   const { user, isAuthenticated } = useAuth()
   const { addToast } = useToast()
 
-  // To the list as it was, with its filters, for whoever comes from it
-  const backToOrders = () => navigate(`${ROUTES.adminOrders}${location.state?.list ?? ''}`)
+  // To the list as it was, with its filters and where it was, for whoever comes from it
+  const backToOrders = () => navigate(`${ROUTES.adminOrders}${location.state?.list ?? ''}`, { state: { isBack: true } })
 
   // UI state
   const [cancelTarget, setCancelTarget] = useState<Order | null>(null)
   const [completeTarget, setCompleteTarget] = useState<Order | null>(null)
-  const [openForm, setOpenForm] = useState<OrderForm | null>(location.state?.reassign === true ? 'reassign' : null)
+  const [openForm, setOpenForm] = useState<OrderForm | null>(null)
   const [paymentTeam, setPaymentTeam] = useState<Team | null>(null)
   const [goldCode, setGoldCode] = useState(NO_CODE)
   const [deciding, setDeciding] = useState<Deciding | null>(null)
@@ -154,7 +155,6 @@ export default function OrderDetail() {
   })
 
   const order: Order | null = orderData?.data || null
-  const boosterMap = useMemo(() => new Map(boosters.map(b => [b.id, b])), [boosters])
 
   const { data: recommendationsData, isLoading: recommendationsLoading } = useQuery({
     queryKey: ['booster-recommendations', id],
@@ -253,7 +253,8 @@ export default function OrderDetail() {
   const managesPayments = hasPermission(user, 'MANAGE_PAYMENTS')
   const isOwn = leavesItsGold(user, order)
   const writesGold = managesPayments && !isOwn
-  const canRecordManualPayment = writesGold && order.status === 'pending' && (!order.payment_submitted_at || collected) && !isWaitingWithBalance
+  // Also of a payment that its customer marked as sent: what arrived can be only a part of it
+  const canRecordManualPayment = writesGold && order.status === 'pending' && !isWaitingWithBalance
   const canUndo = writesGold && !!gold && order.gold_paid > 0 && !order.refund?.sent_at && ['pending', 'confirmed', 'rolling', 'cancelled'].includes(order.status)
   // Somebody paid the advertiser, and an admin collects it since
   const canBePaid = writesGold && !!gold && !order.gold_paid && !order.refund?.sent_at && ['to_collect', 'moved', 'closed'].includes(gold.state) && ['pending', 'cancelled'].includes(order.status)
@@ -268,6 +269,7 @@ export default function OrderDetail() {
     : ''
   // While it can be changed, a team is shown with the panel that changes it.
   const hasOpenTeam = isMultiBoosterOrder(order) && !!order.booster_id && ['confirmed', 'in_progress'].includes(order.status)
+  const hasBoosters = isMultiBoosterOrder(order) || !!order.booster_id || !!order.order_boosters?.some(isCurrentBooster)
   // A team starts when its leader says so, and any other order with whoever does it: the API refuses these.
   const needsBooster = !order.seat && !isMultiBoosterOrder(order) && !order.booster_id && ['confirmed', 'rolling'].includes(order.status)
   // A seat starts and ends with its run, and one that is reserved does not go back
@@ -320,6 +322,9 @@ export default function OrderDetail() {
             openForm={openForm}
             onForm={toggleForm}
             advanceIsPending={mutations.advanceStageMutation.isPending}
+            onEndRoll={import.meta.env.VITE_LOCAL_DEMO === 'true' && order.status === 'rolling' && isMultiBoosterOrder(order)
+              ? () => mutations.endRollMutation.mutate(order.id) : undefined}
+            endRollIsPending={mutations.endRollMutation.isPending}
             onAdvance={(step) => mutations.advanceStageMutation.mutate({ orderId: order.id, step })}
             onComplete={() => setCompleteTarget(order)}
             onCancel={() => setCancelTarget(order)}
@@ -439,7 +444,7 @@ export default function OrderDetail() {
                       disabled={mutations.recordPaymentMutation.isPending || !saysCode(goldCode) || (!!teamWithPayment && !!teamProblem(teamWithPayment))}
                       className="text-sm bg-green-600 hover:bg-green-700 px-4 py-2 rounded font-medium disabled:opacity-50 transition-colors"
                     >
-                      {mutations.recordPaymentMutation.isPending ? 'Saving...' : seatGone(order) ? 'Give the Gold Back' : 'Confirm Payment'}
+                      {mutations.recordPaymentMutation.isPending ? 'Saving...' : seatGone(order) ? 'Give the Gold Back' : 'Record Payment'}
                     </button>
                   </div>
                 </form>
@@ -586,11 +591,12 @@ export default function OrderDetail() {
             <div className="card p-5">
               <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">Order Details</h2>
               <div className="space-y-3">
+                <DetailRow label="Customer" value={order.customer_discord_username || 'Unknown'} />
                 <DetailRow label="Verification Code" value={order.verification_code} mono gold />
                 <DetailRow label="Service" value={soldAs(order)} />
                 {order.seat ? (
                   <>
-                    <DetailRow label="Seat" value={`${order.seat.seat}${order.seat.item ? ` with ${order.seat.item}` : ''}${order.seat.is_absent ? order.seat.bosses_total ? ' · did not come' : ' · cannot come' : ''}`} />
+                    <DetailRow label="Seat" value={seatText(order.seat)} />
                     <DetailRow label="Run starts" value={formatLocalTime(order.seat.start_at)} />
                     {order.seat.run_status === 'scheduled' && <DetailRow label="Cancel for the gold until" value={formatLocalTime(order.seat.cancel_until)} />}
                     {!!order.seat.returned && <DetailRow label="Went back" value={`${formatGold(order.seat.returned)}. ${order.seat.return_why}`} />}
@@ -601,6 +607,7 @@ export default function OrderDetail() {
                     ? `${order.required_boosters} (${rolesText(order.role_template_override)})`
                     : String(order.required_boosters || 1)} />
                 )}
+                {!order.seat && !hasBoosters && <DetailRow label="Booster" value="Unassigned" />}
                 <DetailRow label="Character" value={`${order.character_name}-${order.character_realm}`} />
                 <DetailRow label="Faction" value={order.faction.toUpperCase()} />
                 <DetailRow label="Region" value={order.region.toUpperCase()} />
@@ -620,7 +627,6 @@ export default function OrderDetail() {
                     <span className="text-sm text-red-400">{order.payment_rejection_reason}</span>
                   </DetailRow>
                 )}
-                {order.completed_at && <DetailRow label="Completed" value={formatLocalTime(order.completed_at)} green />}
                 {order.notes && <DetailRow label="Notes" value={order.notes} />}
               </div>
             </div>
@@ -677,11 +683,6 @@ export default function OrderDetail() {
                     )}
                   </div>
                 )}
-                {!order.seat && <DetailRow label="Booster" value={
-                  order.booster_id
-                    ? order.booster_discord_username ?? boosterMap.get(order.booster_id)?.discord_username ?? 'Unknown'
-                    : 'Unassigned'
-                } />}
               </div>
             </div>
           </div>
@@ -691,7 +692,7 @@ export default function OrderDetail() {
             {/* The admins build a team with the panel of its leader, and change it once it plays */}
             {hasOpenTeam ? (
               <div className="card p-5"><TeamPanel order={order} showGold /></div>
-            ) : (isMultiBoosterOrder(order) || order.booster_id || order.order_boosters?.some(isCurrentBooster)) && (
+            ) : hasBoosters && (
               <div className="card p-5"><OrderBoosters order={order} /></div>
             )}
           </div>

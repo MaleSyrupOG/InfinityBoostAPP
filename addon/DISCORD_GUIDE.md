@@ -148,7 +148,7 @@ The stats count as gold sent what you give in trades and what the Mail Sender se
 
 **Advertisers and admins:** `/macro-export`
 
-**Admins:** `/admin-link @user name realm` `/announce-prices` `/payout-export`
+**Admins:** `/admin-link @user name realm region faction` `/announce-prices` `/payout-export`
 
 ❓ **Troubleshooting**
 
@@ -156,7 +156,7 @@ The stats count as gold sent what you give in trades and what the Mail Sender se
 **"Invalid unlock code format"** → Copy full code including `IBOK-` prefix.
 **"Too many failed attempts"** → Wait 60 seconds.
 **"Unlock code does not match"** → It is the code of another character. Type `/ib verify` with the one that you play and follow the steps.
-**"You already have X linked"** or **"verified"** → Ask admin: `/admin-link @you NewName NewRealm`. Your invites and payouts go to the new one, and you get its code in private.
+**"You already have X linked"** or **"verified"** → Ask admin: `/admin-link @you NewName NewRealm region faction`. Your invites and payouts go to the new one, and you get its code in private.
 **"Unlinked boosters"** or **"without a character"** → They need `/link-character` in Discord.
 **"Other faction" in Group Inviter** → The game may not let you invite who does not play yours. Put your group in the Group Finder and they apply to it, or become BattleTag friends and `/invite` them. The addon invites the others.
 **Only the first customer was invited or got a message** → Your addon is older than 1.3.0. Install the new one.

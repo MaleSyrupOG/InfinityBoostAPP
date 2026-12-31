@@ -23,7 +23,7 @@ const dispute = {
 };
 const answers = {
   '/transactions': { transactions: [{
-    id: 't-1', order_id: ID, order_number: NUMBER, type: 'payment', gold_amount: 5000, character_received: 'Bank', realm_received: 'Draenor', created_at: AT, confirmed_at: AT,
+    id: 't-1', order_id: ID, order_number: NUMBER, type: 'payment', type_name: 'Payment', received_by: 'Bank-Draenor', received_with: null, gold_amount: 5000, character_received: 'Bank', realm_received: 'Draenor', created_at: AT, confirmed_at: AT,
   }], total: 1 },
   '/booster-payments/queue': {
     queue: [{ booster_id: 'b-1', booster_name: 'Áña', booster_discord_id: '1', total_unpaid_gold: 5000, order_count: 2, problem: null, unpaid_orders: [
@@ -49,7 +49,8 @@ const answers = {
 const link = (where: Page | Locator, name = NUMBER) => where.getByRole('link', { name, exact: true });
 
 for (const [name, path, places, runs] of [
-  ['Transactions', '/admin/payments/transactions', 1, 0], ['Booster Payouts', '/admin/payments/booster', 4, 4], ['Advertiser Payouts', '/admin/payments/advertiser', 1, 0],
+  ['Transactions', '/admin/payments/transactions', 1, 0], ['Booster Payouts', '/admin/payments/booster?tab=orders', 3, 3], ['its history', '/admin/payments/booster?tab=history', 3, 3],
+  ['Advertiser Payouts', '/admin/payments/advertiser?tab=history', 1, 0],
   ['Reviews', '/admin/people/reviews', 1, 0], ['Disputes', '/admin/orders/disputes', 1, 0], ['Operations & SLA', '/admin/analytics/operations', 1, 0],
 ] as const) {
   test(`the number of an order opens it in ${name}`, async ({ page }) => {
@@ -70,8 +71,10 @@ for (const [name, path, places, runs] of [
 
   if (name !== 'Operations & SLA') test(`the panel of a row of ${name} opens the order too`, async ({ page }) => {  // the rows of that one open nothing
     await open(page, 'admin', path, { answers });
-    await expect(link(page.locator('main'))).toHaveCount(places);  // all of its lists are here: the last row is the one that is pressed
-    await page.locator('main').getByText(name === 'Disputes' ? 'About it' : name === 'Reviews' ? 'Good' : /^5,000g$/).last().click();
+    const main = page.locator('main');
+    await expect(link(main)).toHaveCount(places);  // all of its lists are here: the last row is the one that is pressed
+    const text = name === 'Disputes' ? 'About it' : name === 'Reviews' ? 'Good' : null;
+    await (text ? main.getByText(text) : main.getByRole('row').filter({ hasText: NUMBER }).last().getByText('5,000g', { exact: true })).last().click();
 
     await link(page.getByRole('dialog')).click();
 

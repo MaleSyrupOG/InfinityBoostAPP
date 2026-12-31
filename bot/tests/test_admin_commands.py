@@ -109,7 +109,9 @@ COMMANDS = {
     AdminCog.view_summary: ((), "get", "/bot/stats/orders"),
     UtilitiesCog.manual_report: ((), "get", "/bot/stats/orders"),
     ApplicationsCog.view_applications: ((), "get", "/bot/applications"),
-    CharactersCog.admin_link: ((SOMEBODY, "Thrall", "Draenor"), "post", "/bot/characters/admin-link"),
+    CharactersCog.admin_link: ((
+        SOMEBODY, "Thrall", "Draenor", SimpleNamespace(value="EU"), SimpleNamespace(value="Horde"),
+    ), "post", "/bot/characters/admin-link"),
     MacroExportCog.announce_prices: ((), "get", "/bot/permission"),
     AdminCog.arrived: (("[IBArrived:1]abcd",), "post", "/bot/addon/arrived"),
     PayoutExportCog.payout_export: ((NUMBER,), "get", "/booster-payments/bot/to-send"),
@@ -424,8 +426,12 @@ async def test_the_payments_say_whom_a_payout_paid(run, api):
     row = {"gold_amount": 5, "type": "payout", "character_received": "Alt", "realm_received": "Draenor", "payment_method": "trade",
            "confirmed_at": iso_in(-60)}
     api.answers["get", "/bot/transactions/WOW-0001"] = (200, {"gold_paid": 5, "total_gold": 5, "transactions": [
-        {**row, "booster_discord_username": "_leo_*"}, {**row, "booster_discord_username": None}]})
+        {**row, "booster_discord_username": "_leo_*"}, {**row, "booster_discord_username": None},
+        {**row, "booster_discord_username": "_leo_*", "character_received": "Booster Payout", "realm_received": "N/A"},  # with a code
+        {**row, "booster_discord_username": "Deleted user", "character_received": "Deleted", "realm_received": "Deleted"}]})
 
     (shown,), _ = await run(AdminCog.view_payments, NUMBER)
 
-    assert [field.value.splitlines()[0] for field in shown.fields] == [r"To: Alt-Draenor (\_leo\_\*)", "To: Alt-Draenor"]
+    assert [field.value.splitlines()[0] for field in shown.fields] == [
+        r"To: Alt-Draenor (\_leo\_\*)", "To: Alt-Draenor", r"To: \_leo\_\*", "To: Deleted user"]
+    assert shown.fields[0].name == "#1 - 5g (Booster Payout)"  # as Transactions calls it

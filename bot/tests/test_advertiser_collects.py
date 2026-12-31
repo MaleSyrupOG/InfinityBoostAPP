@@ -781,7 +781,7 @@ async def test_what_comes_after_the_hand_over_is_of_the_customer(confirm):
 async def test_a_refusal_that_sends_them_to_the_web_has_the_link(why, has_link, confirm):
     shown = await confirm(80_000, saved={"error": why}, given_by="advertiser", code="PAY-7F3K9Q2M")
 
-    assert shown.said == [why + ("\n[Advertiser Payouts](https://app.test/admin/payments/advertiser)" if has_link else "")]
+    assert shown.said == [why + ("\n[Advertiser Payouts](https://app.test/admin/payments/advertiser#gold-with-advertisers)" if has_link else "")]
 
 
 async def test_an_ordinary_order_is_asked_nothing_new(confirm, fake_api):
@@ -831,7 +831,7 @@ async def test_the_payments_say_which_gold_nobody_received(window, fake_api):  #
     shown = await window(AdminCog.view_payments, NUMBER)
 
     assert [field.value.splitlines()[0] for field in shown.said[0].fields] == [
-        "To: Goldvault-Draenor", "Kept by its advertiser", "Not handed over by its advertiser", "To: Admin confirmation-N/A"]
+        "To: Goldvault-Draenor", "Kept by its advertiser", "Not handed over by its advertiser", "To: The platform"]
 
 
 @pytest.mark.parametrize("answer, says", [

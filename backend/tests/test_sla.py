@@ -8,11 +8,12 @@ patching ``datetime.now``.
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import selectinload
 
 from app.models.audit import AuditLog, AuditAction
@@ -170,6 +171,71 @@ class TestSLAConfigCRUD:
 
         assert await saved(max_start_time=90) == (90, 240)  # what is not sent stays
         assert await saved(max_completion_time=None) == (90, None)
+
+    async def test_a_rule_of_a_category_leaves_the_global_one_as_it_is(self, admin_client, db_session):
+        """With a global rule in place, the one of a category wrote its numbers on it, and the page said that it was created."""
+        everything = await _ensure_single_global_sla_config(db_session, max_assignment_time=60, max_completion_time=240)
+
+        async def add(**rule) -> dict:
+            """The rules after it, by what they are of."""
+            saved = await admin_client.post("/operations/sla/config", json={"max_start_time": 90, **rule})
+            assert saved.status_code == 200, saved.text
+            rules = (await admin_client.get("/operations/sla/config")).json()["configs"]
+            return {one["category"]: (one["id"], one["max_assignment_time"], one["max_completion_time"]) for one in rules}
+
+        before = (str(everything.id), 60, 240)
+        rules = await add(category="RAID", max_assignment_time=30)
+        assert rules == {None: before, "RAID": (rules["RAID"][0], 30, None)}
+        # The same category again, and another one: each has its own, once
+        again = await add(category="RAID", max_assignment_time=25)
+        assert again == {None: before, "RAID": (rules["RAID"][0], 25, None)}
+        assert set(await add(category="PVP", max_assignment_time=20)) == {None, "RAID", "PVP"}
+        assert (await add(max_assignment_time=45))[None] == (str(everything.id), 45, 240)
+
+    async def test_a_rule_of_a_service_is_not_the_one_of_its_category(self, admin_client, db_session, test_service):
+        """And the orders still go by the closest one."""
+        await _ensure_single_global_sla_config(db_session)
+        for rule in ({"category": test_service.category.value}, {"service_id": str(test_service.id)}):
+            assert (await admin_client.post("/operations/sla/config", json={"max_assignment_time": 15, "max_start_time": 90, **rule})).status_code == 200
+
+        assert len((await admin_client.get("/operations/sla/config")).json()["configs"]) == 3
+        for asked, of in (
+            ((test_service.id, test_service.category.value), "service_id"), ((None, test_service.category.value), "category"), ((None, "GOLD"), None),
+        ):
+            found = await OperationsService().get_sla_config(db_session, *asked)
+            assert [name for name in ("service_id", "category") if getattr(found, name)] == ([of] if of else [])
+
+    async def test_a_service_has_one_rule_also_after_it_was_deleted(self, admin_client, db_session, test_service):
+        """The table keeps the one that was deleted, and takes no other of the same service."""
+        await _deactivate_all_sla_configs(db_session)
+
+        async def add(**rule) -> list[tuple]:
+            saved = await admin_client.post("/operations/sla/config", json={
+                "service_id": str(test_service.id), "max_assignment_time": 15, "max_start_time": 90, **rule})
+            assert saved.status_code == 200, saved.text
+            rules = (await admin_client.get("/operations/sla/config")).json()["configs"]
+            return [(one["id"], one["category"], one["max_assignment_time"], one["max_completion_time"]) for one in rules]
+
+        (first, *says), = await add(max_completion_time=240)
+        assert says == [None, 15, 240]
+        assert await add(category="RAID", max_assignment_time=20) == [(first, "RAID", 20, 240)]
+        assert (await admin_client.delete(f"/operations/sla/config/{first}")).status_code == 200
+        assert await add() == [(first, None, 15, None)]  # as a new one: what the deleted one said does not come back
+
+    async def test_two_admins_who_add_the_same_rule_at_once_leave_one(self, session_factory):
+        """With two of a category, no order of it finds its rule."""
+        async def add(minutes: int) -> None:
+            async with session_factory() as session:
+                await OperationsService().create_or_update_sla_config(session, category="AT_ONCE", max_assignment_time=minutes, max_start_time=90)
+                await session.commit()
+        try:
+            await asyncio.wait_for(asyncio.gather(*(add(minutes) for minutes in (10, 20, 30))), timeout=20)
+            async with session_factory() as session:
+                assert len((await session.scalars(select(SLAConfig).where(SLAConfig.category == "AT_ONCE"))).all()) == 1
+        finally:
+            async with session_factory() as session:
+                await session.execute(delete(SLAConfig).where(SLAConfig.category == "AT_ONCE"))
+                await session.commit()
 
     async def test_customer_cannot_access_sla_config(self, customer_client):
         """Customer is denied access to SLA config endpoints."""

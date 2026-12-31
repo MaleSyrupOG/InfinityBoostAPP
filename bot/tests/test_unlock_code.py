@@ -11,6 +11,7 @@ from cogs.characters import CharactersCog
 from tests.fakes import FakeMember, FakeReply, embed_fields, forbidden
 
 VERIFY, ADMIN_LINK = CharactersCog.verify_character, CharactersCog.admin_link
+WHERE = (SimpleNamespace(value="US"), SimpleNamespace(value="Alliance"))
 
 
 @pytest.fixture
@@ -69,8 +70,10 @@ async def test_an_admin_gives_the_code_of_that_character(use):
     """The same one that the token of its /ib verify has, and not one that the addon never heard of."""
     somebody = FakeMember(5, "Somebody")
 
-    await use(ADMIN_LINK, somebody, " Zânkor ", "Azjol-Nerub")
+    _, asked = await use(ADMIN_LINK, somebody, " Zânkor ", "Azjol-Nerub", *WHERE)
 
+    assert asked == [("/bot/characters/admin-link", {
+        "discord_id": "5", "character_name": "Zânkor", "character_realm": "Azjol-Nerub", "region": "US", "faction": "Alliance"})]
     message, = somebody.dms
     fields = embed_fields(message["embed"])
     assert _code(fields["Unlock Your Addon"]) == code_of("Zânkor", "Azjol-Nerub")
@@ -80,6 +83,16 @@ async def test_an_admin_gives_the_code_of_that_character(use):
 
 
 async def test_with_closed_messages_the_admin_reads_it(use):
-    said, _ = await use(ADMIN_LINK, FakeMember(5, "Somebody", dm_error=forbidden()), "Thrall", "Draenor")
+    said, _ = await use(ADMIN_LINK, FakeMember(5, "Somebody", dm_error=forbidden()), "Thrall", "Draenor", *WHERE)
 
     assert _code(said[-1]["content"]) == code_of("Thrall", "Draenor")
+
+
+@pytest.mark.parametrize("command", [CharactersCog.link_character, ADMIN_LINK], ids=["link", "by an admin"])
+def test_whoever_links_a_character_says_its_region_and_its_faction(command):
+    """An admin could leave them out: they were EU and Horde then, and /my-character showed them as if somebody had said it."""
+    asks = {one.name: one for one in command.parameters}
+
+    for name, choices in (("region", ["EU", "US", "KR", "TW"]), ("faction", ["Horde", "Alliance"])):
+        assert asks[name].required and [one.value for one in asks[name].choices] == choices
+        assert "default" not in str(asks[name].description)

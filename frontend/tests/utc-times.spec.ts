@@ -136,10 +136,10 @@ test('the command center does not age a new order', async ({ page }) => {
   await expect(page.getByText('5m ago')).toBeVisible();
 });
 
-for (const { name, path, answers, tab } of [
-  { name: 'booster payments', path: '/admin/payments/booster', tab: 1, answers: { '/booster-payments': { payments: [paid('1001', -630), paid('1002', -690)], total: 2 } } },
-  { name: 'booster earnings', path: '/admin/payments/booster', tab: 0, answers: { '/admin/booster-earnings': { orders: [paid('1001', -630), paid('1002', -690)], booster_totals: [] } } },
-  { name: 'advertiser payments', path: '/admin/payments/advertiser', tab: 1, answers: { '/advertiser-payments': { payments: [paid('1001', -630), paid('1002', -690)], total: 2 } } },
+for (const { name, path, answers } of [
+  { name: 'booster payouts', path: '/admin/payments/booster?tab=history', answers: { '/booster-payments': { payments: [paid('1001', -630), paid('1002', -690)], total: 2 } } },
+  { name: 'booster earnings', path: '/admin/payments/booster?tab=orders', answers: { '/admin/booster-earnings': { orders: [paid('1001', -630), paid('1002', -690)], booster_totals: [] } } },
+  { name: 'advertiser payouts', path: '/admin/payments/advertiser?tab=history', answers: { '/advertiser-payments': { payments: [paid('1001', -630), paid('1002', -690)], total: 2 } } },
 ]) {
   test(`"Today" starts at midnight in Spain in the ${name}`, async ({ page }) => {
     // 23:30 UTC is already today in Madrid; 22:30 is still yesterday.
@@ -148,7 +148,7 @@ for (const { name, path, answers, tab } of [
     const row = (id: string) => page.getByText(new RegExp(`(Name |WOW-)${id}`)).first();
     await expect(row('1001')).toBeVisible();
 
-    await page.getByRole('button', { name: 'Today' }).nth(tab).click();
+    await page.getByRole('button', { name: 'Today' }).click();
 
     await expect(row('1002')).toHaveCount(0);
     await expect(row('1001')).toBeVisible();
@@ -196,10 +196,10 @@ for (const { name, role, path, answers, says, first } of [
   { name: 'the users', role: 'admin', path: '/admin/people/users', answers: { '/admin/users': [PERSON] }, says: 'Dec 27, 12:30 AM' },
   { name: 'the orders of the admins', role: 'admin', path: '/admin/orders', answers: { '/orders/': { orders: [DONE], total: 1, page: 1, page_size: 100 } }, says: 'Dec 27, 12:30 AM' },
   // The same order: its page had the hour of UTC for the admins, and the list the one of who looks
-  { name: 'the page of an order of the admins', role: 'admin', path: `/admin/orders/${ORDER_ID}`, answers: { [`/orders/${ORDER_ID}`]: DONE }, says: 'Dec 27, 2026, 12:30 AM' },
+  { name: 'the page of an order of the admins', role: 'admin', path: `/admin/orders/${ORDER_ID}`, answers: { [`/orders/${ORDER_ID}`]: { ...DONE, scheduled_for: LATE } }, says: 'Dec 27, 2026, 12:30 AM' },
   {
     name: 'the panel of an order of the admins', role: 'admin', path: '/admin/orders', first: 'WOW-0500', says: 'Dec 27, 2026, 12:30 AM',
-    answers: { '/orders/': { orders: [{ ...DONE, scheduled_for: LATE }], total: 1, page: 1, page_size: 100 }, [`/orders/${ORDER_ID}`]: { ...DONE, scheduled_for: LATE } },
+    answers: { '/orders/': { orders: [{ ...DONE, seat: { run_number: 12, run_name: 'RUN-12', seat: 'VIP', start_at: LATE } }], total: 1, page: 1, page_size: 100 } },
   },
   { name: 'the receipt of a refund', role: 'customer', path: '/lookup?order=WOW-0500', answers: { '/orders/lookup/WOW-0500': REFUNDED }, says: 'Receipt confirmed · Dec 27, 2026, 12:30 AM' },
   { name: 'the partners', role: 'admin', path: '/admin/system/partners', answers: { '/admin/partners': [PARTNER] }, says: 'Dec 27, 2026' },

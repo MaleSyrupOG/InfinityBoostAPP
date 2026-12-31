@@ -15,7 +15,7 @@ const OWNER = { ...ADMIN, id: 'owner-1', discord_id: '900000000000000801', disco
 const ROUTES: Record<string, string[]> = {
   MANAGE_ORDERS: ['/orders/', '/admin/orders', '/admin/stats', '/admin/reviews', '/admin/boosters', '/admin/bulk-import', '/admin/raids', '/analytics', '/operations'],
   MANAGE_PAYMENTS: [
-    '/transactions', '/admin/booster-earnings', '/admin/advertiser-earnings', '/admin/owed', '/admin/gold-receivers', '/booster-payments', '/advertiser-payments',
+    '/transactions', '/admin/refunds', '/admin/booster-earnings', '/admin/advertiser-earnings', '/admin/owed', '/admin/gold-receivers', '/booster-payments', '/advertiser-payments',
   ],
   MANAGE_USERS: ['/admin/users'],
   MANAGE_RECRUITMENT: ['/admin/booster-applications', '/admin/advertiser-applications'],
@@ -194,44 +194,34 @@ const REFUND = { status: 'pending', amount: 80000, expires_at: null, confirmed_a
 for (const permissions of [['MANAGE_ORDERS'], ['MANAGE_ORDERS', 'MANAGE_PAYMENTS']]) {
   const pays = permissions.includes('MANAGE_PAYMENTS');
 
-  for (const where of ['its page', 'the list']) {
-    test(`an admin ${pays ? 'who manages the payments' : 'without the payments'} ${pays ? 'moves' : 'does not move'} the gold of an order in ${where}`, async ({ page }) => {
-      let order: object = ORDER;
-      const known = {
-        get '/orders/order-1'() { return order; }, '/orders/order-1/history': [],
-        get '/orders/'() { return { orders: [order], total: 1, page: 1, page_size: 100 }; },
-      };
-      const show = async () => {
-        if (where === 'the list') await page.getByRole('row').filter({ hasText: 'WOW-0100' }).click();
-        await expect(page.getByText('80,000g').first()).toBeVisible();
-      };
-      const path = where === 'the list' ? '/admin/orders' : '/admin/orders/order-1';
+  test(`an admin ${pays ? 'who manages the payments' : 'without the payments'} ${pays ? 'moves' : 'does not move'} the gold of an order in its page`, async ({ page }) => {
+    let order: object = ORDER;
+    const known = { get '/orders/order-1'() { return order; }, '/orders/order-1/history': [] };
+    const path = '/admin/orders/order-1';
 
-      const refused = await open(page, path, permissions, known);
-      await show();
-      await expect(page.getByRole('button', { name: 'Cancel' }).first()).toBeVisible();  // the buttons are there
-      const record = where === 'the list' ? 'Confirm Payment' : 'Record Payment';
-      await expect(page.getByRole('button', { name: record })).toHaveCount(pays ? 1 : 0);
+    const refused = await open(page, path, permissions, known);
+    await expect(page.getByText('80,000g').first()).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Cancel Order' })).toBeVisible();  // the buttons are there
+    await expect(page.getByRole('button', { name: 'Record Payment' })).toHaveCount(pays ? 1 : 0);
 
-      order = { ...ORDER, status: 'cancelled', gold_paid: 80000, refund: REFUND };
-      await page.goto(path);
-      await show();
-      const refund = page.getByRole('region', { name: 'Order refund' });
-      await expect(refund).toContainText('Pending Refund');
-      await expect(refund.getByRole('button', { name: 'Generate refund code' })).toHaveCount(pays ? 1 : 0);
-      expect(refused).toEqual([]);
-    });
-  }
+    order = { ...ORDER, status: 'cancelled', gold_paid: 80000, refund: REFUND };
+    await page.goto(path);
+    await expect(page.getByText('80,000g').first()).toBeVisible();
+    const refund = page.getByRole('region', { name: 'Order refund' });
+    await expect(refund).toContainText('Pending Refund');
+    await expect(refund.getByRole('button', { name: 'Generate refund code' })).toHaveCount(pays ? 1 : 0);
+    expect(refused).toEqual([]);
+  });
 }
 
-test('an admin without the payments confirms the one that the customer says they sent, from the list too', async ({ page }) => {
+test('an admin without the payments confirms the one that the customer says they sent', async ({ page }) => {
   const sent = { ...ORDER, payment_submitted_at: '2026-12-26T19:00:00' };
   const refused = await open(page, '/admin/orders', ['MANAGE_ORDERS'], {
     '/orders/order-1': sent, '/orders/order-1/history': [], '/orders/': { orders: [sent], total: 1, page: 1, page_size: 100 },
     'POST /admin/orders/order-1/confirm-payment': { ...sent, status: 'confirmed', gold_paid: 80000 },
   });
   await page.getByRole('row').filter({ hasText: 'WOW-0100' }).click();
-  await page.getByRole('button', { name: 'Confirm Payment' }).click();
+  await page.getByRole('dialog').getByRole('link', { name: 'Open Order' }).click();
 
   // On its page, where what the customer sent can be seen.
   await expect(page).toHaveURL(/\/admin\/orders\/order-1$/);
@@ -408,14 +398,14 @@ for (const sent of [true, false]) {
   test(`a payout that ran out ${sent ? 'after its gold was sent is cancelled' : 'before it was sent is not: another one takes its place'}`, async ({ page }) => {
     await open(page, '/admin/payments/advertiser', ['MANAGE_PAYMENTS'], {
       '/admin/advertiser-earnings': { advertisers: [] },
-      '/advertiser-payments': { total: 1, page: 1, page_size: 50, payments: [{
-        id: 'pay-1', advertiser_id: 'user-2', advertiser_name: 'Seller', amount: 12000, status: 'expired', admin_name: 'Boss',
+      '/admin/hand-overs': { orders: [] }, '/advertiser-payments': { total: 0, payments: [] }, '/advertiser-payments/open': { total: 1, payments: [{
+        id: 'pay-1', advertiser_id: 'user-2', advertiser_name: 'Seller', amount: 12000, status: 'expired', admin_id: 'admin-1', admin_name: 'Boss',
         created_at: '2026-12-20T10:00:00', sent_at: sent ? '2026-12-20T11:00:00' : null, confirmed_at: null, expires_at: '2026-12-22T10:00:00',
         is_expired: true, order_ids: ['order-1'],
       }] },
       'POST /advertiser-payments/pay-1/cancel': { message: 'Payout cancelled', status: 'cancelled' },
     });
-    await page.getByRole('row').filter({ hasText: '12,000g' }).click();
+    await page.getByRole('region', { name: 'Active Payouts' }).getByRole('button', { name: 'Manage' }).click();
 
     await expect(page.getByRole('button', { name: 'Close', exact: true }).last()).toBeVisible();
     await expect(page.getByRole('button', { name: 'Cancel Payout' })).toHaveCount(sent ? 1 : 0);

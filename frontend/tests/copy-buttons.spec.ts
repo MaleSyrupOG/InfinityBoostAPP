@@ -27,7 +27,7 @@ const answer = (page: Page, path: string, json: object) => async () => {
 
 const advertiserPays = {
   '/admin/advertiser-earnings': { advertisers: [EARNING] },
-  '/advertiser-payments': { payments: [{ ...PAYOUT, advertiser_id: 'seller-1', advertiser_name: 'Seller' }], total: 1 },
+  '/advertiser-payments/open': { payments: [{ ...PAYOUT, advertiser_id: 'seller-1', advertiser_name: 'Seller' }], total: 1 },
   '/advertiser-payments/pay-1/code': { payment_code: 'ADV-VIEW42', expires_at: PAYOUT.expires_at },
 };
 
@@ -52,7 +52,7 @@ const PLACES: { what: string; copied: string; said: string; show: (page: Page) =
     what: 'the code of a payout to an advertiser', copied: 'ADV-VIEW42', said: 'Code copied',
     show: async (page) => {
       await open(page, 'admin', '/admin/payments/advertiser', { answers: advertiserPays });
-      await page.getByRole('row').filter({ hasText: 'Awaiting Confirmation' }).click();
+      await page.getByRole('region', { name: 'Active Payouts' }).getByRole('button', { name: 'Manage' }).click();
       await page.getByRole('button', { name: 'View Code' }).click();
     },
   },
@@ -60,11 +60,10 @@ const PLACES: { what: string; copied: string; said: string; show: (page: Page) =
     what: 'the code of a payout to a booster', copied: 'PAY-VIEW42', said: 'Code copied',
     show: async (page) => {
       await open(page, 'admin', '/admin/payments/booster', { answers: {
-        '/admin/booster-earnings': { orders: [], booster_totals: [] }, '/booster-payments/queue': { queue: [], active_payments: [] },
-        '/booster-payments': { payments: [{ ...PAYOUT, booster_id: 'booster-1', booster_name: 'Ana' }], total: 1 },
+        '/admin/booster-earnings': { orders: [], booster_totals: [] }, '/booster-payments/queue': { queue: [], active_payments: [{ ...PAYOUT, booster_id: 'booster-1', booster_name: 'Ana' }] },
         '/booster-payments/pay-1/code': { payment_code: 'PAY-VIEW42', expires_at: PAYOUT.expires_at },
       } });
-      await page.getByRole('row').filter({ hasText: 'Awaiting Confirmation' }).click();
+      await page.getByRole('region', { name: 'Active Payouts' }).getByRole('button', { name: 'Manage' }).click();
       await page.getByRole('button', { name: 'View Code' }).click();
     },
   },

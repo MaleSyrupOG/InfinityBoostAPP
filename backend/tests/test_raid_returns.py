@@ -33,7 +33,8 @@ from app.routers.orders import refunds
 from app.schemas.raid import RunClose
 from app.services import owed_gold, raid_night, raid_seats
 from app.services.operations_service import operations_service
-from app.services.order_service import owed_refunds, platform_earnings
+from app.services.order_service import platform_earnings
+from app.services.refunds_to_give import owed_refunds
 from tests.test_friend_reward import account, web  # noqa: F401  fixtures
 from tests.test_payment_deadline import _now
 from tests.test_raid_boosters import accepts, ask, bea, booster, cruz, done, signs_up  # noqa: F401  fixtures
@@ -391,7 +392,7 @@ async def test_the_panel_counts_it_as_of_the_customers(started, night, reports, 
     after = (await admin_client.get("/transactions/stats/summary")).json()
 
     assert after["pending_refunds"] - before["pending_refunds"] == 600_000
-    assert before["available_gold"] - after["available_gold"] == 600_000
+    assert before["net_gold"] == after["net_gold"]  # it is still here
     earned = await platform_earnings(db_session)
     # 1,200,000 stays: 780,000 of the boosters, less what does not divide, and the rest is of the platform
     shares = await db_session.scalar(select(func.sum(OrderBooster.payout_amount)))
@@ -412,7 +413,7 @@ async def test_the_reminder_of_each_day_says_who_waits_for_a_part(started, night
 
     waiting = [one for one in await owed_gold._customers(db_session, late) if one.name == "Eva"]
 
-    assert [(one.gold, one.of, one.page) for one in waiting] == [(200_000, f"as the refund of {first.order_number}", f"/admin/orders/{first.id}")]
+    assert [(one.gold, one.of, one.page) for one in waiting] == [(200_000, f"as the refund of {first.order_number}", f"/admin/payments/transactions?refund={first.order_number}")]
     boosters = {one.name: (one.gold, one.of) for one in await owed_gold._boosters(db_session, late)}
     assert boosters["Bea"] == (329_333, f"of {night['name']}")  # its two seats are one job
 

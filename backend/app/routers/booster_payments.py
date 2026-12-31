@@ -1026,6 +1026,7 @@ async def _process_payment_confirmation(
                 gold_amount=ob.payout_amount,
                 type=TransactionType.PAYOUT,
                 payment_method=PaymentMethod.TRADE,
+                booster_id=ob.booster_id,
                 character_received="Booster Payout",
                 realm_received="N/A",
                 notes=f"Booster payout {payment.id} / participation {ob.id}",

@@ -3,6 +3,7 @@
 from fastapi import APIRouter, HTTPException, Depends, Header, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
+from sqlalchemy.orm import selectinload
 from uuid import UUID
 from datetime import datetime, timezone
 import secrets
@@ -37,6 +38,12 @@ def verify_bot_key(x_bot_key: str = Header(...)):
     if not secrets.compare_digest(x_bot_key, get_settings().bot_api_key):
         raise HTTPException(status_code=401, detail="Invalid bot API key")
     return True
+
+
+def _for_the_admins(application: BoosterApplication) -> BoosterApplicationResponse:
+    """With who answered it. It comes with its reviewer."""
+    who = application.reviewer
+    return BoosterApplicationResponse.model_validate(application).model_copy(update={"reviewed_by_name": who and who.discord_username})
 
 
 def _for_discord(application: BoosterApplication) -> dict:
@@ -186,7 +193,8 @@ async def list_applications(
     db: AsyncSession = Depends(get_db)
 ):
     """List all booster applications (admin only)."""
-    query = select(BoosterApplication).order_by(BoosterApplication.created_at.desc(), BoosterApplication.id)
+    query = select(BoosterApplication).options(selectinload(BoosterApplication.reviewer))
+    query = query.order_by(BoosterApplication.created_at.desc(), BoosterApplication.id)
 
     if status:
         query = query.where(BoosterApplication.status == status)
@@ -196,7 +204,7 @@ async def list_applications(
     result = await db.execute(query)
     applications = result.scalars().all()
 
-    return [BoosterApplicationResponse.model_validate(app) for app in applications]
+    return [_for_the_admins(app) for app in applications]
 
 
 @router.get("/admin/booster-applications/stats")
@@ -216,14 +224,14 @@ async def get_application(
 ):
     """Get a specific application (admin only)."""
     result = await db.execute(
-        select(BoosterApplication).where(BoosterApplication.id == app_id)
+        select(BoosterApplication).options(selectinload(BoosterApplication.reviewer)).where(BoosterApplication.id == app_id)
     )
     application = result.scalar_one_or_none()
 
     if not application:
         raise HTTPException(status_code=404, detail="Application not found")
 
-    return BoosterApplicationResponse.model_validate(application)
+    return _for_the_admins(application)
 
 
 @router.delete("/admin/booster-applications/{app_id}")

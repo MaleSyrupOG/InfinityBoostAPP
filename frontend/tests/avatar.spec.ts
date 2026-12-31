@@ -142,7 +142,7 @@ test('All Orders names a booster who was deleted, in the list, in its panel and 
 
   await page.getByRole('main').getByText('WOW-0001').click();
   const panel = page.getByRole('dialog', { name: 'Order WOW-0001' });
-  await expect(panel.getByText('Deleted user', { exact: true })).toHaveCount(2);  // with the gold, and in who does it
+  await expect(panel.getByText('Deleted user', { exact: true })).toHaveCount(1);
   await expect(panel.getByText('Unknown')).toHaveCount(0);
 });
 

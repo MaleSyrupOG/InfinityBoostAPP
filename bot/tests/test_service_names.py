@@ -486,7 +486,7 @@ async def test_the_character_that_received_a_payout(world):
     (CharactersCog.link_character, ("n", "r", SimpleNamespace(value="EU"), SimpleNamespace(value="Horde"))),
     (CharactersCog.verify_character, ("IBV-Thrall-Draenor-EU-Horde-68c7bd6219",)),
     (CharactersCog.my_character, ()), (CharactersCog.set_payout_alt, ("n", "r")), (CharactersCog.set_payout_alt, ()),
-    (CharactersCog.admin_link, (FakeMember(5, "Somebody"), "n", "r")),
+    (CharactersCog.admin_link, (FakeMember(5, "Somebody"), "n", "r", SimpleNamespace(value="EU"), SimpleNamespace(value="Horde"))),
 ], ids=["link", "verify", "mine", "another one for the gold", "the same one for the gold", "by an admin"])
 async def test_the_character_that_somebody_linked(command, args, world):
     saved = {

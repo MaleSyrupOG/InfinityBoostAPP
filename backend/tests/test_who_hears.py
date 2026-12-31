@@ -100,7 +100,7 @@ PAGES = _pages_of_the_web()
 
 
 def exists(link: str) -> bool:
-    return any(re.fullmatch(page, link.split("?")[0]) for page in PAGES)
+    return any(re.fullmatch(page, re.split(r"[?#]", link)[0]) for page in PAGES)
 
 
 @pytest.fixture

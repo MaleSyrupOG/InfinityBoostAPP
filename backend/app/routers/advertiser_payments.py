@@ -24,7 +24,7 @@ from app.models.order import Order, OrderStatus
 from app.models.notification import NotificationType
 from app.services.audit_service import log_audit_event
 from app.services.collected_notices import announce_paid_back, tell_not_to_send
-from app.services.commission_service import ENDED, advertiser_totals, kept_while_they_go_on, paid_commissions
+from app.services.commission_service import ENDED, advertiser_totals, kept_while_they_go_on, open_commission_filter, paid_commissions
 from app.services.notification_service import notify_person, send_discord_notification
 from app.wording import PAYOUT_STATES
 
@@ -457,6 +457,39 @@ async def get_payment_code(
     }
 
 
+@router.post("/{payment_id}/renew-code")
+async def renew_expired_code(
+    payment_id: UUID,
+    background_tasks: BackgroundTasks,
+    admin: User = require_permission(MANAGE_PAYMENTS),
+    db: AsyncSession = Depends(get_db),
+    _rl=Depends(rate_limit_payment_mutations),
+):
+    """Another code for a payout that was sent and whose code ran out, by the rules of the boosters. No gold is sent again: nobody else could
+    start one of its orders meanwhile, and its gold counts as on its way (_make_room)."""
+    payment = await db.scalar(
+        select(AdvertiserPayment).options(selectinload(AdvertiserPayment.advertiser)).where(AdvertiserPayment.id == payment_id)
+        .with_for_update(of=AdvertiserPayment).execution_options(populate_existing=True)
+    )
+    if not payment:
+        raise HTTPException(404, "Payout not found")
+    if payment.admin_id != admin.id:
+        raise HTTPException(403, "Only the initiating admin can renew this code")
+    ran_out = payment.status in STARTED and payment.is_expired or payment.status == AdvertiserPaymentStatus.EXPIRED.value
+    if not payment.sent_at or not ran_out:
+        raise HTTPException(409, "Only expired codes on sent payouts can be renewed")
+    previous, payment.status = payment.status, AdvertiserPaymentStatus.AWAITING_CONFIRMATION.value
+    payment.payment_code, payment.expires_at = await _new_code(db), _utc_now_naive() + timedelta(hours=24)
+    await log_audit_event(
+        db, AuditAction.OVERRIDE_STATUS, admin, resource_type="advertiser_payment", resource_id=str(payment.id),
+        resource_name=payment.advertiser.discord_username,
+        details={"reason": "expired_receipt_code_renewed", "previous_status": previous, "new_status": payment.status, "amount": payment.amount},
+    )
+    await db.commit()
+    await tell_sent_late(db, payment, [], background_tasks)
+    return {"payment_code": payment.payment_code, "expires_at": payment.expires_at}
+
+
 @router.post("/{payment_id}/cancel")
 async def cancel_payment(
     payment_id: UUID,
@@ -524,32 +557,42 @@ async def list_payments(
     query = query.offset((page - 1) * page_size).limit(page_size)
 
     result = await db.execute(query)
-    payments = result.scalars().all()
-    numbers = await _kept_orders(db, payments)
+    return PaymentListResponse(payments=await _public_payments(db, result.scalars().all()), total=total)
 
-    return PaymentListResponse(
-        payments=[
-            PaymentResponse(
-                id=p.id,
-                advertiser_id=p.advertiser_id,
-                advertiser_name=p.advertiser.discord_username if p.advertiser else "Unknown",
-                admin_id=p.admin_id,
-                admin_name=p.admin.discord_username if p.admin else "Unknown",
-                amount=p.amount,
-                status=AdvertiserPaymentStatus.EXPIRED.value if p.is_expired else p.status,
-                created_at=p.created_at,
-                sent_at=p.sent_at,
-                confirmed_at=p.confirmed_at,
-                expires_at=p.expires_at,
-                notes=p.notes,
-                kind=p.kind,
-                kept_order_number=numbers[p.of_order_id].order_number if p.of_order_id else None,
-                kept_order_id=p.of_order_id,
-            )
-            for p in payments
-        ],
-        total=total
-    )
+
+@router.get("/open", response_model=PaymentListResponse)
+async def list_open_payments(admin: User = require_permission(MANAGE_PAYMENTS), db: AsyncSession = Depends(get_db)):
+    """The payouts that somebody has started and that are not over, all of them: the history is cut."""
+    payments = (await db.scalars(
+        select(AdvertiserPayment).options(selectinload(AdvertiserPayment.advertiser), selectinload(AdvertiserPayment.admin))
+        .where(open_commission_filter()).order_by(AdvertiserPayment.created_at.desc())
+    )).all()
+    return PaymentListResponse(payments=await _public_payments(db, payments), total=len(payments))
+
+
+async def _public_payments(db: AsyncSession, payments: Sequence[AdvertiserPayment]) -> list[PaymentResponse]:
+    """Without their codes. Each one comes with its advertiser and with who started it."""
+    numbers = await _kept_orders(db, payments)
+    return [
+        PaymentResponse(
+            id=p.id,
+            advertiser_id=p.advertiser_id,
+            advertiser_name=p.advertiser.discord_username if p.advertiser else "Unknown",
+            admin_id=p.admin_id,
+            admin_name=p.admin.discord_username if p.admin else "Unknown",
+            amount=p.amount,
+            status=AdvertiserPaymentStatus.EXPIRED.value if p.is_expired else p.status,
+            created_at=p.created_at,
+            sent_at=p.sent_at,
+            confirmed_at=p.confirmed_at,
+            expires_at=p.expires_at,
+            notes=p.notes,
+            kind=p.kind,
+            kept_order_number=numbers[p.of_order_id].order_number if p.of_order_id else None,
+            kept_order_id=p.of_order_id,
+        )
+        for p in payments
+    ]
 
 
 async def _kept_orders(db: AsyncSession, payments: Sequence[AdvertiserPayment]) -> dict[UUID, Row]:

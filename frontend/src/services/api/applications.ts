@@ -17,6 +17,7 @@ export interface BoosterApplication {
   payment_preference: 'trade' | 'mail' | 'auction'
   status: 'pending' | 'reviewing' | 'approved' | 'rejected'
   reviewed_by: string | null
+  reviewed_by_name?: string | null
   reviewed_at: string | null
   admin_notes: string | null
   created_at: string
@@ -102,6 +103,7 @@ export interface AdvertiserApplication {
   why_join: string
   status: 'pending' | 'reviewing' | 'approved' | 'rejected'
   reviewed_by: string | null
+  reviewed_by_name?: string | null
   reviewed_at: string | null
   admin_notes: string | null
   created_at: string

@@ -2,16 +2,18 @@ import PageTitle from '../../../components/PageTitle'
 import { formatDateTime } from '../../../utils/format'
 import { useState, type ReactNode } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { Link } from 'react-router'
+import { ROUTES } from '../../../constants/routes'
 import { useAuth } from '../../../context/AuthContext'
 import { useAsked } from '../../../hooks/useAsked'
-import { hasRole } from '../../../services/api/auth'
+import { hasPermission, hasRole } from '../../../services/api/auth'
 import {
   boosterApplicationsApi,
   advertiserApplicationsApi,
   BoosterApplication, BoosterApplicationReview,
   AdvertiserApplication, categoryName,
 } from '../../../services/api'
-import { DataTable, type Column, SlidePanel, ConfirmAction, useToast } from '../../../components/admin/shared'
+import { DataTable, type Column, SlidePanel, ConfirmAction, Tabs, tabPanel, useToast } from '../../../components/admin/shared'
 import StatusBadge from '../../../components/ui/StatusBadge'
 import { apiReason } from '../../../utils/apiError'
 import { stateOf } from '../../../utils/status'
@@ -175,29 +177,15 @@ export default function ApplicationsTab() {
 
       <div className="card p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-          <div role="tablist" aria-label="Whose applications" className="flex w-full sm:w-auto shrink-0 bg-gray-800 rounded-lg overflow-hidden">
-            {([['boosters', 'Boosters', boosters], ['advertisers', 'Advertisers', advertisers]] as const).map(([id, name, { data }]) => (
-              <button
-                key={id}
-                id={`tab-${id}`}
-                type="button"
-                role="tab"
-                aria-selected={open === id}
-                aria-controls="applications"
-                onClick={() => ask({ tab: id === 'boosters' ? '' : id })}
-                className={`flex flex-1 flex-col sm:flex-row items-center gap-x-2 gap-y-1 px-4 py-2 text-sm font-medium whitespace-nowrap transition-colors ${
-                  open === id ? 'bg-wow-gold text-black' : 'text-gray-400 hover:text-gray-200'
-                }`}
-              >
-                {name}
-                {data?.data && (
-                  <span className={`text-xs px-1.5 py-0.5 rounded-full ${open === id ? 'bg-black/20' : 'bg-wow-accent text-gray-300'}`}>
-                    {data.data.pending} pending
-                  </span>
-                )}
-              </button>
-            ))}
-          </div>
+          <Tabs
+            label="Whose applications"
+            tabs={([['boosters', 'Boosters', boosters], ['advertisers', 'Advertisers', advertisers]] as const).map(([id, name, { data }]) => ({
+              id, name, more: data?.data && `${data.data.pending} pending`,
+            }))}
+            open={open}
+            onOpen={(id) => ask({ tab: id === 'boosters' ? '' : id })}
+            panel="applications"
+          />
           <select
             value={status}
             onChange={(e) => ask({ [open]: e.target.value })}
@@ -213,7 +201,7 @@ export default function ApplicationsTab() {
           </select>
         </div>
 
-        <div role="tabpanel" id="applications" aria-labelledby={`tab-${open}`}>
+        <div {...tabPanel('applications', open)}>
           {open === 'boosters'
             ? <Applications key={open} kind={BOOSTERS} status={status} />
             : <Applications key={open} kind={ADVERTISERS} status={status} />}
@@ -318,41 +306,36 @@ function Applications<T extends Application>({ kind: { name, api, keys, columns,
     },
   ]
 
+  // The first answer counts, and the API takes no other
+  const isAnswered = selected?.status === 'approved' || selected?.status === 'rejected'
+  const buttons = 'text-sm px-3 py-1.5 rounded text-white transition-colors disabled:opacity-50'
   const footer = selected && (
     <div className="space-y-3">
-      <div>
-        <label htmlFor="admin-notes" className="block text-xs text-gray-400 mb-1">Admin Notes (optional)</label>
-        <textarea
-          id="admin-notes"
-          aria-describedby="admin-notes-hint"
-          value={adminNotes}
-          onChange={(e) => setAdminNotes(e.target.value)}
-          className="input w-full text-sm"
-          rows={2}
-          placeholder="Notes about this application..."
-        />
-        <p id="admin-notes-hint" className="text-xs text-gray-500 mt-1">If you reject it, the applicant reads these notes.</p>
-      </div>
+      {!isAnswered && (
+        <div>
+          <label htmlFor="admin-notes" className="block text-xs text-gray-400 mb-1">Admin Notes (optional)</label>
+          <textarea
+            id="admin-notes"
+            aria-describedby="admin-notes-hint"
+            value={adminNotes}
+            onChange={(e) => setAdminNotes(e.target.value)}
+            className="input w-full text-sm"
+            rows={2}
+            placeholder="Notes about this application..."
+          />
+          <p id="admin-notes-hint" className="text-xs text-gray-500 mt-1">If you reject it, the applicant reads these notes.</p>
+        </div>
+      )}
       <div className="flex flex-wrap gap-2">
-        {selected.status !== 'approved' && (
-          <button
-            type="button"
-            onClick={() => review(true)}
-            disabled={reviewMutation.isPending}
-            className="text-sm px-3 py-1.5 rounded bg-green-600 hover:bg-green-700 text-white transition-colors disabled:opacity-50"
-          >
-            Approve
-          </button>
-        )}
-        {selected.status !== 'rejected' && (
-          <button
-            type="button"
-            onClick={() => review(false)}
-            disabled={reviewMutation.isPending}
-            className="text-sm px-3 py-1.5 rounded bg-red-600 hover:bg-red-700 text-white transition-colors disabled:opacity-50"
-          >
-            Reject
-          </button>
+        {!isAnswered && (
+          <>
+            <button type="button" onClick={() => review(true)} disabled={reviewMutation.isPending} className={`${buttons} bg-green-600 hover:bg-green-700`}>
+              Approve
+            </button>
+            <button type="button" onClick={() => review(false)} disabled={reviewMutation.isPending} className={`${buttons} bg-red-600 hover:bg-red-700`}>
+              Reject
+            </button>
+          </>
         )}
         <button
           type="button"
@@ -365,7 +348,7 @@ function Applications<T extends Application>({ kind: { name, api, keys, columns,
     </div>
   )
 
-  const written = selected ? [wrote(selected), ...(selected.admin_notes ? [['Previous Admin Notes', selected.admin_notes] as const] : [])] : []
+  const written = selected ? [wrote(selected), ...(selected.admin_notes ? [['Admin Notes', selected.admin_notes] as const] : [])] : []
 
   return (
     <>
@@ -378,7 +361,7 @@ function Applications<T extends Application>({ kind: { name, api, keys, columns,
         searchKeys={['discord_username', 'discord_id', 'character_name']}
         onRowClick={(app) => {
           setSelected(app)
-          setAdminNotes(app.admin_notes || '')
+          setAdminNotes('')
         }}
         emptyMessage={`No ${name} applications`}
         emptyDescription={status ? 'No applications match the selected status' : `No ${name} applications submitted yet`}
@@ -397,6 +380,18 @@ function Applications<T extends Application>({ kind: { name, api, keys, columns,
       >
         {selected && (
           <div className="space-y-6">
+            {isAnswered && (
+              <div className="bg-wow-dark p-3 rounded space-y-1 text-sm break-words">
+                <p className="text-white">
+                  <StatusBadge kind="application" status={selected.status} /> by {selected.reviewed_by_name ?? 'an admin'}{selected.reviewed_at && ` on ${formatDateTime(selected.reviewed_at)}`}
+                </p>
+                {/* What can still be done, and it is not here */}
+                <p className="text-gray-400">
+                  {selected.status === 'approved' ? 'Their role is given and taken in ' : 'They can apply again, or get the role in '}
+                  {hasPermission(user, 'MANAGE_USERS') ? <Link to={ROUTES.adminPeopleUsers} className="text-wow-gold hover:underline">Users</Link> : 'Users'}.
+                </p>
+              </div>
+            )}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <DetailField label="Discord">
                 <p className="font-medium text-white">{selected.discord_username}</p>
@@ -409,9 +404,11 @@ function Applications<T extends Application>({ kind: { name, api, keys, columns,
                 <p className="text-xs text-gray-500">{selected.region}</p>
               </DetailField>
               {details(selected)}
-              <DetailField label="Status">
-                <StatusBadge kind="application" status={selected.status} />
-              </DetailField>
+              {!isAnswered && (
+                <DetailField label="Status">
+                  <StatusBadge kind="application" status={selected.status} />
+                </DetailField>
+              )}
               <DetailField label="Applied">
                 <p className="text-gray-300 text-sm">{formatDateTime(selected.created_at)}</p>
               </DetailField>

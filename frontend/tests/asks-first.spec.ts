@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { ADMIN, manyOfEach, order, pages, payout } from './panel-lists-data';
+import { ADMIN, manyOfEach, order, payout } from './panel-lists-data';
 import { BUNDLE, SERVICE, open } from './shop';
 
 /** What cannot be undone asks first, with the dialog of the app, and the question says what happens. */
@@ -21,8 +21,7 @@ const services = {
   '/services': [{ ...SERVICE, image_url: 'https://pictures.test/b.png' }], '/games/all': [GAME], '/marketing/bundles/all': { bundles: [{ ...BUNDLE, image_url: 'https://pictures.test/c.png' }] },
   '/marketing/flash-sales/all': { flash_sales: [] },
 };
-const list = pages(() => [DOING], ['order_number'], 'orders');
-const doing = { 'GET /orders/': list.answer, [`/orders/${DOING.id}`]: DOING, [`/orders/${DOING.id}/history`]: [], [`/orders/${DOING.id}/screenshots`]: [] };
+const doing = { [`/orders/${DOING.id}`]: DOING, [`/orders/${DOING.id}/history`]: [], [`/orders/${DOING.id}/screenshots`]: [] };
 const draft = payout(1, { status: 'pending', sent_at: null, confirmed_at: null });
 const sent = payout(1, { status: 'awaiting_confirmation', confirmed_at: null });
 
@@ -50,23 +49,18 @@ const CASES: { what: string; path: string; answers: object; call: string; press:
     says: ['Only cancel it if no gold was sent', '20,000g of Bea', 'back to the queue', 'code stops working'], yes: 'Cancel Payout',
   },
   {
-    what: 'a payout of an advertiser', path: '/admin/payments/advertiser', answers: { '/advertiser-payments': { payments: [draft], total: 1 } }, call: 'POST /advertiser-payments/payout-1/cancel',
-    press: async (page) => { await page.getByRole('row').filter({ hasText: /Code Ready|Awaiting Confirmation/ }).click(); await page.getByRole('button', { name: 'Cancel Payout' }).click(); },
+    what: 'a payout of an advertiser', path: '/admin/payments/advertiser', answers: { '/advertiser-payments/open': { payments: [draft], total: 1 } }, call: 'POST /advertiser-payments/payout-1/cancel',
+    press: async (page) => { await page.getByRole('region', { name: 'Active Payouts' }).getByRole('button', { name: 'Manage' }).click(); await page.getByRole('button', { name: 'Cancel Payout' }).click(); },
     says: ['Only cancel it if no gold was sent', '20,000g of Bruno waits in the queue again', 'They hear it'], yes: 'Cancel Payout',
   },
   {
-    what: 'a payout of an advertiser whose gold was sent', path: '/admin/payments/advertiser', answers: { '/advertiser-payments': { payments: [sent], total: 1 } }, call: 'POST /advertiser-payments/payout-1/cancel',
-    press: async (page) => { await page.getByRole('row').filter({ hasText: /Code Ready|Awaiting Confirmation/ }).click(); await page.getByRole('button', { name: 'Cancel Payout' }).click(); },
+    what: 'a payout of an advertiser whose gold was sent', path: '/admin/payments/advertiser', answers: { '/advertiser-payments/open': { payments: [sent], total: 1 } }, call: 'POST /advertiser-payments/payout-1/cancel',
+    press: async (page) => { await page.getByRole('region', { name: 'Active Payouts' }).getByRole('button', { name: 'Manage' }).click(); await page.getByRole('button', { name: 'Cancel Payout' }).click(); },
     says: ['This gold is marked as sent', 'only if it never arrived', 'could be paid twice'], yes: 'Cancel Payout',
   },
   {
     what: 'an order that is done, in its page', path: `/admin/orders/${DOING.id}`, answers: doing, call: `POST /orders/${DOING.id}/complete`, yes: 'Complete Order',
     press: (page) => page.getByRole('main').getByRole('button', { name: 'Complete', exact: true }).click(), says: ['Whoever boosted WOW-0001 is owed their gold', 'the customer hears it', 'cannot be undone'],
-  },
-  {
-    what: 'an order that is done, in the list', path: '/admin/orders', answers: doing, call: `POST /orders/${DOING.id}/complete`, yes: 'Complete Order',
-    press: async (page) => { await page.getByRole('row').filter({ hasText: 'WOW-0001' }).click(); await page.getByRole('dialog').getByRole('button', { name: 'Complete', exact: true }).click(); },
-    says: ['Whoever boosted WOW-0001 is owed their gold'],
   },
 ];
 
@@ -102,9 +96,8 @@ for (const [what, sold, says, never] of [
   ['its advertiser kept their commission', order(1, { ...SOLD, hand_over: KEPT }), 'Its advertiser has 20,000g of their commission already', 'and its advertiser their commission'],
 ] as const) {
   test(`before an order is completed, it says who is owed gold: ${what}`, async ({ page }) => {
-    await go(page, '/admin/orders', { ...doing, 'GET /orders/': pages(() => [sold], ['order_number'], 'orders').answer });
-    await page.getByRole('row').filter({ hasText: 'WOW-0001' }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Complete', exact: true }).click();
+    await go(page, `/admin/orders/${DOING.id}`, { ...doing, [`/orders/${DOING.id}`]: sold });
+    await page.getByRole('main').getByRole('button', { name: 'Complete', exact: true }).click();
 
     await expect(question(page)).toContainText('Whoever boosted WOW-0001 is owed their gold from now');
     await expect(question(page)).toContainText(says);

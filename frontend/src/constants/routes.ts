@@ -53,6 +53,8 @@ export const ROUTES = {
   adminRaidRun: (number: number) => `/admin/raids/${number}`,
   adminPaymentsBooster: '/admin/payments/booster',
   adminPaymentsAdvertiser: '/admin/payments/advertiser',
+  /** The gold of the customers that is with their advertisers, or that goes back once it came from them. */
+  adminHandOvers: '/admin/payments/advertiser#gold-with-advertisers',
   adminPaymentsTransactions: '/admin/payments/transactions',
   adminPaymentsReceivers: '/admin/payments/receivers',
   adminPaymentsRates: '/admin/payments/rates',

@@ -341,7 +341,7 @@ async def test_the_admins_hear_what_to_look_for(world, reads, told):  # noqa: F8
         f"Ada says that they handed over 85,000g of order {w.number} to Goldvault-Draenor. Look for it in the trades and in the mail, and write it "
         "down in Advertiser Payouts.")
     # The customer reads the ticket, and the link of an order is the page of its customer
-    assert (note["ticket"], note["order_number"], note["url"]) == (None, None, "/admin/payments/advertiser")
+    assert (note["ticket"], note["order_number"], note["url"]) == (None, None, "/admin/payments/advertiser#gold-with-advertisers")
 
 
 @pytest.mark.parametrize("order, price, customer, advertiser", [
@@ -511,7 +511,7 @@ async def test_the_gold_that_is_not_handed_over_is_in_the_reminder(values, how, 
     note, = told.of("admin-notice")
     gold = 100_000 if "status" in values and values["status"] == OrderStatus.CANCELLED else 85_000
     assert note == {
-        "title": LATE_TITLE, "url": "/admin/payments/advertiser", "order_number": None, "call_admins": True, "ticket": None,
+        "title": LATE_TITLE, "url": "/admin/payments/advertiser#gold-with-advertisers", "order_number": None, "call_admins": True, "ticket": None,
         "message": f"Gold that advertisers have not handed over for more than 24 hours: {gold:,}g in all.\n"
                    f"Ada · {gold:,}g of {w.number} · {_line(_since(50))}{how}",
     }
@@ -572,7 +572,7 @@ async def test_a_customer_who_waits_for_their_gold_is_in_the_reminder_too(ended,
     if since:
         assert notes[0]["message"].splitlines()[1] == (
             f"Carla · 100,000g as the refund of {order.order_number} · {_line(_since(since))} · /admin refund {order.order_number}")
-        assert (notes[0]["title"], notes[0]["url"]) == ("Payouts Are Waiting", f"/admin/orders/{order.id}")
+        assert (notes[0]["title"], notes[0]["url"]) == ("Payouts Are Waiting", f"/admin/payments/transactions?refund={order.order_number}")
 
 
 @pytest.mark.parametrize("values", [
@@ -593,7 +593,7 @@ async def test_everybody_is_in_one_message(cancelled, world, told, people, db_se
     await _remind(db_session)
 
     note, = told.of("admin-notice")
-    assert (note["title"], note["url"]) == ("Payouts Are Waiting", "/admin/payments/advertiser")
+    assert (note["title"], note["url"]) == ("Payouts Are Waiting", "/admin/payments/advertiser#gold-with-advertisers")
     assert note["message"] == (
         "1 person has waited for their gold for more than 24 hours: 100,000g in all.\n"
         f"Carla · 100,000g as the refund of {refund.order_number} · {_line(_since(40))} · /admin refund {refund.order_number}\n"

@@ -445,7 +445,7 @@ async def _figures(admin_client, web, booster_user, friend) -> dict:  # noqa: F8
 def _without_people(value, ids: dict[str, str]):
     if isinstance(value, dict):
         return {key: _without_people(one, ids) for key, one in value.items() if key not in (
-            "comment", "booster_avatar", "customer_avatar", "avatar", "discord_avatar", "notes", "screenshot_url", "is_advertiser",
+            "comment", "booster_avatar", "customer_avatar", "avatar", "discord_avatar", "notes", "screenshot_url", "is_advertiser", "received_with",
         ) and "discord_id" not in key and "character" not in key and "realm" not in key and not key.startswith("paid_by")}
     if isinstance(value, list):
         return sorted((_without_people(one, ids) for one in value), key=str)
@@ -453,6 +453,22 @@ def _without_people(value, ids: dict[str, str]):
         for old, new in ids.items():
             value = value.replace(old, new)
     return value
+
+
+async def test_their_gold_names_no_character_once_they_are_deleted(zug, admin_client, db_session):
+    """It said "Deleted-Deleted" under "Deleted user", as if it were one, also of a payout with a code, which never had any."""
+    db_session.add(Transaction(order_id=zug.orders["done"], type=TransactionType.PAYOUT, gold_amount=26_000, booster_id=zug.id,
+                               character_received="Booster Payout", realm_received="N/A"))
+    await db_session.commit()
+
+    async def theirs(name: str) -> list[tuple]:
+        listed = (await admin_client.get("/transactions", params={"page_size": 100})).json()["transactions"]
+        return sorted((one["type"], one["gold_amount"], one["received_with"]) for one in listed if one["received_by"] == name and one["type"] in ("payout", "refund"))
+
+    assert await theirs(NAME) == [
+        ("payout", 1_000, f"{ALT}-{REALM}"), ("payout", 26_000, None), ("payout", 40_000, f"{MAIN}-{REALM}"), ("refund", 10_000, f"{BOUGHT}-{REALM}")]
+    assert (await _delete(admin_client, zug)).status_code == 200
+    assert await theirs(DELETED_USER) == [("payout", 1_000, None), ("payout", 26_000, None), ("payout", 40_000, None), ("refund", 10_000, None)]
 
 
 async def test_the_figures_are_the_same_under_deleted_user(zug, admin_client, web, booster_user, db_session):  # noqa: F811
@@ -846,6 +862,36 @@ async def test_if_they_come_back_they_are_somebody_new(zug, admin_client, bot_cl
     assert new.id not in (zug.id, heir.id) and new.loyalty_balance == 0 and new.referral_code != "ZUGFRND"
     assert (await web(new, "GET", "/orders/")).json()["orders"] == []
     assert await db_session.scalar(select(func.count()).select_from(Order).where(Order.customer_id == new.id)) == 0
+
+
+async def test_somebody_called_like_a_word_of_ours_goes_from_the_notice_of_their_refund(  # noqa: F811
+    account, bought, admin_user, admin_client, test_service, db_session,
+):
+    """"Gold" stays in what is not about them. That notice opens the list of the refunds, and the page says whose it is: an order, or a run
+    with the seats of several."""
+    before, now = _now() - timedelta(days=9), _now()
+    db_session.add(AdminNotice(title="Hi", message="5,000g of Gold", url="/admin", call_admins=False, created_at=before))
+    guest = await account("Gold")
+    run = RaidRun(
+        service_id=test_service.id, region=Region.EU, status="completed", start_at=now, cancel_until=now, sales_close_at=now, seats=5, boosters=2,
+        leader_extra_bp=0, boosters_rate_bp=6500, created_by_id=admin_user.id, told=["over"], ended_at=now,
+    )
+    db_session.add(run)
+    await db_session.flush()
+    order = await bought(guest, 5_000, status=OrderStatus.CANCELLED, booster_id=None, gold_paid=0)
+    await bought(guest, 5_000, status=OrderStatus.CANCELLED, booster_id=None, gold_paid=0, raid_run_id=run.id)
+    page = "/admin/payments/transactions?refund="
+    db_session.add_all([one for which in (order.order_number, run.name, "WOW-OTHER", "RUN-99999") for one in (
+        Notification(user_id=admin_user.id, type=NotificationType.PROGRESS_UPDATE, title="Gold to Give Back", message=f"{which} (Gold) 5,000g", url=page + which),
+        AdminNotice(title="Gold to Give Back", message=f"{which} (Gold) 5,000g", url=page + which, call_admins=True),
+    )])
+    await db_session.commit()
+
+    assert (gone := await _delete(admin_client, guest)).status_code == 200, gone.text
+
+    for table in (Notification, AdminNotice):
+        assert set(await db_session.scalars(select(table.message).where(table.url.startswith(page)))) == {
+            *(f"{which} ({DELETED_USER}) 5,000g" for which in (order.order_number, run.name)), *(f"{which} (Gold) 5,000g" for which in ("WOW-OTHER", "RUN-99999"))}
 
 
 async def test_a_name_that_an_older_deletion_left_behind_goes_too(account, admin_user, admin_client, db_session):  # noqa: F811

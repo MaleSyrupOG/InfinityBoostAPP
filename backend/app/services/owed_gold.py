@@ -11,22 +11,21 @@ from typing import Sequence
 from uuid import UUID
 
 from fastapi import BackgroundTasks
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus
 from app.models.audit import AuditAction, AuditLog
-from app.models.operations import Dispute
-from app.models.order import Order, OrderBooster, OrderStatus, OrderTransitionHistory, _utc_now_naive
-from app.models.transaction import Transaction, TransactionType
+from app.models.order import Order, OrderBooster, OrderStatus, _utc_now_naive
 from app.models.user import User
 from app.permissions import MANAGE_PAYMENTS
 from app.services.admin_notices import Discord, tell_admins
 from app.services.audit_service import log_audit_event
 from app.services.booster_payouts import open_payouts, owed_places
 from app.services.collected_notices import remind_late
-from app.services.collected_orders import ADVERTISER_PAYS, LATE, hand_overs
+from app.services.collected_orders import ADVERTISER_PAYS, HAND_OVERS, LATE, hand_overs
 from app.services.commission_service import open_commission_filter, waiting_commissions
+from app.services.refunds_to_give import refund_page, to_give_back
 from app.wording import counted, time_mark
 
 BOOSTER_PAYS = "/admin/payments/booster"
@@ -135,32 +134,14 @@ async def _advertisers(db: AsyncSession, before: datetime) -> list[Waiting]:
 
 
 async def _customers(db: AsyncSession, before: datetime) -> list[Waiting]:
-    """Whoever has to get their gold back since their order was cancelled, or since the last of it reached an admin. And a part of a seat, since
-    its raid run was closed or a dispute decided it after that."""
-    def last(what, *which):
-        return select(func.max(what.created_at)).where(what.order_id == Order.id, *which).correlate(Order).scalar_subquery()
-
-    decided = select(func.max(Dispute.resolved_at)).where(
-        Dispute.order_id == Order.id, Dispute.refund_amount > 0, Order.status == OrderStatus.COMPLETED,
-    ).correlate(Order).scalar_subquery()
-    since = func.coalesce(func.greatest(
-        decided,
-        last(OrderTransitionHistory, OrderTransitionHistory.to_value.in_((OrderStatus.CANCELLED.value, OrderStatus.COMPLETED.value))),
-        last(Transaction, Transaction.type == TransactionType.PAYMENT),
-    ), Order.created_at)
-    return [Waiting(
-        name, order.refund["amount"], f"as the refund of {order.order_number}", at,
-        ADVERTISER_PAYS if order.was_collected else f"/admin/orders/{order.id}", f"/admin refund {order.order_number}",
-    ) for order, name, at in await db.execute(
-        select(Order, User.discord_username, since).join(User, User.id == Order.customer_id).where(
-            or_(
-                and_(Order.status == OrderStatus.CANCELLED, Order.gold_paid > 0),
-                and_(Order.status == OrderStatus.COMPLETED, Order.raid_run_id.is_not(None), Order.gold_paid > Order.total_gold),
-            ), since < before, ~Order.gold_with_advertiser,
-            # Once it was sent, it waits for the customer
-            or_(Order.refund_sent_at.is_(None), Order.refund_confirmed_at.is_not(None)),
-        )
-    ) if order.refund and order.refund["status"] == "pending"]
+    """Whoever has to get their gold back with a code, and nobody has sent it: of a cancelled order, or a part of a seat of a raid run."""
+    return [
+        Waiting(
+            order.customer.discord_username, order.refund["amount"], f"as the refund of {order.order_number}", one.since,
+            HAND_OVERS if order.was_collected else refund_page(order.order_number), f"/admin refund {order.order_number}",
+        ) for one in await to_give_back(db) for order in [one.order]
+        if one.since < before and order.refund and order.refund["status"] == "pending"  # once it was sent, it waits for the customer
+    ]
 
 
 # Who the reminder is about. Another kind of gold that somebody waits for goes here, with a function like these.
@@ -202,7 +183,7 @@ async def _not_handed_over(db: AsyncSession, before: datetime) -> list[tuple[Ord
             f"cancelled: all of it goes back to {view.customer}" if view.is_cancelled else None,
         ]
         late.append((order, Waiting(
-            advertiser.discord_username, view.left, f"of {order.order_number}", view.since, ADVERTISER_PAYS, ", ".join(filter(None, how)) or None,
+            advertiser.discord_username, view.left, f"of {order.order_number}", view.since, HAND_OVERS, ", ".join(filter(None, how)) or None,
         )))
     return late
 
@@ -244,7 +225,7 @@ async def remind_owed(db: AsyncSession, tasks: BackgroundTasks, now: datetime | 
     await tell_admins(
         db, MANAGE_PAYMENTS, "Payouts Are Waiting" if waiting else "Gold Not Handed Over",
         "\n".join(line for first, some in parts for line in (first, *_as_many(some, MOST // len(parts)))),
-        next((page for page in (BOOSTER_PAYS, ADVERTISER_PAYS) if page in pages), None) or waiting[0].page,
+        next((page for page in (BOOSTER_PAYS, ADVERTISER_PAYS, HAND_OVERS) if page in pages), None) or waiting[0].page,
         tasks=tasks, discord=Discord.CHANNEL, call=True,
     )
     unsaid = [order for order, _ in late if not order.handed_over_at]

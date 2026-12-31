@@ -30,6 +30,9 @@ const TRANSACTION = {
   id: 'tx-001',
   order_id: '00000000-0000-0000-0000-000000000078',
   type: 'payment',
+  type_name: 'Payment',
+  received_by: 'Bankchar-Silvermoon',
+  received_with: null,
   gold_amount: 8125,
   paid_by_discord_id: null,
   paid_by_character: 'Payerchar',
@@ -50,9 +53,9 @@ const TRANSACTION_STATS = {
   total_payments_received: 8125,
   total_refunds: 0,
   total_payouts: 0,
+  total_advertiser_payouts: 0,
   net_gold: 8125,
   pending_refunds: 0,
-  available_gold: 8125,
   top_receiving_characters: [],
 };
 

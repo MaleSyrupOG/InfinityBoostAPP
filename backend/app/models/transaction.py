@@ -48,7 +48,7 @@ class Transaction(Base):
     )
     screenshot_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
 
-    # Whom a payout by hand pays, if its order names no booster (services/booster_payouts.py)
+    # Whom a payout pays. None: one by hand of an order that names its booster (services/booster_payouts.py)
     booster_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
 
     # Admin who confirmed the payment

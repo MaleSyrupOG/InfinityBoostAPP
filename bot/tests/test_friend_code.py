@@ -69,7 +69,7 @@ async def test_the_profile_shows_the_tier_of_the_web(use, fake_bot):
     assert fake_bot.asked == [("get", f"{USER}/profile", None)]
     fields = embed_fields(shown)
     assert (fields["Loyalty Tier"], fields["Current Discount"]) == ("Moon", "4%")
-    assert (fields["Total Orders"], fields["Completed"], fields["Total Spent"]) == ("9", "7", "90,000,000g")
+    assert (fields["Total Orders"], fields["Completed"], fields["Gold of Completed Orders"]) == ("9", "7", "90,000,000g")
     assert fields["Next Tier"] == "8 more completed orders to Gold" and fields["Progress"] == "`██░░░░░░░░` 20%"
     assert shown.color == discord.Color.from_rgb(192, 192, 192)
     assert "Diamond" not in str(shown.to_dict()) and "15%" not in str(shown.to_dict())

@@ -315,96 +315,90 @@ test.describe('The boosters needed of an order', () => {
     });
   }
 
-  for (const [where, path] of [['page', PAGE], ['panel', '/admin/orders']] as const) {
-    const showForm = (page: Page) => page.getByRole('button', { name: where === 'panel' ? 'Confirm Payment' : 'Record Payment' }).click();
-    const openPayment = async (page: Page) => {
-      if (where === 'panel') await page.getByText('WOW-0050', { exact: true }).first().click();
-      await showForm(page);
-    };
-    const pay = async (page: Page, code?: string) => {
-      await page.locator('input[name="total_gold"]').fill('700000');
-      await page.locator('input[name="amount"]').fill('700000');
-      await page.locator('input[name="character"]').fill('Bank');
-      await page.locator('input[name="realm"]').fill('Illidan');
-      if (code) await page.getByLabel('Code that came with the gold').fill(code);
-      else await page.getByRole('checkbox', { name: /It came without a code/ }).check();
-      await page.locator('form').getByRole('button', { name: 'Confirm Payment' }).click();
-    };
+  const openPayment = (page: Page) => page.getByRole('button', { name: 'Record Payment' }).first().click();
+  const pay = async (page: Page, code?: string) => {
+    await page.locator('input[name="total_gold"]').fill('700000');
+    await page.locator('input[name="amount"]').fill('700000');
+    await page.locator('input[name="character"]').fill('Bank');
+    await page.locator('input[name="realm"]').fill('Illidan');
+    if (code) await page.getByLabel('Code that came with the gold').fill(code);
+    else await page.getByRole('checkbox', { name: /It came without a code/ }).check();
+    await page.locator('form').getByRole('button', { name: 'Record Payment' }).click();
+  };
 
-    test(`are asked for with the price of a custom order, in its ${where}`, async ({ page }) => {
-      const sent = await open(page, path);
-      await openPayment(page);
-      await boosters(page).fill('3');
+  test('are asked for with the price of a custom order', async ({ page }) => {
+    const sent = await open(page, PAGE);
+    await openPayment(page);
+    await boosters(page).fill('3');
 
-      await pay(page);
+    await pay(page);
 
-      await expect(page.getByText('Payment recorded')).toBeVisible();
-      // The payment can confirm the order, and its roll opens at once: the team goes first.
-      expect(sent.map((call) => call.path)).toEqual([TEAM, '/transactions']);
-      expect(sent[0].body).toEqual({ required_boosters: 3, role_template_override: null });
-      expect(sent[1].body).toMatchObject({ total_gold: 700000, gold_amount: 700000, type: 'payment' });
-      expect(sent[1].body).not.toHaveProperty('team');
-    });
+    await expect(page.getByText('Payment recorded')).toBeVisible();
+    // The payment can confirm the order, and its roll opens at once: the team goes first.
+    expect(sent.map((call) => call.path)).toEqual([TEAM, '/transactions']);
+    expect(sent[0].body).toEqual({ required_boosters: 3, role_template_override: null });
+    expect(sent[1].body).toMatchObject({ total_gold: 700000, gold_amount: 700000, type: 'payment' });
+    expect(sent[1].body).not.toHaveProperty('team');
+  });
 
-    test(`are saved only with the code of that order, in its ${where}`, async ({ page }) => {
-      const other = 'This is not the code of order WOW-0050: the gold is of another one.';
-      const sent = await open(page, path, { refuse: (call) => call.body.payment_code === 'PAY-0THER0' ? other : undefined });
-      await openPayment(page);
-      await boosters(page).fill('3');
+  test('are saved only with the code of that order', async ({ page }) => {
+    const other = 'This is not the code of order WOW-0050: the gold is of another one.';
+    const sent = await open(page, PAGE, { refuse: (call) => call.body.payment_code === 'PAY-0THER0' ? other : undefined });
+    await openPayment(page);
+    await boosters(page).fill('3');
 
-      await pay(page, 'PAY-0THER0');
+    await pay(page, 'PAY-0THER0');
 
-      await expect(page.getByText(other)).toBeVisible();
-      expect(sent.map((call) => call.path)).toEqual(['/transactions']);  // it was the wrong order: its team stays as it was
+    await expect(page.getByText(other)).toBeVisible();
+    expect(sent.map((call) => call.path)).toEqual(['/transactions']);  // it was the wrong order: its team stays as it was
 
-      await pay(page, 'pay-abc 123');
-      await expect(page.getByText('Payment recorded')).toBeVisible();
-      expect(sent.map((call) => call.path)).toEqual(['/transactions', TEAM, '/transactions']);
-    });
+    await pay(page, 'pay-abc 123');
+    await expect(page.getByText('Payment recorded')).toBeVisible();
+    expect(sent.map((call) => call.path)).toEqual(['/transactions', TEAM, '/transactions']);
+  });
 
-    test(`that nobody touched are not sent with the price, in its ${where}`, async ({ page }) => {
-      const sent = await open(page, path);
-      await openPayment(page);
+  test('that nobody touched are not sent with the price', async ({ page }) => {
+    const sent = await open(page, PAGE);
+    await openPayment(page);
 
-      await pay(page);
+    await pay(page);
 
-      await expect(page.getByText('Payment recorded')).toBeVisible();
-      expect(sent.map((call) => call.path)).toEqual(['/transactions']);
-    });
+    await expect(page.getByText('Payment recorded')).toBeVisible();
+    expect(sent.map((call) => call.path)).toEqual(['/transactions']);
+  });
 
-    test(`stop the payment if they are refused, in its ${where}`, async ({ page }) => {
-      const sent = await open(page, path, { refuse: (call) => call.path === TEAM ? 'This order already has a booster' : undefined });
-      await openPayment(page);
-      await boosters(page).fill('3');
+  test('stop the payment if they are refused', async ({ page }) => {
+    const sent = await open(page, PAGE, { refuse: (call) => call.path === TEAM ? 'This order already has a booster' : undefined });
+    await openPayment(page);
+    await boosters(page).fill('3');
 
-      await pay(page);
+    await pay(page);
 
-      await expect(page.getByText('This order already has a booster')).toBeVisible();
-      expect(sent.map((call) => call.path)).toEqual([TEAM]);
-    });
+    await expect(page.getByText('This order already has a booster')).toBeVisible();
+    expect(sent.map((call) => call.path)).toEqual([TEAM]);
+  });
 
-    test(`that were saved are shown after a payment that failed, in its ${where}`, async ({ page }) => {
-      const sent = await open(page, path, { refuse: (call) => call.path === '/transactions' ? 'Order total changed' : undefined });
-      await openPayment(page);
-      await boosters(page).fill('3');
-      await pay(page);
-      await expect(page.getByText('Order total changed')).toBeVisible();
+  test('that were saved are shown after a payment that failed', async ({ page }) => {
+    const sent = await open(page, PAGE, { refuse: (call) => call.path === '/transactions' ? 'Order total changed' : undefined });
+    await openPayment(page);
+    await boosters(page).fill('3');
+    await pay(page);
+    await expect(page.getByText('Order total changed')).toBeVisible();
 
-      await page.locator('form').getByRole('button', { name: 'Cancel', exact: true }).click();
-      await showForm(page);
+    await page.locator('form').getByRole('button', { name: 'Cancel', exact: true }).click();
+    await openPayment(page);
 
-      await expect(boosters(page)).toHaveValue('3');
-      expect(sent.map((call) => call.path)).toEqual([TEAM, '/transactions']);
-    });
+    await expect(boosters(page)).toHaveValue('3');
+    expect(sent.map((call) => call.path)).toEqual([TEAM, '/transactions']);
+  });
 
-    test(`are not asked for with the payment of a service, in its ${where}`, async ({ page }) => {
-      await open(page, path, { order: { service_id: RAID.id, service_name: RAID.name, total_gold: 500000, needs_price: false } });
-      await openPayment(page);
+  test('are not asked for with the payment of a service', async ({ page }) => {
+    await open(page, PAGE, { order: { service_id: RAID.id, service_name: RAID.name, total_gold: 500000, needs_price: false } });
+    await openPayment(page);
 
-      await expect(page.locator('input[name="amount"]')).toBeVisible();
-      await expect(boosters(page)).toHaveCount(0);
-    });
-  }
+    await expect(page.locator('input[name="amount"]')).toBeVisible();
+    await expect(boosters(page)).toHaveCount(0);
+  });
 });
 
 test.describe('A customer reads that a team does it before paying', () => {

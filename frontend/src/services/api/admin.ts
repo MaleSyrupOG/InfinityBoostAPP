@@ -202,6 +202,60 @@ export interface HandOverRow extends Pick<
   hand_over: HandOver
 }
 
+/** Gold that goes back to a customer. `how`: with the code of a receipt, written down by hand, in Advertiser Payouts because its advertiser
+ *  collected the order, or not until its raid run is closed. */
+export interface RefundRow extends Pick<
+  Order, 'id' | 'order_number' | 'status' | 'character_name' | 'character_realm' | 'region' | 'faction' | 'customer_id' | 'advertiser_id' | 'seat'
+> {
+  service_name: string
+  customer: string
+  /** Only if they collected it. */
+  advertiser: string | null
+  gold: number
+  since: string
+  how: 'receipt' | 'by_hand' | 'advertiser' | 'after_run'
+  refund: Refund | null
+  gold_to_give: number
+}
+
+/** A row of Transactions. The payouts of the advertisers are there too, and one of them can be of several orders. */
+export interface Transaction {
+  id: string
+  order_id: string | null
+  order_number: string | null
+  service_name: string | null
+  type: 'payment' | 'refund' | 'payout' | 'advertiser_payout' | 'commission_kept' | 'paid_back'
+  /** In words. */
+  type_name: string
+  /** Whoever has the gold since then: a character of the platform, or somebody by their name. */
+  received_by: string
+  /** The character of that somebody, if it was written down. */
+  received_with: string | null
+  gold_amount: number
+  paid_by_character: string | null
+  paid_by_realm: string | null
+  payment_method: string | null
+  confirmed_by_discord_username: string | null
+  confirmed_at: string | null
+  notes: string | null
+  created_at: string
+  /** It is of an order that its advertiser collects, and what is written down in it can still be taken off. */
+  can_undo?: boolean
+  /** The same, and the order is of whoever looks at it: another admin does it. */
+  another_undoes?: boolean
+}
+
+export interface TransactionStats {
+  total_payments_received: number
+  total_refunds: number
+  total_payouts: number
+  total_advertiser_payouts: number
+  net_gold: number
+  /** Of the net gold, what is of the customers. */
+  pending_refunds: number
+  top_receiving_characters: { character: string; realm: string; total_gold: number; transaction_count: number }[]
+}
+
 /** What an admin says of gold that they cannot write down (collected_orders.decide). */
 export type HandOverDecision = 'paid' | 'not_arrived' | 'not_paid' | 'covered' | 'undo'
 
@@ -269,9 +323,11 @@ export const adminApi = {
     return adminApi.recordTransaction({ ...payment, type: 'payment' })
   },
   listTransactions: (params?: { order_id?: string } & AskedOfTheApi) =>
-    api.get('/transactions', { params }),
+    api.get<{ transactions: Transaction[]; total: number }>('/transactions', { params }),
   getTransactionStats: () =>
-    api.get('/transactions/stats/summary'),
+    api.get<TransactionStats>('/transactions/stats/summary'),
+  getRefunds: () =>
+    api.get<{ refunds: RefundRow[] }>('/admin/refunds'),
   getBoosterEarnings: () =>
     api.get('/admin/booster-earnings'),
   getAdvertiserEarnings: () =>

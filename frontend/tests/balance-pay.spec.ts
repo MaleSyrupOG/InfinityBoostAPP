@@ -205,26 +205,13 @@ test('the staff still sets the price of an order that costs nothing', async ({ p
   await expect(page.getByText('Paid with balance')).toHaveCount(0);
 });
 
-for (const [name, order, records] of [
-  ['confirms an order that a balance pays without recording gold', ORDER, false],
-  ['records the gold of any other order', { ...FREE, total_gold: 60000 }, true],
-] as const) {
-  test(`the panel of the orders list ${name}`, async ({ page }) => {
-    const sent = await open(page, 'admin', '/admin/orders', {
-      '/orders/': page1(order), '/admin/orders/order-001/confirm-payment': { ...order, status: 'confirmed' },
-    });
-    await page.getByText('WOW-0100').first().click();
-    await page.getByRole('button', { name: 'Confirm Payment' }).click();
+test('the gold of any other order is recorded, and not only confirmed', async ({ page }) => {
+  const sent = await open(page, 'admin', '/admin/orders/order-001', { '/orders/order-001': { ...FREE, total_gold: 60000 } });
+  await page.getByRole('button', { name: 'Record Payment' }).click();
 
-    if (records) {
-      await expect(page.getByRole('heading', { name: 'Record Payment' })).toBeVisible();
-      expect(sent).toEqual([]);
-      return;
-    }
-    await expect.poll(() => sent).toEqual(['/admin/orders/order-001/confirm-payment']);
-    await expect(page.getByRole('heading', { name: 'Record Payment' })).toHaveCount(0);
-  });
-}
+  await expect(page.getByRole('heading', { name: 'Record Payment' })).toBeVisible();
+  expect(sent).toEqual([]);
+});
 
 test('the boosters read their pay from the API', async ({ page }) => {
   // 60,000 to send and 40,000 of balance: 65% of the whole price.

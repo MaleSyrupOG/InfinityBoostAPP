@@ -165,9 +165,8 @@ class TestVerifyAgain:
 
     async def _verified(self, bot_client, by: str, name: str, realm: str) -> dict:
         who = f"again_{__import__('uuid').uuid4().hex[:8]}"
-        # An admin writes the name by hand, and leaves the region and the faction as they come
-        what = {"character_name": name, "character_realm": realm} if by == "admin-link" else _token(name, realm)
-        resp = await bot_client.post(f"/bot/characters/{by}", json={"discord_id": who, **what})
+        # An admin writes the name by hand, and what is saved from before can have a region and a faction that nobody said
+        resp = await bot_client.post(f"/bot/characters/{by}", json={"discord_id": who, **_token(name, realm)})
         assert resp.status_code == 200 and resp.json()["verified"] is True
         return resp.json()
 
@@ -246,6 +245,16 @@ class TestGetCharacter:
 class TestAdminLink:
     """POST /bot/characters/admin-link"""
 
+    @pytest.mark.parametrize("without", ["region", "faction"])
+    async def test_the_admin_says_the_region_and_the_faction(self, without, bot_client):
+        """They were EU and Horde for whoever left them out, and /my-character showed them as if they were true."""
+        said = {"discord_id": "nobody_said_it", "character_name": "AdminChar", "character_realm": "Kazzak", "region": "US", "faction": "Alliance"}
+
+        resp = await bot_client.post("/bot/characters/admin-link", json={name: value for name, value in said.items() if name != without})
+
+        assert (resp.status_code, resp.json()["detail"][0]["loc"][-1]) == (422, without)
+        assert (await bot_client.get("/bot/characters/nobody_said_it")).status_code == 404
+
     async def test_admin_link_new_character(self, bot_client):
         discord_id = f"admin_new_{__import__('uuid').uuid4().hex[:8]}"
         resp = await bot_client.post(
@@ -254,6 +263,8 @@ class TestAdminLink:
                 "discord_id": discord_id,
                 "character_name": "AdminChar",
                 "character_realm": "Kazzak",
+                "region": "EU",
+                "faction": "Horde",
             },
         )
         assert resp.status_code == 200

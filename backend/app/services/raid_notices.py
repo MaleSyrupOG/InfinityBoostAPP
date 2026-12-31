@@ -30,6 +30,7 @@ from app.services.raid_runs import (
     LAST_CALL, REMINDED, WHILE_THEY_GO, WITH_ITS_RAID, AsItIs, Place, as_it_is, as_public, faction_name, how_they_get_in, moments, people_in,
     why_not_play,
 )
+from app.services.refunds_to_give import refund_page
 from app.services.state_machine import FROM_DISCORD
 from app.websocket import manager
 from app.wow_classes import plays
@@ -83,6 +84,11 @@ def _raid(run: RaidRun) -> str:
 
 def _called(run: RaidRun) -> str:
     return f"{run.name} ({_raid(run)})"
+
+
+async def run_of_order(db: AsyncSession, order: Order) -> str:
+    """How the notices that are not of a run call the one of a seat."""
+    return _called(await _run_of(db, order))
 
 
 def _is_of_use_until(run: RaidRun) -> datetime:
@@ -448,17 +454,16 @@ async def tell_gold_to_give_back(db: AsyncSession, order_ids: list[UUID], tasks:
     whose = ", ".join(f"{order.order_number} ({name}) {order.gold_to_give_back:,}g" for order, name in rows)
     run, total = await _run_of(db, rows[0][0]), sum(order.gold_to_give_back for order, _ in rows)
     what = "a seat" if len(rows) == 1 else f"{len(rows)} seats"
-    # The pages of the orders and of the runs are for Manage Orders, and the command for who reads this
     how = (
-        f"Give it back with its code: /admin refund {rows[0][0].order_number} in Discord, or the page of the order on the website." if len(rows) == 1
-        else "Give each one back with its code: /admin refund and its number in Discord, or the page of its order on the website."
+        f"Give it back with its code: in Transactions on the website, or /admin refund {rows[0][0].order_number} in Discord." if len(rows) == 1
+        else "Give each one back with its code: in Transactions on the website, or /admin refund and its number in Discord."
     )
     if rows[0][0].status == OrderStatus.CANCELLED:
         what += " that is cancelled" if len(rows) == 1 else " that are cancelled"
     await tell_admins(
         db, MANAGE_PAYMENTS, "Gold to Give Back",
         f"{total:,}g of {what} in {_called(run)} goes back to {'its customer' if len(rows) == 1 else 'their customers'}: {whose}. {how}",
-        f"/admin/orders/{rows[0][0].id}" if len(rows) == 1 else admin_page(run), tasks=tasks, discord=Discord.CHANNEL, call=True,
+        refund_page(rows[0][0].order_number if len(rows) == 1 else run.name), tasks=tasks, discord=Discord.CHANNEL, call=True,
         until=_utc_now_naive() + WAITS,
     )
 

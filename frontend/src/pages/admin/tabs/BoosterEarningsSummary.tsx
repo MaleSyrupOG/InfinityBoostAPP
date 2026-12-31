@@ -21,8 +21,7 @@ interface BoosterEarningsSummaryProps {
 
 export default function BoosterEarningsSummary({ boosterTotals, earningsLoading }: BoosterEarningsSummaryProps) {
   return (
-    <div className="card p-4 sm:p-6">
-      <h2 className="text-lg sm:text-xl font-bold mb-4">Booster Earnings Summary</h2>
+    <>
       {earningsLoading ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {Array.from({ length: 3 }).map((_, i) => (
@@ -98,6 +97,6 @@ export default function BoosterEarningsSummary({ boosterTotals, earningsLoading 
           )}
         </div>
       )}
-    </div>
+    </>
   )
 }

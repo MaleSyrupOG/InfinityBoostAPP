@@ -359,7 +359,7 @@ async def test_an_order_has_them_too(command, key, text_of):
 
 @pytest.mark.parametrize("command, key", [(OrderExportCog.order_export, "all_invite_targets"), (OrderExportCog.roster_export, "players")], ids=["order", "roster"])
 async def test_the_addon_does_not_get_a_faction_that_nobody_said(command, key, text_of):
-    """An admin linked them, and /admin-link writes Horde if nobody chooses. The addon invites them, as it did."""
+    """An admin linked them, and /admin-link wrote Horde if nobody chose. The addon invites them, as it did."""
     people = (await text_of(command, "WOW-0001", known=1, plays=None))[key]
 
     assert next("faction" in one for one in people if one["name"] == "Booster1") is False

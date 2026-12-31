@@ -58,8 +58,10 @@ for (const [name, path, whats, lies] of [
   ['the operations', '/admin/analytics/operations', ['the SLA figures', 'the SLA rules', 'the SLA breaches', 'how the boosters are ranked'],
     ['There are no rules yet.', 'No SLA breaches', 'No boosters available']],
   ['the disputes', '/admin/orders/disputes', ['the disputes'], ['No disputes found']],
-  ['the payouts of the advertisers', '/admin/payments/advertiser', ['the advertiser earnings', 'the advertiser payouts'],
-    ['No unpaid advertisers in the queue', 'No advertiser earnings yet', 'No advertiser payouts yet', '0g']],
+  ['the payouts of the advertisers', '/admin/payments/advertiser', ['the advertiser earnings', 'the payouts that are open'],
+    ['No unpaid advertisers in the queue', 'No advertiser earnings yet', '0g']],
+  ['the history of those payouts', '/admin/payments/advertiser?tab=history', ['the advertiser payouts'], ['No advertiser payouts yet']],
+  ['the refunds', '/admin/payments/transactions', ['the refunds', 'the transactions'], ['No customer waits for their gold', 'No transactions recorded yet']],
   ['the analytics', '/admin/analytics/revenue', ['the order volume', 'the revenue', 'the services by revenue', 'the peak hours',
     'the customers', 'the advertiser analytics', 'the booster performance'], ['No boosters found', 'Nobody has a completed order yet.']],
 ] as const) {
@@ -129,7 +131,7 @@ for (const [name, path, asked, answer, shown] of [
     resource_name: 'WOW-0077', details: {}, ip_address: null, created_at: '2026-12-20T10:00:00',
   }] }, 'WOW-0077'],
   ['the transactions', '/admin/payments/transactions', '/transactions', { total: 1, transactions: [{
-    id: 'tx-1', order_id: ORDER.id, type: 'payment', gold_amount: 8125, payment_method: 'trade', confirmed_by_discord_username: 'Boss', notes: null,
+    id: 'tx-1', order_id: ORDER.id, type: 'payment', type_name: 'Payment', received_by: 'The platform', received_with: null, gold_amount: 8125, payment_method: 'trade', confirmed_by_discord_username: 'Boss', notes: null,
     paid_by_character: null, paid_by_realm: null, character_received: null, realm_received: null, confirmed_at: '2026-12-20T10:05:00',
     created_at: '2026-12-20T10:00:00', order_number: 'WOW-0078', service_name: 'Mythic+ 10',
   }] }, 'WOW-0078'],

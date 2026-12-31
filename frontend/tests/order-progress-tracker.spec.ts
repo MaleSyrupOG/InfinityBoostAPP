@@ -283,41 +283,33 @@ test.describe('Order Progress Tracker (Story 2.6)', () => {
     await expect(page.getByText('REF-000000000002')).toHaveCount(0);
   });
 
-  for (const view of ['panel', 'detail']) {
-    test(`admin can cancel a paid order from the ${view} without issuing a refund`, async ({ page }) => {
-      await setupAdminAuth(page);
-      const { order, history } = await mockAdminApis(page, { status: 'confirmed', current_step: null });
-      history.splice(2);
-      const changes: string[] = [];
-      await page.route(`**/orders/${ORDER_ID}**`, async route => {
-        const request = route.request();
-        if (request.method() === 'GET') return route.fallback();
-        const path = new URL(request.url()).pathname;
-        changes.push(request.method() + ' ' + path.slice(path.indexOf('/orders/')));
-        if (request.method() !== 'PATCH' || request.postDataJSON().status !== 'cancelled') {
-          return route.fulfill({ status: 403, json: { detail: 'Customer only' } });
-        }
-        order.status = 'cancelled';
-        await route.fulfill({ json: order });
-      });
-      if (view === 'panel') {
-        await page.goto('/admin/orders');
-        await page.getByText('WOW-0060', { exact: true }).first().click();
-        await page.getByRole('button', { name: 'Cancel Order', exact: true }).click();
-      } else {
-        await page.goto('/admin/orders/' + ORDER_ID);
-        await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  test('admin can cancel a paid order without issuing a refund', async ({ page }) => {
+    await setupAdminAuth(page);
+    const { order, history } = await mockAdminApis(page, { status: 'confirmed', current_step: null });
+    history.splice(2);
+    const changes: string[] = [];
+    await page.route(`**/orders/${ORDER_ID}**`, async route => {
+      const request = route.request();
+      if (request.method() === 'GET') return route.fallback();
+      const path = new URL(request.url()).pathname;
+      changes.push(request.method() + ' ' + path.slice(path.indexOf('/orders/')));
+      if (request.method() !== 'PATCH' || request.postDataJSON().status !== 'cancelled') {
+        return route.fulfill({ status: 403, json: { detail: 'Customer only' } });
       }
-      const dialog = page.getByRole('alertdialog');
-      await expect(dialog).toContainText('Cancelling does not refund in-game gold.');
-      await dialog.getByRole('textbox', { name: 'Type CANCEL to confirm' }).fill('CANCEL');
-      await dialog.getByRole('button', { name: 'Cancel Order', exact: true }).click();
-      await expect.poll(() => changes.length).toBe(1);
-      expect(changes).toEqual(['PATCH /orders/' + ORDER_ID]);
-      await expect(dialog).toBeHidden();
-      await expect(page.locator('span').filter({ hasText: /^Cancelled$/ }).first()).toBeVisible();
+      order.status = 'cancelled';
+      await route.fulfill({ json: order });
     });
-  }
+    await page.goto('/admin/orders/' + ORDER_ID);
+    await page.getByRole('button', { name: 'Cancel Order', exact: true }).click();
+    const dialog = page.getByRole('alertdialog');
+    await expect(dialog).toContainText('Cancelling does not refund in-game gold.');
+    await dialog.getByRole('textbox', { name: 'Type CANCEL to confirm' }).fill('CANCEL');
+    await dialog.getByRole('button', { name: 'Cancel Order', exact: true }).click();
+    await expect.poll(() => changes.length).toBe(1);
+    expect(changes).toEqual(['PATCH /orders/' + ORDER_ID]);
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('span').filter({ hasText: /^Cancelled$/ }).first()).toBeVisible();
+  });
 
   test('admin panel shows the current stage separately and refreshes on a step event', async ({ page }) => {
     await setupAdminAuth(page);
@@ -334,15 +326,16 @@ test.describe('Order Progress Tracker (Story 2.6)', () => {
     await page.getByText('WOW-0060', { exact: true }).first().click();
     const stage = page.getByRole('status', { name: 'Current stage' });
     await expect(stage).toContainText('Waiting to Start');
-    await expect(page.getByText(formatLocalTime('2026-03-01T11:00:00'), { exact: true })).toBeVisible();
-    await expect(page.getByText(formatLocalTime('2026-03-01T12:44:00'), { exact: true })).toHaveCount(0);
     await expect.poll(() => !!sendUpdate).toBe(true);
     order.current_step = 'preparing';
     sendUpdate!();
     await expect(stage).toContainText('Preparing');
-    await page.getByTitle('Open full page view').click();
+    await page.getByRole('dialog').getByRole('link', { name: 'Open Order' }).click();
     await expect(page).toHaveURL(new RegExp('/admin/orders/' + ORDER_ID));
     await expect(stage).toContainText('Preparing');
+    // The hour of a stage is when the order got there, and not when something else changed in it
+    await expect(page.getByText(formatLocalTime('2026-03-01T11:00:00'), { exact: true })).toBeVisible();
+    await expect(page.getByText(formatLocalTime('2026-03-01T12:44:00'), { exact: true })).toHaveCount(0);
   });
 
   test('admin order detail shows progress tracker with stages', async ({ page }) => {

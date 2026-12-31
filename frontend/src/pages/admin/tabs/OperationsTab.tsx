@@ -51,7 +51,7 @@ export default function OperationsTab() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['sla-configs'] })
       setSlaPanel(null)
-      addToast({ type: 'success', title: 'SLA rule created' })
+      addToast({ type: 'success', title: 'SLA rule saved' })
     },
     onError: (err: any) => {
       addToast({ type: 'error', title: 'Failed to create SLA rule', message: apiReason(err, err.message) })

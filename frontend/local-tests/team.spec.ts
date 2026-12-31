@@ -65,6 +65,8 @@ test('Active Orders elects a leader who recruits three boosters', { tag: '@team'
   }
   await admin.page.goto('/admin/orders');
   await admin.page.getByText(order.order_number, { exact: true }).first().click();
+  await admin.page.getByRole('dialog').getByRole('link', { name: 'Open Order' }).click();
+  await expect(admin.page.getByRole('button', { name: 'End Roll' })).toBeVisible();
   await expect(admin.page.getByRole('button', { name: 'Assign Booster', exact: true })).toHaveCount(0);
   const close = admin.page.waitForResponse(r => r.url().endsWith(path + '/end-roll'));
   await admin.page.getByRole('button', { name: 'End Roll' }).click();

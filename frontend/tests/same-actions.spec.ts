@@ -48,33 +48,30 @@ async function open(page: Page, path: string, order: Partial<typeof ORDER> = {},
 
 const dialog = (page: Page) => page.getByRole('alertdialog');
 
-for (const where of ['the order', 'the list'] as const) {
-  for (const reason of ['  The raid is closed  ', '']) {
-    test(`an admin cancels from ${where} ${reason ? 'and says why' : 'without a reason'}`, async ({ page }) => {
-      const sent = await open(page, where === 'the order' ? '/admin/orders/order-1' : '/admin/orders');
-      if (where === 'the list') await page.getByText('WOW-0060', { exact: true }).first().click();
-      await page.getByRole('button', { name: where === 'the order' ? 'Cancel' : 'Cancel Order', exact: true }).click();
+for (const reason of ['  The raid is closed  ', '']) {
+  test(`an admin cancels ${reason ? 'and says why' : 'without a reason'}`, async ({ page }) => {
+    const sent = await open(page, '/admin/orders/order-1');
+    await page.getByRole('button', { name: 'Cancel Order', exact: true }).click();
 
-      await expect(dialog(page)).toContainText('The customer and the boosters of the order read it, here and in Discord');
-      if (reason) await dialog(page).getByLabel('Reason (optional)').fill(reason);
-      await dialog(page).getByRole('textbox', { name: 'Type CANCEL to confirm' }).fill('CANCEL');
-      await dialog(page).getByRole('button', { name: 'Cancel Order', exact: true }).click();
+    await expect(dialog(page)).toContainText('The customer and the boosters of the order read it, here and in Discord');
+    if (reason) await dialog(page).getByLabel('Reason (optional)').fill(reason);
+    await dialog(page).getByRole('textbox', { name: 'Type CANCEL to confirm' }).fill('CANCEL');
+    await dialog(page).getByRole('button', { name: 'Cancel Order', exact: true }).click();
 
-      await expect(page.getByText('Order cancelled')).toBeVisible();
-      expect(sent).toEqual([{
-        method: 'PATCH', path: '/orders/order-1', body: { status: 'cancelled', ...(reason ? { reason: 'The raid is closed' } : {}) },
-      }]);
-    });
-  }
+    await expect(page.getByText('Order cancelled')).toBeVisible();
+    expect(sent).toEqual([{
+      method: 'PATCH', path: '/orders/order-1', body: { status: 'cancelled', ...(reason ? { reason: 'The raid is closed' } : {}) },
+    }]);
+  });
 }
 
 test('a reason that was written for one order is not there for the next', async ({ page }) => {
   await open(page, '/admin/orders/order-1');
-  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByRole('button', { name: 'Cancel Order', exact: true }).click();
   await dialog(page).getByLabel('Reason (optional)').fill('Wrong order');
   await dialog(page).getByRole('button', { name: 'Cancel', exact: true }).click();
 
-  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByRole('button', { name: 'Cancel Order', exact: true }).click();
   await expect(dialog(page).getByLabel('Reason (optional)')).toHaveValue('');
 });
 

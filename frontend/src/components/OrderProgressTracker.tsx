@@ -37,19 +37,17 @@ export function whyCancelled(history: OrderTransitionHistory[]): string | null {
   return why && why !== FROM_DISCORD ? why : null
 }
 
+/** A roll that ends, and a team that is built again, leave the order in confirmed too, and nobody pays it then (when_paid of the API). */
+const isOnlyConfirmedAgain = ({ to_value, from_value }: OrderTransitionHistory) => to_value === 'confirmed' && !!from_value && from_value !== 'pending'
+
+/** When it got there. An order that went back got there again: that one is its hour. The history goes from the oldest to the last. */
 function getTimestamp(
   stage: typeof STAGES[number],
   history: OrderTransitionHistory[],
 ): string | null {
-  for (const record of history) {
-    if (stage.matchStatus && record.transition_type === 'status' && record.to_value === stage.matchStatus) {
-      return record.created_at
-    }
-    if (stage.matchStep && record.transition_type === 'step' && record.to_value === stage.matchStep) {
-      return record.created_at
-    }
-  }
-  return null
+  return history.reduce<string | null>((at, record) => (
+    record.to_value === (record.transition_type === 'status' ? stage.matchStatus : stage.matchStep) && !isOnlyConfirmedAgain(record) ? record.created_at : at
+  ), null)
 }
 
 function buildStages(order: Order, history: OrderTransitionHistory[]): ProgressStage[] {
@@ -89,7 +87,8 @@ function buildStages(order: Order, history: OrderTransitionHistory[]): ProgressS
   const completedIndex = filteredStages.findIndex((s) => s.key === 'completed')
 
   return filteredStages.map((stage, i) => {
-    const timestamp = getTimestamp(stage, history)
+    // The oldest orders have no history
+    const timestamp = getTimestamp(stage, history) ?? (stage.key === 'completed' ? order.completed_at : null)
     return {
       key: stage.key,
       // Also once it goes on: nobody had to pay it
@@ -118,9 +117,11 @@ export default function OrderProgressTracker({ order, history, compact }: OrderP
 
   if (isCancelled) {
     const why = whyCancelled(history)
+    const at = history.find((change) => change.transition_type === 'status' && change.to_value === 'cancelled')?.created_at
     return (
       <div className="rounded-lg bg-red-900/20 border border-red-500/30 p-4 text-center">
         <span className="text-red-400 font-semibold">Order Cancelled</span>
+        {at && <time dateTime={at + 'Z'} className="block text-xs text-gray-500">{formatLocalTime(at)}</time>}
         {why && <p className="text-sm text-gray-300 mt-1 break-words">Reason: {why}</p>}
       </div>
     )

@@ -5,13 +5,15 @@ import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { refreshPayouts } from '../../../utils/payouts'
 import { useAuth } from '../../../context/AuthContext'
+import { useAsked } from '../../../hooks/useAsked'
 import { hasRole } from '../../../services/api/auth'
 import { adminApi, boosterPaymentsApi } from '../../../services/api'
 import PayoutsToSend from '../../../components/addon/PayoutsToSend'
 import OrderLink, { PaidOrders } from '../../../components/admin/OrderLink'
-import { DataTable, type Column, OnlySome, DateRangePicker, type DateRange, useToast } from '../../../components/admin/shared'
+import { DataTable, type Column, OnlySome, DateRangePicker, type DateRange, Tabs, tabPanel, useToast } from '../../../components/admin/shared'
 import type { PayoutQueueItem, BulkInitiateResult } from '../../../services/api'
 import StatusBadge from '../../../components/ui/StatusBadge'
+import ActivePayouts from './ActivePayouts'
 import { paymentStatusBadge, payoutBadges } from './BoosterPaysHelpers'
 import BoosterPaysSummaryBar from './BoosterPaysSummaryBar'
 import PayoutQueue from './PayoutQueue'
@@ -66,6 +68,9 @@ interface EarningsResponse {
   booster_totals: BoosterTotal[]
 }
 
+/** What there is to look at, under what has to be paid. */
+const TABS = [{ id: 'boosters', name: 'By Booster' }, { id: 'orders', name: 'By Order' }, { id: 'history', name: 'History' }] as const
+
 // ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
@@ -74,6 +79,8 @@ export default function BoosterPaysTab() {
   const { user, isAuthenticated } = useAuth()
   const queryClient = useQueryClient()
   const { addToast } = useToast()
+  const { filters, ask } = useAsked('tab')
+  const tab = TABS.find(({ id }) => id === filters.tab)?.id ?? 'boosters'
 
   // Panel state
   const [selectedEarningId, setSelectedEarningId] = useState<string | null>(null)
@@ -103,13 +110,15 @@ export default function BoosterPaysTab() {
     refetchOnWindowFocus: 'always',
   })
 
-  const { data: boosterPaymentsData, isLoading: paymentsLoading, isError: paymentsFailed } = useQuery({
+  const paymentsQuery = useQuery({
     queryKey: ['admin-booster-payments'],
     queryFn: () => boosterPaymentsApi.list({ page_size: 50 }),
-    enabled: isAuthenticated && hasRole(user, 'admin'),
+    enabled: isAuthenticated && hasRole(user, 'admin') && tab === 'history',
     refetchInterval: 10000,
     refetchOnWindowFocus: 'always',
   })
+
+  const { data: boosterPaymentsData, isLoading: paymentsLoading } = paymentsQuery
 
   const { data: payoutQueueData, isLoading: queueLoading, isError: queueFailed } = useQuery({
     queryKey: ['admin-payout-queue'],
@@ -371,7 +380,7 @@ export default function BoosterPaysTab() {
   // Render
   // -------------------------------------------------------------------------
 
-  if (earningsFailed || paymentsFailed || queueFailed) {
+  if (earningsFailed || queueFailed) {
     return (
       <div className="space-y-4 sm:space-y-6">
         <PageTitle />
@@ -414,74 +423,54 @@ export default function BoosterPaysTab() {
 
         <PayoutsToSend kind="booster" open={activePayments.filter(row => row.status === 'pending').length} onSaid={() => void refresh()} />
 
-        {activePayments.length > 0 && (
-          <section aria-label="Active Payouts" className="card p-4 sm:p-6">
-            <h2 className="text-lg sm:text-xl font-bold">Active Payouts</h2>
-            <p className="text-sm text-gray-400 mt-1 mb-4">
-              These orders already have a payout code. Only send gold once.
-            </p>
-            <div className="space-y-2">
-              {activePayments.map(payment => (
-                <div key={payment.id} className="flex flex-wrap items-center gap-3 p-3 rounded-lg border border-gray-700/50 bg-wow-accent/40">
-                  <div className="flex-1 min-w-36">
-                    <div className="font-medium">{payment.booster_name}</div>
-                    <div className="text-xs text-gray-400"><PaidOrders orders={payment.orders} /></div>
-                  </div>
-                  {payoutBadges(payment)}
-                  <span className="text-wow-gold font-bold">{formatGold(payment.amount)}</span>
-                  <button
-                    className="text-xs bg-wow-accent hover:bg-gray-600 px-3 py-1.5 rounded font-medium"
-                    onClick={() => openPayment(payment)}
-                  >
-                    Manage
-                  </button>
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
-
-        <BoosterEarningsSummary
-          boosterTotals={earningsData?.booster_totals}
-          earningsLoading={earningsLoading}
+        <ActivePayouts
+          payouts={activePayments} who={(payment) => payment.booster_name} what={(payment) => <PaidOrders orders={payment.orders} />} onManage={openPayment}
         />
 
-        {/* Order Earnings Detail */}
         <div className="card p-4 sm:p-6">
-          <h2 className="text-lg sm:text-xl font-bold mb-4">Order Earnings Detail</h2>
-          <DateRangePicker value={earningsDateRange} onChange={setEarningsDateRange} className="mb-4" />
-          <DataTable<EarningRow>
-            columns={earningsColumns}
-            data={earningRows}
-            isLoading={earningsLoading}
-            searchPlaceholder="Search by order, service, or booster..."
-            searchKeys={['order_number', 'service_name', 'booster_name']}
-            onRowClick={row => setSelectedEarningId(row.id)}
-            emptyMessage="No booster earnings yet"
-            emptyDescription="Earnings will appear here once boosters complete orders"
-            exportFilename="booster-earnings"
-          />
-        </div>
-
-        {/* Payout History */}
-        <div className="card p-4 sm:p-6">
-          <h2 className="text-lg sm:text-xl font-bold">Payout History</h2>
-          <p className="text-sm text-gray-400 mt-1 mb-4">
-            Only confirmed payouts count toward Total Paid. If a cancelled payout was marked as sent, verify the in-game trade before sending gold again.
-          </p>
-          <DateRangePicker value={paymentsDateRange} onChange={setPaymentsDateRange} className="mb-4" />
-          <DataTable<PaymentRow>
-            columns={paymentColumns}
-            data={paymentRows}
-            isLoading={paymentsLoading}
-            searchPlaceholder="Search by booster or order..."
-            searchKeys={['booster_name', 'order_numbers']}
-            onRowClick={openPayment}
-            emptyMessage="No payouts yet"
-            emptyDescription="Initiated payouts will appear here"
-            exportFilename="booster-payouts"
-          />
-          <OnlySome shown={boosterPaymentsData?.data?.payments?.length ?? 0} total={boosterPaymentsData?.data?.total} />
+          <div className="flex mb-4">
+            <Tabs label="What to look at" tabs={TABS} open={tab} onOpen={(id) => ask({ tab: id === 'boosters' ? '' : id })} panel="payouts" />
+          </div>
+          <div {...tabPanel('payouts', tab)}>
+            {tab === 'boosters' && <BoosterEarningsSummary boosterTotals={earningsData?.booster_totals} earningsLoading={earningsLoading} />}
+            {tab === 'orders' && (
+              <>
+                <DateRangePicker value={earningsDateRange} onChange={setEarningsDateRange} className="mb-4" />
+                <DataTable<EarningRow>
+                  columns={earningsColumns}
+                  data={earningRows}
+                  isLoading={earningsLoading}
+                  searchPlaceholder="Search by order, service, or booster..."
+                  searchKeys={['order_number', 'service_name', 'booster_name']}
+                  onRowClick={row => setSelectedEarningId(row.id)}
+                  emptyMessage="No booster earnings yet"
+                  emptyDescription="Earnings will appear here once boosters complete orders"
+                  exportFilename="booster-earnings"
+                />
+              </>
+            )}
+            {tab === 'history' && (
+              <>
+                <p className="text-sm text-gray-400 mb-4">
+                  Only confirmed payouts count toward Total Paid. If a cancelled payout was marked as sent, verify the in-game trade before sending gold again.
+                </p>
+                <DateRangePicker value={paymentsDateRange} onChange={setPaymentsDateRange} className="mb-4" />
+                <DataTable<PaymentRow>
+                  columns={paymentColumns}
+                  data={paymentRows}
+                  isLoading={paymentsLoading}
+                  from={{ query: paymentsQuery, what: 'the booster payouts' }}
+                  searchPlaceholder="Search by booster or order..."
+                  searchKeys={['booster_name', 'order_numbers']}
+                  onRowClick={openPayment}
+                  emptyMessage="No payouts yet"
+                  emptyDescription="Initiated payouts will appear here"
+                  exportFilename="booster-payouts"
+                />
+                <OnlySome shown={boosterPaymentsData?.data?.payments?.length ?? 0} total={boosterPaymentsData?.data?.total} />
+              </>
+            )}
+          </div>
         </div>
       </div>
 

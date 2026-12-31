@@ -72,8 +72,8 @@ class AdminLinkRequest(BaseModel):
     discord_id: str = Field(..., max_length=50)
     character_name: str = Field(..., max_length=50)
     character_realm: str = Field(..., max_length=100)
-    region: str = Field("eu", max_length=10)
-    faction: str = Field("horde", max_length=10)
+    region: str = Field(..., max_length=10)
+    faction: str = Field(..., max_length=10)
 
 
 class PaymentAltRequest(BaseModel):

@@ -254,7 +254,7 @@ async def test_gold_that_arrives_while_it_is_given_back_is_in_one_of_the_two(apa
 def owed(admin_client):
     async def read() -> tuple[int, int]:
         summary = await _ok(admin_client.get("/transactions/stats/summary"))
-        return summary["pending_refunds"], summary["available_gold"]
+        return summary["pending_refunds"], summary["net_gold"] - summary["pending_refunds"]
     return read
 
 

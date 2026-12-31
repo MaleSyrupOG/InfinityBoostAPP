@@ -469,6 +469,8 @@ for (const width of WIDTHS) {
 
     await list.getByRole('button', { name: 'Let an advertiser collect' }).click();
     await list.getByLabel('Advertiser', { exact: true }).selectOption({ label: BRUNO });
+    await list.getByLabel('Region').selectOption('eu');
+    await list.getByLabel('Faction').selectOption('horde');
     await list.getByLabel('Character name').fill(BANK);
     await list.getByLabel('Realm').fill(REALM);
     answers[RECEIVERS] = { receivers: [RECEIVER, THEIRS], missing: [], advertisers: [] };
@@ -727,7 +729,7 @@ test('the history of the payouts says what each one was', async ({ page }) => {
     { ...payout, kind: 'kept', kept_order_number: 'WOW-0012' }, { ...payout, id: 'p-2', kind: 'paid_back', amount: -2000, kept_order_number: 'WOW-0014' },
     { ...payout, id: 'p-3', kind: 'paid_back', amount: -5000 }, { ...payout, id: 'p-4', amount: 7000 },
   ] };
-  await page.reload();
+  await page.goto('/admin/payments/advertiser?tab=history');
   const row = (gold: string) => page.getByRole('row').filter({ has: page.getByText(gold, { exact: true }) });
 
   await expect(row('20,000g').getByText('Kept from WOW-0012', { exact: true })).toBeVisible();
@@ -812,13 +814,13 @@ for (const [button, what] of [
 
 test('whoever cancels it reads who has the gold, or what was kept', async ({ page }) => {
   await ofAdmin(page, STATES['the advertiser has the gold'].what);
-  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByRole('button', { name: 'Cancel Order' }).click();
   await expect(page.getByRole('alertdialog')).toContainText(
     `${BRUNO} has the 100,000g of the customer. An admin of the payments writes it down when they hand it over, and then gives it back.`);
 
   await page.unrouteAll();
   await ofAdmin(page, STATES['an admin has it'].what);
-  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByRole('button', { name: 'Cancel Order' }).click();
   await expect(page.getByRole('alertdialog')).toContainText(`${BRUNO} kept 20,000g of it. The customer gets all of the 100,000g back.`);
 });
 
@@ -837,6 +839,7 @@ test('the list of the orders marks a hand-over that somebody has to check', asyn
   await expect(row('WOW-0013')).not.toContainText('to check');  // nobody has anything to look for yet
   await expect(row('WOW-0014')).toContainText('Payment to check');
   await row('WOW-0012').click();
+  await page.getByRole('dialog').getByRole('link', { name: 'Open Order' }).click();
   await page.getByRole('button', { name: 'Record Payment' }).click();
   await expect(page.getByRole('form', { name: 'Record Payment' })).toContainText(`${ANA} pays 100,000g. ${BRUNO} keeps 20,000g and hands over 80,000g.`);
 });
@@ -854,13 +857,13 @@ test('a mistake is undone in the ledger, which says what was paid to the adverti
   const row = {
     id: 't-1', order_id: 'order-1', type: 'payment', gold_amount: 80000, paid_by_discord_id: '2', paid_by_character: null, paid_by_realm: null, character_received: VAULT,
     realm_received: REALM, payment_method: 'trade', confirmed_by_discord_id: '4', confirmed_by_discord_username: 'Boss', confirmed_at: at(-1), notes: null, created_at: at(-1),
-    order_number: 'WOW-0012', service_name: 'Mythic+ 10 Carry', can_undo: true,
+    order_number: 'WOW-0012', service_name: 'Mythic+ 10 Carry', can_undo: true, type_name: 'Payment', received_by: `${VAULT}-${REALM}`, received_with: null,
   };
-  const kept = { ...row, id: 't-2', gold_amount: 20000, character_received: BRUNO, realm_received: 'N/A', payment_method: 'other', notes: 'Kept by its advertiser as their commission', can_undo: false };
+  const kept = { ...row, id: 't-2', type: 'commission_kept', type_name: 'Commission Kept', received_by: BRUNO, received_with: null, gold_amount: 20000, payment_method: null, notes: 'Kept by its advertiser as their commission', can_undo: false };
   const server = await open(page, 'clerk', '/admin/payments/transactions', {
     '/transactions': { transactions: [row, kept], total: 2, page: 1, page_size: 100 },
     '/transactions/stats/summary': {
-      total_payments_received: 100000, total_refunds: 0, total_payouts: 0, total_advertiser_payouts: 20000, net_gold: 80000, pending_refunds: 0, available_gold: 80000, top_receiving_characters: [],
+      total_payments_received: 100000, total_refunds: 0, total_payouts: 0, total_advertiser_payouts: 20000, net_gold: 80000, pending_refunds: 0, top_receiving_characters: [],
     },
   });
   await expect(page.locator('.card').filter({ hasText: 'Advertiser Payouts' })).toContainText('20,000g');
@@ -881,7 +884,7 @@ test('the ledger says who undoes a mistake in an order of theirs', async ({ page
   const row = {
     id: 't-1', order_id: 'order-1', type: 'payment', gold_amount: 80000, paid_by_discord_id: '2', paid_by_character: null, paid_by_realm: null, character_received: VAULT,
     realm_received: REALM, payment_method: 'trade', confirmed_by_discord_id: '4', confirmed_by_discord_username: 'Boss', confirmed_at: at(-1), notes: null, created_at: at(-1),
-    order_number: 'WOW-0012', service_name: 'Mythic+ 10 Carry', can_undo: false, another_undoes: true,
+    order_number: 'WOW-0012', service_name: 'Mythic+ 10 Carry', can_undo: false, another_undoes: true, type_name: 'Payment', received_by: `${VAULT}-${REALM}`, received_with: null,
   };
   await open(page, 'clerk', '/admin/payments/transactions', { '/transactions': { transactions: [row], total: 1, page: 1, page_size: 100 } });
 
@@ -891,22 +894,22 @@ test('the ledger says who undoes a mistake in an order of theirs', async ({ page
   await expect(page.getByRole('button', { name: 'This Was a Mistake' })).toHaveCount(0);
 });
 
-test('the ledger says whom a payout by hand pays, if its order does not', async ({ page }) => {
+test('the ledger says whom a payout by hand pays, and with which character', async ({ page }) => {
   const row = {
     id: 't-1', order_id: 'order-1', type: 'payout', gold_amount: 65000, paid_by_discord_id: null, paid_by_character: null, paid_by_realm: null, character_received: BANK,
     realm_received: REALM, payment_method: 'trade', confirmed_by_discord_id: '4', confirmed_by_discord_username: 'Boss', confirmed_at: at(-1), notes: null, created_at: at(-1),
-    order_number: 'WOW-0012', service_name: 'Mythic+ 10 Carry', can_undo: false, booster_discord_username: 'Boris',
+    order_number: 'WOW-0012', service_name: 'Mythic+ 10 Carry', can_undo: false, type_name: 'Booster Payout', received_by: 'Boris', received_with: `${BANK}-${REALM}`,
   };
   await open(page, 'clerk', '/admin/payments/transactions', {
-    '/transactions': { transactions: [row, { ...row, id: 't-2', gold_amount: 64000, booster_discord_username: null }], total: 2, page: 1, page_size: 100 },
+    '/transactions': { transactions: [row, { ...row, id: 't-2', gold_amount: 64000, received_by: 'A booster who is not written down' }], total: 2, page: 1, page_size: 100 },
   });
 
   await page.getByRole('row').filter({ hasText: '65,000g' }).click();
-  await expect(page.getByRole('dialog')).toContainText('BoosterBoris');
+  await expect(page.getByRole('dialog')).toContainText(`Received ByBorisWith the Character${BANK}-${REALM}`);
   await page.keyboard.press('Escape');
   await page.getByRole('row').filter({ hasText: '64,000g' }).click();
   await expect(page.getByRole('dialog')).toContainText('64,000g');
-  await expect(page.getByRole('dialog')).not.toContainText('Booster');
+  await expect(page.getByRole('dialog')).not.toContainText('Boris');
 });
 
 test('an admin who bans an advertiser reads what they still have', async ({ page }) => {

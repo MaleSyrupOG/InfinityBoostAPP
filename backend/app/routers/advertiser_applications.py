@@ -3,6 +3,7 @@
 from fastapi import APIRouter, HTTPException, Depends, Header, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
+from sqlalchemy.orm import selectinload
 from uuid import UUID
 from datetime import datetime, timezone
 import secrets
@@ -35,6 +36,12 @@ def verify_bot_key(x_bot_key: str = Header(...)):
     if not secrets.compare_digest(x_bot_key, get_settings().bot_api_key):
         raise HTTPException(status_code=401, detail="Invalid bot API key")
     return True
+
+
+def _for_the_admins(application: AdvertiserApplication) -> AdvertiserApplicationResponse:
+    """With who answered it. It comes with its reviewer."""
+    who = application.reviewer
+    return AdvertiserApplicationResponse.model_validate(application).model_copy(update={"reviewed_by_name": who and who.discord_username})
 
 
 def _for_discord(application: AdvertiserApplication) -> dict:
@@ -178,7 +185,8 @@ async def list_applications(
     db: AsyncSession = Depends(get_db)
 ):
     """List all advertiser applications (admin only)."""
-    query = select(AdvertiserApplication).order_by(AdvertiserApplication.created_at.desc(), AdvertiserApplication.id)
+    query = select(AdvertiserApplication).options(selectinload(AdvertiserApplication.reviewer))
+    query = query.order_by(AdvertiserApplication.created_at.desc(), AdvertiserApplication.id)
 
     if status:
         query = query.where(AdvertiserApplication.status == status.value)
@@ -188,7 +196,7 @@ async def list_applications(
     result = await db.execute(query)
     applications = result.scalars().all()
 
-    return [AdvertiserApplicationResponse.model_validate(app) for app in applications]
+    return [_for_the_admins(app) for app in applications]
 
 
 @router.get("/admin/advertiser-applications/stats")
@@ -208,14 +216,14 @@ async def get_application(
 ):
     """Get a specific advertiser application (admin only)."""
     result = await db.execute(
-        select(AdvertiserApplication).where(AdvertiserApplication.id == app_id)
+        select(AdvertiserApplication).options(selectinload(AdvertiserApplication.reviewer)).where(AdvertiserApplication.id == app_id)
     )
     application = result.scalar_one_or_none()
 
     if not application:
         raise HTTPException(status_code=404, detail="Application not found")
 
-    return AdvertiserApplicationResponse.model_validate(application)
+    return _for_the_admins(application)
 
 
 @router.delete("/admin/advertiser-applications/{app_id}")

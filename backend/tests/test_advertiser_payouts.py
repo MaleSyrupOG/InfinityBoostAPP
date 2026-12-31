@@ -10,6 +10,7 @@ Covers:
 - What fails in a batch stops none of the others, and the ones that started are answered and told
 - Each change of a payout waits for the one that is being saved: marking it as sent does not undo a cancellation or a receipt,
   and neither does reading them
+- The ones that are open have a list of their own, however old they are, and one that was sent and whose code ran out gets another code
 """
 
 from __future__ import annotations
@@ -24,13 +25,17 @@ from fastapi import BackgroundTasks, HTTPException
 from sqlalchemy import delete, select, update
 
 from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus
+from app.models.audit import AuditLog
 from app.models.marketing import AdvertiserTier
 from app.models.notification import Notification
 from app.models.order import Order, OrderStatus
 from app.models.user import User, UserRole
+from app.permissions import MANAGE_ORDERS, MANAGE_PAYMENTS
 from app.routers import advertiser_payments
 from tests.test_friend_reward import account, bought  # noqa: F401  fixtures
 from tests.test_roll_expiry import _new_order, _now
+from tests.test_team_invitations import as_user, person  # noqa: F401  fixtures
+from tests.test_who_hears import told  # noqa: F401  a fixture
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -315,6 +320,25 @@ async def test_marking_it_as_sent_waits_for_the_other_change(change, session_fac
     assert await _status_of(session_factory, saved) == after
 
 
+async def test_a_new_code_waits_for_a_cancellation_and_is_refused(session_factory, saved, admin_user):
+    """Another admin cancels it at that moment: its orders are in the queue again, so its gold must not be confirmed too."""
+    async with session_factory() as session:
+        await session.execute(update(AdvertiserPayment).where(AdvertiserPayment.id == saved.id).values(
+            status=SENT, sent_at=_now(), expires_at=_now() - timedelta(hours=1)))
+        await session.commit()
+    async with session_factory() as first, session_factory() as second:
+        await first.execute(update(AdvertiserPayment).where(AdvertiserPayment.id == saved.id).values(status=CANCELLED))
+        renewed = asyncio.create_task(advertiser_payments.renew_expired_code(saved.id, BackgroundTasks(), admin_user, second, None))
+        done, _ = await asyncio.wait({renewed}, timeout=1)
+        assert not done
+        await first.commit()
+
+        with pytest.raises(HTTPException) as refused:
+            await asyncio.wait_for(renewed, timeout=10)
+        assert refused.value.status_code == 409
+        await second.rollback()
+
+
 async def test_reading_the_payouts_changes_none(session_factory, saved, db_session):
     """An old code was written as expired by whoever looked at the page, over a receipt of that moment."""
     async with session_factory() as session:
@@ -331,3 +355,79 @@ async def test_reading_the_payouts_changes_none(session_factory, saved, db_sessi
 
     assert (shown.pending, shown.confirmed) == ([], [])  # it has expired, as it was read
     assert await _status_of(session_factory, saved) == CONFIRMED
+
+
+# -------------------------------------------------------------------------------------- what is open, and a new code
+
+
+async def test_what_is_open_has_its_own_list_however_old_it_is(admin_client, earned, paid, seller):
+    """The history has the last 50. One that was sent and whose code ran out waits until they confirm it or somebody cancels it."""
+    hour, orders = timedelta(hours=1), [await earned() for _ in range(6)]
+    prepared, sent, ran_out, marked = [await paid(status, order, created_at=_now() - 9 * hour, **more) for order, (status, more) in zip(orders, (
+        (PENDING, {}), (SENT, {}), (SENT, {"expires_at": _now() - hour}), (EXPIRED, {"sent_at": _now(), "expires_at": _now() - hour}),
+    ))]
+    await paid(PENDING, orders[4], expires_at=_now() - hour)  # nobody sent it: its order is in the queue again
+    for status in (CONFIRMED, CANCELLED):
+        await paid(status, orders[5])
+
+    listed = (await admin_client.get("/advertiser-payments/open")).json()["payments"]
+
+    theirs = {one["id"]: (one["status"], bool(one["sent_at"])) for one in listed if one["advertiser_id"] == str(seller.id)}
+    assert theirs == {str(prepared.id): (PENDING, False), str(sent.id): (SENT, True), str(ran_out.id): (EXPIRED, True), str(marked.id): (EXPIRED, True)}
+    started = (await admin_client.get("/admin/owed")).json()["advertisers"]["started"]
+    assert started["payouts"] == len(listed) and started["gold"] == sum(one["amount"] for one in listed)
+    assert all("payment_code" not in one for one in listed)
+
+
+@pytest.mark.parametrize("status", [SENT, EXPIRED])
+async def test_a_code_that_ran_out_is_made_again_and_the_old_one_does_not_work(status, admin_client, as_user, earned, paid, seller, told, db_session):  # noqa: F811
+    order = await earned()
+    payment = await paid(status, order, sent_at=_now(), expires_at=_now() - timedelta(hours=1))
+    old = payment.payment_code
+
+    renewed = await admin_client.post(f"/advertiser-payments/{payment.id}/renew-code")
+
+    assert renewed.status_code == 200, renewed.text
+    code = renewed.json()["payment_code"]
+    await db_session.refresh(payment)
+    assert code != old and (payment.payment_code, payment.status, payment.amount) == (code, SENT, 15_000) and not payment.is_expired
+    # They hear that the old one does not work, and never read the new one there: it says that the gold arrived
+    note, = await db_session.scalars(select(Notification).where(Notification.user_id == seller.id))
+    assert note.title == "New Payout Code" and code not in note.message and "Its code had run out" in note.message
+    written = await db_session.scalar(select(AuditLog).where(AuditLog.resource_id == str(payment.id)))
+    assert (written.action, written.resource_type, written.user_name) == ("override_status", "advertiser_payment", "TestAdmin")
+    assert code not in str(written.details) and old not in str(written.details)
+
+    refused = await as_user(seller).post("/advertiser-payments/confirm", json={"payment_code": old})
+    assert (refused.status_code, refused.json()["detail"]) == (404, "Invalid payout code")
+    assert (await as_user(seller).post("/advertiser-payments/confirm", json={"payment_code": code})).status_code == 200
+    assert (await admin_client.post(f"/advertiser-payments/{payment.id}/renew-code")).status_code == 409
+
+
+@pytest.mark.parametrize("status, more", [
+    (PENDING, {}), (PENDING, {"expires_at": timedelta(hours=-1)}), (SENT, {}), (EXPIRED, {"expires_at": timedelta(hours=-1)}), (CANCELLED, {"sent_at": timedelta()}),
+    (CONFIRMED, {}),
+], ids=["started", "nobody sent it", "sent", "ran out without being sent", "cancelled", "confirmed"])
+async def test_only_one_that_was_sent_and_ran_out_gets_another_code(status, more, admin_client, earned, paid, db_session):
+    payment = await paid(status, await earned(), **{name: _now() + ago for name, ago in more.items()})
+    before = payment.payment_code
+
+    refused = await admin_client.post(f"/advertiser-payments/{payment.id}/renew-code")
+
+    assert (refused.status_code, refused.json()["detail"]) == (409, "Only expired codes on sent payouts can be renewed")
+    await db_session.refresh(payment)
+    assert payment.payment_code == before
+
+
+async def test_only_who_started_it_makes_the_code_again(as_user, person, earned, paid):  # noqa: F811
+    """As for the boosters: it is who gives it to them."""
+    payment = await paid(SENT, await earned(), expires_at=_now() - timedelta(hours=1))
+    other = await person("Goldie", "admin", role=UserRole.ADMIN, admin_permissions=[MANAGE_PAYMENTS])
+    planner = await person("Planner", "admin", role=UserRole.ADMIN, admin_permissions=[MANAGE_ORDERS])
+
+    refused = await as_user(other).post(f"/advertiser-payments/{payment.id}/renew-code")
+
+    assert (refused.status_code, refused.json()["detail"]) == (403, "Only the initiating admin can renew this code")
+    for path in (f"/advertiser-payments/{payment.id}/renew-code", "/advertiser-payments/open"):
+        assert (await (as_user(planner).post(path) if "renew" in path else as_user(planner).get(path))).status_code == 403
+    assert (await as_user(other).post(f"/advertiser-payments/{uuid.uuid4()}/renew-code")).status_code == 404

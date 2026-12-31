@@ -1,6 +1,6 @@
 import { Order } from '../../services/api'
 import { nextStage } from '../../utils/boostSteps'
-import { CheckCircle, ChevronsRight, XCircle, CreditCard, UserPlus, RefreshCw, Shield, Users } from 'lucide-react'
+import { CheckCircle, ChevronsRight, Dice6, XCircle, CreditCard, UserPlus, RefreshCw, Shield, Users } from 'lucide-react'
 
 /** What a button of the page opens under all of them. */
 export type OrderForm = 'payment' | 'reject' | 'team' | 'assign' | 'reassign' | 'partial' | 'override'
@@ -18,6 +18,9 @@ interface OrderActionButtonsProps {
   canCancel: boolean
   completeOrderIsPending: boolean
   advanceIsPending: boolean
+  /** Only in the local demo, whose rolls last for minutes. */
+  onEndRoll?: () => void
+  endRollIsPending: boolean
   openForm: OrderForm | null
   onForm: (form: OrderForm) => void
   onConfirmPayment: () => void
@@ -38,6 +41,8 @@ export default function OrderActionButtons({
   canCancel,
   completeOrderIsPending,
   advanceIsPending,
+  onEndRoll,
+  endRollIsPending,
   openForm,
   onForm,
   onConfirmPayment,
@@ -85,6 +90,16 @@ export default function OrderActionButtons({
           Boosters Needed
         </button>
       )}
+      {onEndRoll && (
+        <button
+          onClick={onEndRoll}
+          disabled={endRollIsPending}
+          className="text-sm bg-purple-600 hover:bg-purple-700 px-4 py-2 rounded font-medium transition-colors disabled:opacity-50 flex items-center gap-1.5"
+        >
+          <Dice6 size={14} />
+          End Roll
+        </button>
+      )}
       {canAssign && (
         <button
           {...opens('assign')}
@@ -129,7 +144,7 @@ export default function OrderActionButtons({
           className="text-sm border border-red-500 text-red-400 px-4 py-2 rounded font-medium hover:bg-red-500/20 transition-colors flex items-center gap-1.5"
         >
           <XCircle size={14} />
-          Cancel
+          Cancel Order
         </button>
       )}
       {isBeingDone && (

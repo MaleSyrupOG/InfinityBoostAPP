@@ -122,6 +122,7 @@ class AdvertiserApplicationResponse(BaseModel):
     why_join: str
     status: AdvertiserApplicationStatus
     reviewed_by: UUID | None
+    reviewed_by_name: str | None = None  # only in what the admins read
     reviewed_at: datetime | None
     admin_notes: str | None
     created_at: datetime

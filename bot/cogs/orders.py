@@ -656,7 +656,7 @@ class OrdersCog(BaseCog):
 
         embed.add_field(name="Total Orders", value=str(profile["total_orders"]), inline=True)
         embed.add_field(name="Completed", value=str(profile["completed_orders"]), inline=True)
-        embed.add_field(name="Total Spent", value=f"{profile['total_gold_spent']:,}g", inline=True)
+        embed.add_field(name="Gold of Completed Orders", value=f"{profile['total_gold_spent']:,}g", inline=True)
 
         if profile["next_tier"]:
             left, done = profile["orders_left"], int(profile["progress"] // 10)

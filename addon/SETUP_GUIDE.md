@@ -183,7 +183,7 @@ You can still set a payout character with `/set-payout-alt`.
 | `/verify-character <token>` | Everyone | Verify character from addon token, and get its unlock code. The same character can do it again |
 | `/my-character` | Everyone | Show linked character and status |
 | `/set-payout-alt name realm` | Everyone | Set alt character for gold payouts |
-| `/admin-link @user name realm` | Admins | Override a user's linked character. They get its unlock code in a private message |
+| `/admin-link @user name realm region faction` | Admins | Override a user's linked character. They get its unlock code in a private message |
 | `/macro-export` | Advertisers and admins | Generate macro templates with live prices |
 | `/announce-prices` | Admins | Post price macros in a channel |
 | `/order-export <orders>` | Boosters, advertisers and admins | Export order data for Group Inviter and Buyer Whisperer. Of a raid run (`RUN-12`), everybody who goes in it |
@@ -223,10 +223,10 @@ The game may not let you invite somebody who does not play your faction, so the 
 The addon takes it since version 1.5.0. Install the new one, or do steps 2 to 4 with that character.
 
 **"You already have X linked"**
-Each user can only have one linked character. Ask an admin to run `/admin-link @you NewChar NewRealm`.
+Each user can only have one linked character. Ask an admin to run `/admin-link @you NewChar NewRealm region faction`.
 
 **"You already have X verified"**
-You pasted the token of another character, and Discord keeps one for each person. Ask an admin to run `/admin-link @you NewChar NewRealm`: your invites and payouts go to the new one, and you get its unlock code in a private message.
+You pasted the token of another character, and Discord keeps one for each person. Ask an admin to run `/admin-link @you NewChar NewRealm region faction`: your invites and payouts go to the new one, and you get its unlock code in a private message.
 
 **"Cannot export roster. Unlinked boosters: ..."**, or **"without a character"** in a payout
 Those boosters haven't linked their character. They need to run `/link-character` first.
@@ -235,4 +235,4 @@ Those boosters haven't linked their character. They need to run `/link-character
 Your addon is older than the list. Install version 1.1.0 or a newer one: nothing was sent.
 
 **The addon is locked after a name change, or on another character**
-It is unlocked for each character. Ask an admin to run `/admin-link @you NewChar NewRealm` with the new name, or with the other character: the invites and the payouts go to it, and you get its unlock code in a private message. Meanwhile `/ib gold-list` and `/ib arrived` still work.
+It is unlocked for each character. Ask an admin to run `/admin-link @you NewChar NewRealm region faction` with the new name, or with the other character: the invites and the payouts go to it, and you get its unlock code in a private message. Meanwhile `/ib gold-list` and `/ib arrived` still work.

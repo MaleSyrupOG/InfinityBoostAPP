@@ -1,5 +1,5 @@
 import PageTitle from '../../../components/PageTitle'
-import { useState, useRef } from 'react'
+import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { adminApi } from '../../../services/api'
 import { useToast } from '../../../components/admin/shared'
@@ -16,7 +16,6 @@ interface ImportResult {
 export default function BulkImportTab() {
   const queryClient = useQueryClient()
   const { addToast } = useToast()
-  const fileInputRef = useRef<HTMLInputElement>(null)
   const [importResult, setImportResult] = useState<ImportResult | null>(null)
   const [refusal, setRefusal] = useState<string | null>(null)
 
@@ -93,21 +92,18 @@ export default function BulkImportTab() {
           {/* Upload Section */}
           <div>
             <h3 className="font-medium mb-3">Upload CSV File</h3>
-            <div
-              onClick={() => fileInputRef.current?.click()}
-              className="border-2 border-dashed border-gray-600 rounded-lg p-8 text-center cursor-pointer hover:border-wow-gold transition-colors"
-            >
+            <label className="relative block border-2 border-dashed border-gray-600 rounded-lg p-8 text-center cursor-pointer hover:border-wow-gold has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-wow-gold transition-colors">
+              {/* Out of sight and not hidden: the keyboard goes to it, and the box shows its focus */}
               <input
-                ref={fileInputRef}
                 type="file"
                 accept=".csv"
                 onChange={handleFileSelect}
                 disabled={importMutation.isPending}
-                className="hidden"
+                className="sr-only"
               />
-              <div className="text-4xl mb-2">&#128193;</div>
-              <div className="text-gray-400">Click to select CSV file</div>
-            </div>
+              <span aria-hidden="true" className="block text-4xl mb-2">&#128193;</span>
+              <span className="text-gray-400">Select CSV file</span>
+            </label>
             <p className="mt-3 text-xs text-gray-400">
               Imported orders wait for their payment, like any other, and are cancelled if it does not arrive in time.
               No ticket is opened in Discord and nobody tells the customers about the new order: let them know

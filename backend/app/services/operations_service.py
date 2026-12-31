@@ -696,7 +696,13 @@ class OperationsService:
         **kwargs
     ) -> SLAConfig:
         """Create or update SLA configuration."""
-        config = await self.get_sla_config(db, service_id, category)
+        # Two at once would leave two rules of the same thing, and get_sla_config finds neither: the second one waits, and finds the first
+        await db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended("the SLA rules", 0))))
+        # The one of exactly this. get_sla_config gives the one that an order goes by, which can be the global one. A service has only one
+        # row, also once its rule was deleted
+        config = await db.scalar(select(SLAConfig).where(SLAConfig.service_id == service_id) if service_id else select(SLAConfig).where(
+            SLAConfig.service_id.is_(None), SLAConfig.category == category, SLAConfig.is_active.is_(True),
+        ))
 
         if not config:
             config = SLAConfig(
@@ -707,8 +713,9 @@ class OperationsService:
             db.add(config)
         else:
             for key, value in kwargs.items():
-                if hasattr(config, key) and value is not None:
+                if hasattr(config, key) and (value is not None or not config.is_active):  # one that was deleted begins again
                     setattr(config, key, value)
+            config.category, config.is_active = category, True
 
         await db.flush()
         await db.refresh(config)

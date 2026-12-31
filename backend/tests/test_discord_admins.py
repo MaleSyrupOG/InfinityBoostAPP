@@ -61,7 +61,7 @@ ASKS = {
     ("PATCH", "/bot/booster-applications/{app_id}/review"): (RECRUITMENT, {"json": {"approved": True}}),
     ("PATCH", "/bot/advertiser-applications/{app_id}/review"): (RECRUITMENT, {"json": {"approved": True}}),
     ("POST", "/bot/characters/admin-link"): (USERS, {"json": {
-        "discord_id": "900000000000000660", "character_name": "Thrall", "character_realm": "Draenor",
+        "discord_id": "900000000000000660", "character_name": "Thrall", "character_realm": "Draenor", "region": "EU", "faction": "Horde",
     }}),
     ("DELETE", "/bot/characters/{discord_id}"): (USERS, {}),
     ("POST", "/bot/addon/arrived"): (PAYMENTS, {"json": {"code": coded(ARRIVED, {"character": "Bank-Draenor", "mails": [
@@ -437,7 +437,7 @@ async def test_a_movement_that_changes_the_price_writes_both(admin_client, bough
 
 async def test_linking_the_character_of_somebody_writes_who_did_it(bot_client, db_session):
     linked = await bot_client.post("/bot/characters/admin-link", json={
-        "discord_id": "900000000000000663", "character_name": "Thrall", "character_realm": "Draenor",
+        "discord_id": "900000000000000663", "character_name": "Thrall", "character_realm": "Draenor", "region": "EU", "faction": "Horde",
     })
 
     assert linked.status_code == 200, linked.text

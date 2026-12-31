@@ -115,7 +115,8 @@ test('one block says who the customers are and whether they come back', async ({
     await expect(said.locator('.bg-midnight-deep').filter({ hasText: label })).toHaveText(`${value}${label}`);
   }
   await expect(said.getByRole('row').filter({ hasText: '200,000g' }).first()).toContainText(/Bronze.*200,000g.*4.*50,000g/);
-  await expect(said).toContainText('Top Customers by Gold Spent, the first 2 of 112');
+  await expect(said).toContainText('Top Customers by Gold Paid, the first 2 of 112');
+  await expect(said.getByRole('columnheader', { name: 'Gold Paid' })).toBeVisible();  // it is not the price: a dispute can have given some back
 });
 
 test('without customers it says so, and without new ones too', async ({ page }) => {

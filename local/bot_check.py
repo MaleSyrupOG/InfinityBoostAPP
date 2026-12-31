@@ -26,6 +26,7 @@ from wording import percent
 SERVICE = "11111111-2222-4333-8444-000000000001"
 TEAM_SERVICE = "11111111-2222-4333-8444-000000000004"
 ADMIN = 900000000000000004  # Local Admin, the owner of the demo, who has every permission
+EU_HORDE = SimpleNamespace(value="EU"), SimpleNamespace(value="Horde")  # what somebody chooses of a character
 
 
 class TestCustomer(SimpleNamespace):
@@ -2146,7 +2147,7 @@ async def check_advertiser_collects():
                 assert after["embed"].description == "You said that you handed it over. An admin is checking it.", after["embed"].description
                 note = await show(webhook_handlers.handle_admin_notice, "admin-notice", number)
                 assert (note["title"], note["ticket"]) == ("Hand-over Marked as Sent", None), note
-                assert alerts.sent[-1].content == f"<@&{Config.ADMIN_ROLE_ID}>" and "/admin/payments/advertiser)" in text(alerts.sent[-1])
+                assert alerts.sent[-1].content == f"<@&{Config.ADMIN_ROLE_ID}>" and "/admin/payments/advertiser#gold-with-advertisers)" in text(alerts.sent[-1])
                 assert len(payment.sent) == 2
 
                 # 4. A part arrives, and the order waits. With the rest it starts, and nothing is owed for it
@@ -2317,7 +2318,7 @@ async def check_permissions():
                 async with web.request(method, touched, headers=page, json=body) as response:
                     said = (await response.json())["detail"]
                     assert response.status == 403 and said.startswith(why), (method, touched, response.status, said)
-            said = await says("admin-link", FakeMember(ADMIN, "Local Admin"), "Mine", "Illidan")
+            said = await says("admin-link", FakeMember(ADMIN, "Local Admin"), "Mine", "Illidan", *EU_HORDE)
             assert said.startswith("This is the account of the owner of the website"), said
             await call("PATCH", f"/admin/users/{user['id']}/permissions", json={"permissions": ["MANAGE_PAYMENTS"]})
 
@@ -2402,11 +2403,11 @@ async def check_unlock_code():
         said = await verifies("IBV-Another-Draenor-EU-Horde-68c7bd6219")
         assert said.args and f"You already have {name}-{realm} verified" in said.args[0] and "/admin-link" in said.args[0], said
         assert await written() == before and before["known_faction"] == "horde"
-        done = await invoke("admin-link", "admin", who, "Another", "Draenor")
+        done = await invoke("admin-link", "admin", who, "Another", "Draenor", *EU_HORDE)
         assert done.followup.send.call_args.kwargs["embed"].title == "Admin Character Link", done.followup.send.call_args
         told, = who.dms
         assert code(told["embed"]) == code_of("Another", "Draenor") and (await written())["character_name"] == "Another", told
-        assert (await written())["known_faction"] is None  # the admin did not write it: the addon does not go by it, nor does a run
+        assert (await written())["known_faction"] is None  # it cannot be told apart from when they could leave it out: nothing goes by it
         assert code((await verifies("IBV-Another-Draenor-US-Alliance-68c7bd6219")).kwargs["embed"]) == "68c7bd6219"
     finally:
         async with bot.api_client.session.delete(f"/bot/characters/{who.id}?admin_discord_id={ADMIN}") as response:
@@ -2561,6 +2562,10 @@ async def check_dispute_with_balance():
         async def balance():
             return (await call(owner, "GET", "/customer/loyalty-balance"))["balance"]
 
+        async def to_give(number):
+            """How Refunds to Send lists it, for whoever only manages the payments."""
+            return next(((one["how"], one["gold"]) for one in (await call(boss, "GET", "/admin/refunds"))["refunds"] if one["order_number"] == number), None)
+
         before = await balance()
         assert before >= part, "The gold of check_friend_reward did not arrive"
         order = await call(
@@ -2581,6 +2586,7 @@ async def check_dispute_with_balance():
             solved = await call(boss, "POST", f"/operations/disputes/{dispute['id']}/resolve", resolution_type="full_refund", resolution_notes="They are right about it")
             assert solved["refund_amount"] == gold + part and await balance() == before, solved
             assert (await call(boss, "GET", f"/orders/{order['id']}"))["gold_to_give"] == gold  # until an admin writes it down there
+            assert await to_give(number) == ("by_hand", gold)  # or in Transactions
             told, = await told_by("dispute-resolved", order_number=number)
             assert f"An admin gives you {gold:,}g in the game. {part:,}g of balance is in your account again." in told["for_customer"], told
         finally:
@@ -2588,9 +2594,12 @@ async def check_dispute_with_balance():
         assert await balance() == before
         order = await api.get_order(number)
         assert (order["refund"]["status"], order["refund"]["amount"]) == ("pending", gold), order
+        assert await to_give(number) == ("receipt", gold)
         back = await call(boss, "POST", f"/orders/{order['id']}/refund/send", amount=gold)
+        assert await to_give(number) == ("receipt", gold)  # until its customer says that they have it
         assert (await call(owner, "POST", f"/orders/{order['id']}/refund/confirm", code=back["code"]))["status"] == "refunded"
         assert (await api.get_order(number))["given_back"] == (await call(owner, "GET", f"/orders/lookup/{number}"))["given_back"] == gold
+        assert await to_give(number) is None
     print("OK a dispute gives back the gold and the balance of an order, once, and its customer reads how in Discord")
 
 
@@ -3707,6 +3716,19 @@ async def check_first_page():
         for path in ("/transactions", "/admin/audit-logs"):
             everything = await read(path)
             assert 0 < (await read(path, search="payment"))["total"] < everything["total"], path
+        # The five figures of Transactions are the sum of its rows, with the payouts of the advertisers
+        gold, page = Counter(), 1
+        while lines := (await read("/transactions", page=page, page_size=100))["transactions"]:
+            for one in lines:
+                assert one["type_name"] and one["received_by"] and "N/A" not in one["received_by"], one
+                gold[one["type"]] += one["gold_amount"]
+            page += 1
+        figures, theirs = await read("/transactions/stats/summary"), gold["advertiser_payout"] + gold["commission_kept"] + gold["paid_back"]
+        assert [figures[f"total_{name}"] for name in ("payments_received", "refunds", "payouts", "advertiser_payouts")] == [
+            gold["payment"], gold["refund"], gold["payout"], theirs], (figures, gold)
+        assert figures["net_gold"] == gold["payment"] - gold["refund"] - gold["payout"] - theirs, (figures, gold)
+        assert gold["payout"] and gold["commission_kept"] and gold["paid_back"], gold
+        assert figures["pending_refunds"] == sum(one["gold"] for one in (await read("/admin/refunds"))["refunds"]), figures
         assert (await read("/admin/audit-logs/users"))["users"] and (await read("/admin/reviews"))["stats"]["total_reviews"] >= 0
 
         # One of each kind, which are deleted after

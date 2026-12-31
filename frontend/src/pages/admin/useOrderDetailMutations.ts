@@ -76,6 +76,14 @@ export function useOrderDetailMutations({
     },
   })
 
+  const endRollMutation = useMutation({
+    mutationFn: (oid: string) => ordersApi.endRoll(oid),
+    onSuccess: ({ data }) => addToast({ type: 'success', title: data.winner_username
+      ? 'Team leader: ' + data.winner_username : 'No rolls yet. The local bot will reopen the roll.' }),
+    onError: () => addToast({ type: 'error', title: 'Roll could not be closed. Refresh the order.' }),
+    onSettled: () => invalidateAll(),
+  })
+
   const recordPaymentMutation = useMutation({
     mutationFn: (data: OrderPayment) => adminApi.recordPayment(data),
     onSuccess: (_answer, { give_back }) => {
@@ -203,6 +211,7 @@ export function useOrderDetailMutations({
     invalidateAll,
     completeOrderMutation,
     advanceStageMutation,
+    endRollMutation,
     recordPaymentMutation,
     changeTeamMutation,
     assignBoosterMutation,

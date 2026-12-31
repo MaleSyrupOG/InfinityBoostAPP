@@ -23,7 +23,7 @@ from app.schemas.order import HandOver, PayTo
 from app.services.admin_notices import Discord, tell_admins
 from app.services.bot_webhook import TICKET_RETRIES, tell_bot
 from app.services.collected_orders import (
-    ADVERTISER_PAYS, Decided, Moved, collecting_character, hand_over_of, hand_overs, named, pay_back_to, why_they_cannot_collect,
+    HAND_OVERS, Decided, Moved, collecting_character, hand_over_of, hand_overs, named, pay_back_to, why_they_cannot_collect,
 )
 from app.services.commission_service import advertiser_totals, kept_of
 from app.services.gold_receivers import place
@@ -232,7 +232,7 @@ async def announce_handed_over(
     await tell_admins(
         db, MANAGE_PAYMENTS, "Hand-over Marked as Sent",
         "\n".join([f"{advertiser.discord_username} says that they {how} {what}.{where}, and write it down in Advertiser Payouts.", *lines]),
-        ADVERTISER_PAYS, tasks=tasks, discord=Discord.CHANNEL, call=True,
+        HAND_OVERS, tasks=tasks, discord=Discord.CHANNEL, call=True,
     )
     for order in orders:
         await _refresh(order)
@@ -384,7 +384,7 @@ async def announce_decision(db: AsyncSession, order: Order, decided: Decided, re
             db, MANAGE_PAYMENTS, "Refund From the Platform",
             f"{admin.discord_username} gives {decided.gold:,}g of order {number} back to {customer.discord_username} from the gold of the "
             f"platform. {advertiser.discord_username} did not hand it over, and owes it. Why: {reason}.",
-            ADVERTISER_PAYS, tasks=tasks, discord=Discord.CHANNEL,
+            HAND_OVERS, tasks=tasks, discord=Discord.CHANNEL,
         )
     elif decided.what == "not_paid" and view.is_cancelled:
         back = f" The {order.gold_paid:,}g that arrived is given back to you in the game." if order.gold_paid else ""

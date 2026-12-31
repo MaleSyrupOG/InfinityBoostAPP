@@ -148,7 +148,7 @@ async def write_down(interaction: discord.Interaction, api, gold: dict, sent: di
         )
         return True
     if "error" in result:
-        page = f"\n[Advertiser Payouts]({Config.FRONTEND_URL}/admin/payments/advertiser)" if any(
+        page = f"\n[Advertiser Payouts]({Config.FRONTEND_URL}/admin/payments/advertiser#gold-with-advertisers)" if any(
             name in result["error"] for name in ONLY_ON_THE_WEB) else ""
         await interaction.followup.send(result["error"] + page, ephemeral=True)
         return False
@@ -267,7 +267,7 @@ def nothing_to_return(gold: dict) -> str | None:
     if gold["status"] != "cancelled" and not is_part:
         return (
             "Only the gold of a cancelled order is given back here, and this one is not cancelled. The gold that a dispute gave back is written "
-            "down on the page of the order, on the website. That page needs “Manage Orders” too."
+            f"down on the website, in [Refunds to Send]({Config.FRONTEND_URL}/admin/payments/transactions?refund={gold['order_number']})."
         )
     if who := who_has_it(gold):
         return (

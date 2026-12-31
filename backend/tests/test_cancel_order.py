@@ -93,7 +93,7 @@ class TestCancelOrder:
         assert (await db_session.execute(movements)).all() == [(TransactionType.PAYMENT, 50000)]
         assert cancelled.json()["refund"]["status"] == "pending"
         before = (await admin_client.get("/transactions/stats/summary")).json()
-        assert before["pending_refunds"] == 50000 and before["available_gold"] == 0
+        assert before["pending_refunds"] == before["net_gold"] == 50000
         number = cancelled.json()["order_number"]
         confirm = path + "/refund/confirm"
         via_bot = f"/bot/orders/{number}/refund/confirm"
@@ -136,7 +136,7 @@ class TestCancelOrder:
         assert result["refund"]["status"] == "refunded" and result["refund"]["amount"] == 50000
         assert result["status"] == "cancelled" and result["gold_paid"] == 0
         after = (await admin_client.get("/transactions/stats/summary")).json()
-        assert after["pending_refunds"] == 0 and after["available_gold"] == 0
+        assert after["pending_refunds"] == after["net_gold"] == 0
         assert (await db_session.execute(movements.order_by(Transaction.created_at))).all() == [
             (TransactionType.PAYMENT, 50000), (TransactionType.REFUND, 50000)
         ]

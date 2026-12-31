@@ -90,7 +90,8 @@ async def verify_character(
     """Verify a character from an addon token. Creates or upgrades the record.
 
     Whoever is verified gets it as it is with a token of the same character: a new computer, or an addon that was reset, asks for the code
-    again. Only the name and the realm are looked at, because an admin who links somebody can leave the region and the faction as they come.
+    again. Only the name and the realm are looked at: an admin who linked somebody could leave the region and the faction out, and what is saved
+    from then can be wrong.
     """
     existing = await get_character_by_discord_id(db, discord_id)
 
@@ -147,8 +148,8 @@ async def admin_link_character(
     discord_id: str,
     character_name: str,
     character_realm: str,
-    region: str = "eu",
-    faction: str = "horde",
+    region: str,
+    faction: str,
 ) -> BoosterCharacter:
     """Admin override: link or replace a character, always verified."""
     existing = await get_character_by_discord_id(db, discord_id)

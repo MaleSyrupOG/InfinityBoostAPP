@@ -46,12 +46,13 @@ function AddForm({ place, advertisers, onDone }: AddFormProps) {
   const [realm, setRealm] = useState('')
   const [refusal, setRefusal] = useState<string | null>(null)
   const [advertiser, setAdvertiser] = useState('')
-  const [where, setWhere] = useState<Place>(place ?? { region: 'eu', faction: 'horde' })
+  // Nothing is chosen for them: it would be EU Horde for whoever does not look
+  const [where, setWhere] = useState<{ region: Place['region'] | ''; faction: Place['faction'] | '' }>(place ?? { region: '', faction: '' })
   const { changed } = useChanged()
   const id = useId()
   const add = useMutation({
     mutationFn: () => adminApi.addGoldReceiver({
-      ...(place ?? where), character_name: name.trim(), character_realm: realm.trim(), ...(advertisers ? { advertiser_id: advertiser } : {}),
+      ...(where as Place), character_name: name.trim(), character_realm: realm.trim(), ...(advertisers ? { advertiser_id: advertiser } : {}),
     }),
     onSuccess: () => {
       changed('Character added')
@@ -85,18 +86,20 @@ function AddForm({ place, advertisers, onDone }: AddFormProps) {
           <div>
             <label htmlFor={`${id}-region`} className="block text-xs text-gray-400 mb-1">Region</label>
             <select
-              id={`${id}-region`} className="input w-full" value={where.region}
+              id={`${id}-region`} className="input w-full" value={where.region} required
               onChange={(e) => setWhere({ ...where, region: e.target.value as Place['region'] })}
             >
+              <option value="">Choose the region</option>
               {REGIONS.map((region) => <option key={region} value={region}>{region.toUpperCase()}</option>)}
             </select>
           </div>
           <div>
             <label htmlFor={`${id}-faction`} className="block text-xs text-gray-400 mb-1">Faction</label>
             <select
-              id={`${id}-faction`} className="input w-full" value={where.faction}
+              id={`${id}-faction`} className="input w-full" value={where.faction} required
               onChange={(e) => setWhere({ ...where, faction: e.target.value as Place['faction'] })}
             >
+              <option value="">Choose the faction</option>
               <option value="horde">Horde</option>
               <option value="alliance">Alliance</option>
             </select>

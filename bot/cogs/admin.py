@@ -288,12 +288,17 @@ class AdminCog(BaseCog):
             for i, t in enumerate(result["transactions"][:10], 1):
                 method = t.get("payment_method", "unknown").title()
                 confirmed_at = local_time(t["confirmed_at"], "D") if t.get("confirmed_at") else "Unknown"
-                whom = f" ({named(t['booster_discord_username'])})" if t.get("booster_discord_username") else ""  # of a payout by hand
+                booster = named(t["booster_discord_username"]) if t.get("booster_discord_username") else None  # of a payout
+                to = as_text(t["character_received"] + "-" + t["realm_received"]) + (f" ({booster})" if booster else "")
+                if booster and t["realm_received"] in ("N/A", "Deleted"):  # with a code, which does not say the character, or of a deleted account
+                    to = booster
+                elif t["type"] == "payment" and t["realm_received"] == "N/A":  # an admin confirmed it, and nobody wrote the character
+                    to = "The platform"
                 stayed = STAYED[t["notes"]] if t["realm_received"] == "N/A" and t.get("notes") in STAYED else None  # no character has it
                 embed.add_field(
-                    name=f"#{i} - {t['gold_amount']:,}g ({t['type'].title()})",
+                    name=f"#{i} - {t['gold_amount']:,}g ({'Booster Payout' if t['type'] == 'payout' else t['type'].title()})",
                     value=f"{stayed}\nDate: {confirmed_at}" if stayed else
-                          f"To: {as_text(t['character_received'] + '-' + t['realm_received'])}{whom}\n"
+                          f"To: {to}\n"
                           f"Method: {method} | Date: {confirmed_at}" + (" | Without a code" if WITHOUT_CODE in (t.get("notes") or "") else ""),
                     inline=False
                 )

@@ -65,6 +65,7 @@ test('Reassign an active order across open sessions and queue one payout', { tag
 
   await admin.page.goto('/admin/orders');
   await admin.page.getByText(order.order_number, { exact: true }).first().click();
+  await admin.page.getByRole('dialog').getByRole('link', { name: 'Open Order' }).click();
   await admin.page.getByRole('button', { name: 'Reassign Booster', exact: true }).click();
   await admin.page.getByLabel('New booster', { exact: true }).selectOption(second.id);
   await admin.page.getByLabel('Reassignment reason').fill('Shift change');
@@ -94,7 +95,7 @@ test('Reassign an active order across open sessions and queue one payout', { tag
   await test.step('One payout stays reserved until the correct booster confirms', async () => {
     const panel = admin.page;
     const listing = panel.waitForResponse(r => new URL(r.url()).pathname === '/api/booster-payments');
-    await panel.goto('/admin/payments/booster');
+    await panel.goto('/admin/payments/booster?tab=history');
     const historyResponse = await listing;
     expect(historyResponse.status()).toBe(200);
     expect(historyResponse.headers()['cache-control']).toContain('no-store');

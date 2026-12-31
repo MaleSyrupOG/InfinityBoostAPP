@@ -140,58 +140,51 @@ for (const [name, order] of [
   });
 }
 
-for (const [where, path, button] of [
-  ['page', '/admin/orders/order-1', 'Record Payment'], ['list', '/admin/orders', 'Confirm Payment'],
-] as const) {
-  test(`the payment that is written by hand asks for it too, in the ${where} of the orders`, async ({ page }) => {
-    const sent = await open(page, path, { order: { ...ORDER, payment_submitted_at: null } });
-    if (where === 'list') await page.getByRole('row').filter({ hasText: 'WOW-0100' }).click();
-    await page.getByRole('button', { name: button }).click();
-    await page.locator('input[name="character"]').fill('Bank');
-    await page.locator('input[name="realm"]').fill('Draenor');
-    const save = page.locator('form').getByRole('button', { name: 'Confirm Payment' });
+test('the payment that is written by hand asks for it too', async ({ page }) => {
+  const sent = await open(page, '/admin/orders/order-1', { order: { ...ORDER, payment_submitted_at: null } });
+  await page.getByRole('button', { name: 'Record Payment' }).click();
+  const form = page.locator('form');
+  await form.locator('input[name="character"]').fill('Bank');
+  await form.locator('input[name="realm"]').fill('Draenor');
+  const save = form.getByRole('button', { name: 'Record Payment' });
 
-    for (const said of ['Arthas-Silvermoon', 'Mythic+ 10 Carry', 'PAY-ABC123']) await expect(whose(page)).toContainText(said);
-    await expect(save).toBeDisabled();
-    await code(page).fill('PAY-ABC123');
-    await save.click();
+  for (const said of ['Arthas-Silvermoon', 'Mythic+ 10 Carry', 'PAY-ABC123']) await expect(whose(page)).toContainText(said);
+  await expect(save).toBeDisabled();
+  await code(page).fill('PAY-ABC123');
+  await save.click();
 
-    await expect(page.getByText('Payment recorded')).toBeVisible();
-    expect(sent).toEqual([{ path: '/transactions', body: {
-      order_id: 'order-1', type: 'payment', gold_amount: 50000, character_received: 'Bank', realm_received: 'Draenor', payment_code: 'PAY-ABC123',
-    } }]);
-  });
-}
+  await expect(page.getByText('Payment recorded')).toBeVisible();
+  expect(sent).toEqual([{ path: '/transactions', body: {
+    order_id: 'order-1', type: 'payment', gold_amount: 50000, character_received: 'Bank', realm_received: 'Draenor', payment_code: 'PAY-ABC123',
+  } }]);
+});
 
 // ------------------------------------------------------------------------------------------- a cancelled order
 
-for (const [where, path] of [['page', '/admin/orders/order-1'], ['list', '/admin/orders']] as const) {
-  test(`gold that arrives for a cancelled order is written down and then given back, in the ${where} of the orders`, async ({ page }) => {
-    const server = { order: CANCELLED as Record<string, unknown> };
-    const sent = await open(page, path, server);
-    if (where === 'list') await page.getByRole('row').filter({ hasText: 'WOW-0100' }).click();
-    await expect(page.getByRole('region', { name: 'Order refund' })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Record Gold That Arrived' }).click();
-    const form = page.getByRole('form', { name: 'Gold for a cancelled order' });
+test('gold that arrives for a cancelled order is written down and then given back', async ({ page }) => {
+  const server = { order: CANCELLED as Record<string, unknown> };
+  const sent = await open(page, '/admin/orders/order-1', server);
+  await expect(page.getByRole('region', { name: 'Order refund' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Record Gold That Arrived' }).click();
+  const form = page.getByRole('form', { name: 'Gold for a cancelled order' });
 
-    await expect(form).toContainText('This order is cancelled, and stays so.');
-    await expect(whose(page)).toContainText('PAY-ABC123');
-    await form.getByLabel('Gold that arrived').fill('45000');
-    await form.getByLabel('Character that received it').fill('Bank');
-    await form.getByLabel('Its realm').fill('Draenor');
-    await code(page).fill('PAY-ABC123');
-    server.order = { ...CANCELLED, gold_paid: 45000, refund: { status: 'pending', amount: 45000, sent_at: null, expires_at: null, confirmed_at: null } };
-    await form.getByRole('button', { name: 'Save' }).click();
+  await expect(form).toContainText('This order is cancelled, and stays so.');
+  await expect(whose(page)).toContainText('PAY-ABC123');
+  await form.getByLabel('Gold that arrived').fill('45000');
+  await form.getByLabel('Character that received it').fill('Bank');
+  await form.getByLabel('Its realm').fill('Draenor');
+  await code(page).fill('PAY-ABC123');
+  server.order = { ...CANCELLED, gold_paid: 45000, refund: { status: 'pending', amount: 45000, sent_at: null, expires_at: null, confirmed_at: null } };
+  await form.getByRole('button', { name: 'Save' }).click();
 
-    await expect(form).toHaveCount(0);
-    expect(sent).toEqual([{ path: '/transactions', body: {
-      order_id: 'order-1', type: 'payment', gold_amount: 45000, character_received: 'Bank', realm_received: 'Draenor', payment_code: 'PAY-ABC123',
-    } }]);
-    const refund = page.getByRole('region', { name: 'Order refund' });
-    await expect(refund).toContainText('45,000g');
-    await expect(refund.getByRole('button', { name: 'Generate refund code' })).toBeVisible();
-  });
-}
+  await expect(form).toHaveCount(0);
+  expect(sent).toEqual([{ path: '/transactions', body: {
+    order_id: 'order-1', type: 'payment', gold_amount: 45000, character_received: 'Bank', realm_received: 'Draenor', payment_code: 'PAY-ABC123',
+  } }]);
+  const refund = page.getByRole('region', { name: 'Order refund' });
+  await expect(refund).toContainText('45,000g');
+  await expect(refund.getByRole('button', { name: 'Generate refund code' })).toBeVisible();
+});
 
 test('what the API refuses is read next to the form', async ({ page }) => {
   await open(page, '/admin/orders/order-1', { order: CANCELLED, refuse: OTHER });
@@ -351,12 +344,6 @@ for (const [name, order] of [
 
       await expect(page.getByText(ANOTHER)).toBeVisible();
       await expect(page.getByRole('button', { name: GOLD_BUTTONS })).toHaveCount(0);
-
-      await page.goto('/admin/orders');
-      await page.getByRole('row').filter({ hasText: 'WOW-0100' }).click();
-      const panel = page.getByRole('dialog');
-      await expect(panel.getByText(ANOTHER)).toBeVisible();
-      await expect(panel.getByRole('button', { name: GOLD_BUTTONS })).toHaveCount(0);
     });
   }
 }
@@ -366,11 +353,6 @@ for (const status of ['in_progress', 'completed']) {
     await open(page, '/admin/orders/order-1', { order: { ...ORDER, status, gold_paid: 80000, customer_id: ADMIN.id } }, BUYER);
     await expect(page.getByText('Gold Paid')).toBeVisible();
     await expect(page.getByText(ANOTHER)).toHaveCount(0);
-
-    await page.goto('/admin/orders');
-    await page.getByRole('row').filter({ hasText: 'WOW-0100' }).click();
-    await expect(page.getByRole('dialog').getByText('Gold Paid')).toBeVisible();
-    await expect(page.getByRole('dialog').getByText(ANOTHER)).toHaveCount(0);
   });
 }
 

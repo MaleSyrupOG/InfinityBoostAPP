@@ -12,7 +12,7 @@ const COLUMNS: Column<TopCustomer>[] = [
     csvValue: (row) => row.tier_name,
   },
   {
-    key: 'total_gold_spent', header: 'Gold Spent', sortable: true,
+    key: 'total_gold_spent', header: 'Gold Paid', sortable: true,
     render: (row) => <span className="text-wow-gold">{formatGold(row.total_gold_spent)}</span>,
   },
   {
@@ -76,7 +76,7 @@ export default function Customers({ data }: { data: Data }) {
           )}
 
           <h4 className="text-sm text-gray-400 mb-2">
-            Top Customers by Gold Spent{data.customers > data.top_customers.length && `, the first ${data.top_customers.length} of ${data.customers}`}
+            Top Customers by Gold Paid{data.customers > data.top_customers.length && `, the first ${data.top_customers.length} of ${data.customers}`}
           </h4>
           <DataTable<TopCustomer>
             columns={COLUMNS}

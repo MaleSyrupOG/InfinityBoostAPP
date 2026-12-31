@@ -30,6 +30,7 @@ from app.services.collected_orders import KEPT, NOT_HANDED_OVER
 from app.services.payment_confirmation import WITHOUT_CODE
 from app.services.payment_deadline import UNPAID_REASON
 from app.services.private_files import UPLOADS
+from app.services.refunds_to_give import refund_page
 from app.services.state_machine import FROM_DISCORD
 from app.validation import as_written
 from app.websocket import manager
@@ -118,8 +119,8 @@ def _about_them(me: User, table: Table):
         conditions.append(table.c.id.in_(theirs[table.name]))
     runs, payouts = TABLES["raid_runs"].c, (TABLES["booster_payments"].c, TABLES["advertiser_payments"].c)
     number = select(cast(runs.number, Text)).where(runs.id.in_(theirs["raid_runs"]))
+    numbers = select(TABLES["orders"].c.order_number).where(TABLES["orders"].c.id.in_(theirs["orders"]))
     if table.name == "audit_logs":  # it says what each line is about as text: the id or the number, or the number and the gold
-        numbers = select(TABLES["orders"].c.order_number).where(TABLES["orders"].c.id.in_(theirs["orders"]))
         conditions += [
             table.c.resource_id.in_([str(me.id), me.discord_id]), table.c.resource_id.in_(numbers),
             func.split_part(table.c.resource_name, " - ", 1).in_(numbers),
@@ -134,6 +135,7 @@ def _about_them(me: User, table: Table):
             and_(table.c.url.like("%/raids/%"), func.split_part(table.c.url, "/raids/", 2).in_(number)),
             and_(table.c.url.like("/admin/orders/%"), func.split_part(table.c.url, "/admin/orders/", 2).in_(
                 select(cast(TABLES["orders"].c.id, Text)).where(TABLES["orders"].c.id.in_(theirs["orders"])))),
+            func.split_part(table.c.url, refund_page(""), 2).in_(numbers), func.split_part(table.c.url, refund_page("RUN-"), 2).in_(number),
         ]
     return or_(*conditions) if conditions else None
 

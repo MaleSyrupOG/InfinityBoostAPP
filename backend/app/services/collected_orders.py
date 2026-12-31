@@ -43,8 +43,9 @@ from app.wording import counted, time_mark
 
 logger = logging.getLogger(__name__)
 
-# The page where the admins of the payments write it down
+# The page of the payouts of the advertisers, and the place in it where the admins of the payments write this gold down
 ADVERTISER_PAYS = "/admin/payments/advertiser"
+HAND_OVERS = f"{ADVERTISER_PAYS}#gold-with-advertisers"
 
 # How long an advertiser has to hand over the gold. It is also how long anybody waits before the admins are reminded (owed_gold.py).
 LATE = timedelta(hours=24)

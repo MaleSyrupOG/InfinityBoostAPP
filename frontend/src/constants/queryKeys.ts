@@ -119,6 +119,7 @@ export const QUERY_KEYS = {
   adminBoosterEarnings: ['admin-booster-earnings'] as const,
   adminAdvertiserEarnings: ['admin-advertiser-earnings'] as const,
   adminAdvertiserPayments: ['admin-advertiser-payments'] as const,
+  adminAdvertiserPaymentsOpen: ['admin-advertiser-payments', 'open'] as const,
   adminBoosterPayments: ['admin-booster-payments'] as const,
   goldReceivers: ['gold-receivers'] as const,
   adminHandOvers: ['admin-hand-overs'] as const,
@@ -128,6 +129,8 @@ export const QUERY_KEYS = {
   adminReviews: ['admin-reviews'] as const,
   adminTransactions: ['admin-transactions'] as const,
   adminTransactionStats: ['admin-transaction-stats'] as const,
+  /** Under the transactions: whatever changes them changes who waits for a refund. */
+  adminRefunds: ['admin-transactions', 'refunds'] as const,
 
   // ---------------------------------------------------------------------------
   // Analytics

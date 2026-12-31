@@ -67,7 +67,8 @@ class BoosterCharacter(Base):
 
     @property
     def known_faction(self) -> Faction | None:
-        """The one that they said, or the game for them. Not the one that an admin linked: it is Horde whenever the admin leaves it out."""
+        """The one that they said, or the game for them. Not the one that an admin linked: it was Horde whenever the admin left it out, and
+        those cannot be told apart."""
         said = self.faction.lower() if self.faction and self.linked_by != LinkedBy.ADMIN.value else None
         return next((one for one in Faction if one.value == said), None)
 

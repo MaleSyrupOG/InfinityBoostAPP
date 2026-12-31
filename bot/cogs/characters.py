@@ -341,8 +341,8 @@ class CharactersCog(BaseCog):
         user="The Discord user to link",
         name="Character name",
         realm="Character realm",
-        region="Region (default: EU)",
-        faction="Faction (default: Horde)",
+        region="Region",
+        faction="Faction",
     )
     @app_commands.choices(
         region=[
@@ -363,8 +363,8 @@ class CharactersCog(BaseCog):
         user: discord.Member,
         name: str,
         realm: str,
-        region: app_commands.Choice[str] = None,
-        faction: app_commands.Choice[str] = None,
+        region: app_commands.Choice[str],  # nobody knows them but whoever writes it: /my-character shows them as they are said here
+        faction: app_commands.Choice[str],
     ):
         # Admin check
         if not has_admin_role(interaction.user):
@@ -375,9 +375,6 @@ class CharactersCog(BaseCog):
 
         await interaction.response.defer(ephemeral=True)
 
-        region_val = region.value if region else "EU"
-        faction_val = faction.value if faction else "Horde"
-
         try:
             async with self._session.post(
                 f"/bot/characters/admin-link?admin_discord_id={interaction.user.id}",
@@ -385,8 +382,8 @@ class CharactersCog(BaseCog):
                     "discord_id": str(user.id),
                     "character_name": name.strip(),
                     "character_realm": realm.strip(),
-                    "region": region_val,
-                    "faction": faction_val,
+                    "region": region.value,
+                    "faction": faction.value,
                 },
             ) as resp:
                 if resp.status == 200:

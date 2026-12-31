@@ -16,11 +16,10 @@ from app.models.marketing import (
     Affiliate, AffiliateEarning, Bundle, CustomerLoyaltyTierConfig, CustomerMilestoneAchievement, FlashSale,
     normalize_customer_tier,
 )
-from app.models.operations import Dispute, DisputeStatus
+from app.models.operations import Dispute
 from app.models.order import CUSTOM_ORDER, CUSTOM_REQUEST, Order, OrderBooster, OrderBoosterStatus, OrderStatus, loyalty_discount_text
-from app.models.raid import NOT_CLOSED, RaidRun, RaidSeat
+from app.models.raid import RaidRun
 from app.models.service import MAX_QUANTITY, OptionType, Service, ServiceOption
-from app.models.transaction import Transaction, TransactionType
 from app.models.user import User, UserRole
 from app.permissions import MANAGE_ORDERS, refuse_unless_can
 from app.services.assembly_service import estimated_share
@@ -532,42 +531,6 @@ def _add_options(total: int, service: Service, selected_options: dict | None) ->
         raise ValueError(f"Calculated order total is negative ({total}): check service pricing configuration")
 
     return total
-
-
-async def owed_refunds(db: AsyncSession) -> int:
-    """What the platform has to give back to the customers and still has: all that is left in the cancelled orders, and what the
-    disputes of the others decided, less what was given back since they were opened: an admin can give it back first and close
-    the dispute later. Nobody is owed more than they sent.
-
-    A seat of a raid run says it by itself: it costs less than what was paid, once it is closed (Order.gold_to_give_back). Until then it is
-    what a dispute decided."""
-    cancelled = select(func.sum(Order.gold_paid)).where(Order.status == OrderStatus.CANCELLED, Order.gold_paid > 0)
-    decided = (
-        select(
-            # What was balance is in their account since then
-            Dispute.order_id, func.sum(Dispute.refund_amount - func.coalesce(Dispute.refund_balance, 0)).label("gold"),
-            func.min(Dispute.created_at).label("since"),
-        )
-        .where(Dispute.status.in_([DisputeStatus.RESOLVED, DisputeStatus.CLOSED]), Dispute.refund_amount > 0)
-        .group_by(Dispute.order_id).subquery()
-    )
-    returned = func.coalesce(
-        select(func.sum(Transaction.gold_amount)).where(
-            Transaction.order_id == Order.id, Transaction.type == TransactionType.REFUND, Transaction.created_at >= decided.c.since,
-        ).correlate(Order, decided).scalar_subquery(), 0,
-    )
-    disputes = (
-        select(func.sum(func.greatest(0, func.least(decided.c.gold - returned, Order.gold_paid))))
-        .select_from(Order).join(decided, decided.c.order_id == Order.id)
-        .where(Order.status != OrderStatus.CANCELLED, Order.takes_a_booster)
-    )
-    seats = select(func.sum(func.greatest(0, Order.gold_paid - Order.total_gold))).where(
-        Order.status == OrderStatus.COMPLETED, Order.raid_run_id.is_not(None),
-    )
-    waiting = select(func.sum(func.least(RaidSeat.to_return, Order.gold_paid))).join(Order, Order.id == RaidSeat.order_id).where(
-        Order.status.in_(NOT_CLOSED), RaidSeat.to_return.is_not(None),
-    )
-    return sum([int(await db.scalar(figure) or 0) for figure in (cancelled, disputes, seats, waiting)])
 
 
 def sold_as_column():

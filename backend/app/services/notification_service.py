@@ -149,6 +149,10 @@ async def _tell_customer(
     Returns who they are and what they bought, for the message of Discord.
     """
     customer = await db.scalar(select(User).where(User.id == order.customer_id))
+    if order.raid_run_id:
+        from app.services.raid_notices import run_of_order  # it imports this module
+
+        service_name = await run_of_order(db, order)
     service_name = service_name or order.sold_as(await db.get(Service, order.service_id) if order.service_id else None)
     if not customer:
         return None, service_name

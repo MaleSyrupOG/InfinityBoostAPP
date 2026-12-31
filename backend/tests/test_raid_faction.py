@@ -25,6 +25,7 @@ from app.models.order import Faction, OrderStatus
 from app.models.raid import RaidRun, RaidSignup
 from app.models.user import User
 from app.services import email_service, raid_notices, raid_runs
+from app.services.notification_service import notify_payment_again
 from tests.test_raid_boosters import (  # noqa: F401  most of them are fixtures
     MAGE, PALADIN, PRIEST, _status, accepts, ask, bea, booster, cruz, done, signs_up,
 )
@@ -34,7 +35,7 @@ from tests.test_raid_runs import _leads, _row, _why, account, ana, edit, form, s
 from tests.test_raid_seats import at, buys, confirm, eva, leo, mia, reserved, seat_of, sent  # noqa: F401  fixtures
 from tests.test_rates_and_rewards import saved  # noqa: F401  the tiers of a new database
 from tests.test_team_invitations import pushes  # noqa: F401  a fixture
-from tests.test_who_hears import told  # noqa: F401  a fixture
+from tests.test_who_hears import _on_their_way, told  # noqa: F401  told is a fixture
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -273,9 +274,9 @@ async def test_a_booster_says_the_faction_of_their_character(side, schedule, ask
 
 @BOTH
 async def test_what_an_admin_linked_does_not_say_their_faction(side, schedule, ask, done, ana, bot_client, client, db_session):  # noqa: F811
-    """/admin-link writes Horde when the admin leaves it out. Nobody said it, so nobody is refused for it and the leader is asked."""
+    """/admin-link wrote Horde when the admin left it out, and those cannot be told apart. So nobody is refused for it and the leader is asked."""
     linked = await bot_client.post("/bot/characters/admin-link", json={
-        "discord_id": ana.discord_id, "character_name": "Cruzada", "character_realm": "Draenor"})
+        "discord_id": ana.discord_id, "character_name": "Cruzada", "character_realm": "Draenor", "region": "EU", "faction": "Horde"})
     assert (linked.status_code, linked.json()["faction"], linked.json()["known_faction"]) == (200, "horde", None), linked.text
 
     run = await schedule(faction="alliance", leader=_leads(ana))
@@ -441,6 +442,29 @@ async def test_what_a_customer_is_told_says_it_too(
     assert f"Ana leads it. {OF_THE_OTHER} " in said["Eva"] and "invites you in the game" not in said["Eva"]
     assert invited in said["Leo"] and "Group Finder" not in said["Leo"]
     assert "Group Finder" not in said["Ana"]
+
+
+@pytest.mark.parametrize("faction, called", [("horde", "(The Raid, only Horde)"), ("both", "(The Raid)")])
+async def test_every_email_of_a_seat_names_its_run_in_the_same_words(  # noqa: F811
+    faction, called, schedule, new_raid, reserved, bot_client, eva, db_session, monkeypatch,
+):
+    """The ones about the gold of an order said the raid and the number, and not the faction."""
+    emails = []
+    monkeypatch.setattr(email_service, "send_email", lambda **mail: emails.append(mail) or True)
+    raid = await new_raid(name="The Raid")  # noqa: F811
+    run = await schedule(
+        service_id=raid["id"], sells=[{"raid_price_id": row["id"], "price": 5} for row in raid["raid_prices"][:2]], faction=faction)
+    order = await reserved(eva, run, faction="horde")
+    eva.email, eva.email_order_updates = "eva@example.test", True
+    order.status, order.gold_paid = OrderStatus.PENDING, 0
+    await db_session.commit()
+    await notify_payment_again(db_session, order)
+    assert (await bot_client.patch(f"/bot/orders/{order.order_number}", json={"total_gold": order.total_gold + 1})).status_code == 200
+    await _on_their_way()
+
+    written = {mail["subject"].partition(" - ")[0]: mail["html_content"] for mail in emails}
+    assert set(written) == {"Payment Needed Again", "Price Set"}
+    assert all(f"{run['name']} {called}" in html and " · RUN-" not in html for html in written.values()), written
 
 
 async def test_who_is_told_before_anybody_leads_it(schedule, reserved, eva, told, db_session):  # noqa: F811

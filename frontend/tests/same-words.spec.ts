@@ -46,8 +46,8 @@ const SOURCES = readdirSync('src', { recursive: true, encoding: 'utf8' }).map((f
 
 test('a payment is what a customer sends, and a payout what the platform sends', () => {
   // The pages of what the platform sends: none of their texts calls it a payment
-  const payouts = SOURCES.filter((file) => /(EarningsPage|PaymentsPage|BoosterPays\w*|AdvertiserPaysTab|PaymentDetailPanel|PayoutQueue|PayBoosterPanel|EarningDetailPanel|BoosterEarningsSummary)\.tsx$/.test(file));
-  expect(payouts.length).toBe(11);
+  const payouts = SOURCES.filter((file) => /(EarningsPage|PaymentsPage|BoosterPays\w*|AdvertiserPaysTab|PaymentDetailPanel|PayoutQueue|ActivePayouts|PayBoosterPanel|EarningDetailPanel|BoosterEarningsSummary)\.tsx$/.test(file));
+  expect(payouts.length).toBe(12);
   expect(payouts.flatMap((file) => said(file).filter((words) => /\bpayments?\b/i.test(words)).map((words) => `${file}: ${words}`))).toEqual([]);
 
   // And no page has the names of before
@@ -84,7 +84,7 @@ test('the state of a payout has one name, for a booster, for an advertiser and f
   for (const status of states.slice(0, 3)) await reads(page.locator('main'), stateOf('payout', status).label, colourOf(status));
 
   for (const kind of ['booster', 'advertiser']) {
-    await open(page, 'admin', `/admin/payments/${kind}`, { answers: {
+    await open(page, 'admin', `/admin/payments/${kind}?tab=history`, { answers: {
       '/booster-payments/queue': { queue: [], active_payments: [] }, '/admin/booster-earnings': { orders: [], booster_totals: [] }, '/admin/advertiser-earnings': { advertisers: [] },
       [`/${kind}-payments`]: { payments: rows, total: 5 },
     } });
@@ -407,7 +407,7 @@ test('the payouts of the boosters say the status of an order as the orders do', 
     booster_name: 'Ana', booster_avatar: null, gold_paid: 100000, booster_earnings: 13000, paid_out: 0, unpaid: 13000, payment_status: 'unpaid',
     payout_status: null, required_boosters: 1, created_at: ORDER.created_at, completed_at: null,
   }));
-  await open(page, 'admin', '/admin/payments/booster', { answers: {
+  await open(page, 'admin', '/admin/payments/booster?tab=orders', { answers: {
     '/admin/booster-earnings': { orders, booster_totals: [] }, '/booster-payments': { payments: [], total: 0 },
     '/booster-payments/queue': { queue: [], active_payments: [] },
   } });

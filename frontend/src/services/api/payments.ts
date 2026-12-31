@@ -100,6 +100,23 @@ export interface AdvertiserBulkInitiateResult {
   error: string | null
 }
 
+/** A payout of an advertiser for the admins. */
+export interface AdvertiserPayout {
+  id: string
+  advertiser_id: string
+  advertiser_name: string
+  admin_id: string
+  admin_name: string
+  amount: number
+  status: string
+  created_at: string
+  sent_at: string | null
+  confirmed_at: string | null
+  kind?: 'payout' | 'kept' | 'paid_back'
+  kept_order_number?: string | null
+  kept_order_id?: string | null
+}
+
 export const advertiserPaymentsApi = {
   // Advertiser endpoints
   getMyPayments: () =>
@@ -117,7 +134,12 @@ export const advertiserPaymentsApi = {
   cancel: (paymentId: string) =>
     api.post(`/advertiser-payments/${paymentId}/cancel`),
   list: (params?: { status?: string; advertiser_id?: string; page?: number; page_size?: number }) =>
-    api.get('/advertiser-payments', { params, headers: historyHeaders }),
+    api.get<{ payments: AdvertiserPayout[]; total: number }>('/advertiser-payments', { params, headers: historyHeaders }),
+  /** The ones that are not over, all of them. */
+  listOpen: () =>
+    api.get<{ payments: AdvertiserPayout[]; total: number }>('/advertiser-payments/open', { headers: historyHeaders }),
+  renewCode: (paymentId: string) =>
+    api.post<{ payment_code: string }>(`/advertiser-payments/${paymentId}/renew-code`),
   writeDownPaidBack: (data: { advertiser_id: string; amount: number }) =>
     api.post<{ amount: number; owes: number; unpaid: number }>('/advertiser-payments/paid-back', data),
   initiateBulk: (items: { advertiser_id: string; amount: number; notes?: string; order_ids?: string[] }[]) =>

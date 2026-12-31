@@ -267,7 +267,7 @@ export default function CommandCenter() {
 
         {managesPayments && (
           <OwedCard
-            to={`${ROUTES.adminPaymentsAdvertiser}#payout-queue`} icon={CreditCard} color="text-red-400" box="bg-red-400/10 border-red-400/30" title="Unpaid Advertisers"
+            to={ROUTES.adminPaymentsAdvertiser} icon={CreditCard} color="text-red-400" box="bg-red-400/10 border-red-400/30" title="Unpaid Advertisers"
             help="Advertisers with completed orders whose commission nobody has sent yet." loading={owedLoading} failed={owedFailed} owed={owed?.advertisers}
           />
         )}

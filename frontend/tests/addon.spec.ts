@@ -419,14 +419,14 @@ for (const [name, path, width] of [['Transactions', '/admin/payments/transaction
 
 const MUCH = 999_999_999;
 const STATS = {
-  total_payments_received: MUCH, total_refunds: MUCH, pending_refunds: MUCH, available_gold: -MUCH, total_payouts: MUCH, total_advertiser_payouts: MUCH, net_gold: -MUCH, total_transactions: 4,
+  total_payments_received: MUCH, total_refunds: MUCH, pending_refunds: MUCH, total_payouts: MUCH, total_advertiser_payouts: MUCH, net_gold: -MUCH,
   top_receiving_characters: [{ character: 'Gôldväûltêrö', realm: 'Pozzodell’Eternità', total_gold: MUCH, transaction_count: 9 }],
 };
 
 for (const width of [390, 1280, 1366, 1440]) {
   test(`no figure of nine digits leaves its card, at ${width} px`, async ({ page }) => {
     const figures = {
-      '/admin/payments/transactions': 8, '/admin/payments/booster': 2, '/admin/payments/advertiser': 2,
+      '/admin/payments/transactions': 6, '/admin/payments/booster': 2, '/admin/payments/advertiser': 2,
     };
     const totals = { booster_id: 'boris', booster_name: 'Boris', booster_avatar: null, total_earnings: MUCH, total_paid: MUCH, total_unpaid: MUCH, pending_payout: 0, order_count: 1, unpaid_order_ids: ['o-1'] };
     await open(page, 'clerk', '/admin/payments/transactions', {

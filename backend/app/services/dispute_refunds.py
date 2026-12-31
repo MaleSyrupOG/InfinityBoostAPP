@@ -96,7 +96,7 @@ async def left_of(db: AsyncSession, *disputes: Dispute) -> dict[UUID, Parts]:
 
 async def gold_to_give(db: AsyncSession, *orders: Order) -> dict[UUID, int]:
     """The gold that the disputes of each of these orders gave back, that is still in it and that nobody has written down as given
-    (order_service.owed_refunds adds it up). Not of a seat nor of a cancelled order, which have a receipt (Order.refund)."""
+    (refunds_to_give.py lists it). Not of a seat nor of a cancelled order, which have a receipt (Order.refund)."""
     back = await _back_of(db, (order.id for order in orders if not order.raid_run_id and order.status != OrderStatus.CANCELLED))
     return {
         order.id: gold for order in orders if order.id in back

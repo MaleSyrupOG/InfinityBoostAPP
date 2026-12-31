@@ -47,7 +47,7 @@ export default function OrderBoosters({ order }: { order: Order }) {
           )
         })}
         {/* From before the boosters of an order had a place in it */}
-        {!places.length && order.booster_id && <Row name={order.booster_discord_username} />}
+        {!places.length && order.booster_id && <Row name={order.booster_discord_username} avatar={order.booster_discord_avatar} />}
       </ul>
     </section>
   )

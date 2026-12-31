@@ -91,7 +91,7 @@ export function manyOfEach() {
   const orders = Array.from({ length: 130 }, (_, i) => order(i + 1, i < 31 ? { status: 'pending', gold_paid: 0 } : i < 37 ? { status: 'confirmed' } : i < 40 ? { status: 'cancelled' } : {}));
   const late = new Map(orders.slice(31, 35).map(({ id }, i) => [id, ['warning', 'critical', 'breached', 'breached'][i]]));
   const transactions = Array.from({ length: 230 }, (_, i) => ({
-    id: `transaction-${i + 1}`, order_id: uuid(1 + (i % 130)), type: i % 9 ? 'payment' : 'refund', gold_amount: 1000 + i, paid_by_discord_id: null, paid_by_character: null, paid_by_realm: null,
+    id: `transaction-${i + 1}`, order_id: uuid(1 + (i % 130)), type: i % 9 ? 'payment' : 'refund', type_name: i % 9 ? 'Payment' : 'Refund', received_by: i % 9 ? 'Bankalt-Draenor' : 'Zoë', received_with: i % 9 ? null : 'Bankalt-Draenor', gold_amount: 1000 + i, paid_by_discord_id: null, paid_by_character: null, paid_by_realm: null,
     character_received: 'Bankalt', realm_received: 'Draenor', payment_method: 'trade', confirmed_by_discord_id: '1', confirmed_by_discord_username: i ? 'Boss' : 'Quinn',
     confirmed_at: at(i), notes: null, created_at: at(i), order_number: `WOW-${String(1 + (i % 130)).padStart(4, '0')}`, service_name: 'Mythic+ 10',
   }));
@@ -105,7 +105,7 @@ export function manyOfEach() {
     orders: pages(() => orders, ['order_number', 'customer_discord_username', 'service_name'], 'orders', {
       status: (row, value) => row.status === value, sla: (row) => late.has(row.id),
     }),
-    transactions: pages(() => transactions, ['order_number', 'type', 'confirmed_by_discord_username'], 'transactions'),
+    transactions: pages(() => transactions, ['order_number', 'type_name', 'received_by', 'confirmed_by_discord_username'], 'transactions'),
     logs: pages(() => logs, ['user_name', 'action', 'resource_name', 'resource_type'], 'logs', {
       action: (row, value) => row.action === value, user_id: (row, value) => row.user_id === value,
     }),
@@ -118,8 +118,7 @@ export function manyOfEach() {
     '/admin/audit-logs/resource-types': { resource_types: ['order'] }, '/admin/audit-logs/users': { users: [{ id: 'admin-2', name: LONG }, { id: ADMIN.id, name: 'Boss' }] },
     '/admin/reviews': (body: any, query: URLSearchParams) => ({ json: { ...lists.reviews.answer(body, query).json, stats: REVIEW_STATS } }),
     '/transactions/stats/summary': {
-      total_payments_received: 1_000_000, total_refunds: 0, pending_refunds: 0, available_gold: 0, total_payouts: 0, total_advertiser_payouts: 0, net_gold: 0, total_transactions: 230,
-      top_receiving_characters: [],
+      total_payments_received: 1_000_000, total_refunds: 0, pending_refunds: 0, total_payouts: 0, total_advertiser_payouts: 0, net_gold: 0, top_receiving_characters: [],
     },
     '/operations/sla/active': (body: any, query: URLSearchParams) => ({
       json: { ...lists.late.answer(body, query).json, by_status: { warning: 1, critical: 1, breached: 2 }, limit: 50, offset: 0 },
@@ -135,7 +134,8 @@ export function manyOfEach() {
     },
     '/booster-payments': { payments: Array.from({ length: 50 }, (_, i) => payout(i + 1)), total: 132 }, '/admin/booster-earnings': { orders: [], booster_totals: [] },
     '/admin/advertiser-earnings': { orders: [], advertisers: [seller('a-1', 'Bruno', 20000, 20000), seller('a-2', LONG, 22000, 2000), seller('a-3', 'Eva', 20000, 0)] },
-    '/advertiser-payments': { payments: Array.from({ length: 50 }, (_, i) => payout(i + 1)), total: 77 }, '/admin/hand-overs': { orders: [] },
+    '/advertiser-payments': { payments: Array.from({ length: 50 }, (_, i) => payout(i + 1)), total: 77 }, '/admin/hand-overs': { orders: [] }, '/admin/refunds': { refunds: [] },
+    '/advertiser-payments/open': { payments: [payout(1, { status: 'awaiting_confirmation', confirmed_at: null })], total: 1 },
     '/operations/disputes/stats': { total: 5, open: 3, resolved: 1, resolution_rate: 20, by_category: {} },
     '/operations/disputes': (_body: any, query: URLSearchParams) => {
       const status = query.get('status'), some = disputes.filter((one) => !status || (status === 'unresolved' ? !['resolved', 'closed'].includes(one.status) : one.status === status));
@@ -157,6 +157,6 @@ export const nothingYet = () => ({
     total_reviews: 0, average_rating: null, average_communication: null, average_speed: null, average_skill: null, recommend_rate: null, rating_distribution: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 },
   } },
   '/booster-payments/queue': { queue: [], active_payments: [] }, '/booster-payments': { payments: [], total: 0 }, '/admin/advertiser-earnings': { orders: [], advertisers: [] },
-  '/advertiser-payments': { payments: [], total: 0 }, '/operations/disputes': { disputes: [], total: 0 }, '/operations/disputes/stats': { total: 0, open: 0, resolved: 0, resolution_rate: 0, by_category: {} },
+  '/advertiser-payments': { payments: [], total: 0 }, '/advertiser-payments/open': { payments: [], total: 0 }, '/operations/disputes': { disputes: [], total: 0 }, '/operations/disputes/stats': { total: 0, open: 0, resolved: 0, resolution_rate: 0, by_category: {} },
   '/admin/booster-applications/stats': { pending: 0 }, '/admin/advertiser-applications/stats': { pending: 0 }, '/admin/booster-applications': [], '/admin/advertiser-applications': [],
 });

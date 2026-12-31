@@ -208,16 +208,24 @@ const payout = (kind: string) => ({
 });
 const TABLES: [string, object, string[]][] = [
   ['/admin/orders/disputes', { '/operations/disputes': { disputes: [{ id: 'd-1', order_id: 'order-1', order_number: 'WOW-0001', customer_name: LONG, category: 'quality', subject: `Half of ${SERVICE}`, status: 'open', priority: 3, created_at: at }] } }, ['WOW-0001', LONG, 'High', 'Open']],
-  ['/admin/payments/booster', {
+  ['/admin/payments/booster?tab=orders', {
     '/admin/booster-earnings': { booster_totals: [], orders: [{ id: 'e-1', order_id: 'order-1', order_number: 'WOW-0001', run_number: null, required_boosters: 4, service_name: SERVICE, booster_id: 'b', booster_name: LONG, booster_avatar: null, status: 'completed', payment_status: 'unpaid', payout_status: null, gold_paid: 1, booster_earnings: 2, unpaid: 65_000_000 }] },
-    '/booster-payments/queue': { queue: [], active_payments: [] }, '/booster-payments': { payments: [payout('booster')], total: 1 },
-  }, ['WOW-0001', LONG, '65,000,000g', '125,000,000g', 'Awaiting Confirmation']],
+    '/booster-payments/queue': { queue: [], active_payments: [] },
+  }, ['WOW-0001', LONG, '65,000,000g']],
+  ['/admin/payments/booster?tab=history', {
+    '/admin/booster-earnings': { booster_totals: [], orders: [] }, '/booster-payments/queue': { queue: [], active_payments: [] }, '/booster-payments': { payments: [payout('booster')], total: 1 },
+  }, ['WOW-0001', LONG, '125,000,000g', 'Awaiting Confirmation']],
   ['/admin/payments/advertiser', {
     '/admin/advertiser-earnings': { advertisers: [{ id: 's-1', discord_username: LONG, completed_orders: 3, total_earnings: 180_000_000, total_paid: 90_000_000, unpaid: 90_000_000, owes: 0, had: 0, unpaid_order_ids: [], waiting: 90_000_000, waiting_order_ids: [] }] },
-    '/advertiser-payments': { payments: [payout('advertiser')], total: 1 },
-  }, [LONG, '180,000,000g', '125,000,000g']],
-  ['/admin/payments/transactions', { '/transactions': { total: 1, transactions: [{ id: 't-1', order_id: 'order-1', type: 'payment', gold_amount: 125_000_000, character_received: 'Áççentüatêdn', realm_received: 'Argent Dawn', payment_method: 'trade', confirmed_by_discord_username: LONG, created_at: at, order_number: 'WOW-0001' }] } },
-    ['WOW-0001', LONG, '125,000,000g', 'Áççentüatêdn-Argent Dawn']],
+    '/advertiser-payments/open': { payments: [payout('advertiser')], total: 1 },
+  }, [LONG, '180,000,000g', '125,000,000g', 'Awaiting Confirmation']],
+  ['/admin/payments/advertiser?tab=history', {
+    '/admin/advertiser-earnings': { advertisers: [] }, '/advertiser-payments': { payments: [payout('advertiser')], total: 1 },
+  }, [LONG, '125,000,000g', 'Awaiting Confirmation']],
+  ['/admin/payments/transactions', {
+    '/transactions': { total: 1, transactions: [{ id: 't-1', order_id: 'order-1', type: 'refund', type_name: 'Refund', received_by: LONG, received_with: 'Áççentüatêdn-Argent Dawn', gold_amount: 125_000_000, character_received: 'Áççentüatêdn', realm_received: 'Argent Dawn', payment_method: 'trade', confirmed_by_discord_username: LONG, created_at: at, order_number: 'WOW-0001' }] },
+    '/admin/refunds': { refunds: [] },
+  }, ['WOW-0001', LONG, '125,000,000g', 'Áççentüatêdn-Argent Dawn']],
   ['/admin/people/users', { '/admin/users': [{ ...BUYER, id: 'u-1', discord_id: '900000000000000009', discord_username: LONG, roles: ['customer', 'booster', 'advertiser'], is_banned: false, created_at: at }] }, [LONG, '900000000000000009', 'Advertiser', 'Active']],
   ['/admin/people/applications', { '/admin/booster-applications': [application] }, [LONG, 'Áççentüatêdn-Argent Dawn', 'Mythic+', 'Pending']],
   ['/admin/people/applications?tab=advertisers', { '/admin/advertiser-applications': [application] }, [LONG, 'Áççentüatêdn-Argent Dawn', 'Spanish', 'Pending']],

@@ -217,3 +217,22 @@ async def test_an_answer_needs_an_account_on_the_web(kind, applied, bot_client, 
     assert refused.status_code == 403 and "has no profile on the website" in refused.json()["detail"]
     alone = await client.patch(path, headers={"X-Bot-Key": bot_client.headers["X-Bot-Key"]}, json=answer)
     assert alone.status_code == 422  # it has to say who answers
+
+
+@pytest.mark.parametrize("approved", [True, False], ids=["approved", "rejected"])
+async def test_the_panel_says_who_answered_and_when(approved, kind, applied, admin_client):
+    app_id = await applied("900000000000100085")
+    path = f"/admin/{kind}-applications"
+
+    async def read() -> list[dict]:
+        listed = next(one for one in (await admin_client.get(path)).json() if one["id"] == app_id)
+        return [listed, (await admin_client.get(f"{path}/{app_id}")).json()]
+
+    assert [(one["reviewed_by_name"], one["reviewed_at"]) for one in await read()] == [(None, None)] * 2
+    assert (await admin_client.patch(f"{path}/{app_id}/review", json={"approved": approved, "admin_notes": "Seen"})).status_code == 200
+
+    for one in await read():
+        assert (one["reviewed_by_name"], one["admin_notes"], one["status"]) == ("TestAdmin", "Seen", "approved" if approved else "rejected")
+        assert one["reviewed_at"]
+    again = await admin_client.patch(f"{path}/{app_id}/review", json={"approved": not approved})
+    assert again.status_code == 400  # so the panel offers no other answer

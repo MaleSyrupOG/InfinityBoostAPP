@@ -53,7 +53,7 @@ test('each card opens the list of what it counts, and the list has as many', asy
       await page.getByRole('tab', { name: /Boosters/ }).click();
     }],
     ['Unpaid Boosters', '/admin/payments/booster', async () => expect(page.getByRole('list', { name: 'Payout Queue' }).getByRole('listitem')).toHaveCount(4)],
-    ['Unpaid Advertisers', '/admin/payments/advertiser#payout-queue', async () => expect(page.getByRole('list', { name: 'Payout Queue' }).getByRole('listitem')).toHaveCount(2)],
+    ['Unpaid Advertisers', '/admin/payments/advertiser', async () => expect(page.getByRole('list', { name: 'Payout Queue' }).getByRole('listitem')).toHaveCount(2)],
   ] as const) {
     const many = { 'Pending Orders': 31, 'SLA Alerts': 4, 'Active Disputes': 3, 'Open Applications': 4, 'Unpaid Boosters': 4, 'Unpaid Advertisers': 2 }[name];
     await expect(number(page, name), name).toHaveText(String(many));
@@ -82,7 +82,7 @@ test('a booster whose payout is only prepared is in the queue, and it is not pai
   await expect(page.getByRole('dialog', { name: 'Payout Detail' })).toContainText('Bea');
 });
 
-test('on a phone, the queue of the advertisers is on the screen, under the gold of the customers', async ({ page }) => {
+test('on a phone, the queue of the advertisers is on the screen', async ({ page }) => {
   await page.setViewportSize(SCREENS['a phone']);
   await go(page, '/admin');
   await card(page, 'Unpaid Advertisers').click();
@@ -146,7 +146,7 @@ test('the filters of All Orders are in the address, and coming back keeps them',
   // To the page of an order, and back with the browser or with its button
   for (const back of [() => page.goBack(), () => page.getByRole('button', { name: 'Back to Orders' }).click()]) {
     await rows(page).filter({ hasText: 'WOW-0003' }).click();
-    await page.getByRole('dialog').getByTitle('Open full page view').click();
+    await page.getByRole('dialog').getByRole('link', { name: 'Open Order' }).click();
     await expect(page).toHaveURL(`/admin/orders/${orders[2].id}`);
     await expect(page.getByRole('heading', { name: /WOW-0003/, level: 1 })).toBeVisible();  // the list is there until the page comes
     await back();
@@ -345,12 +345,12 @@ test('without reviews there are no zeros', async ({ page }) => {
 });
 
 test('a list that is cut says how many it does not have', async ({ page }) => {
-  await go(page, '/admin/payments/booster');
+  await go(page, '/admin/payments/booster?tab=history');
   await expect(page.getByText('These are the last 50 of 132')).toBeVisible();
-  await page.goto('/admin/payments/advertiser');
+  await page.goto('/admin/payments/advertiser?tab=history');
   await expect(page.getByText('These are the last 50 of 77')).toBeVisible();
   // It is counted by the API, and not in the payouts that came
-  await expect(page.getByText('Active Payouts').locator('..')).toContainText('1');
+  await expect(page.getByText('Active Payouts', { exact: true }).first().locator('..')).toHaveText('Active Payouts1');
   await expect(page.getByText('No payout is open and not sent.')).toBeVisible();
 
   await go(page, '/admin/analytics/operations', {
@@ -401,7 +401,7 @@ test('a page that is not there any more is the last one', async ({ page }) => {
   await expect(page).toHaveURL('/admin/orders?status=pending&page=2');
 });
 
-test('an order that leaves the list because of what was done in its panel says how it is now', async ({ page }) => {
+test('an order that leaves the list because of what was done in its page says how it is now', async ({ page }) => {
   let now: any = order(1, { status: 'pending', gold_paid: 0, payment_submitted_at: '2026-12-26T10:00:00' });
   const list = pages(() => [now], ['order_number'], 'orders', { status: (row, value) => row.status === value });
   await go(page, '/admin/orders?status=pending', {
@@ -409,16 +409,19 @@ test('an order that leaves the list because of what was done in its panel says h
     'POST /transactions': () => { now = { ...now, status: 'confirmed', gold_paid: 50000, version: 2 }; return { json: {} }; },
   });
   await rows(page).first().click();
-  const panel = page.getByRole('dialog', { name: 'Order WOW-0001' });
-  await panel.getByRole('button', { name: 'Confirm Payment' }).click();
-  await panel.locator('[name=character]').fill('Bankalt');
-  await panel.locator('[name=realm]').fill('Draenor');
-  const code = panel.getByPlaceholder(/PAY-/);
-  if (await code.count()) await code.fill('PAY-ABC123XY');
-  await panel.locator('form').getByRole('button', { name: /Record|Confirm/ }).click();
+  await page.getByRole('dialog', { name: 'Order WOW-0001' }).getByRole('link', { name: 'Open Order' }).click();
+  const main = page.getByRole('main');
+  await main.getByRole('button', { name: 'Record Payment' }).click();
+  await main.locator('[name=character]').fill('Bankalt');
+  await main.locator('[name=realm]').fill('Draenor');
+  await main.getByPlaceholder(/PAY-/).fill('PAY-ABC123XY');
+  await main.locator('form').getByRole('button', { name: 'Record Payment' }).click();
 
-  await expect(panel.getByText('Confirmed', { exact: true }).first()).toBeVisible();
-  await expect(panel.getByRole('button', { name: 'Confirm Payment' })).toHaveCount(0);
+  await expect(main.getByText('Confirmed', { exact: true }).first()).toBeVisible();
+  await expect(main.getByRole('button', { name: 'Record Payment' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Back to Orders' }).click();
+  await expect(page).toHaveURL('/admin/orders?status=pending');
+  await expect(main.getByText('WOW-0001')).toHaveCount(0);
 });
 
 // ------------------------------------------------------------------------------------- the figures
@@ -480,7 +483,7 @@ test.describe('at midnight', () => {
 test('Reviews and Bulk Import say what they do', async ({ page }) => {
   await go(page, '/admin/orders/import', { '/admin/bulk-import/template': { columns: [], example: 'a', max_rows: 500, max_mb: 5 } });
 
-  await expect(page.getByText('Click to select CSV file')).toBeVisible();
+  await expect(page.getByText('Select CSV file')).toBeVisible();
   await expect(page.getByRole('main')).not.toContainText(/drag/i);
   await page.locator('aside').first().getByText('People', { exact: true }).locator('svg').hover();
   await expect(page.getByText('read the reviews', { exact: false })).toBeVisible();

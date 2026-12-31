@@ -60,7 +60,7 @@ for (const place of PLACES) {
     test.use({ timezoneId });
 
     test('the filter of the admins says the day of whoever looks', async ({ page }) => {
-      await open(page, now, 'admin', '/admin/payments/booster');
+      await open(page, now, 'admin', '/admin/payments/booster?tab=history');
       const from = page.getByLabel('From').first();
       const to = page.getByLabel('To', { exact: true }).first();
 
@@ -72,7 +72,7 @@ for (const place of PLACES) {
     });
 
     test('a day that is written in the filter of the admins stays as it is', async ({ page }) => {
-      await open(page, now, 'admin', '/admin/payments/booster');
+      await open(page, now, 'admin', '/admin/payments/booster?tab=history');
       const from = page.getByLabel('From').first();
 
       await from.pressSequentially('07072026');  // with the keyboard: the year is 2, 20 and 202 before it is 2026
@@ -149,7 +149,7 @@ for (const place of PLACES) {
       });
     }
 
-    for (const [who, path] of [['booster', '/admin/payments/booster'], ['advertiser', '/admin/payments/advertiser']]) {
+    for (const [who, path] of [['booster', '/admin/payments/booster?tab=history'], ['advertiser', '/admin/payments/advertiser?tab=history']]) {
       test(`today is the whole day in ${path}`, async ({ page }) => {
         const later = new Date(Date.parse(now) + 5 * 60_000).toISOString().replace('Z', '');  // after the click
         const row = {
