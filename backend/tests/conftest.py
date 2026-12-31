@@ -447,8 +447,8 @@ async def client(test_app):
 
 
 def make_token(discord_id: str, expires_delta: timedelta | None = None) -> str:
-    """Create a JWT access token using the app's own token generator."""
-    return create_access_token({"sub": discord_id}, expires_delta)
+    """A token made as the app makes it. It outlives a slow run: the ones of the clients are made once for all the tests, and the app gives 15 minutes."""
+    return create_access_token({"sub": discord_id}, expires_delta or timedelta(hours=6))
 
 
 def channel_id(ago: timedelta = timedelta(), number: int = 0) -> str:
