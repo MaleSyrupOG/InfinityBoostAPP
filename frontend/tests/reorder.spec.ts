@@ -522,7 +522,7 @@ test.describe('One-Click Reorder', () => {
     await page.waitForLoadState('networkidle');
 
     await expect(page.getByText('Service Unavailable')).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText('no longer available')).toBeVisible();
+    await expect(page.getByText('is not sold any more. It is the one of the order that you wanted again.')).toBeVisible();
 
     // Should have a link to browse category services
     const browseLink = page.getByRole('link', { name: /Browse.*Services/i });

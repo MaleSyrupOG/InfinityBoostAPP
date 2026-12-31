@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react'
-import { Link, useParams } from 'react-router'
+import { useParams } from 'react-router'
 import type { AxiosResponse } from 'axios'
 import type { UseQueryResult } from '@tanstack/react-query'
 import type { RunCrew } from '../../services/api'
 import { useRunCrew } from '../../hooks/useRunCrew'
 import { runNumber } from '../../utils/raids'
+import BackLink from '../ui/BackLink'
 import { FailedQuery } from '../ui/QueryError'
 import StatusBadge from '../ui/StatusBadge'
 
@@ -18,7 +19,7 @@ export default function RunHeading({ back, children }: { back: { to: string; lab
   const crew = query.data?.data
   return (
     <div className="space-y-4 sm:space-y-6 max-w-6xl">
-      <Link to={back.to} className="text-gray-400 hover:text-wow-gold min-h-[44px] inline-flex items-center">← {back.label}</Link>
+      <BackLink to={back.to}>{back.label}</BackLink>
       {isNotThere(query) ? <p className="card p-6 text-center text-gray-400">There is no run with this number.</p>
         : query.isLoadingError ? <FailedQuery query={query} what="this run" />
           : !crew ? <div className="h-56 bg-wow-accent/40 rounded animate-pulse" aria-hidden="true" />

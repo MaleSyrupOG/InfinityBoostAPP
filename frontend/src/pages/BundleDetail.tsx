@@ -1,9 +1,9 @@
-import { counted, formatDate, formatGold, formatPercent } from '../utils/format'
-import { useParams, Link, useSearchParams } from 'react-router'
+import { counted, formatDate, formatGold } from '../utils/format'
+import { useParams, useSearchParams } from 'react-router'
 import { useQuery, useMutation } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { marketingApi, ordersApi, API_URL } from '../services/api'
+import { marketingApi, ordersApi } from '../services/api'
 import { customerApi } from '../services/api/customer'
 import { useAuth } from '../context/AuthContext'
 import { useGoToOrder } from '../hooks/useGoToOrder'
@@ -11,22 +11,22 @@ import { useOrderId } from '../hooks/useOrderId'
 import { useRegion } from '../hooks/useRegion'
 import { ROUTES } from '../constants/routes'
 import { apiReason, isNotThere } from '../utils/apiError'
-import { bundleSaving } from '../utils/bundlePrice'
+import { bundleSaving, savingText } from '../utils/bundlePrice'
 import { loginAndGoTo } from '../utils/discordLogin'
+import { afterLoyalty } from '../utils/price'
+import CatalogPicture, { pictureUrl } from '../components/CatalogPicture'
 import Choice, { FACTIONS, regionOptions, StillToChoose, type Faction } from '../components/Choice'
+import DiscountPill from '../components/DiscountPill'
 import InfinityLoader from '../components/InfinityLoader'
+import { AskInDiscord, DiscordIcon } from '../components/JoinDiscord'
 import RegionSelector from '../components/RegionSelector'
 import TeamNotice from '../components/TeamNotice'
-import { Shield, Zap, MessageCircle } from 'lucide-react'
+import { CalendarDays, Check, Clock } from 'lucide-react'
 import { SEO } from '../components/SEO'
+import BackLink from '../components/ui/BackLink'
+import Field from '../components/ui/Field'
 import { FailedQuery } from '../components/ui/QueryError'
 import NotFound from './NotFound'
-
-function resolveImageUrl(url: string | null): string | null {
-  if (!url) return null
-  if (url.startsWith('http')) return url
-  return `${API_URL}${url}`
-}
 import type { Region } from '../types/region'
 
 function BundleDetail() {
@@ -101,11 +101,7 @@ function BundleDetail() {
   }
 
   const handleOrder = () => {
-    if (!bundle) return
-    if (!characterName || !characterRealm || !saidRegion || !faction) {
-      toast.error('Please fill in your character details')
-      return
-    }
+    if (!bundle || !characterName || !characterRealm || !saidRegion || !faction) return
 
     // Create bundle order - backend handles pricing and notes
     createOrderMutation.mutate({
@@ -134,18 +130,20 @@ function BundleDetail() {
 
   if (!bundle) {
     if (!isNotThere(query.error)) return <div className="container mx-auto max-w-xl px-4 py-12"><FailedQuery query={query} what="this bundle" /></div>
-    return <NotFound what="Bundle" others={{ to: ROUTES.bundles(), label: 'Browse bundles' }}>It may have ended.</NotFound>
+    return <NotFound what="Bundle" others={{ to: ROUTES.bundles(), label: 'Browse Bundles' }}>It may have ended.</NotFound>
   }
 
   const saving = bundleSaving(bundle)
   const isSoldHere = bundle.price > 0
+  // What they pay. The API takes the discount of their tier off by itself
+  const toPay = afterLoyalty(bundle.price, loyaltyDiscount)
   const isFormOpen = isSoldHere && showOrderForm && isAuthenticated && bundle.is_available
 
   const bundleJsonLd: Record<string, unknown> = {
     "@context": "https://schema.org",
     "@type": "Product",
     "name": bundle.name,
-    "description": bundle.description || `Save gold with the ${bundle.name} bundle deal.`,
+    "description": bundle.description || `${bundle.name}: several WoW boosting services together, paid with in-game gold.`,
     "brand": { "@type": "Organization", "name": "Infinity Boost" },
     ...(isSoldHere ? {
       "offers": {
@@ -161,71 +159,31 @@ function BundleDetail() {
         "name": item.service_name,
       })),
     } : {}),
-    ...(bundle.image_url ? { "image": resolveImageUrl(bundle.image_url) } : {}),
+    ...(bundle.image_url ? { "image": pictureUrl(bundle.image_url) } : {}),
   }
 
   return (
     <div className="py-8 sm:py-12">
       <SEO
         title={`${bundle.name} | Bundle Deal`}
-        description={bundle.description || 'Save gold with this bundle deal from Infinity Boost.'}
+        description={bundle.description || `${bundle.name}: several WoW boosting services together, paid with in-game gold.`}
         keywords="WoW bundle, WoW boost deal, discount boost, World of Warcraft"
         canonical={`https://infinityboost.me/bundle/${bundle.id}`}
-        ogImage={bundle.image_url ? resolveImageUrl(bundle.image_url) || undefined : undefined}
+        ogImage={bundle.image_url ? pictureUrl(bundle.image_url) : undefined}
         jsonLd={bundleJsonLd}
       />
       <div className="container mx-auto px-4">
         {/* Breadcrumb */}
         <div className="mb-6">
-          <Link to={ROUTES.bundles(bundle.game_id)} className="text-gray-400 hover:text-wow-gold transition-colors">
-            ← Back to Bundles
-          </Link>
+          <BackLink to={ROUTES.bundles(bundle.game_id)}>Bundles</BackLink>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
           {/* Bundle Image & Info */}
           <div>
-            {/* Image */}
-            <div className="relative h-64 sm:h-80 mb-6 rounded-xl overflow-hidden">
-              {bundle.image_url ? (
-                <>
-                  <img
-                    src={resolveImageUrl(bundle.image_url)!}
-                    alt={bundle.name}
-                    className="w-full h-full object-cover"
-                    onError={(e) => {
-                      const img = e.currentTarget
-                      img.style.display = 'none'
-                      const fallback = img.nextElementSibling as HTMLElement | null
-                      if (fallback) fallback.style.display = 'flex'
-                    }}
-                  />
-                  <div
-                    className="items-center justify-center w-full h-full bg-gradient-to-br from-purple-600 to-blue-600"
-                    style={{ display: 'none' }}
-                  >
-                    <span className="text-8xl">📦</span>
-                  </div>
-                </>
-              ) : (
-                <div className="w-full h-full bg-gradient-to-br from-purple-600 to-blue-600 flex items-center justify-center">
-                  <span className="text-8xl">📦</span>
-                </div>
-              )}
-              <div className="absolute top-4 left-4 bg-green-500 text-white text-sm font-bold px-3 py-1 rounded-full">
-                BUNDLE DEAL
-              </div>
-              {isSoldHere && saving && (
-                <div className="absolute top-4 right-4 bg-red-500 text-white text-sm font-bold px-3 py-1 rounded-full shimmer-on-hover">
-                  SAVE {saving.percentage ? formatPercent(saving.percentage) : formatGold(saving.gold)}
-                </div>
-              )}
-              {bundle.times_purchased >= 5 && (
-                <div className="absolute bottom-4 left-4 bg-wow-gold text-black text-xs font-bold px-3 py-1.5 rounded-full shadow-lg">
-                  MOST POPULAR
-                </div>
-              )}
-            </div>
+            <CatalogPicture src={bundle.image_url} alt={bundle.name} category="bundles" className="h-64 sm:h-80 mb-6 rounded-xl">
+              <div className="absolute top-4 left-4 bg-wow-gold text-black text-sm font-bold px-3 py-1 rounded-full">Bundle Deal</div>
+            </CatalogPicture>
 
             {/* Description */}
             <div className="card p-6">
@@ -236,11 +194,11 @@ function BundleDetail() {
               {bundle.max_purchases && (
                 <div className="bg-orange-500/10 border border-orange-500/30 rounded-lg p-3 mb-4">
                   <div className="flex items-center gap-2 text-orange-400">
-                    <span>⏰</span>
+                    <Clock size={16} aria-hidden="true" />
                     <span className="font-semibold">Limited Availability</span>
                   </div>
                   <p className="text-sm text-gray-400 mt-1">
-                    Only {Math.max(0, bundle.max_purchases - bundle.times_purchased)} of {counted(bundle.max_purchases, 'bundle')} remaining!
+                    Only {Math.max(0, bundle.max_purchases - bundle.times_purchased)} of {counted(bundle.max_purchases, 'bundle')} left.
                   </p>
                 </div>
               )}
@@ -249,7 +207,7 @@ function BundleDetail() {
               {bundle.ends_at && (
                 <div className="bg-blue-500/10 border border-blue-500/30 rounded-lg p-3">
                   <div className="flex items-center gap-2 text-blue-400">
-                    <span>📅</span>
+                    <CalendarDays size={16} aria-hidden="true" />
                     <span className="font-semibold">Limited Time Offer</span>
                   </div>
                   <p className="text-sm text-gray-400 mt-1">
@@ -264,14 +222,11 @@ function BundleDetail() {
           <div>
             {/* Included Services */}
             <div className="card p-6 mb-6">
-              <h2 className="font-bold text-lg mb-4 flex items-center gap-2">
-                <span className="text-green-400">✓</span>
-                What's Included
-              </h2>
+              <h2 className="font-bold text-lg mb-4">What's Included</h2>
               <ul className="space-y-3">
                 {bundle.items.map((item) => (
                   <li key={item.id} className="flex items-start gap-3 p-3 bg-gray-800/50 rounded-lg">
-                    <span className="text-green-400 mt-1">✓</span>
+                    <Check size={16} className="shrink-0 text-green-400 mt-1" aria-hidden="true" />
                     <div>
                       <div className="font-semibold">
                         {item.quantity > 1 && <span className="text-wow-gold">{item.quantity}x </span>}
@@ -292,40 +247,33 @@ function BundleDetail() {
             {/* Pricing */}
             {isSoldHere && (
               <div className="card p-6 mb-6">
-                <div className="flex items-center justify-between mb-4">
-                  {saving && <div>
-                    <div className="text-gray-500 text-sm">Regular Price</div>
+                {/* Each name on the line of the other one, and each price too */}
+                <div className={`grid grid-flow-col grid-rows-[auto_auto] items-baseline gap-x-4 ${saving ? 'justify-between' : 'justify-center text-center'}`}>
+                  {saving && <>
+                    <div className="text-gray-400 text-sm">Regular Price</div>
                     <div className="text-gray-400 line-through text-xl">{formatGold(saving.regular)}</div>
-                  </div>}
-                  <div className={saving ? 'text-right' : ''}>
-                    <div className="text-gray-500 text-sm">Bundle Price</div>
-                    <div className="text-wow-gold font-bold text-3xl">{formatGold(bundle.price)}</div>
+                  </>}
+                  <div className={`text-gray-400 text-sm ${saving ? 'text-right' : ''}`}>Bundle Price</div>
+                  <div className={`flex flex-wrap items-baseline gap-x-3 ${saving ? 'justify-end' : 'justify-center'}`}>
+                    {toPay !== bundle.price && <span className="text-gray-400 line-through">{formatGold(bundle.price)}</span>}
+                    <span className="text-wow-gold font-bold text-2xl sm:text-3xl">{formatGold(toPay)}</span>
                   </div>
                 </div>
-                {saving && <div className="bg-green-500/10 border border-green-500/30 rounded-lg p-3 text-center pulse-glow">
-                  <span className="text-green-400 font-bold text-lg">
-                    You save {formatGold(saving.gold)}{saving.percentage && ` (${formatPercent(saving.percentage)} off)`}!
-                  </span>
-                </div>}
-                {loyaltyDiscount > 0 && (
-                  <div className="mt-3 text-center text-sm font-semibold" style={{ color: loyaltyTierColor || '#4ade80' }}>
-                    Your {loyaltyTierDisplay} tier adds an extra {formatPercent(loyaltyDiscount)} discount at checkout (-{formatGold(Math.floor(bundle.price * loyaltyDiscount / 100))})
-                  </div>
-                )}
-
-                {/* Live purchase indicator */}
-                {bundle.times_purchased > 0 && (
-                  <div className="flex items-center justify-center gap-2 mt-3 text-sm text-gray-400">
-                    <span className="w-2 h-2 bg-green-400 rounded-full live-dot" />
-                    <span>{counted(bundle.times_purchased, 'player')} bought this bundle</span>
-                  </div>
-                )}
+                <div className="mt-3 flex flex-col items-center gap-2 text-center text-sm empty:hidden">
+                  {saving && <DiscountPill isBig>{savingText(saving)}</DiscountPill>}
+                  {loyaltyDiscount > 0 && (
+                    <div className="font-semibold" style={{ color: loyaltyTierColor || '#4ade80' }}>
+                      Your {loyaltyTierDisplay} tier saves you {formatGold(bundle.price - toPay)} on this bundle
+                    </div>
+                  )}
+                  {bundle.times_purchased > 1 && <p className="text-gray-400">Bought {bundle.times_purchased} times</p>}
+                </div>
               </div>
             )}
 
             {/* Region Selector. The form asks for it too, and it is asked once */}
             {!isFormOpen && <div className="card p-6 mb-6">
-              <label className="block text-sm font-semibold mb-2">Select Region</label>
+              <h2 className="font-bold text-lg mb-4">Region</h2>
               <RegionSelector value={region} onChange={setRegion} />
             </div>}
 
@@ -338,86 +286,51 @@ function BundleDetail() {
               <button
                 onClick={openOrderForm}
                 disabled={!bundle.is_available || isUnread}
-                className="w-full btn-primary py-4 text-lg font-bold disabled:opacity-50 disabled:cursor-not-allowed"
+                className="w-full btn-primary py-4 text-lg inline-flex items-center justify-center gap-2"
               >
-                {!bundle.is_available ? 'Currently Unavailable' : isAuthenticated || isUnread ? 'Order This Bundle' : 'Login with Discord to Order'}
+                {!bundle.is_available ? 'Currently Unavailable' : isAuthenticated || isUnread ? 'Order This Bundle' : <><DiscordIcon /> Sign In to Order</>}
               </button>
             ) : (
               <div className="card p-6">
-                <h3 className="font-bold text-lg mb-4">Complete Your Order</h3>
+                <h2 className="font-bold text-lg mb-4">Complete Your Order</h2>
 
                 <div className="space-y-4">
-                  <div>
-                    <label className="block text-sm font-semibold mb-1">Character Name</label>
-                    <input
-                      type="text"
-                      value={characterName}
-                      onChange={(e) => setCharacterName(e.target.value)}
-                      placeholder="Your character name"
-                      className="input w-full"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-semibold mb-1">Realm</label>
-                    <input
-                      type="text"
-                      value={characterRealm}
-                      onChange={(e) => setCharacterRealm(e.target.value)}
-                      placeholder="e.g., Illidan, Ragnaros"
-                      className="input w-full"
-                    />
-                  </div>
+                  <Field label="Character Name" required>
+                    {(control) => (
+                      <input {...control} type="text" value={characterName} onChange={(e) => setCharacterName(e.target.value)} placeholder="Your character name" className="input" />
+                    )}
+                  </Field>
+                  <Field label="Realm" required>
+                    {(control) => (
+                      <input {...control} type="text" value={characterRealm} onChange={(e) => setCharacterRealm(e.target.value)} placeholder="e.g., Illidan, Ragnaros" className="input" />
+                    )}
+                  </Field>
 
                   <Choice id="bundle-region" name="Region" options={regionOptions()} value={saidRegion ?? ''} onChange={setRegion} />
                   <Choice id="bundle-faction" name="Faction" options={FACTIONS} value={faction} onChange={setFaction} />
 
-                  <div>
-                    <label className="block text-sm font-semibold mb-1">Additional Notes (Optional)</label>
-                    <textarea
-                      value={notes}
-                      onChange={(e) => setNotes(e.target.value)}
-                      placeholder="Any special requests or information..."
-                      rows={3}
-                      className="input w-full"
-                    />
-                  </div>
+                  <Field label="Notes" optional>
+                    {(control) => (
+                      <textarea {...control} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Any special requests or information..." rows={3} className="input" />
+                    )}
+                  </Field>
 
-                  <StillToChoose names={[!saidRegion && 'Region', !faction && 'Faction']} />
-                  <div className="pt-4 space-y-2">
+                  <StillToChoose names={[!characterName && 'Character Name', !characterRealm && 'Realm', !saidRegion && 'Region', !faction && 'Faction']} />
+                  <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-3">
+                    <button type="button" onClick={() => setShowOrderForm(false)} className="btn-secondary">Cancel</button>
                     <button
+                      type="button"
                       onClick={handleOrder}
                       disabled={isOrdering || isCheckingPrice || !characterName || !characterRealm || !saidRegion || !faction}
-                      className="w-full btn-primary py-3 font-bold disabled:opacity-50"
+                      className="btn-primary"
                     >
-                      {isOrdering ? 'Creating Order...' : isCheckingPrice ? 'Checking price...' : `Order for ${formatGold(bundle.price)}`}
-                    </button>
-                    <button
-                      onClick={() => setShowOrderForm(false)}
-                      className="w-full py-2 text-gray-400 hover:text-white transition-colors"
-                    >
-                      Cancel
+                      {isOrdering ? 'Creating Order...' : isCheckingPrice ? 'Checking price...' : `Order for ${formatGold(toPay)}`}
                     </button>
                   </div>
                 </div>
               </div>
             )}
-
-            {/* Trust badges */}
-            <div className="mt-6 grid grid-cols-3 gap-2 sm:gap-4 text-center">
-              <div className="p-3 rounded-lg bg-wow-card/50 border border-midnight-purple/10">
-                <Shield className="w-6 h-6 text-green-400 mx-auto mb-1.5" />
-                <div className="text-xs text-gray-400">Secure Payment</div>
-              </div>
-              <div className="p-3 rounded-lg bg-wow-card/50 border border-midnight-purple/10">
-                <Zap className="w-6 h-6 text-yellow-400 mx-auto mb-1.5" />
-                <div className="text-xs text-gray-400">Fast Delivery</div>
-              </div>
-              <div className="p-3 rounded-lg bg-wow-card/50 border border-midnight-purple/10">
-                <MessageCircle className="w-6 h-6 text-blue-400 mx-auto mb-1.5" />
-                <div className="text-xs text-gray-400">Support on Discord</div>
-              </div>
-            </div>
+            <AskInDiscord />
           </div>
         </div>
       </div>

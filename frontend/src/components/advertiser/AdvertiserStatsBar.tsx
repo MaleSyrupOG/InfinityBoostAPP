@@ -26,7 +26,7 @@ function AdvertiserStatsBar() {
     enabled: hasAccess,
   })
 
-  const { data: tierData } = useQuery({
+  const { data: tierData, isLoading, isFetched } = useQuery({
     queryKey: ['advertiser-tier'],
     queryFn: () => advertiserApi.getTierProgress(),
     enabled: hasAccess,
@@ -35,6 +35,8 @@ function AdvertiserStatsBar() {
 
   const earnings = earningsData?.data
   const tier = tierData?.data
+  // Only the first time: one that failed is asked for again every half a minute, and the page would jump each time
+  const isFirstLoad = isLoading && !isFetched
   useTierNotice(tier)
 
   const owes = earnings?.owes ?? 0
@@ -46,6 +48,11 @@ function AdvertiserStatsBar() {
     ...(orders > 0 ? [{ name: 'To Hand Over', what: `${formatGold(gold)}, ${counted(orders, 'order')}`, to: ROUTES.advertiserOrders }] : []),
   ]
 
+  // My Orders has it with the other two totals
+  const waits = !!earnings && !owes && pathname !== ROUTES.advertiserOrders
+  // What cannot be read is not here: Tier Progress says it, with its button
+  if (!tier && !isFirstLoad && !waits && debts.length === 0) return null
+
   return (
     <div className="px-6 py-2 border-b border-wow-accent/30 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
       <section aria-label="Your commission" className="flex flex-wrap items-center gap-3 text-gray-400">
@@ -54,11 +61,8 @@ function AdvertiserStatsBar() {
             <TierBadge tier={tier.current_tier_display} color={tier.current_color} size="sm" />
             <span>{tier.current_rate_display}</span>
           </>
-        ) : (
-          <span>Loading tier...</span>
-        )}
-        {/* My Orders has it with the other two totals */}
-        {earnings && !owes && pathname !== ROUTES.advertiserOrders && (
+        ) : isFirstLoad && <span className="h-6 w-32 rounded bg-wow-accent animate-pulse" aria-hidden="true" />}
+        {waits && (
           <span>{stateOf('commission', 'waiting').label} <span className="font-medium text-yellow-400">{formatGold(earnings.unpaid ?? 0)}</span></span>
         )}
       </section>

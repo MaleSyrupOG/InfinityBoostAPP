@@ -6,6 +6,7 @@ import { Order, adminApi, ordersApi } from '../../../services/api'
 import { api } from '../../../services/api/client'
 import { ConfirmAction } from '../../../components/admin/shared'
 import { BoosterGold } from '../../../components/admin/OrderBoosters'
+import { FailedQuery } from '../../../components/ui/QueryError'
 import StatusBadge from '../../../components/ui/StatusBadge'
 import { GAME_ROLES, GAME_ROLE_LABELS } from '../../../utils/wow-constants'
 import { stateOf } from '../../../utils/status'
@@ -73,14 +74,15 @@ export default function TeamPanel({ order, showGold = false }: { order: Order; s
     const timer = setTimeout(() => setSearch(filter.trim()), 300)
     return () => clearTimeout(timer)
   }, [filter])
-  const { data: team, isError, refetch } = useQuery({
+  const query = useQuery({
     queryKey: ['team', order.id, search],
     queryFn: async () => (await api.get<Team>('/orders/' + order.id + '/team', { params: { search } })).data,
     refetchInterval: order.status === 'confirmed' ? 10000 : false,
     // While a search loads the panel stays, with whoever is typing in it. The team of another order does not.
-    placeholderData: (before, query) => query?.queryKey[1] === order.id ? before : undefined,
+    placeholderData: (before, last) => last?.queryKey[1] === order.id ? before : undefined,
     retry: false,
   })
+  const team = query.data
   const clearChoice = () => {
     setChoice('')
     setRole('')
@@ -105,8 +107,8 @@ export default function TeamPanel({ order, showGold = false }: { order: Order; s
     },
   })
   const act = (action: string, data?: { booster_id: string; role: string | null }) => () => ordersApi.teamAction(order.id, action, data)
-  if (isError) return <button className="text-amber-400" onClick={() => refetch()}>Refresh team</button>
-  if (!team) return <div className="text-gray-400">Loading team…</div>
+  if (query.isLoadingError) return <FailedQuery query={query} what="the team" />
+  if (!team) return <div className="text-gray-400">Loading team...</div>
   const count = team.members.filter(m => m.status !== 'invited').length
   // Cancelled, or sent on by an admin, the order keeps the team as it was and the API refuses every change.
   const status = order.status === 'confirmed' ? team.status : order.status

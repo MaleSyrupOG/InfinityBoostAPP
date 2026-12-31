@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
-import { ROUTES } from '../constants/routes'
+import { DISCORD_INVITE_URL, ROUTES } from '../constants'
 import LoginButton from './LoginButton'
 import { SEO } from './SEO'
 
@@ -17,11 +17,15 @@ interface SignInProps {
 export function SignIn({ title: Title = 'h1', children, others }: SignInProps) {
   return (
     <>
-      <Title className={`${Title === 'h1' ? 'text-3xl' : 'text-2xl'} font-bold`}>Sign in first</Title>
-      <p className="mt-4 text-gray-400">{children}</p>
-      <div className="mt-8 flex flex-wrap justify-center gap-3">
-        <LoginButton />
+      <Title className={`${Title === 'h1' ? 'text-3xl sm:text-4xl' : 'text-2xl'} font-bold`}>Sign In First</Title>
+      <p className="mt-4 text-gray-400 text-balance">{children}</p>
+      <p className="mt-2 text-gray-400 text-balance">
+        You have to be in our Discord server:{' '}
+        <a href={DISCORD_INVITE_URL} target="_blank" rel="noopener noreferrer" className="text-wow-gold hover:underline">join it</a> before you sign in.
+      </p>
+      <div className="mt-8 flex flex-col-reverse sm:flex-row sm:justify-center gap-3">
         {others}
+        <LoginButton />
       </div>
     </>
   )
@@ -31,9 +35,9 @@ export function SignIn({ title: Title = 'h1', children, others }: SignInProps) {
 export default function SignInFirst() {
   return (
     <div className="mx-auto max-w-xl px-4 py-24 text-center">
-      <SEO title="Sign in first" description="This page is for whoever has an account." keywords="sign in" noIndex />
-      <SignIn others={<Link to={ROUTES.home} className="btn-secondary">Back to home</Link>}>
-        This page is for whoever has an account, and you come back to it.
+      <SEO title="Sign In First" description="You need an account to see this page." keywords="sign in" noIndex />
+      <SignIn others={<Link to={ROUTES.home} className="btn-secondary">Back to Home</Link>}>
+        You need an account to see this page. We bring you back here after you sign in.
       </SignIn>
     </div>
   )

@@ -111,7 +111,7 @@ for (const { name, file } of [
     for (const url of [start_url, ...shortcuts.map((shortcut) => shortcut.url)]) {
       await page.goto(url, { waitUntil: 'networkidle' })
       await expect(page.getByRole('heading', { level: 1 }).first(), url).toBeVisible()
-      await expect(page.getByRole('heading', { name: 'Page not found' }), url).toHaveCount(0)
+      await expect(page.getByRole('heading', { name: 'Page Not Found' }), url).toHaveCount(0)
     }
 
     await page.goto(shortcuts.find((shortcut) => shortcut.name === 'My Orders')!.url)

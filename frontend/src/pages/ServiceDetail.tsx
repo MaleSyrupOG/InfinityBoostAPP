@@ -1,4 +1,4 @@
-import { formatDuration, formatGold, formatPercent } from '../utils/format'
+import { formatDuration, formatGold } from '../utils/format'
 import { useParams, Link, useNavigate, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { useState, useEffect, useMemo } from 'react'
@@ -6,18 +6,23 @@ import { servicesApi, marketingApi, ordersApi, categoryName, Service, ServiceOpt
 import { customerApi } from '../services/api/customer'
 import { customerExperienceApi, type OrderFavorite } from '../services/api/customer-experience'
 import { useAuth } from '../context/AuthContext'
+import { useNextRuns } from '../hooks/useNextRuns'
 import { useRegion } from '../hooks/useRegion'
+import CatalogPicture from '../components/CatalogPicture'
+import DiscountPill from '../components/DiscountPill'
 import InfinityLoader from '../components/InfinityLoader'
+import { AskInDiscord, DiscordIcon } from '../components/JoinDiscord'
 import OrderModal, { type ReorderData } from '../components/OrderModal'
 import RegionSelector from '../components/RegionSelector'
 import CountdownTimer from '../components/CountdownTimer'
 import TeamNotice from '../components/TeamNotice'
-import { Shield, Zap, MessageCircle, Clock } from 'lucide-react'
+import { Clock } from 'lucide-react'
 import { SEO } from '../components/SEO'
+import BackLink from '../components/ui/BackLink'
 import { FailedQuery } from '../components/ui/QueryError'
-import { getRegionPrice } from '../types/region'
+import { getRegionPrice, REGION_LABELS } from '../types/region'
 import { isBundleOrder } from '../utils/bundle'
-import { afterLoyalty, modifierLabel, salePrice } from '../utils/price'
+import { afterLoyalty, modifierLabel, salePrice, saleText } from '../utils/price'
 import { isNotThere } from '../utils/apiError'
 import { loginAndGoTo } from '../utils/discordLogin'
 import NotFound from './NotFound'
@@ -36,7 +41,6 @@ function ServiceDetail() {
   const [searchParams, setSearchParams] = useSearchParams()
   const [region, setRegion, saidRegion] = useRegion()
   const [isOrderModalOpen, setIsOrderModalOpen] = useState(false)
-  const [imgFailed, setImgFailed] = useState(false)
   const { isAuthenticated, isUnread } = useAuth()
 
   const reorderId = searchParams.get('reorder')
@@ -102,6 +106,7 @@ function ServiceDetail() {
   })
 
   const service: Service | undefined = query.data?.data
+  const nextRun = useNextRuns(region, !!service?.raid_max_players, id)(id!)
 
   // Auto-open order modal when reorder data is loaded (for active services)
   useEffect(() => {
@@ -180,7 +185,7 @@ function ServiceDetail() {
   if (!service) {
     if (!isNotThere(query.error)) return <div className="container mx-auto max-w-xl px-4 py-12"><FailedQuery query={query} what="this service" /></div>
     return (
-      <NotFound what="Service" others={{ to: backUrl, label: 'Browse services' }}>
+      <NotFound what="Service" others={{ to: backUrl, label: 'Browse Services' }}>
         {reorderId ? 'The original service no longer exists.' : 'It may have been removed.'}
       </NotFound>
     )
@@ -188,36 +193,12 @@ function ServiceDetail() {
 
   if (!service.is_active) {
     return (
-      <main className="py-12">
-        <SEO
-          title={`${service.name} | Infinity Boost`}
-          description="This service is currently unavailable."
-          keywords="WoW boost, World of Warcraft"
-          noIndex
-        />
-        <div className="container mx-auto px-4">
-          <nav className="mb-6" aria-label="Breadcrumb">
-            <Link to={backUrl} className="text-gray-400 hover:text-wow-gold transition-colors min-h-[44px] inline-flex items-center">
-              ← Back to Services
-            </Link>
-          </nav>
-          <div className="text-center">
-            <div className="text-6xl mb-4">🚫</div>
-            <h1 className="text-xl font-bold mb-2">Service Unavailable</h1>
-            <p className="text-gray-400 mb-4">
-              <strong>{service.name}</strong> is no longer available.
-              {reorderId && ' The service from your original order has been discontinued.'}
-              {favoriteId && ' The service of your favorite has been discontinued.'}
-            </p>
-            <Link
-              to={`/services?category=${service.category}${gameParam ? `&game=${gameParam}` : ''}`}
-              className="btn-primary"
-            >
-              Browse {categoryName(service.category)} Services
-            </Link>
-          </div>
-        </div>
-      </main>
+      <NotFound
+        title="Service Unavailable"
+        others={{ to: `/services?category=${service.category}${gameParam ? `&game=${gameParam}` : ''}`, label: `Browse ${categoryName(service.category)} Services` }}
+      >
+        {service.name} is not sold any more.{reorderId && ' It is the one of the order that you wanted again.'}{favoriteId && ' It is the one of your favorite.'}
+      </NotFound>
     )
   }
 
@@ -267,29 +248,13 @@ function ServiceDetail() {
       />
       <div className="container mx-auto px-4">
         <nav className="mb-6" aria-label="Breadcrumb">
-          <Link to={backUrl} className="text-gray-400 hover:text-wow-gold transition-colors min-h-[44px] inline-flex items-center">
-            ← Back to Services
-          </Link>
+          <BackLink to={backUrl}>Services</BackLink>
         </nav>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
           {/* Left Column: Image & Description */}
           <article>
-            {/* Image */}
-            <div className="relative h-64 sm:h-80 mb-6 rounded-xl overflow-hidden">
-              {service.image_url && !imgFailed ? (
-                <img
-                  src={`${API_URL}${service.image_url}`}
-                  alt={service.name}
-                  className="w-full h-full object-cover"
-                  loading="lazy"
-                  onError={() => setImgFailed(true)}
-                />
-              ) : (
-                <div className="w-full h-full bg-gradient-to-br from-purple-600 to-blue-600 flex items-center justify-center">
-                  <span className="text-8xl">🎮</span>
-                </div>
-              )}
+            <CatalogPicture src={service.image_url} alt={service.name} category={service.category} className="h-64 sm:h-80 mb-6 rounded-xl">
               <div className="absolute top-4 left-4 bg-wow-gold text-black text-sm font-bold px-3 py-1 rounded-full">
                 {category}
               </div>
@@ -298,7 +263,7 @@ function ServiceDetail() {
                   {service.game.name}
                 </div>
               )}
-            </div>
+            </CatalogPicture>
 
             {/* Description Card */}
             <section className="card p-6">
@@ -315,7 +280,7 @@ function ServiceDetail() {
                 {duration && (
                   <div className="flex items-center gap-2 bg-blue-500/10 border border-blue-500/30 rounded-lg px-3 py-2">
                     <Clock className="w-4 h-4 text-blue-400" />
-                    <span className="text-sm text-blue-400 font-medium">{duration}</span>
+                    <span className="text-sm text-blue-400 font-medium">Takes {duration}</span>
                   </div>
                 )}
                 {originalPrice > 0 && (
@@ -331,54 +296,44 @@ function ServiceDetail() {
 
           {/* Right Column: Pricing & Options */}
           <div>
-            {/* Pricing Card */}
-            <section className="card p-6 mb-6">
+            {/* Pricing Card. Where a service is not sold it has no price, and what is in place of the button says so */}
+            {(isRaid || originalPrice > 0) && <section className="card p-6 mb-6">
               <h2 className="font-bold text-lg mb-4">Pricing</h2>
               <div className="text-center mb-4">
-                <div className="text-gray-500 text-sm mb-1">{region.toUpperCase()} Server Price{isRaid && originalPrice > 0 && ', from'}</div>
-                {isRaid && originalPrice === 0 ? (
+                <div className="text-gray-400 text-sm mb-1">Price in {REGION_LABELS[region]}</div>
+                {originalPrice === 0 ? (
                   <p className="text-gray-400">No seat is listed for {region.toUpperCase()}. A run there can have its own price.</p>
-                ) : flashSale ? (
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-center gap-3">
-                      <span className="text-gray-400 line-through text-2xl">{formatGold(originalPrice)}</span>
-                      <span className="text-red-500 font-bold text-4xl">{formatGold(customerPrice)}</span>
-                    </div>
-                    <span className="inline-block bg-red-600 text-white text-sm px-3 py-1 rounded-full font-bold">
-                      {flashSale.discount_type === 'percentage'
-                        ? `${formatPercent(flashSale.discount_value)} OFF`
-                        : `${formatGold(flashSale.discount_value)} OFF`}
-                    </span>
-                    {tierSaving}
-                    <div className="flex flex-col items-center mt-2">
-                      <span className="text-gray-400 text-xs mb-1">Sale ends in:</span>
-                      <CountdownTimer endTime={flashSale.ends_at} className="text-sm" />
-                    </div>
-                  </div>
-                ) : loyaltyDiscount > 0 ? (
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-center gap-3">
-                      <span className="text-gray-400 line-through text-2xl">{formatGold(originalPrice)}</span>
-                      <span className="text-green-400 font-bold text-4xl">{formatGold(customerPrice)}</span>
-                    </div>
-                    {tierSaving}
-                  </div>
                 ) : (
-                  <div className="text-wow-gold font-bold text-4xl">{formatGold(originalPrice)}</div>
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-baseline justify-center gap-x-3">
+                      {customerPrice !== originalPrice && <span className="text-gray-400 line-through text-2xl">{formatGold(originalPrice)}</span>}
+                      <span className="text-wow-gold font-bold text-4xl">
+                        {isRaid && <span className="text-base font-normal text-gray-400">From </span>}{formatGold(customerPrice)}
+                      </span>
+                    </div>
+                    {flashSale && <DiscountPill isBig>{saleText(flashSale)}</DiscountPill>}
+                    {tierSaving}
+                    {flashSale && (
+                      <div className="flex flex-col items-center mt-2">
+                        <span className="text-gray-400 text-xs mb-1">Sale ends in:</span>
+                        <CountdownTimer endTime={flashSale.ends_at} className="text-sm" />
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
-            </section>
+            </section>}
 
             {/* Region Selector */}
             <section className="card p-6 mb-6">
-              <label className="block text-sm font-semibold mb-2" id="region-label">Select Region</label>
+              <h2 className="font-bold text-lg mb-4">Region</h2>
               <RegionSelector value={region} onChange={setRegion} />
             </section>
 
             {isRaid && soldHere.length > 0 && (
-              <section className="card p-6 mb-6" aria-label="What is sold in its runs">
-                <h2 className="font-bold text-lg mb-1">In Its Runs</h2>
-                <p className="text-sm text-gray-400 mb-4">Each run says which of these it sells, and can have another price.</p>
+              <section className="card p-6 mb-6" aria-labelledby="sold-in-runs">
+                <h2 id="sold-in-runs" className="font-bold text-lg mb-1">What the Runs Sell</h2>
+                <p className="text-sm text-gray-400 mb-4">Each run lists which of these it sells, and its price can differ.</p>
                 <ul className="space-y-3">
                   {soldHere.map((price) => (
                     <li key={price.id} className="p-3 bg-gray-800/50 rounded-lg">
@@ -451,9 +406,10 @@ function ServiceDetail() {
 
             {/* Order Button */}
             {isRaid ? (
-              <Link to={ROUTES.raidRuns(service.id)} className="block w-full text-center btn-primary py-4 text-lg font-bold min-h-[44px]">
-                See the Runs
-              </Link>
+              <>
+                {nextRun && <p className="mb-3 text-center text-midnight-silver">{nextRun}</p>}
+                <Link to={ROUTES.raidRuns(service.id)} className="block w-full btn-primary py-4 text-lg">See the Runs</Link>
+              </>
             ) : originalPrice === 0 ? (
               <div className="w-full text-center py-4 bg-gray-800 rounded-lg text-gray-400">
                 This service is not available in the {region.toUpperCase()} region
@@ -462,27 +418,12 @@ function ServiceDetail() {
               <button
                 onClick={handleOrderClick}
                 disabled={isUnread}
-                className="w-full btn-primary py-4 text-lg font-bold min-h-[44px] disabled:opacity-50 disabled:cursor-not-allowed"
+                className="w-full btn-primary py-4 text-lg inline-flex items-center justify-center gap-2"
               >
-                {isAuthenticated || isUnread ? 'Order Now' : 'Login with Discord to Order'}
+                {isAuthenticated || isUnread ? 'Order Now' : <><DiscordIcon /> Sign In to Order</>}
               </button>
             )}
-
-            {/* Trust Badges */}
-            <div className="mt-6 grid grid-cols-3 gap-2 sm:gap-4 text-center">
-              <div className="p-3 rounded-lg bg-wow-card/50 border border-midnight-purple/10">
-                <Shield className="w-6 h-6 text-green-400 mx-auto mb-1.5" />
-                <div className="text-xs text-gray-400">Secure Payment</div>
-              </div>
-              <div className="p-3 rounded-lg bg-wow-card/50 border border-midnight-purple/10">
-                <Zap className="w-6 h-6 text-yellow-400 mx-auto mb-1.5" />
-                <div className="text-xs text-gray-400">Fast Delivery</div>
-              </div>
-              <div className="p-3 rounded-lg bg-wow-card/50 border border-midnight-purple/10">
-                <MessageCircle className="w-6 h-6 text-blue-400 mx-auto mb-1.5" />
-                <div className="text-xs text-gray-400">Support on Discord</div>
-              </div>
-            </div>
+            <AskInDiscord />
           </div>
         </div>
       </div>

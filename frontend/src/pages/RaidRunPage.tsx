@@ -9,6 +9,7 @@ import { useInPlace } from '../hooks/useInPlace'
 import { SEO } from '../components/SEO'
 import BuySeat from '../components/raids/BuySeat'
 import InfinityLoader from '../components/InfinityLoader'
+import BackLink from '../components/ui/BackLink'
 import StatusBadge from '../components/ui/StatusBadge'
 import { FailedQuery } from '../components/ui/QueryError'
 import { REGION_LABELS } from '../types/region'
@@ -17,6 +18,7 @@ import { runNumber } from '../utils/raids'
 import { loginAndGoTo } from '../utils/discordLogin'
 import { onlyFaction, runLoot, runSales, salesOf } from '../utils/status'
 import { nameOfKey } from '../utils/wow-constants'
+import NotFound from './NotFound'
 
 const Fact = ({ name, children }: { name: string; children: ReactNode }) => (
   <div className="flex flex-col sm:flex-row sm:justify-between gap-x-4 py-2 border-b border-midnight-void/40 last:border-0">
@@ -109,14 +111,7 @@ function RaidRunPage() {
   const run = query.data?.data
 
   if (!isNumber || isNotThere(query.error)) {
-    return (
-      <div className="py-12 container mx-auto px-4 text-center">
-        <SEO title="Run Not Found" description="This raid run does not exist." keywords="WoW raid runs" noIndex />
-        <h1 className="text-xl font-bold mb-2">Run Not Found</h1>
-        <p className="text-gray-400 mb-4">There is no run with this number.</p>
-        <Link to={ROUTES.raids} className="btn-primary inline-block">See the Runs</Link>
-      </div>
-    )
+    return <NotFound what="Run" others={{ to: ROUTES.raids, label: 'See the Runs' }}>There is no run with this number.</NotFound>
   }
   if (!run) {
     return (
@@ -139,12 +134,12 @@ function RaidRunPage() {
       <SEO
         title={`${run.name}: ${run.service.name}`}
         description={`A raid run of ${run.service.name} in ${REGION_LABELS[run.region]}, by the seat and paid with in-game gold.`}
-        keywords="WoW raid runs, raid boost, WoW gold raid"
+        keywords="WoW raid runs, raid boost"
         noIndex={!isScheduled}
       />
       <div className="container mx-auto px-4 max-w-5xl">
         <nav className="mb-4" aria-label="Breadcrumb">
-          <Link to={ROUTES.raids} className="text-gray-400 hover:text-wow-gold transition-colors min-h-[44px] inline-flex items-center">← All Runs</Link>
+          <BackLink to={ROUTES.raidsForSale}>Services</BackLink>
         </nav>
         <header className="mb-6">
           <p className="text-gray-400 flex items-center gap-2">{run.name}{!isScheduled && <StatusBadge kind="run" status={run.status} />}</p>
@@ -157,7 +152,7 @@ function RaidRunPage() {
             <section aria-label="The run" className="card p-6">
               <dl>
                 <Fact name="Starts">{formatMoment(run.start_at)}</Fact>
-                {run.service.estimated_minutes != null && <Fact name="Lasts about">{formatDuration(run.service.estimated_minutes)}</Fact>}
+                {run.service.estimated_minutes != null && <Fact name="Lasts">{formatDuration(run.service.estimated_minutes)}</Fact>}
                 <Fact name="Region">{REGION_LABELS[run.region]}</Fact>
                 {onlyFaction(run) ? <Fact name="Faction">{onlyFaction(run)}</Fact>
                   : isScheduled && run.leader_faction && <Fact name="Faction of the leader">{nameOfKey(run.leader_faction)}</Fact>}

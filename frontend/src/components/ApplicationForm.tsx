@@ -134,7 +134,7 @@ const Required = () => <span aria-hidden="true" className="text-red-400">*</span
 function Part({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section>
-      <h3 className="text-lg font-bold text-wow-gold mb-3">{title}</h3>
+      <h3 className="text-lg font-bold mb-3">{title}</h3>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">{children}</div>
     </section>
   )

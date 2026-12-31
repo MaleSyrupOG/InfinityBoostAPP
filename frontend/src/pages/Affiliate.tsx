@@ -1,4 +1,4 @@
-import { counted, formatDate, formatGold, formatPercent } from '../utils/format'
+import { counted, formatCount, formatDate, formatGold, formatPercent } from '../utils/format'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
@@ -8,12 +8,16 @@ import { useAuth } from '../context/AuthContext'
 import { SEO } from '../components/SEO'
 import { Users, Link2, ShoppingCart, Coins } from 'lucide-react'
 import InfinityLoader from '../components/InfinityLoader'
+import LinkAndCode from '../components/LinkAndCode'
 import LoginButton from '../components/LoginButton'
+import TierTable from '../components/TierTable'
 import { FailedQuery } from '../components/ui/QueryError'
+import RowCard from '../components/ui/RowCard'
+import StatCard, { StatCards } from '../components/ui/StatCard'
 import { ROUTES } from '../constants/routes'
 import { useFriendReward } from '../hooks/useConfig'
+import { useIsPhone } from '../hooks/useIsPhone'
 import { apiReason } from '../utils/apiError'
-import { copy } from '../utils/copy'
 import { owedText } from '../utils/handOver'
 
 const OF_ADVERTISERS = 'An order that an advertiser books for them pays the advertiser for the customer, and gives you no commission.'
@@ -31,7 +35,7 @@ const affiliateSEO = (
 
 /** What a tier asks for. The two numbers have to be reached, as the API does it. */
 const asksFor = ({ min_referrals, min_total_gold }: AffiliateTier) => min_referrals || min_total_gold
-  ? `${counted(min_referrals, 'customer')} with a completed order, and ${formatGold(min_total_gold)} in all their orders` : 'You start here'
+  ? `${counted(min_referrals, 'customer')} with a completed order, and ${formatGold(min_total_gold)} in all their orders` : 'From the start'
 
 /** What each tier gives and asks for, as the API says it, with the one of an affiliate. */
 function Tiers({ mine }: { mine?: AffiliateProfile }) {
@@ -40,7 +44,7 @@ function Tiers({ mine }: { mine?: AffiliateProfile }) {
 
   return (
     <div className="card p-4 sm:p-6 mb-8">
-      <h2 id="affiliate-tiers" className="text-xl font-bold mb-1">What You Earn</h2>
+      <h2 className="text-lg sm:text-xl font-bold mb-1">What You Earn</h2>
       {mine && (
         <p className="text-gray-400 text-sm">
           You have {counted(mine.successful_referrals, 'customer')} with a completed order, and {formatGold(mine.total_gold_generated)} in all their orders.
@@ -48,29 +52,14 @@ function Tiers({ mine }: { mine?: AffiliateProfile }) {
       )}
       {query.isLoadingError ? <div className="mt-4"><FailedQuery query={query} what="the tiers" /></div>
         : !tiers ? <div className="h-40 mt-4 rounded bg-wow-accent/30 animate-pulse" aria-hidden="true" /> : <>
-          <table aria-labelledby="affiliate-tiers" className="w-full text-sm mt-4">
-            <thead>
-              <tr className="border-b border-gray-700 text-gray-400 text-left">
-                <th className="py-2 pr-3">Tier</th>
-                <th className="py-2 pr-3">Commission</th>
-                <th className="py-2">What it asks for</th>
-              </tr>
-            </thead>
-            <tbody>
-              {tiers.map((tier) => (
-                <tr key={tier.tier} className={`border-b border-gray-800 last:border-0 align-top ${tier.tier === mine?.tier ? 'bg-wow-gold/10' : ''}`}>
-                  <td className="py-3 pr-3 font-bold" style={{ color: tier.color }}>
-                    {tier.name}
-                    {tier.tier === mine?.tier && <span className="block text-xs font-normal text-wow-gold">Your tier</span>}
-                  </td>
-                  <td className="py-3 pr-3 text-wow-gold font-bold">{formatPercent(tier.commission_rate)}</td>
-                  <td className="py-3 text-gray-300">{asksFor(tier)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="mt-4">
+            <TierTable name="What You Earn" tiers={tiers.map((tier) => ({ tier: tier.tier, name: tier.name, commission: formatPercent(tier.commission_rate), needs: asksFor(tier), isTheirs: tier.tier === mine?.tier }))} />
+          </div>
           <p className="text-sm text-gray-400 mt-4">
             The commission and the tiers count the gold paid for each order, after discounts and without the balance used in it.
+          </p>
+          <p className="text-sm text-gray-400 mt-2">
+            Advertisers have a separate program, with their own tiers. It is in <Link to={ROUTES.joinAs('advertiser')} className="text-wow-gold hover:underline">Join Our Team</Link>.
           </p>
         </>}
     </div>
@@ -83,7 +72,7 @@ function OtherProgram() {
   if (!reward) return null
   return (
     <p role="note" className="text-sm text-gray-400">
-      Bring a friend is another program: {reward}. Its code is in <Link to={ROUTES.dashboard} className="text-wow-gold hover:underline">My Orders</Link>.
+      Bring a Friend is a separate program: {reward}. Its code is in <Link to={ROUTES.dashboard} className="text-wow-gold hover:underline">My Orders</Link>.
     </p>
   )
 }
@@ -92,7 +81,7 @@ function Affiliate() {
   const { isAuthenticated, isUnread } = useAuth()
   const queryClient = useQueryClient()
   const [customCode, setCustomCode] = useState('')
-  const [copied, setCopied] = useState(false)
+  const isPhone = useIsPhone()
 
   const account = useQuery({
     queryKey: ['affiliate', 'me'],
@@ -120,18 +109,14 @@ function Affiliate() {
   const affiliate = affiliateData?.data?.affiliate as AffiliateProfile | undefined
   const enrolled = affiliateData?.data?.enrolled
 
-  const copyLink = async () => {
-    if (affiliate && await copy('Link', `${window.location.origin}${affiliate.referral_link}`)) {
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    }
-  }
+  const customers: AffiliateReferral[] = affiliateData?.data?.referrals || []
 
   if (isAuthenticated && isLoading) {
     return (
       <div className="py-12">
         <div className="container mx-auto px-4 flex flex-col items-center gap-4">
           <InfinityLoader size="lg" color="gold" />
+          <p className="text-gray-400">Loading your affiliate account...</p>
         </div>
       </div>
     )
@@ -162,10 +147,8 @@ function Affiliate() {
               <div className="w-16 h-16 sm:w-20 sm:h-20 bg-gradient-to-br from-midnight-purple to-midnight-ethereal rounded-full flex items-center justify-center mx-auto mb-6 shadow-lg shadow-midnight-purple/30">
                 <Users className="w-8 h-8 sm:w-10 sm:h-10 text-white" />
               </div>
-              <h1 className="text-3xl sm:text-4xl md:text-5xl font-bold mb-4">
-                Bring Customers, Earn <span className="text-wow-gold text-glow-gold">Balance</span>
-              </h1>
-              <p className="text-midnight-silver/80 text-base sm:text-lg max-w-2xl mx-auto mb-8">
+              <h1 className="text-3xl sm:text-4xl font-bold mb-3">Bring Customers, Earn Balance</h1>
+              <p className="text-gray-400 text-base sm:text-lg max-w-2xl mx-auto mb-8">
                 Share your affiliate link and earn a commission on the orders that your customers make themselves. {AS_BALANCE}
               </p>
               {isAuthenticated ? (
@@ -183,7 +166,7 @@ function Affiliate() {
               <h2 className="text-2xl sm:text-3xl font-bold text-center mb-8 sm:mb-12">How It Works</h2>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 sm:gap-8 max-w-4xl mx-auto">
                 {[
-                  { icon: Link2, title: 'Share Your Link', description: 'You get a link and a code. The code can be the word that you want.' },
+                  { icon: Link2, title: 'Share Your Link', description: 'You get a link and a code. You can choose your own code.' },
                   { icon: ShoppingCart, title: 'Your Customers Order', description: 'Whoever comes with your link, or writes your code in their order, is your customer.' },
                   { icon: Coins, title: 'You Earn', description: 'When an order that they make themselves is completed, your commission is in your balance.' },
                 ].map((step, index) => {
@@ -223,7 +206,7 @@ function Affiliate() {
       {affiliateSEO}
       <div className="py-8 sm:py-12">
         <div className="container mx-auto px-4 max-w-6xl">
-          <h1 className="text-3xl font-bold mb-8">Affiliate Dashboard</h1>
+          <h1 className="text-2xl sm:text-3xl font-bold mb-6 sm:mb-8">Affiliate Dashboard</h1>
 
         {!!affiliate?.owes && (
           <p role="status" className="bg-red-500/10 border border-red-500/50 rounded p-4 mb-8 text-sm text-red-400 break-words">
@@ -231,70 +214,40 @@ function Affiliate() {
           </p>
         )}
 
-        {/* Stats Overview */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
-          <div className="card p-4 text-center">
-            <p className="text-gray-500 text-xs mb-1">Customers Who Ordered</p>
-            <p className="text-2xl font-bold text-wow-gold">{affiliate?.successful_referrals || 0}<span className="text-gray-500 text-sm">/{affiliate?.total_referrals || 0}</span></p>
-          </div>
-          <div className="card p-4 text-center">
-            <p className="text-gray-500 text-xs mb-1">Conversion Rate</p>
-            <p className="text-2xl font-bold text-purple-400">{formatPercent(affiliateData?.data?.conversion_rate || 0)}</p>
-          </div>
-          <div className="card p-4 text-center">
-            <p className="text-gray-500 text-xs mb-1">Earned</p>
-            <p className="text-2xl font-bold text-green-400">{formatGold(affiliate?.total_earnings || 0)}</p>
-          </div>
-          <div className="card p-4 text-center">
-            <p className="text-gray-500 text-xs mb-1">Balance</p>
-            <p className="text-2xl font-bold text-blue-400">{formatGold(affiliate?.available_balance || 0)}</p>
-          </div>
+        <div className="mb-8">
+          <StatCards className="lg:grid-cols-4">
+            <StatCard label="Customers Who Ordered" value={`${formatCount(affiliate?.successful_referrals ?? 0)} of ${formatCount(affiliate?.total_referrals ?? 0)}`} note="who came" />
+            <StatCard label="Conversion Rate" value={formatPercent(affiliateData?.data?.conversion_rate || 0)} note="of the people who came" />
+            <StatCard label="Earned" value={formatGold(affiliate?.total_earnings || 0)} color="text-wow-gold" note="since you joined" />
+            <StatCard label="Balance" value={formatGold(affiliate?.available_balance || 0)} color="text-wow-gold" note="for your own orders" />
+          </StatCards>
         </div>
 
         <Tiers mine={affiliate} />
 
         {/* Their link */}
-        <div className="card p-6 mb-8">
-          <h2 className="text-xl font-bold mb-4">Your Affiliate Link</h2>
-          <div className="flex flex-col md:flex-row gap-4">
-            <div className="flex-1">
-              <div className="flex">
-                <input
-                  type="text"
-                  value={`${window.location.origin}${affiliate?.referral_link}`}
-                  readOnly
-                  className="input flex-1 rounded-r-none bg-gray-800"
-                />
-                <button
-                  onClick={copyLink}
-                  className="btn-primary rounded-l-none px-4"
-                >
-                  {copied ? 'Copied!' : 'Copy'}
-                </button>
-              </div>
-              <p className="text-gray-500 text-sm mt-2">
-                Your code: <span className="text-wow-gold font-mono">{affiliate?.active_code}</span>
-              </p>
-              <p className="text-gray-400 text-sm mt-2">{BEFORE}</p>
-            </div>
-          </div>
+        <div className="card p-4 sm:p-6 mb-8">
+          <h2 className="text-lg sm:text-xl font-bold mb-4">Your Affiliate Link</h2>
+          {affiliate && <LinkAndCode link={`${window.location.origin}${affiliate.referral_link}`} code={affiliate.active_code} />}
+          <p className="text-gray-400 text-sm mt-3">{BEFORE}</p>
 
           {/* Custom Code */}
           <div className="mt-6 pt-6 border-t border-gray-700">
-            <h3 className="font-bold mb-2">Set Custom Code</h3>
+            <label htmlFor="custom-code" className="block text-sm font-medium mb-1">Your Own Code</label>
             <div className="flex gap-2">
               <input
+                id="custom-code"
                 type="text"
                 value={customCode}
                 onChange={(e) => setCustomCode(e.target.value.toUpperCase())}
                 placeholder="MYCODE"
-                className="input w-48"
+                className="input min-w-0 sm:max-w-48"
                 maxLength={20}
               />
               <button
                 onClick={() => setCodeMutation.mutate(customCode)}
                 disabled={!customCode || setCodeMutation.isPending}
-                className="btn-primary"
+                className="btn-secondary whitespace-nowrap"
               >
                 {setCodeMutation.isPending ? 'Setting...' : 'Set Code'}
               </button>
@@ -305,47 +258,49 @@ function Affiliate() {
           </div>
         </div>
 
-        {/* Who came with it */}
-        <div className="card p-6 mb-8">
-          <h2 className="text-xl font-bold mb-1">Your Customers</h2>
+        <section aria-labelledby="affiliate-customers" className="card p-4 sm:p-6 mb-8">
+          <h2 id="affiliate-customers" className="text-lg sm:text-xl font-bold mb-1">Your Customers</h2>
           <p className="text-gray-400 text-sm mb-4">It counts the orders that gave you a commission.</p>
-          {(affiliateData?.data?.referrals || []).length === 0 ? (
-            <div className="text-center py-8">
-              <div className="text-4xl mb-3">🔗</div>
-              <p className="text-gray-400 mb-2">No customers yet</p>
-              <p className="text-gray-500 text-sm">Whoever comes with your link is here.</p>
-            </div>
+          {customers.length === 0 ? (
+            <p className="text-gray-400 text-sm">No customers yet. The people who come with your link appear here</p>
+          ) : isPhone ? (
+            <ul className="space-y-3">
+              {customers.map((one) => (
+                <RowCard
+                  key={one.id}
+                  title={one.customer_name}
+                  corner={one.created_at && <span className="text-xs text-gray-400">{formatDate(one.created_at)}</span>}
+                  lines={[{ name: 'Orders', value: formatCount(one.total_purchases) }, { name: 'Gold Spent', value: one.total_gold_spent > 0 && <span className="text-wow-gold">{formatGold(one.total_gold_spent)}</span> }]}
+                />
+              ))}
+            </ul>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-gray-700 text-gray-400">
-                    <th className="text-left py-2 px-3">Date</th>
-                    <th className="text-left py-2 px-3">Customer</th>
-                    <th className="text-center py-2 px-3">Purchased</th>
-                    <th className="text-right py-2 px-3">Orders</th>
-                    <th className="text-right py-2 px-3">Gold Spent</th>
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-gray-700 text-gray-400">
+                  <th className="text-left py-2 pr-3 font-medium">Date</th>
+                  <th className="text-left py-2 px-3 font-medium">Customer</th>
+                  <th className="text-right py-2 px-3 font-medium">Orders</th>
+                  <th className="text-right py-2 pl-3 font-medium">Gold Spent</th>
+                </tr>
+              </thead>
+              <tbody>
+                {customers.map((one) => (
+                  <tr key={one.id} className="border-b border-gray-800 last:border-0">
+                    <td className="py-2 pr-3 text-gray-400">{one.created_at ? formatDate(one.created_at) : '—'}</td>
+                    <td className="py-2 px-3">{one.customer_name}</td>
+                    <td className="py-2 px-3 text-right">{formatCount(one.total_purchases)}</td>
+                    <td className="py-2 pl-3 text-right text-wow-gold">{one.total_gold_spent > 0 ? formatGold(one.total_gold_spent) : '—'}</td>
                   </tr>
-                </thead>
-                <tbody>
-                  {(affiliateData?.data?.referrals || []).map((ref: AffiliateReferral) => (
-                    <tr key={ref.id} className="border-b border-gray-800 hover:bg-gray-800/50">
-                      <td className="py-2 px-3 text-gray-400">{ref.created_at ? formatDate(ref.created_at) : '—'}</td>
-                      <td className="py-2 px-3 font-mono text-xs">{ref.customer_name}</td>
-                      <td className="py-2 px-3 text-center">{ref.has_purchased ? <span className="text-green-400">Yes</span> : <span className="text-gray-500">No</span>}</td>
-                      <td className="py-2 px-3 text-right">{ref.total_purchases}</td>
-                      <td className="py-2 px-3 text-right text-wow-gold">{ref.total_gold_spent > 0 ? `${formatGold(ref.total_gold_spent)}` : '—'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                ))}
+              </tbody>
+            </table>
           )}
-        </div>
+        </section>
 
         {/* Info Card */}
-        <div className="card p-6 bg-gradient-to-r from-blue-500/10 to-purple-500/10">
-          <h2 className="text-xl font-bold mb-2">How Your Balance Works</h2>
+        <div className="card p-4 sm:p-6">
+          <h2 className="text-lg sm:text-xl font-bold mb-2">How Your Balance Works</h2>
           <p className="text-gray-400">
             When an order that your customers make themselves is completed, your commission is in your balance. {AS_BALANCE} Turn it on when you order.
             {' '}{OF_ADVERTISERS}

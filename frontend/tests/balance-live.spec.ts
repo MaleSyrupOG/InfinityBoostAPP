@@ -106,7 +106,7 @@ test('the open order window follows an order of Discord and its cancellation', a
 
 test('the open affiliate page follows them too', async ({ page }) => {
   const { has, hear } = await open(page, '/affiliate');
-  const balance = page.getByText('Balance', { exact: true }).locator('..');
+  const balance = page.getByText('Balance', { exact: true }).locator('../..');
   await expect(balance).toContainText('40,000g');
 
   has.affiliate = 0;

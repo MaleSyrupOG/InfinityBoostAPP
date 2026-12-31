@@ -5,24 +5,14 @@ import { show } from '../hooks/useInPlace'
 import { ABOUT_SPECIALTIES, authApi, NO_SPECIALTIES, SPECIALTIES, type User } from '../services/api'
 import { hasRole } from '../services/api/auth'
 import { ConfirmAction } from '../components/admin/shared/ConfirmAction'
-import InfinityLoader from '../components/InfinityLoader'
 import SavedCharacters from '../components/SavedCharacters'
 import { SEO } from '../components/SEO'
 import { apiReason, cameNoAnswer } from '../utils/apiError'
 import { GAME_ROLES } from '../utils/wow-constants'
 
 export default function Settings() {
-  const { user, isLoading, isUnread } = useAuth()
-
-  if (isUnread) return null  // the website says it over the page
-  if (!user) {
-    return (
-      <div className="container mx-auto px-4 py-8">
-        {isLoading ? <InfinityLoader /> : <p className="text-gray-400">Please log in to access settings.</p>}
-      </div>
-    )
-  }
-  return <SettingsForm key={user.id} user={user} />
+  const { user } = useAuth()
+  return user && <SettingsForm key={user.id} user={user} />
 }
 
 /** It starts with what the account has, so it waits for it: what is empty here is taken off the account when it is saved. */
@@ -93,14 +83,14 @@ function SettingsForm({ user }: { user: User }) {
   }
 
   return (
-    <div className="container mx-auto px-4 py-8 max-w-2xl">
+    <div className="container mx-auto px-4 py-8 sm:py-12 max-w-2xl">
       <SEO
         title="Settings"
         description="Manage your Infinity Boost account settings."
         keywords="settings, account, profile"
         noIndex
       />
-      <h1 className="text-2xl font-bold text-wow-gold mb-8">Settings</h1>
+      <h1 className="text-2xl sm:text-3xl font-bold mb-6 sm:mb-8">Settings</h1>
 
       {/* Profile Section */}
       <div className="bg-wow-card border border-midnight-purple/30 rounded-lg p-6 mb-6">
@@ -236,11 +226,11 @@ function SettingsForm({ user }: { user: User }) {
       )}
 
       {/* Save Button */}
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center gap-4">
         <button
           onClick={handleSave}
           disabled={isSaving}
-          className="btn-primary px-6 py-2 disabled:opacity-50"
+          className="btn-primary w-full sm:w-auto"
         >
           {isSaving ? 'Saving...' : 'Save Changes'}
         </button>
@@ -289,7 +279,7 @@ function SignOutEverywhere() {
         If you left your account open on another computer or phone, sign out of all of them at once. It also stops the notices of each browser.
       </p>
       <button type="button" onClick={() => setIsAsking(true)} className="px-4 py-2 min-h-[44px] rounded border-2 border-red-500 text-red-400 hover:bg-red-500/20 transition-colors">
-        Sign out everywhere
+        Sign Out Everywhere
       </button>
       {refusal && <p role="alert" className="mt-3 text-sm text-red-400">{refusal}</p>}
       <ConfirmAction
@@ -298,7 +288,7 @@ function SignOutEverywhere() {
         onCancel={() => setIsAsking(false)}
         title="Sign Out Everywhere"
         message="You will be signed out here and on every other computer and phone. You can sign in again with Discord."
-        confirmLabel="Sign out everywhere"
+        confirmLabel="Sign Out Everywhere"
         isPending={isPending}
       />
     </section>

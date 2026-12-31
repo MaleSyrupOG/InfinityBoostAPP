@@ -371,11 +371,11 @@ async def test_who_is_not_in_the_server_joins_it_first(run, api, fake_guild, cus
     page = await run()
 
     assert page.shown() == {WORDS["outside"]: f"{WORDS['outside_text']}\n[Join Discord](https://discord.gg/test)"}
-    assert list(page.buttons()) == ["Booster", "Advertiser", "Both", "I have joined it"]
-    await page.press("I have joined it")
+    assert list(page.buttons()) == ["Booster", "Advertiser", "Both", "I Have Joined It"]
+    await page.press("I Have Joined It")
     assert page.said == ["Discord does not have you in it yet. It can take a minute."]
     fake_guild.add_member(customer_member)
-    await page.press("I have joined it")
+    await page.press("I Have Joined It")
     assert WORDS["send"] in page.buttons()
 
 

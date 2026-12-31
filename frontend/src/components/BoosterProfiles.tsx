@@ -5,13 +5,14 @@ import { customerApi, categoryName, BoosterProfile } from '../services/api'
 import { StarRatingNumeric as StarRating } from './StarRating'
 import StatusBadge from './ui/StatusBadge'
 import BoosterBadge from './BoosterBadge'
-import { availability, stateOf } from '../utils/status'
+import { FailedQuery } from './ui/QueryError'
+import { availability } from '../utils/status'
 import { counted } from '../utils/format'
 
 const HOMEPAGE_DISPLAY_LIMIT = 6
 
 function BoosterProfiles() {
-  const { data: boosters, isLoading } = useQuery({
+  const query = useQuery({
     queryKey: ['boosters'],
     queryFn: async () => {
       const res = await customerApi.getBoosters()
@@ -21,11 +22,15 @@ function BoosterProfiles() {
     refetchInterval: 30_000,
   })
 
-  if (isLoading) {
+  const { data: boosters } = query
+
+  if (query.isLoading) {
     return (
       <div className="text-center py-8 text-gray-400">Loading boosters...</div>
     )
   }
+
+  if (query.isLoadingError) return <FailedQuery query={query} what="the boosters" />
 
   if (!boosters?.length) {
     return (
@@ -44,15 +49,7 @@ function BoosterProfiles() {
           <div className="flex items-start space-x-4">
             <Avatar src={booster.discord_avatar} name={booster.discord_username} className="w-16 h-16 text-2xl" />
             <div className="flex-1 min-w-0">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="font-bold text-lg min-w-0 break-words">{booster.discord_username}</h3>
-                <span
-                  className={`w-3 h-3 shrink-0 rounded-full ${
-                    booster.is_available ? 'bg-green-500' : 'bg-gray-500'
-                  }`}
-                  title={stateOf('booster', availability(booster.is_available)).label}
-                />
-              </div>
+              <h3 className="font-bold text-lg min-w-0 break-words">{booster.discord_username}</h3>
               <StarRating rating={booster.average_rating} />
             </div>
           </div>

@@ -75,7 +75,7 @@ test('the runs of one region, and of one raid', async ({ page }) => {
   await expect(page.getByRole('article')).toHaveCount(1);
   await expect(page.getByRole('article', { name: 'RUN-13' })).toBeVisible();
   await page.getByRole('button', { name: 'KR' }).click();
-  await expect(page.getByText('There is no run like this now.')).toBeVisible();
+  await expect(page.getByText('No runs match this right now.')).toBeVisible();
   await page.getByRole('link', { name: 'See every run' }).click();
   await expect(page).toHaveURL('/raids');
 });
@@ -131,7 +131,7 @@ test('a run that is over says it, and sells nothing', async ({ page }) => {
   await open(page, '/raids/12', { '/raids/12': { ...RUN, status: 'cancelled', sales: 'closed' } });
 
   await expect(page.getByText('Cancelled', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: /Buy a seat|Sign in|Sales closed/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Buy a seat|Sign in to buy|Sales closed/ })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Seats', exact: true })).toHaveCount(0);
   const facts = page.getByRole('region', { name: 'The run' });
   await expect(facts).toContainText(await moment(page, RUN.start_at));
@@ -156,12 +156,13 @@ for (const path of ['/raids/99', '/raids/none', '/raids/0']) {
   });
 }
 
-test('a run is found by its name too, and the raids are in the menu', async ({ page }) => {
+test('a run is found by its name too, and goes back to the raids of the shop', async ({ page }) => {
   await open(page, '/raids/RUN-12');
   await expect(page.getByRole('heading', { level: 1, name: ABYSS_NAME })).toBeVisible();
 
-  await page.getByRole('navigation').getByRole('link', { name: 'Raids', exact: true }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Raid Runs' })).toBeVisible();
+  await page.getByRole('link', { name: '← Services' }).click();
+  await expect(page).toHaveURL('/services?category=RAID');
+  await expect(page.getByRole('tab', { selected: true })).toContainText('Raids');
 });
 
 for (const width of [768, 820, 1024, 1280]) {
@@ -175,9 +176,9 @@ for (const width of [768, 820, 1024, 1280]) {
       await open(page, '/raids', { '/auth/me': admin }, who === 'an admin');
       await expect(page.getByRole('article', { name: 'RUN-12' })).toBeVisible();
       const header = page.getByRole('banner'), links = header.getByRole('navigation').getByRole('link');
-      const account = header.getByRole('button', { name: who === 'an admin' ? admin.discord_username : 'Login with Discord' });
+      const account = header.getByRole('button', { name: who === 'an admin' ? admin.discord_username : 'Sign in with Discord' });
       const isInTheHeader = width >= 1024;  // on a tablet the links are in the menu, and the account stays
-      await expect(links).toHaveCount(!isInTheHeader ? 0 : who === 'an admin' ? 8 : 5);
+      await expect(links).toHaveCount(!isInTheHeader ? 0 : who === 'an admin' ? 7 : 4);
 
       const row = [header.getByText('Boost', { exact: true }), ...await links.all(), ...(who === 'an admin' ? [header.getByRole('button', { name: 'Notifications' })] : []), account];
       const boxes = await Promise.all(row.map(async (one) => (await one.boundingBox())!));
@@ -189,8 +190,8 @@ for (const width of [768, 820, 1024, 1280]) {
       expect(await fitsTheScreen(page)).toBe(true);
       if (isInTheHeader) return;
       await header.getByRole('button', { name: 'Toggle menu' }).click();
-      await links.filter({ hasText: /^Raids$/ }).click();
-      await expect(page.getByRole('heading', { level: 1, name: 'Raid Runs' })).toBeVisible();
+      await links.filter({ hasText: /^Affiliate$/ }).click();
+      await expect(page).toHaveURL('/affiliate');
     });
   }
 }
@@ -214,15 +215,15 @@ test('the longest names fit in a phone', async ({ page }) => {
 // --------------------------------------------------------------------------------- the raid in the catalogue
 
 for (const isSignedIn of [false, true]) {
-  test(`the catalogue says "from" and leads to the runs, ${isSignedIn ? 'signed in' : 'without an account'}`, async ({ page }) => {
+  test(`the catalogue says "From" and leads to the runs, ${isSignedIn ? 'signed in' : 'without an account'}`, async ({ page }) => {
     await open(page, '/services?game=wow', {}, isSignedIn);
     const raid = page.getByRole('article', { name: new RegExp(ABYSS_NAME) });
 
-    await expect(raid).toContainText('EU server · from');
+    await expect(raid).toContainText(/Price in EU\s*From\s*400,000g|Price in EU\s*400,000g\s*From/);
     await expect(raid.getByRole('button')).toHaveCount(0);  // nothing to order here
     const other = page.getByRole('article', { name: /Mythic\+ 10/ });
-    await expect(other).not.toContainText('from');
-    await expect(other.getByRole('button', { name: isSignedIn ? 'Order' : 'Login' })).toBeVisible();
+    await expect(other).not.toContainText(/from/i);
+    await expect(other.getByRole('button', { name: isSignedIn ? 'Order' : 'Sign In to Order' })).toBeVisible();
 
     await raid.getByRole('link', { name: 'See Runs' }).click();
     await expect(page).toHaveURL(`/raids?raid=${RAID.id}`);
@@ -232,8 +233,9 @@ for (const isSignedIn of [false, true]) {
 test('the page of a raid shows its price list and leads to its runs', async ({ page }) => {
   await open(page, `/service/${RAID.id}?order=true`, {}, true);
 
-  await expect(page.getByText('EU Server Price, from')).toBeVisible();
-  const list = page.getByRole('region', { name: 'What is sold in its runs' });
+  await expect(page.getByText('Price in EU')).toBeVisible();
+  await expect(page.getByText(/^From\s*380,000g$/)).toBeVisible();  // 5% off, with their tier
+  const list = page.getByRole('region', { name: 'What the Runs Sell' });
   await expect(list.getByRole('listitem')).toHaveCount(3);  // what is off is not sold
   await expect(list).toContainText('+ 200,000g');
   await expect(list).not.toContainText('Old type');
@@ -252,18 +254,19 @@ test('a raid without a seat for a region says it, and not that it costs nothing'
   await open(page, `/service/${RAID.id}`, { [`/services/${RAID.id}`]: raid, [`/marketing/flash-sales/for-service/${RAID.id}`]: { has_sale: true, sale } }, true);
 
   await expect(page.getByText('No seat is listed for EU. A run there can have its own price.')).toBeVisible();
-  await expect(page.getByText(/^0g$|, from|% OFF|tier saves you/)).toHaveCount(0);
+  await expect(page.getByText(/^0g$|^From|% off|tier saves you/)).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'See the Runs' })).toBeVisible();
 
   await page.getByRole('button', { name: 'US region' }).click();
-  await expect(page.getByText('US Server Price, from')).toBeVisible();
+  await expect(page.getByText('Price in US')).toBeVisible();
+  await expect(page.getByText(/^From/)).toBeVisible();
   await expect(page.getByText(/^No seat is listed/)).toHaveCount(0);
 });
 
 test('a sale lowers the seats of the page and not the items', async ({ page }) => {
   const sale = { id: 's-1', name: 'Weekend', discount_type: 'percentage', discount_value: 10, applies_to: 'all', is_active: true, starts_at: inDays(-1), ends_at: inDays(2) };
   await open(page, `/service/${RAID.id}`, { [`/marketing/flash-sales/for-service/${RAID.id}`]: { has_sale: true, sale } });
-  const list = page.getByRole('region', { name: 'What is sold in its runs' });
+  const list = page.getByRole('region', { name: 'What the Runs Sell' });
 
   await expect(list).toContainText('1,080,000g');
   await expect(list).toContainText('360,000g');

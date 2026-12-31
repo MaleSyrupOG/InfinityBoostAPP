@@ -49,7 +49,7 @@ for (const width of [390, 768, 1366]) {
     await expect(reviews(page)).toHaveCount(0);
     // Each part has something under its title, and none is only space
     for (const part of await page.locator('main section').all()) expect((await part.innerText()).trim().split('\n').length).toBeGreaterThan(1);
-    const [above, title] = [page.getByText("We're Hiring!"), page.getByRole('heading', { name: 'Our Services' })];
+    const [above, title] = [page.getByText("We're Hiring"), page.getByRole('heading', { name: 'Our Services' })];
     expect((await title.boundingBox())!.y - (await above.boundingBox())!.y).toBeLessThan(300);
     expect(await fitsTheScreen(page)).toBe(true);
   });
@@ -102,11 +102,11 @@ test('it asks for the reviews that say something', async ({ page }) => {
 });
 
 for (const path of ['/service/00000000-0000-0000-0000-000000000099', '/bundle/bundle-1']) {
-  test(`${path.split('/')[1] === 'service' ? 'a service' : 'a pack'} does not promise hours that nobody keeps`, async ({ page }) => {
+  test(`${path.split('/')[1] === 'service' ? 'a service' : 'a pack'} promises nothing under its button, and says where to ask`, async ({ page }) => {
     await open(page, path, { user: null });
 
-    await expect(page.getByText('Secure Payment')).toBeVisible();
-    await expect(page.getByText('Support on Discord')).toBeVisible();
-    await expect(page.getByText('24/7')).toHaveCount(0);
+    await expect(page.getByText('Questions?')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Ask us in Discord' })).toHaveAttribute('href', /discord/);
+    await expect(page.getByText(/24\/7|Secure Payment|Fast Delivery|Support on Discord/)).toHaveCount(0);
   });
 }

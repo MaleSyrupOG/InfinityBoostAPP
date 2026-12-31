@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ChevronDown, ChevronUp } from 'lucide-react'
 import { advertiserApi } from '../../services/api'
 import { useWhatCounts } from '../../hooks/useConfig'
+import { FailedQuery } from '../ui/QueryError'
 import TierBadge from './TierBadge'
 import TierProgressBar from './TierProgressBar'
 
@@ -29,26 +30,16 @@ function TierCard() {
   const [showBenefits, setShowBenefits] = useState(false)
   const whatCounts = useWhatCounts()
 
-  const { data, isLoading, isError, refetch } = useQuery({
+  const query = useQuery({
     queryKey: ['advertiser-tier'],
     queryFn: () => advertiserApi.getTierProgress(),
   })
 
-  const tier = data?.data
+  const tier = query.data?.data
 
-  if (isLoading) return <TierCardSkeleton />
+  if (query.isLoading) return <TierCardSkeleton />
 
-  if (isError) {
-    return (
-      <div className="card p-6 text-center">
-        <div className="text-red-400 mb-2">Failed to load tier data.</div>
-        <button type="button" onClick={() => refetch()} className="text-sm text-wow-gold hover:underline">
-          Try again
-        </button>
-      </div>
-    )
-  }
-
+  if (query.isLoadingError) return <FailedQuery query={query} what="your tier" />
   if (!tier) return null
 
   const isMaxTier = tier.next_tier === null

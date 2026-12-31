@@ -5,6 +5,7 @@ import { QUERY_KEYS } from '../constants/queryKeys'
 import { ROUTES } from '../constants/routes'
 import { SEO } from '../components/SEO'
 import InfinityLoader from '../components/InfinityLoader'
+import BackLink from '../components/ui/BackLink'
 import { FailedQuery } from '../components/ui/QueryError'
 import { REGIONS, REGION_LABELS } from '../types/region'
 import { formatGold, formatMoment } from '../utils/format'
@@ -70,16 +71,17 @@ function Raids() {
   return (
     <>
       <SEO
-        title="WoW Raid Runs | Dates and Seats for Gold"
+        title="WoW Raid Runs | Dates and Seats"
         description="The World of Warcraft raid runs that come: their dates, the seats that are left and what each one costs, all paid with in-game gold."
-        keywords="WoW raid runs, raid boost, VIP raid, shared loot raid, heroic raid carry, WoW gold raid"
+        keywords="WoW raid runs, raid boost, VIP raid, shared loot raid, heroic raid"
       />
       <div className="py-8 sm:py-12">
         <div className="container mx-auto px-4">
+          <nav className="mb-4" aria-label="Breadcrumb"><BackLink to={ROUTES.raidsForSale}>Services</BackLink></nav>
           <div className="text-center mb-8">
             <h1 className="text-3xl sm:text-4xl font-bold mb-3">Raid Runs</h1>
-            <p className="text-gray-400 max-w-2xl mx-auto">
-              Go with other customers in a run with a date, by the seat. The times are on your clock.
+            <p className="text-gray-400 max-w-2xl mx-auto text-balance">
+              Buy a seat in a scheduled run and play with other customers. Times are in your time zone.
             </p>
           </div>
 
@@ -92,7 +94,7 @@ function Raids() {
                   aria-pressed={region === one}
                   onClick={() => choose(one)}
                   className={`px-3 min-h-[44px] rounded-lg text-sm font-medium transition-colors ${
-                    region === one ? 'bg-wow-gold text-black' : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
+                    region === one ? 'bg-wow-gold text-black' : 'bg-wow-card text-gray-300 hover:bg-wow-accent'
                   }`}
                 >
                   {one ? REGION_LABELS[one] : 'All'}
@@ -111,9 +113,10 @@ function Raids() {
           ) : runs.length === 0 ? (
             <div className="text-center py-12">
               <h2 className="text-xl font-bold mb-2">No Runs Scheduled</h2>
-              <p className="text-gray-400">
-                {raidId || region ? 'There is no run like this now.' : 'Check back soon: the next ones are shown here.'}
+              <p className="text-gray-400 mb-6">
+                {raidId || region ? 'No runs match this right now.' : 'Check back soon: new runs appear here.'}
               </p>
+              <Link to={ROUTES.services} className="btn-primary">Browse Services</Link>
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">

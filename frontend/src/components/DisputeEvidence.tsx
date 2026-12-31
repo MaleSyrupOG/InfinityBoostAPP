@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { FileText, Film, ImageOff } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { operationsApi, type DisputeEvidenceFile } from '../services/api'
 import { resolveUploadUrl } from '../services/api/client'
@@ -42,7 +43,7 @@ export default function DisputeEvidence({ disputeId, children }: DisputeEvidence
         <div className="space-y-2">
           {files.map((file) => (
             <div key={file.id} className="flex items-center gap-3 bg-midnight-deep rounded-lg p-3">
-              <div className="flex-shrink-0 w-8 h-8 rounded bg-gray-700 flex items-center justify-center text-xs">
+              <div className="flex-shrink-0 w-8 h-8 rounded bg-gray-700 flex items-center justify-center text-gray-300">
                 {file.file_type === 'image' ? (
                   <PrivateImage
                     link={file.file_url}
@@ -50,10 +51,10 @@ export default function DisputeEvidence({ disputeId, children }: DisputeEvidence
                     alt={fileName(file)}
                     className="w-8 h-8 object-cover rounded"
                     fallback={(
-                      <span role="img" aria-label="This picture cannot be shown" title="This picture cannot be shown">🖼️</span>
+                      <span role="img" aria-label="This picture cannot be shown" title="This picture cannot be shown"><ImageOff size={16} aria-hidden="true" /></span>
                     )}
                   />
-                ) : file.file_type === 'video' ? '🎬' : '📄'}
+                ) : file.file_type === 'video' ? <Film size={16} aria-hidden="true" /> : <FileText size={16} aria-hidden="true" />}
               </div>
               <div className="flex-1 min-w-0">
                 <a

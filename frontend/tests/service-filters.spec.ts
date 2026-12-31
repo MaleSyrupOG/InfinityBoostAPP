@@ -276,7 +276,7 @@ test.describe('Service filters (Story 1.3)', () => {
     await page.waitForTimeout(500);
     await page.waitForLoadState('networkidle');
 
-    await expect(page.getByText(/no results for/i)).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'No Services Match Your Filters' })).toBeVisible();
   });
 
   test('price range filter toggle shows inputs', async ({ page }) => {
@@ -423,7 +423,7 @@ test.describe('Service filters (Story 1.3)', () => {
     await page.goto(`/services?game=${GAME_ID}&category=custom_order`);
 
     const discord = page.waitForRequest(/discord\.com\/api\/oauth2\/authorize\?.*state=nonce-1/);
-    await page.getByRole('button', { name: 'Login to Continue' }).click();
+    await page.getByRole('button', { name: 'Sign In to Order' }).click();
     await discord;
   });
 

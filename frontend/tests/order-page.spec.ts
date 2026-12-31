@@ -264,7 +264,7 @@ test('the address without an order is My Orders, and one that does not exist say
   await expect(page).toHaveURL('/dashboard');
 
   await page.goto('/lookup?order=WOW-9999');
-  await expect(page.getByRole('heading', { name: 'Order not found', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Order Not Found', level: 1 })).toBeVisible();
   await expect(page.getByText('There is no order WOW-9999. Check its number.')).toBeVisible();
   await expect(page.getByRole('main').getByRole('textbox')).toHaveCount(0);
   await page.getByRole('main').getByRole('link', { name: 'My Orders' }).click();
@@ -275,7 +275,7 @@ test('an order that could not be read is not one that does not exist, and is ask
   let isBack = false;
   await open(page, PATH, { answers: { [LOOKUP]: () => (isBack ? { json: ORDER } : { status: 503, json: { detail: 'No' } }) } });
   await expect(page.getByRole('alert')).toContainText("We couldn't load this order.");
-  await expect(page.getByText('Order not found')).toHaveCount(0);
+  await expect(page.getByText('Order Not Found')).toHaveCount(0);
 
   isBack = true;
   await page.getByRole('button', { name: 'Try again' }).click();

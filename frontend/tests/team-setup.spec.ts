@@ -450,7 +450,8 @@ test.describe('A customer reads that a team does it before paying', () => {
     test(`but not of a bundle without a price in that region, at ${path}`, async ({ page }) => {
       await open(page, path, { user: CUSTOMER, bundle: { price: 0, price_eu: 0 } });
 
-      await expect(page.getByText(/not available in/i)).toBeVisible();
+      // In the list it is not there, and its page says it
+      await expect(page.getByText(path === '/bundles' ? 'No Bundles in EU Yet' : /not available in/i)).toBeVisible();
       await expect(page.getByText('Team of')).toHaveCount(0);
     });
   }

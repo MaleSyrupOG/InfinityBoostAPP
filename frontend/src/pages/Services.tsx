@@ -1,49 +1,62 @@
 import { formatGold } from '../utils/format'
 import { useState, useEffect } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { servicesApi, categoriesApi, marketingApi, gamesApi, Service, Category, Bundle, Game, FlashSale } from '../services/api'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { servicesApi, categoriesApi, marketingApi, gamesApi, categoryName, WORK_CATEGORIES, Service, Category, Bundle, Game, FlashSale } from '../services/api'
 import { customerApi } from '../services/api/customer'
 import { useAuth } from '../context/AuthContext'
+import { useNextRuns } from '../hooks/useNextRuns'
 import { useRegion } from '../hooks/useRegion'
+import EmptyState from '../components/EmptyState'
 import InfinityLoader from '../components/InfinityLoader'
 import OrderModal from '../components/OrderModal'
 import BundleCard from '../components/BundleCard'
 import ServiceCard from '../components/ServiceCard'
 import { SEO } from '../components/SEO'
-import { useSearchParams } from 'react-router'
-import { getRegionPrice } from '../types/region'
+import BackLink from '../components/ui/BackLink'
+import { FailedQuery } from '../components/ui/QueryError'
+import { ROUTES } from '../constants/routes'
+import { Link, useSearchParams } from 'react-router'
+import { getRegionPrice, REGION_LABELS } from '../types/region'
+import { categoryIcon } from '../utils/categories'
 import { afterLoyalty, saleOf, salePrice } from '../utils/price'
 import { loginAndGoTo } from '../utils/discordLogin'
 
 import GameSelector from './GameSelector'
 import CustomOrderForm from './CustomOrderForm'
 import ServicesFilters from './ServicesFilters'
-import type { TabDef } from './ServicesFilters'
-import ServicesCategoryNav from './ServicesCategoryNav'
+import ServicesCategoryNav, { type TabDef } from './ServicesCategoryNav'
 
-const STATIC_TABS_BEFORE: TabDef[] = [
-  { id: 'all', name: 'All Services', icon: '\uD83C\uDFAE' },
-  { id: 'bundles', name: 'Bundles', icon: '\uD83D\uDCE6' },
-]
-const STATIC_TABS_AFTER: TabDef[] = [
-  { id: 'custom_order', name: 'Custom Order', icon: '\u2728' },
-]
+const GRID = 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6'
+/** The tabs that are not of a kind of service. */
+const OTHER_TABS = ['bundles', 'custom_order']
 
+/** A raid is sold by the seat, and its runs have a list of their own. */
+function AboutRaids() {
+  return (
+    <p className="mb-4 text-sm sm:text-base text-gray-400">
+      Raids are sold by the seat, in scheduled runs.{' '}
+      <Link to={ROUTES.raids} className="inline-flex min-h-[44px] items-center text-wow-gold hover:underline">See all raid runs</Link>
+    </p>
+  )
+}
 
 function Services() {
   const [searchParams, setSearchParams] = useSearchParams()
-  const { data: gamesResponse, isLoading: gamesLoading } = useQuery({
+  const gamesQuery = useQuery({
     queryKey: ['games'],
     queryFn: () => gamesApi.list(),
     staleTime: 60_000,
   })
-  const games: Game[] = gamesResponse?.data || []
+  const games: Game[] = gamesQuery.data?.data || []
   // With one game there is nothing to choose. The one of the address can be gone, and it is not known until the API says them
   const gameOfAddress = searchParams.get('game') || null
   const selectedGameId = gameOfAddress && (games.length === 0 || games.some(({ id }) => id === gameOfAddress)) ? gameOfAddress
     : games.length === 1 ? games[0].id : null
   const [selectedRegion, setSelectedRegion, saidRegion] = useRegion()
-  const selectedCategory = searchParams.get('category') || 'all'
+  // The address can have one that is not sold any more
+  const asked = searchParams.get('category') ?? ''
+  const selectedCategory = [...OTHER_TABS, ...WORK_CATEGORIES].includes(asked) ? asked : 'all'
+  const showsServices = !OTHER_TABS.includes(selectedCategory), showsBundles = selectedCategory === 'bundles' || selectedCategory === 'all'
   const search = searchParams.get('search') || ''
   const rawPriceMin = searchParams.get('price_min') ? Number(searchParams.get('price_min')) : undefined
   const priceMin = rawPriceMin !== undefined && !Number.isNaN(rawPriceMin) ? rawPriceMin : undefined
@@ -103,19 +116,17 @@ function Services() {
     })
   }
 
-  const clearFilter = (key: string) => {
+  const clearFilter = (key: 'search' | 'price') => {
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev)
       if (key === 'search') {
         next.delete('search')
         setSearchInput('')
-      } else if (key === 'price') {
+      } else {
         next.delete('price_min')
         next.delete('price_max')
         setPriceMinInput('')
         setPriceMaxInput('')
-      } else if (key === 'category') {
-        next.delete('category')
       }
       return next
     })
@@ -127,7 +138,6 @@ function Services() {
       next.delete('search')
       next.delete('price_min')
       next.delete('price_max')
-      next.delete('category')
       setSearchInput('')
       setPriceMinInput('')
       setPriceMaxInput('')
@@ -137,7 +147,6 @@ function Services() {
 
   const activeFilterCount = [
     search,
-    selectedCategory !== 'all' ? selectedCategory : '',
     priceMin !== undefined ? 'min' : '',
     priceMax !== undefined ? 'max' : '',
   ].filter(Boolean).length
@@ -154,26 +163,15 @@ function Services() {
     })
   }
 
-  // Fetch categories from API (data-driven, replaces hard-coded array)
+  // What each category sells in the region. While another region is read, the tabs stay where they are
   const { data: categoriesResponse } = useQuery({
-    queryKey: ['categories', selectedGameId],
-    queryFn: () => categoriesApi.list(selectedGameId || undefined),
+    queryKey: ['categories', selectedGameId, selectedRegion],
+    queryFn: () => categoriesApi.list(selectedGameId || undefined, selectedRegion),
     enabled: selectedGameId !== null,
     staleTime: 5 * 60 * 1000,
+    placeholderData: keepPreviousData,
   })
   const apiCategories: Category[] = categoriesResponse?.data || []
-
-  // Build tab list: static before + dynamic API categories + static after
-  const categories: TabDef[] = [
-    ...STATIC_TABS_BEFORE,
-    ...apiCategories.map((c) => ({
-      id: c.slug,
-      name: c.name,
-      icon: c.icon,
-      service_count: c.service_count,
-    })),
-    ...STATIC_TABS_AFTER,
-  ]
 
   // The category stays: whoever comes from a link to one chooses the game on their way
   const handleGameSelect = (gameId: string) => {
@@ -184,37 +182,37 @@ function Services() {
     })
   }
 
-  const handleBackToGames = () => {
-    setSearchParams({})
-  }
-
-  const { data: apiServices, isLoading } = useQuery({
+  const servicesQuery = useQuery({
     queryKey: ['services', selectedCategory, selectedGameId, search, priceMin, priceMax, selectedRegion],
     queryFn: () =>
       servicesApi.list(
-        selectedCategory !== 'all' && selectedCategory !== 'bundles' && selectedCategory !== 'custom_order' ? selectedCategory : undefined,
+        selectedCategory !== 'all' ? selectedCategory : undefined,
         selectedGameId || undefined,
         search || undefined,
         priceMin,
         priceMax,
         selectedRegion,
       ),
-    enabled: selectedCategory !== 'bundles' && selectedCategory !== 'custom_order' && selectedGameId !== null,
+    enabled: showsServices && selectedGameId !== null,
     staleTime: 0,
     gcTime: 0,
     refetchOnMount: 'always',
     refetchOnWindowFocus: true,
   })
 
-  const { data: bundlesData, isLoading: bundlesLoading } = useQuery({
+  // Every tab asks for them: without one that is sold in the region they have no tab. While another region is read their tab stays, and not
+  // their cards, which have the price of the one before
+  const bundlesQuery = useQuery({
     queryKey: ['bundles', selectedGameId, selectedRegion],
     queryFn: () => marketingApi.getBundles(selectedRegion, selectedGameId || undefined),
-    enabled: (selectedCategory === 'bundles' || selectedCategory === 'all') && selectedGameId !== null,
+    enabled: selectedGameId !== null,
     staleTime: 0,
     gcTime: 0,
     refetchOnMount: 'always',
     refetchOnWindowFocus: true,
+    placeholderData: keepPreviousData,
   })
+  const isReadingBundles = bundlesQuery.isLoading || bundlesQuery.isPlaceholderData
 
   const { data: flashSalesData } = useQuery({
     queryKey: ['flashSales', 'active'],
@@ -233,7 +231,12 @@ function Services() {
   const loyaltyTierDisplay = discountPreviewData?.data?.tier_display || ''
   const loyaltyTierColor = discountPreviewData?.data?.color || ''
 
-  const services: Service[] = apiServices?.data || []
+  const services: Service[] = servicesQuery.data?.data || []
+  const lastBundles: Bundle[] = (bundlesQuery.data?.data?.bundles ?? []).filter((bundle: Bundle) => bundle.price > 0)
+  const bundles = isReadingBundles ? [] : lastBundles
+  const hasNoBundles = !!bundlesQuery.data && !isReadingBundles && bundles.length === 0
+  // What could not be read keeps its tab too, or nobody would know that it failed
+  const hasBundlesTab = lastBundles.length > 0 || (bundlesQuery.isFetched && (isReadingBundles || !bundlesQuery.data)) || selectedCategory === 'bundles'
   const activeFlashSales: FlashSale[] = flashSalesData?.data?.flash_sales || []
 
   const getFlashSaleForService = (service: Service): FlashSale | null => saleOf(service, activeFlashSales)
@@ -241,18 +244,22 @@ function Services() {
   // Filter out services unavailable in the selected region (price === 0)
   const regionAvailableServices = services.filter((s) => getRegionPrice(s, selectedRegion) > 0)
 
-  const filteredServices =
-    selectedCategory === 'all'
-      ? regionAvailableServices
-      : regionAvailableServices.filter((s) => s.category === selectedCategory)
+  const shown = selectedCategory === 'all'
+    ? regionAvailableServices
+    : regionAvailableServices.filter((s) => s.category === selectedCategory)
+  const nextRun = useNextRuns(selectedRegion, shown.some((service) => service.raid_max_players))
 
-  // Group services by category for sectioned display
-  const servicesByCategory: Map<string, Service[]> = new Map()
-  for (const service of regionAvailableServices) {
-    const existing = servicesByCategory.get(service.category) || []
-    existing.push(service)
-    servicesByCategory.set(service.category, existing)
+  // Only the tabs with something inside for the region, and the one of the address
+  const kinds: TabDef[] = apiCategories.map((c) => ({ id: c.slug, name: c.name, service_count: c.service_count }))
+  if (showsServices && selectedCategory !== 'all' && !kinds.some(({ id }) => id === selectedCategory)) {
+    kinds.push({ id: selectedCategory, name: categoryName(selectedCategory) })
   }
+  const tabs: TabDef[] = [
+    { id: 'all', name: 'All Services' },
+    ...(hasBundlesTab ? [{ id: 'bundles', name: 'Bundles' }] : []),
+    ...kinds.filter(({ id, service_count }) => id === selectedCategory || !!service_count),
+    { id: 'custom_order', name: 'Custom Order' },
+  ]
 
   const getPrice = (service: Service) => {
     return getRegionPrice(service, selectedRegion)
@@ -286,37 +293,59 @@ function Services() {
     }, { replace: true })
   }, [wanted]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  const card = (service: Service) => {
+    const sale = getFlashSaleForService(service)
+    return (
+      <ServiceCard
+        key={service.id}
+        service={service}
+        region={selectedRegion}
+        formattedPrice={formatGold(getPrice(service))}
+        nextRun={nextRun(service.id)}
+        isInItsTab={selectedCategory !== 'all'}
+        onOrder={handleOrder}
+        isAuthenticated={isAuthenticated}
+        isUnread={isUnread}
+        flashSale={sale}
+        discountedPrice={sale ? formatGold(getDiscountedPrice(service, sale)) : undefined}
+        loyaltyDiscount={loyaltyDiscount}
+        loyaltyTierDisplay={loyaltyTierDisplay}
+        loyaltyTierColor={loyaltyTierColor}
+        loyaltyPrice={!sale && loyaltyDiscount > 0 ? formatGold(getLoyaltyPrice(service)) : undefined}
+      />
+    )
+  }
+
   // Game Selection View
   if (!selectedGameId) {
-    if (gamesLoading) return <div className="flex justify-center py-24"><InfinityLoader size="lg" color="gold" /></div>
+    if (gamesQuery.isLoading) return <div className="flex justify-center py-24"><InfinityLoader size="lg" color="gold" /></div>
+    if (gamesQuery.isLoadingError) return <div className="container mx-auto max-w-xl px-4 py-12"><FailedQuery query={gamesQuery} what="the games" /></div>
     return <GameSelector games={games} onGameSelect={handleGameSelect} />
   }
 
   // Services View
   const currentGame = games.find(g => g.id === selectedGameId)
+  const here = REGION_LABELS[selectedRegion]
+  const isFiltered = activeFilterCount > 0
+  // What is shown is what the region sells. In All Services the bundles are something too, also when it is not known if there are any
+  const hasNoServices = showsServices && !!servicesQuery.data && shown.length === 0 && (isFiltered || selectedCategory !== 'all' || hasNoBundles)
+  // Without the categories, which could not be read, the services are in one list
+  const sections = selectedCategory === 'all'
+    ? apiCategories.map(({ slug, name }) => ({ slug, name, services: shown.filter(({ category }) => category === slug) })).filter(({ services }) => services.length > 0)
+    : []
 
   return (
     <>
       <SEO
-        title="WoW Boosting Services | Mythic+, Raids, PvP Boost for Gold"
-        description="Browse our complete catalog of World of Warcraft boosting services for Midnight. Mythic+ dungeon carries, raid boosts, PvP rating services, leveling, and achievements - all paid with in-game gold."
-        keywords="WoW services, Mythic+ boost, raid carry, PvP boost, leveling service, achievement boost, WoW gold boost, buy boost with gold, M+ carry, WoW Midnight boost, Midnight services"
+        title="WoW Boosting Services | Mythic+, Raids, PvP"
+        description="World of Warcraft boosting services for Midnight, paid with in-game gold: Mythic+, raids by the seat, PvP, leveling, achievements, and bundles."
+        keywords="WoW boosting services, Mythic+ boost, raid runs, PvP boost, leveling, achievements, WoW bundles, WoW Midnight"
       />
       <div className="py-8 sm:py-12">
         <div className="container mx-auto px-4">
-          {/* Header with Back Button */}
+        {/* Header with Back Button */}
         <div className="mb-6">
-          {games.length > 1 && (
-            <button
-              onClick={handleBackToGames}
-              className="flex items-center gap-2 text-gray-400 hover:text-wow-gold transition-colors mb-4 min-h-[44px]"
-            >
-              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-              </svg>
-              Back to Games
-            </button>
-          )}
+          {games.length > 1 && <div className="mb-4"><BackLink to={ROUTES.services}>Games</BackLink></div>}
 
           <div className="text-center">
             <div className="inline-flex items-center gap-2 bg-wow-accent/50 rounded-full px-4 py-1 mb-3">
@@ -328,15 +357,13 @@ function Services() {
                 </>
               )}
             </div>
-            <h1 className="text-2xl sm:text-4xl font-bold mb-3 sm:mb-4">Our Services</h1>
-            <p className="text-sm sm:text-base text-gray-400 max-w-2xl mx-auto">
-              Browse our complete catalog of boosting services. All prices are in WoW gold.
-            </p>
+            <h1 className="text-3xl sm:text-4xl font-bold mb-3">Our Services</h1>
+            <p className="text-gray-400 max-w-2xl mx-auto text-balance">Choose a boost, and pay for it with in-game gold.</p>
           </div>
         </div>
 
         {/* Search & Filters: they are of the services, and do nothing to a bundle or to a request */}
-        {selectedCategory !== 'bundles' && selectedCategory !== 'custom_order' && <ServicesFilters
+        {showsServices && <ServicesFilters
           searchInput={searchInput}
           onSearchInputChange={setSearchInput}
           onSearchSubmit={() => {
@@ -359,8 +386,6 @@ function Services() {
           onPriceMaxChange={setPriceMaxInput}
           onApplyPriceFilter={applyPriceFilter}
           search={search}
-          selectedCategory={selectedCategory}
-          categories={categories}
           priceMin={priceMin}
           priceMax={priceMax}
           activeFilterCount={activeFilterCount}
@@ -371,7 +396,7 @@ function Services() {
 
         {/* Category Tabs & Region */}
         <ServicesCategoryNav
-          categories={categories}
+          categories={tabs}
           selectedCategory={selectedCategory}
           onCategorySelect={setSelectedCategory}
           selectedRegion={selectedRegion}
@@ -381,21 +406,25 @@ function Services() {
         {/* Tab content panel */}
         <div role="tabpanel" id="services-tabpanel" aria-labelledby={`tab-${selectedCategory}`}>
 
-        {/* Bundles Section (when bundles category is selected or on "all") */}
-        {(selectedCategory === 'bundles' || selectedCategory === 'all') && bundlesData?.data?.bundles && bundlesData.data.bundles.length > 0 && (
+        {showsBundles && bundles.length > 0 && (
           <div className={selectedCategory === 'all' ? 'mb-8' : ''}>
-            {selectedCategory === 'all' && (
-              <h2 className="text-xl font-bold mb-4 flex items-center">
-                <span className="mr-2">📦</span> Bundle Deals
-                <span className="ml-2 text-sm text-wow-gold font-normal">Save more!</span>
-              </h2>
-            )}
+            {selectedCategory === 'all' && <SectionTitle category="bundles">Bundles</SectionTitle>}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
-              {bundlesData.data.bundles.map((bundle: Bundle) => (
-                <BundleCard key={bundle.id} bundle={bundle} region={selectedRegion} />
+              {bundles.map((bundle) => (
+                <BundleCard
+                  key={bundle.id}
+                  bundle={bundle}
+                  loyaltyDiscount={loyaltyDiscount}
+                  loyaltyTierDisplay={loyaltyTierDisplay}
+                  loyaltyTierColor={loyaltyTierColor}
+                />
               ))}
             </div>
           </div>
+        )}
+        {showsBundles && bundlesQuery.isLoadingError && <div className="mb-8"><FailedQuery query={bundlesQuery} what="the bundles" /></div>}
+        {selectedCategory === 'bundles' && hasNoBundles && (
+          <EmptyState variant="generic" title={`No Bundles in ${here} Yet`} description="Choose another region." />
         )}
 
         {/* Custom Order Section */}
@@ -403,112 +432,19 @@ function Services() {
           <CustomOrderForm region={saidRegion} onRegionChange={setSelectedRegion} />
         )}
 
-        {/* Services Display (not shown when only bundles or custom_order is selected) */}
-        {selectedCategory !== 'bundles' && selectedCategory !== 'custom_order' && !isLoading && (
-          <>
-            {selectedCategory === 'all' ? (
-              apiCategories.length > 0 ? (
-                /* Grouped display: one section per category */
-                apiCategories
-                  .filter((cat) => (servicesByCategory.get(cat.slug)?.length ?? 0) > 0)
-                  .map((cat) => {
-                    const catServices = servicesByCategory.get(cat.slug) || []
-                    return (
-                      <section key={cat.slug} className="mb-8" aria-label={`${cat.name} services`}>
-                        <h2 className="text-xl font-bold mb-4 flex items-center">
-                          <span className="mr-2" aria-hidden="true">{cat.icon}</span>
-                          {cat.name}
-                          <span className="ml-2 text-sm font-normal text-gray-400 bg-wow-accent px-2 py-0.5 rounded-full">
-                            {catServices.length}
-                          </span>
-                        </h2>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6">
-                          {catServices.map((service) => {
-                            const sale = getFlashSaleForService(service)
-                            return (
-                              <ServiceCard
-                                key={service.id}
-                                service={service}
-                                categoryName={cat.name}
-                                categoryIcon={cat.icon}
-                                formattedPrice={formatGold(getPrice(service))}
-                                regionLabel={`${selectedRegion.toUpperCase()} server`}
-                                onOrder={handleOrder}
-                                isAuthenticated={isAuthenticated}
-                                isUnread={isUnread}
-                                apiUrl={import.meta.env.VITE_API_URL}
-                                flashSale={sale}
-                                discountedPrice={sale ? formatGold(getDiscountedPrice(service, sale)) : undefined}
-                                loyaltyDiscount={loyaltyDiscount}
-                                loyaltyTierDisplay={loyaltyTierDisplay}
-                                loyaltyTierColor={loyaltyTierColor}
-                                loyaltyPrice={!sale && loyaltyDiscount > 0 ? formatGold(getLoyaltyPrice(service)) : undefined}
-                              />
-                            )
-                          })}
-                        </div>
-                      </section>
-                    )
-                  })
-              ) : regionAvailableServices.length > 0 ? (
-                /* Fallback flat grid when categories API unavailable */
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6">
-                  {regionAvailableServices.map((service) => {
-                    const sale = getFlashSaleForService(service)
-                    return (
-                      <ServiceCard
-                        key={service.id}
-                        service={service}
-                        formattedPrice={formatGold(getPrice(service))}
-                        regionLabel={`${selectedRegion.toUpperCase()} server`}
-                        onOrder={handleOrder}
-                        isAuthenticated={isAuthenticated}
-                        isUnread={isUnread}
-                        apiUrl={import.meta.env.VITE_API_URL}
-                        flashSale={sale}
-                        discountedPrice={sale ? formatGold(getDiscountedPrice(service, sale)) : undefined}
-                        loyaltyDiscount={loyaltyDiscount}
-                        loyaltyTierDisplay={loyaltyTierDisplay}
-                        loyaltyTierColor={loyaltyTierColor}
-                        loyaltyPrice={!sale && loyaltyDiscount > 0 ? formatGold(getLoyaltyPrice(service)) : undefined}
-                      />
-                    )
-                  })}
-                </div>
-              ) : null
-            ) : (
-              /* Single category display */
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6">
-                {filteredServices.map((service) => {
-                  const sale = getFlashSaleForService(service)
-                  return (
-                    <ServiceCard
-                      key={service.id}
-                      service={service}
-                      categoryName={categories.find((c) => c.id === service.category)?.name}
-                      categoryIcon={categories.find((c) => c.id === service.category)?.icon}
-                      formattedPrice={formatGold(getPrice(service))}
-                      regionLabel={`${selectedRegion.toUpperCase()} server`}
-                      onOrder={handleOrder}
-                      isAuthenticated={isAuthenticated}
-                      isUnread={isUnread}
-                      apiUrl={import.meta.env.VITE_API_URL}
-                      flashSale={sale}
-                      discountedPrice={sale ? formatGold(getDiscountedPrice(service, sale)) : undefined}
-                      loyaltyDiscount={loyaltyDiscount}
-                      loyaltyTierDisplay={loyaltyTierDisplay}
-                      loyaltyTierColor={loyaltyTierColor}
-                      loyaltyPrice={!sale && loyaltyDiscount > 0 ? formatGold(getLoyaltyPrice(service)) : undefined}
-                    />
-                  )
-                })}
-              </div>
-            )}
-          </>
-        )}
+        {selectedCategory === 'RAID' && <AboutRaids />}
+        {showsServices && servicesQuery.isLoadingError && <FailedQuery query={servicesQuery} what="the services" />}
+        {sections.map((cat) => (
+          <section key={cat.slug} className="mb-8" aria-label={`${cat.name} services`}>
+            <SectionTitle category={cat.slug} count={cat.services.length}>{cat.name}</SectionTitle>
+            {cat.slug === 'RAID' && <AboutRaids />}
+            <div className={GRID}>{cat.services.map(card)}</div>
+          </section>
+        ))}
+        {sections.length === 0 && shown.length > 0 && <div className={GRID}>{shown.map(card)}</div>}
 
-        {(isLoading || bundlesLoading) && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6 mt-6">
+        {((showsServices && servicesQuery.isLoading) || (showsBundles && isReadingBundles)) && (
+          <div className={`${GRID} mt-6`}>
             {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
               <div key={n} className="card p-4 sm:p-6 min-h-[300px] flex flex-col animate-pulse bg-wow-card/60 border border-midnight-purple/10">
                 <div className="w-full h-32 bg-midnight-void/50 rounded-lg mb-4" />
@@ -524,41 +460,15 @@ function Services() {
           </div>
         )}
 
-        {!isLoading && !bundlesLoading && selectedCategory === 'bundles' && (!bundlesData?.data?.bundles || bundlesData.data.bundles.length === 0) && (
-          <div className="text-center py-12 text-gray-400">
-            No bundles available right now. Check back soon!
-          </div>
-        )}
-
-        {!isLoading && selectedCategory !== 'bundles' && selectedCategory !== 'custom_order' && services.length === 0 && (
-          <div className="text-center py-12 text-gray-400">
-            {search ? (
-              <div>
-                <p className="text-lg mb-2">No results for &ldquo;{search}&rdquo;</p>
-                <p className="text-sm">Try a different search term or clear your filters.</p>
-                <button
-                  onClick={clearAllFilters}
-                  className="mt-4 px-4 py-2 min-h-[44px] bg-wow-card hover:bg-wow-accent rounded-lg text-sm transition-colors"
-                >
-                  Clear All Filters
-                </button>
-              </div>
-            ) : (priceMin !== undefined || priceMax !== undefined) ? (
-              <div>
-                <p className="text-lg mb-2">No services match your price range</p>
-                <p className="text-sm">Try adjusting or clearing your price filter.</p>
-                <button
-                  onClick={() => clearFilter('price')}
-                  className="mt-4 px-4 py-2 min-h-[44px] bg-wow-card hover:bg-wow-accent rounded-lg text-sm transition-colors"
-                >
-                  Clear Price Filter
-                </button>
-              </div>
-            ) : (
-              <p>No services found in this category.</p>
-            )}
-          </div>
-        )}
+        {hasNoServices && (isFiltered ? (
+          <EmptyState variant="generic" title="No Services Match Your Filters" action={{ label: 'Clear Filters', onClick: clearAllFilters }} />
+        ) : (
+          <EmptyState
+            variant="generic"
+            title={`No ${selectedCategory === 'all' ? 'Services' : selectedCategory === 'RAID' ? 'Raids' : `${categoryName(selectedCategory)} Services`} in ${here} Yet`}
+            description="Choose another region."
+          />
+        ))}
 
         </div>{/* End tabpanel */}
       </div>
@@ -578,6 +488,19 @@ function Services() {
       )}
       </div>
     </>
+  )
+}
+
+/** The name of a kind of service over its cards, with how many there are. */
+function SectionTitle({ category, count, children }: { category: string; count?: number; children: string }) {
+  const Icon = categoryIcon(category)
+  return (
+    <h2 className="text-lg sm:text-xl font-bold mb-4 flex items-center gap-2">
+      <Icon className="w-5 h-5 shrink-0 text-wow-gold" aria-hidden="true" />
+      {children}
+      {/* In the letter of the text: in the one of a title a 1 reads as an I */}
+      {count !== undefined && <span className="font-body text-sm font-normal text-gray-400 bg-wow-accent px-2 py-0.5 rounded-full">{count}</span>}
+    </h2>
   )
 }
 

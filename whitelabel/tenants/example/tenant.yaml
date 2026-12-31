@@ -6,7 +6,7 @@ tenant_id: example
 brand:
   name: "Example Boost"
   short_name: "Example"
-  tagline: "Premium WoW Boosting Services"
+  tagline: "WoW Boosting Services"
   support_email: "support@example.com"
   discord_invite: "https://discord.gg/example"
 

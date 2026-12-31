@@ -12,11 +12,11 @@ const TONES = {
 export type Tone = keyof typeof TONES
 
 /** Some orders of a list that are in the same moment. */
-export function OrderGroup({ name, count, icon, tone, children }: { name: string; count: number; icon?: string; tone: Tone; children: ReactNode }) {
+export function OrderGroup({ name, count, tone, children }: { name: string; count: number; tone: Tone; children: ReactNode }) {
   return (
     <section aria-label={name}>
       <h2 className={`text-xs font-body font-bold uppercase tracking-wide mb-2 ${TONES[tone].name}`}>
-        {icon && `${icon} `}{name} ({formatCount(count)})
+        {name} ({formatCount(count)})
       </h2>
       <div className="space-y-2">{children}</div>
     </section>

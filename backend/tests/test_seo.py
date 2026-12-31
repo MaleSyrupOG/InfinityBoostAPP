@@ -34,6 +34,16 @@ async def test_a_link_that_is_shared_is_for_midnight(client, path):
         assert re.search(r'property="og:description" content="[^"]*for Midnight', shown)
 
 
+@pytest.mark.parametrize("path", ["", "services", "raids", "join-team", "lookup", "dashboard"])
+async def test_a_link_that_is_shared_sells_no_gold_and_promises_nothing(client, path):
+    """Gold is only how an order is paid. What an admin writes of a service, of a bundle or of a booster is theirs."""
+    shown = (await client.get(f"/og/{path}")).text
+
+    assert not re.search(r"wow gold|gold (boost|raid)|for (in-game )?gold|\b(best|fast|safe|legit|reliable|premium|guaranteed?)\b|100%|!\"", shown, re.IGNORECASE)
+    if path != "lookup":
+        assert "paid with in-game gold" in shown
+
+
 async def test_the_link_of_an_order_leads_to_its_page_and_says_nothing_of_it(client):
     shown = (await client.get("/og/lookup")).text
 

@@ -386,7 +386,7 @@ test.describe('Disabled service at direct URL (Story 1.5 AC#4)', () => {
 
     // Should show unavailable message
     await expect(page.getByText(/Service Unavailable/i)).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText(/no longer available/i)).toBeVisible();
+    await expect(page.getByText(/is not sold any more/i)).toBeVisible();
 
     // Should NOT show order button
     await expect(page.getByRole('button', { name: /order/i })).not.toBeVisible();

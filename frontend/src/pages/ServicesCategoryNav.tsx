@@ -1,10 +1,10 @@
 import RegionSelector from '../components/RegionSelector'
 import type { Region } from '../types/region'
+import { categoryIcon } from '../utils/categories'
 
-interface TabDef {
+export interface TabDef {
   id: string
   name: string
-  icon: string
   service_count?: number
 }
 
@@ -28,21 +28,22 @@ export default function ServicesCategoryNav({
       {/* In as many lines as they need: one that is out of the screen is not found */}
       <nav className="min-w-0" aria-label="Service categories">
         <div className="flex flex-wrap gap-2" role="tablist">
-          {categories.map((cat) => (
-            <button
+          {categories.map((cat) => {
+            const Icon = categoryIcon(cat.id)
+            return <button
               key={cat.id}
               id={`tab-${cat.id}`}
               role="tab"
               aria-selected={selectedCategory === cat.id}
               aria-controls="services-tabpanel"
               onClick={() => onCategorySelect(cat.id)}
-              className={`px-3 sm:px-4 py-2.5 sm:py-2 min-h-[44px] rounded-lg transition-colors whitespace-nowrap text-sm sm:text-base ${
+              className={`inline-flex items-center px-3 sm:px-4 py-2.5 sm:py-2 min-h-[44px] rounded-lg transition-colors whitespace-nowrap text-sm sm:text-base ${
                 selectedCategory === cat.id
                   ? 'bg-wow-gold text-black'
                   : 'bg-wow-card hover:bg-wow-accent'
               }`}
             >
-              <span className="mr-1 sm:mr-2" aria-hidden="true">{cat.icon}</span>
+              <Icon className="mr-1.5 sm:mr-2 w-4 h-4 shrink-0" aria-hidden="true" />
               {cat.name}
               {cat.service_count !== undefined && cat.service_count > 0 && (
                 <span
@@ -56,7 +57,7 @@ export default function ServicesCategoryNav({
                 </span>
               )}
             </button>
-          ))}
+          })}
         </div>
       </nav>
 

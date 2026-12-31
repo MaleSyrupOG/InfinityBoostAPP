@@ -1,13 +1,6 @@
 import { useRef } from 'react'
 import { Search, X } from 'lucide-react'
 
-interface TabDef {
-  id: string
-  name: string
-  icon: string
-  service_count?: number
-}
-
 interface ServicesFiltersProps {
   searchInput: string
   onSearchInputChange: (value: string) => void
@@ -22,12 +15,10 @@ interface ServicesFiltersProps {
   onApplyPriceFilter: () => void
   // Active filter state
   search: string
-  selectedCategory: string
-  categories: TabDef[]
   priceMin: number | undefined
   priceMax: number | undefined
   activeFilterCount: number
-  onClearFilter: (key: string) => void
+  onClearFilter: (key: 'search' | 'price') => void
   onClearAllFilters: () => void
   formatGold: (amount: number) => string
 }
@@ -45,8 +36,6 @@ export default function ServicesFilters({
   onPriceMaxChange,
   onApplyPriceFilter,
   search,
-  selectedCategory,
-  categories,
   priceMin,
   priceMax,
   activeFilterCount,
@@ -146,14 +135,6 @@ export default function ServicesFilters({
               </button>
             </span>
           )}
-          {selectedCategory !== 'all' && (
-            <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-wow-gold/20 text-wow-gold text-sm">
-              Category: {categories.find((c) => c.id === selectedCategory)?.name || selectedCategory}
-              <button onClick={() => onClearFilter('category')} aria-label="Clear category filter" className="ml-1 hover:text-white transition-colors">
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </span>
-          )}
           {(priceMin !== undefined || priceMax !== undefined) && (
             <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-wow-gold/20 text-wow-gold text-sm">
               {priceMin !== undefined && priceMax !== undefined
@@ -179,5 +160,3 @@ export default function ServicesFilters({
     </div>
   )
 }
-
-export type { TabDef }

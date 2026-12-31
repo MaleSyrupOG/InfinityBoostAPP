@@ -43,7 +43,7 @@ const name = (page: Page) => page.getByRole('banner').getByText(BUYER.discord_us
 const tokens = (page: Page) => page.evaluate(() => [localStorage.getItem('token'), localStorage.getItem('refresh_token')]);
 const signOut = async (page: Page) => {
   await name(page).click();
-  await page.getByRole('button', { name: /Logout/ }).filter({ visible: true }).click();
+  await page.getByRole('button', { name: 'Sign Out' }).filter({ visible: true }).click();
 };
 
 test('signing out sends the token of the session that ends', async ({ page }) => {
@@ -100,7 +100,7 @@ test('a session that is over turns off the notices of this browser', async ({ pa
 
   await page.goto('/dashboard');
 
-  await expect(page.getByRole('heading', { level: 1, name: 'Sign in first' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Sign In First' })).toBeVisible();
   await expect.poll(() => page.evaluate(() => localStorage.getItem('is_off'))).toBe('yes');
 });
 
@@ -120,7 +120,7 @@ test('the other tabs forget whoever signed out', async ({ page, context }) => {
   await signOut(page);
 
   await expect(name(other)).toHaveCount(0);
-  await expect(other.getByRole('heading', { level: 1, name: 'Sign in first' })).toBeVisible();
+  await expect(other.getByRole('heading', { level: 1, name: 'Sign In First' })).toBeVisible();
 });
 
 test('a browser that gets the notices of who signed in before gets the ones of who signs in now', async ({ page }) => {
@@ -194,7 +194,7 @@ test('a session that is being renewed when they sign out does not come back', as
 
 // --------------------------------------------------------------------------------------------------- everywhere
 
-const everywhere = (page: Page) => page.getByRole('main').getByRole('button', { name: 'Sign out everywhere' });
+const everywhere = (page: Page) => page.getByRole('main').getByRole('button', { name: 'Sign Out Everywhere' });
 const question = (page: Page) => page.getByRole('alertdialog');
 const presses = (asked: { method: string; path: string }[]) => asked.filter((one) => one.path === '/auth/logout-everywhere').length;
 
@@ -208,9 +208,9 @@ test('from Settings they sign out everywhere, after a question', async ({ page }
   await expect(question(page)).toHaveCount(0);
   expect(presses(asked)).toBe(0);
   await everywhere(page).click();
-  await question(page).getByRole('button', { name: 'Sign out everywhere' }).click();
+  await question(page).getByRole('button', { name: 'Sign Out Everywhere' }).click();
 
-  await expect(page.getByRole('heading', { level: 1, name: 'Sign in first' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Sign In First' })).toBeVisible();
   expect(await tokens(page)).toEqual([null, null]);
   expect(presses(asked)).toBe(1);
   expect(outs).toEqual([]);  // that session is over already
@@ -220,7 +220,7 @@ test('from Settings they sign out everywhere, after a question', async ({ page }
 test('if it could not be done they read it, and are still signed in', async ({ page }) => {
   await signedIn(page, '/settings', { 'POST /auth/logout-everywhere': () => ({ status: 500, json: { detail: 'Internal server error (ConnectionError)' } }) });
   await everywhere(page).click();
-  await question(page).getByRole('button', { name: 'Sign out everywhere' }).click();
+  await question(page).getByRole('button', { name: 'Sign Out Everywhere' }).click();
 
   await expect(page.getByRole('alert').filter({ hasText: 'We could not sign you out everywhere. Please try again.' })).toBeVisible();
   await expect(question(page)).toHaveCount(0);
@@ -235,7 +235,7 @@ for (const [screen, size] of Object.entries(SCREENS)) {
     await everywhere(page).focus();
     await page.keyboard.press('Enter');
 
-    for (const button of ['Cancel', 'Sign out everywhere']) await expect(question(page).getByRole('button', { name: button })).toBeInViewport({ ratio: 1 });
+    for (const button of ['Cancel', 'Sign Out Everywhere']) await expect(question(page).getByRole('button', { name: button })).toBeInViewport({ ratio: 1 });
     await expect(question(page).getByRole('button', { name: 'Cancel' })).toBeFocused();
     expect(await fitsTheScreen(page)).toBe(true);
     await page.keyboard.press('Escape');
@@ -267,7 +267,7 @@ async function closedByTheServer(page: Page, refresh: { status: number; json: ob
 test('a page whose session was ended somewhere else forgets whose it was', async ({ page }) => {
   await closedByTheServer(page, { status: 401, json: { detail: 'Refresh token has been revoked' } });
 
-  await expect(page.getByRole('heading', { level: 1, name: 'Sign in first' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Sign In First' })).toBeVisible();
   await expect(name(page)).toHaveCount(0);
   expect(await tokens(page)).toEqual([null, null]);
 });

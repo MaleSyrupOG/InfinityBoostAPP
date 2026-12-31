@@ -42,7 +42,7 @@ for (const [whose, [path, user, title]] of Object.entries(PAGES)) {
     await expect(said(page).getByRole('button', { name: 'Try again' })).toBeVisible();
     await expect(page).toHaveURL(path);
     expect(await tokens(page)).toEqual(['fake-jwt-token', 'fake-refresh']);
-    await expect(page.getByRole('button', { name: 'Login with Discord' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Sign in with Discord' })).toHaveCount(0);
 
     session.me = { status: 200, json: user };
     const before = session.asked;
@@ -91,11 +91,11 @@ for (const [whose, [path, user]] of Object.entries(PAGES)) {
   test(`a session that is over asks to sign in first in the page of ${whose}`, async ({ page }) => {
     await as(page, path, user, { status: 401, json: { detail: 'Invalid authentication token' } });
 
-    await expect(page.getByRole('heading', { name: 'Sign in first' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Sign In First' })).toBeVisible();
     await expect(page).toHaveURL(path);
     await expect(said(page)).toHaveCount(0);
     expect(await page.evaluate(() => localStorage.getItem('refresh_token'))).toBeNull();
-    await expect(page.getByRole('button', { name: 'Login with Discord' }).first()).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign in with Discord' }).first()).toBeVisible();
   });
 }
 
@@ -125,7 +125,7 @@ test('the website says it over its page, does not ask to sign in again, and a pr
   const session = await as(page, '/terms', BUYER, BUSY);
   await expect(said(page)).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Terms of Service' }).first()).toBeVisible();  // what is for everybody is there
-  await expect(page.getByRole('button', { name: 'Login with Discord' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Sign in with Discord' })).toHaveCount(0);
 
   for (const path of ['/settings', '/disputes', '/lookup?order=WOW-0100']) {
     await page.goto(path);
@@ -212,7 +212,7 @@ const FREE = { state: 'open', applied_at: null, answered_at: null };
 for (const [what, path, isThere, opens] of [
   ['Become an Advertiser', '/become-advertiser', (page: Page) => page.getByRole('heading', { name: 'How It Works' }), (page: Page) => page.getByRole('button', { name: 'Submit Application' })],
   ['Join Our Team', '/join-team?as=both', (page: Page) => page.getByRole('heading', { name: 'How It Works' }), (page: Page) => page.getByRole('button', { name: 'Submit Both Applications' })],
-  ['Custom Order', '/services?game=game-1&category=custom_order', (page: Page) => page.getByPlaceholder(/^e\.g\., Mythic \+20/), (page: Page) => page.getByRole('button', { name: 'Submit Custom Order' })],
+  ['Custom Order', '/services?game=game-1&category=custom_order', (page: Page) => page.getByRole('textbox', { name: 'What You Need' }), (page: Page) => page.getByRole('button', { name: 'Submit Custom Order' })],
   ['Affiliate', '/affiliate', (page: Page) => page.getByRole('heading', { name: 'How It Works' }), (page: Page) => page.getByRole('button', { name: 'Become an Affiliate' })],
 ] as const) {
   test(`${what} does not say that a login is needed while it is not known who they are`, async ({ page }) => {
@@ -246,8 +246,8 @@ test('what was read stays when it is read again and fails, and who leaves is out
   await expect(page.getByRole('button', { name: /^Save/ })).toBeVisible();
   await expect(said(page)).toHaveCount(0);
   await page.getByRole('banner').getByRole('button', { name: 'Zoë' }).click();
-  await page.getByRole('button', { name: 'Logout' }).click();
-  await expect(page.getByRole('button', { name: 'Login with Discord' }).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Sign Out', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Sign in with Discord' }).first()).toBeVisible();
   await expect(said(page)).toHaveCount(0);
   const then = session.asked;
   await page.clock.fastForward(120_000);

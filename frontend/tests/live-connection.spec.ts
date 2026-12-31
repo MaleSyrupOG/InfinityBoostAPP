@@ -61,7 +61,7 @@ test.describe('Live connection', () => {
     expect(await connections(page)).toBe(1);
   });
 
-  test('it opens when a session starts with Discord and closes with the logout', async ({ page }) => {
+  test('it opens when a session starts with Discord and closes when they sign out', async ({ page }) => {
     await mockApi(page);
     await page.goto('/');
     await page.evaluate(() => {
@@ -72,7 +72,7 @@ test.describe('Live connection', () => {
     await expect.poll(() => connections(page)).toBe(1);
 
     await page.getByText(BOOSTER.discord_username).first().click();
-    await page.getByRole('button', { name: /log ?out/i }).first().click();
+    await page.getByRole('button', { name: 'Sign Out' }).first().click();
     await expect(page.getByText(BOOSTER.discord_username)).toHaveCount(0);
 
     await page.waitForTimeout(1500);

@@ -130,7 +130,8 @@ test('so does the page of a bundle', async ({ page }) => {
 test('and a custom request', async ({ page }) => {
   await open(page, '/services?game=game-1&category=custom_order', refusal(NAME));
   const form = page.locator('form').filter({ hasText: 'Submit Custom Order' });
-  await form.locator('input[required]').first().fill('A raid');
+  await form.getByRole('textbox', { name: 'What You Need' }).fill('A raid');
+  await form.getByRole('combobox', { name: 'Category' }).selectOption('RAID');
   await sayWhere(form);
   await form.locator('textarea').fill('Heroic, with loot');
 

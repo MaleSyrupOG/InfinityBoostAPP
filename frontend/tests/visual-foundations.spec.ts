@@ -106,3 +106,25 @@ test('nobody uses a colour that the design does not have: it paints nothing', ()
   ];
   expect(found.filter((name) => !left.includes(name))).toEqual([]);
 });
+
+test('an icon of the web is drawn, and no emoji that each device draws in its own way', () => {
+  const files = readdirSync('src', { recursive: true, encoding: 'utf8' }).filter((name) => /\.tsx?$/.test(name)).map((name) => name.replace(/\\/g, '/'));
+  // As they are, and as their code: \uD83C\uDFAE, \u2705
+  const emoji = /[\u{1F000}-\u{1FAFF}\u2600-\u27BF\u2B50\u23E9-\u23FF\u2139]|\\uD83[C-E]|\\u2[67][0-9A-F]{2}/u;
+  const found = files.filter((name) => emoji.test(readFileSync(join('src', name), 'utf8').replace(/\u2713/g, '')));
+
+  const ofDiscordToo = ['components/NotificationBell.tsx', 'utils/boostSteps.ts', 'utils/status.ts', 'pages/CustomOrderForm.tsx'];  // the last one writes the message that the admins read there
+  // The ones from before, which only become fewer
+  const left = ['components/OrderFavorites.tsx', 'components/OrderFormFields.tsx', 'components/SaveAsFavorite.tsx', 'pages/admin/tabs/AnalyticsTab.tsx', 'pages/admin/tabs/ReviewsTab.tsx', 'pages/booster/PerformancePage.tsx'];
+  expect(files.length).toBeGreaterThan(100);
+  expect(found.filter((name) => ![...ofDiscordToo, ...left].includes(name))).toEqual([]);
+
+  // Nor one that is drawn by hand: they are of lucide, but for the loader and the one of Discord
+  const byHand = files.filter((name) => readFileSync(join('src', name), 'utf8').includes('<svg'));
+  const ofOurs = ['components/InfinityLoader.tsx', 'components/JoinDiscord.tsx'];
+  const still = [
+    'components/EmptyState.tsx', 'components/FeedbackSurvey.tsx', 'components/GroupComposition.tsx', 'components/NotificationBell.tsx', 'components/ScreenshotGrid.tsx',
+    'pages/DisputesPage.tsx', 'pages/OrderLookup.tsx', 'pages/admin/tabs/OperationsTab.tsx',
+  ];
+  expect(byHand.filter((name) => ![...ofOurs, ...still].includes(name))).toEqual([]);
+});

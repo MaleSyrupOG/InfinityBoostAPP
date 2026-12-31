@@ -16,7 +16,7 @@ import EmptyState from '../../components/EmptyState'
 import BoosterPageSkeleton from '../../components/booster/BoosterPageSkeleton'
 import RecommendedOrders from '../../components/booster/RecommendedOrders'
 import SayWhatYouBoost from '../../components/booster/SayWhatYouBoost'
-import { orderStatus, soldAs } from '../../utils/status'
+import { soldAs } from '../../utils/status'
 
 function FactionIcon({ faction }: { faction: string }) {
   if (faction === 'horde') {
@@ -82,7 +82,7 @@ export default function QueuePage() {
                 <EmptyState variant="rolling" title="No Orders Available" description="No orders available right now. Check back soon!" />
               ) : failed !== rolling && (
                 <div className={failed ? 'mt-4' : ''}>
-                  <OrderGroup name="Open for roll" count={openForRoll.length} icon={orderStatus('rolling').icon} tone="purple">
+                  <OrderGroup name="Open for roll" count={openForRoll.length} tone="purple">
                     {openForRoll.length === 0 && <p className="text-sm text-gray-400">No order is open for a roll now.</p>}
                     {openForRoll.map((order) => (
                       <OrderRow

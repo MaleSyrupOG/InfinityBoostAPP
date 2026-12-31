@@ -14,7 +14,7 @@ import type { AdvertiserOrder } from '../../services/api'
 import EmptyState from '../../components/EmptyState'
 import OrderNumber from '../../components/OrderNumber'
 import PreviousNext from '../../components/ui/PreviousNext'
-import QueryError from '../../components/ui/QueryError'
+import { FailedQuery } from '../../components/ui/QueryError'
 import RowCard from '../../components/ui/RowCard'
 import { ROUTES } from '../../constants/routes'
 import { useAsked } from '../../hooks/useAsked'
@@ -70,13 +70,14 @@ function MyOrdersPage() {
     parseDiscordRoles(user?.discord_roles).includes(import.meta.env.VITE_ADVERTISER_ROLE_ID)
   )
 
-  const { data: ordersData, isLoading: ordersLoading, isError, error, refetch, isFetching, isPlaceholderData } = useQuery({
+  const ordersQuery = useQuery({
     queryKey: ['advertiser-orders', which],
     queryFn: () => advertiserApi.getMyOrders(which),
     placeholderData: keepPreviousData,
     enabled: hasAccess,
   })
 
+  const { data: ordersData, isPlaceholderData } = ordersQuery
   const orders = ordersData?.data?.orders || []
   const total = ordersData?.data?.total ?? 0
 
@@ -147,10 +148,10 @@ function MyOrdersPage() {
         </div>
       )}
 
-      {ordersLoading || isTooFar ? (
+      {ordersQuery.isLoading || isTooFar ? (
         <div className="text-center py-8 text-gray-400">Loading orders...</div>
-      ) : isError ? (
-        <QueryError error={error} onRetry={() => refetch()} what="your orders" retrying={isFetching} />
+      ) : ordersQuery.isLoadingError ? (
+        <FailedQuery query={ordersQuery} what="your orders" />
       ) : orders.length === 0 && isFiltered ? (
         <EmptyState
           variant="orders"
@@ -228,7 +229,7 @@ function MyOrdersPage() {
           </table>
         </div>
       )}
-      {!isError && !isTooFar && <PreviousNext page={asked.page} size={asked.size} total={total} what="order" onPage={goTo} />}
+      {!isTooFar && <PreviousNext page={asked.page} size={asked.size} total={total} what="order" onPage={goTo} />}
     </div>
   )
 }

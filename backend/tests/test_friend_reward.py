@@ -560,7 +560,7 @@ async def test_the_promise_is_the_same_text_everywhere(side, ana, leo, use, read
 @pytest.mark.parametrize("case, status, reason", [
     ("own", 400, "This is your own code. Share it with a friend"),
     ("twice", 400, "You already used the code of a friend"),
-    ("late", 400, "The code of a friend is for before your first order. One that an advertiser booked for you counts too"),
+    ("late", 400, "The code of a friend only works before your first order. One that an advertiser booked for you counts too"),
     ("unknown", 400, "This code is not valid. Check it with whoever gave it to you"),
     ("suspended friend", 400, "This code is not valid. Check it with whoever gave it to you"),
     ("suspended", 403, "Your account has been suspended"),

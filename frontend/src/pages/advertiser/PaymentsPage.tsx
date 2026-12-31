@@ -10,6 +10,7 @@ import { hasRole } from '../../services/api/auth'
 import type { AdvertiserPayment } from '../../services/api'
 import EmptyState from '../../components/EmptyState'
 import OrderNumber from '../../components/OrderNumber'
+import { FailedQuery } from '../../components/ui/QueryError'
 import StatusBadge from '../../components/ui/StatusBadge'
 import { apiReason } from '../../utils/apiError'
 import { debtText } from '../../utils/handOver'
@@ -33,14 +34,14 @@ function PaymentsPage() {
     parseDiscordRoles(user?.discord_roles).includes(import.meta.env.VITE_ADVERTISER_ROLE_ID)
   )
 
-  const { data: paymentsData, isLoading: paymentsLoading } = useQuery({
+  const paymentsQuery = useQuery({
     queryKey: ['advertiser-payments'],
     queryFn: () => advertiserPaymentsApi.getMyPayments(),
     enabled: hasAccess,
     refetchInterval: 10000,
   })
 
-  const payments = paymentsData?.data
+  const payments = paymentsQuery.data?.data
   const { data: earningsData } = useQuery({
     queryKey: ['advertiser-earnings'],
     queryFn: () => advertiserApi.getEarnings(),
@@ -102,8 +103,10 @@ function PaymentsPage() {
       </div>
 
       {/* Active Payouts */}
-      {paymentsLoading ? (
+      {paymentsQuery.isLoading ? (
         <div className="text-center py-8 text-gray-400">Loading payouts...</div>
+      ) : paymentsQuery.isLoadingError ? (
+        <FailedQuery query={paymentsQuery} what="your payouts" />
       ) : (
         <>
           {payments?.pending && payments.pending.length > 0 && (

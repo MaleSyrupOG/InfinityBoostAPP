@@ -1,24 +1,25 @@
 import { useRef } from 'react'
 import { Link } from 'react-router'
-import { KeyRound, Swords, Trophy, Search, Coins, Rocket } from 'lucide-react'
-import { motion, useScroll, useTransform } from 'framer-motion'
+import { Search, Coins, Rocket } from 'lucide-react'
+import { motion, useReducedMotion, useScroll, useTransform } from 'framer-motion'
 import FlashSaleBanner from '../components/FlashSaleBanner'
 import HiringBanner from '../components/HiringBanner'
 import ScrollReveal from '../components/ScrollReveal'
 import { SEO } from '../components/SEO'
 import ReviewMarquee from '../components/ReviewMarquee'
 import BoosterProfiles from '../components/BoosterProfiles'
-import { DISCORD_INVITE_URL } from '../constants'
+import JoinDiscord from '../components/JoinDiscord'
 import { ROUTES } from '../constants/routes'
+import { categoryIcon } from '../utils/categories'
 
 function Home() {
   const heroRef = useRef<HTMLDivElement>(null)
   const { scrollY } = useScroll()
   const parallaxY = useTransform(scrollY, [0, 1000], [0, 300])
+  const isStill = useReducedMotion()
 
   const features = [
     {
-      icon: KeyRound,
       iconColor: 'text-yellow-400',
       gradientFrom: 'from-yellow-500/20',
       gradientTo: 'to-amber-600/20',
@@ -27,7 +28,6 @@ function Home() {
       description: 'Get your weekly keys done with our professional boosters.',
     },
     {
-      icon: Swords,
       iconColor: 'text-red-400',
       gradientFrom: 'from-red-500/20',
       gradientTo: 'to-orange-600/20',
@@ -36,7 +36,6 @@ function Home() {
       description: 'Clear raids on any difficulty.',
     },
     {
-      icon: Trophy,
       iconColor: 'text-emerald-400',
       gradientFrom: 'from-emerald-500/20',
       gradientTo: 'to-teal-600/20',
@@ -50,26 +49,26 @@ function Home() {
     {
       icon: Search,
       title: 'Choose Your Service',
-      description: 'Browse our catalog and select the boost you need.',
+      description: 'Find the boost that you want. To order it, join our Discord server and sign in with Discord.',
     },
     {
       icon: Coins,
       title: 'Pay with Gold',
-      description: 'Trade the gold in-game to the character that your order shows. Safe and simple.',
+      description: 'Trade the gold in-game to the character that your order shows.',
     },
     {
       icon: Rocket,
       title: 'Get Boosted',
-      description: 'Our pro players complete your order. Track progress in real-time.',
+      description: 'Our boosters complete your order, and you follow it in real time.',
     },
   ]
 
   return (
     <div>
       <SEO
-        title="WoW Boosting for Gold - Mythic+, Raids, PvP"
-        description="Infinity Boost offers premium WoW boosting services for Midnight, paid with gold. Mythic+ dungeons, raid clears, PvP rating, leveling, and more."
-        keywords="WoW boost, WoW boosting, Mythic+ boost, raid boost, PvP boost, WoW gold, World of Warcraft"
+        title="WoW Boosting - Mythic+, Raids, PvP"
+        description="World of Warcraft boosting services for Midnight, paid with in-game gold: Mythic+, raids, PvP, leveling, and achievements."
+        keywords="WoW boost, WoW boosting, Mythic+ boost, raid boost, PvP boost, World of Warcraft, Midnight"
       />
       {/* Hero Section with Background Image */}
       <section ref={heroRef} className="relative py-20 sm:py-28 md:py-36 overflow-hidden">
@@ -78,7 +77,7 @@ function Home() {
           className="absolute inset-0 bg-cover bg-center"
           style={{
             backgroundImage: 'url("/The-Singularity.jpeg")',
-            y: parallaxY,
+            y: isStill ? 0 : parallaxY,
           }}
         />
 
@@ -109,20 +108,8 @@ function Home() {
             </p>
 
             <div className="flex flex-col sm:flex-row justify-center gap-3 sm:gap-4">
-              <Link to="/services" className="btn-primary text-base sm:text-lg px-6 sm:px-8 py-3 shadow-lg shadow-wow-gold/20">
-                Browse Services
-              </Link>
-              <a
-                href={DISCORD_INVITE_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="btn-secondary text-base sm:text-lg px-6 sm:px-8 py-3 shadow-lg shadow-midnight-purple/20 inline-flex items-center justify-center gap-2"
-              >
-                <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
-                  <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/>
-                </svg>
-                Join Discord
-              </a>
+              <Link to={ROUTES.services} className="btn-primary text-base sm:text-lg px-6 sm:px-8 py-3">Browse Services</Link>
+              <JoinDiscord className="text-base sm:text-lg px-6 sm:px-8 py-3" />
             </div>
           </div>
         </div>
@@ -148,13 +135,13 @@ function Home() {
         <div className="container mx-auto px-4">
           <ScrollReveal>
             <h2 className="text-2xl sm:text-3xl font-bold text-center mb-3">Our Services</h2>
-            <p className="text-midnight-silver/60 text-center mb-8 sm:mb-12 max-w-xl mx-auto">
+            <p className="text-midnight-silver/70 text-center mb-8 sm:mb-12 max-w-xl mx-auto">
               Professional boosting services for Midnight
             </p>
           </ScrollReveal>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-6">
             {features.map((feature, index) => {
-              const Icon = feature.icon
+              const Icon = categoryIcon(feature.category)
               return (
                 <ScrollReveal key={feature.title} delay={index * 100}>
                   <Link
@@ -180,7 +167,7 @@ function Home() {
           <div className="absolute inset-0 bg-gradient-to-b from-midnight-void/30 to-transparent" />
           <div className="container mx-auto px-4 relative">
             <h2 className="text-2xl sm:text-3xl font-bold text-center mb-3">Our Boosters</h2>
-            <p className="text-midnight-silver/60 text-center mb-8 sm:mb-12 max-w-xl mx-auto">
+            <p className="text-midnight-silver/70 text-center mb-8 sm:mb-12 max-w-xl mx-auto">
               Experienced players ready to help you achieve your goals
             </p>
             <BoosterProfiles />
@@ -227,60 +214,17 @@ function Home() {
       {/* Divider */}
       <div className="midnight-divider" />
 
-      {/* Join Our Community Section */}
-      <ScrollReveal>
-        <section className="py-12 sm:py-20 relative">
-          <div className="container mx-auto px-4">
-            <h2 className="text-2xl sm:text-3xl font-bold text-center mb-8 sm:mb-12">Join Our Community</h2>
-
-            {/* Discord CTA Card */}
-            <ScrollReveal delay={100}>
-              <div className="max-w-lg mx-auto">
-                <div className="rounded-xl p-6 text-center border border-[#5865F2]/30" style={{ background: 'linear-gradient(135deg, rgba(88, 101, 242, 0.1) 0%, rgba(88, 101, 242, 0.05) 100%)' }}>
-                  <svg className="w-12 h-12 mx-auto mb-4" viewBox="0 0 24 24" fill="#5865F2">
-                    <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/>
-                  </svg>
-                  <h3 className="text-xl font-bold text-white mb-2" style={{ fontFamily: 'inherit' }}>Join Our Discord</h3>
-                  <p className="text-midnight-silver/70 text-sm mb-4">
-                    Get support, find deals, and connect with our community of players and boosters.
-                  </p>
-                  <a
-                    href={DISCORD_INVITE_URL}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg font-semibold text-white transition-colors"
-                    style={{ backgroundColor: '#5865F2' }}
-                  >
-                    <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
-                      <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03z"/>
-                    </svg>
-                    Join Server
-                  </a>
-                </div>
-              </div>
-            </ScrollReveal>
-          </div>
-        </section>
-      </ScrollReveal>
-
-      {/* Divider */}
-      <div className="midnight-divider" />
-
       {/* CTA Section */}
       <ScrollReveal>
         <section className="py-12 sm:py-20 relative overflow-hidden">
           <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 bg-midnight-purple/10 rounded-full blur-3xl" />
           <div className="container mx-auto px-4 text-center relative">
-            <h2 className="text-2xl sm:text-3xl font-bold mb-4 sm:mb-6">
-              Ready for <span className="text-midnight-ethereal">Midnight</span>?
-            </h2>
+            <h2 className="text-2xl sm:text-3xl font-bold mb-4 sm:mb-6">Ready for Midnight?</h2>
             <p className="text-sm sm:text-base text-midnight-silver/70 mb-6 sm:mb-8 max-w-2xl mx-auto">
-              Login with Discord to place your first order, or contact us on our Discord server
-              for custom requests.
+              Choose a service. If what you want is not there, ask for a{' '}
+              <Link to={`${ROUTES.services}?category=custom_order`} className="text-wow-gold hover:underline">Custom Order</Link>.
             </p>
-            <Link to="/services" className="btn-primary text-base sm:text-lg px-6 sm:px-8 py-3 inline-block shadow-lg shadow-wow-gold/20">
-              View All Services
-            </Link>
+            <Link to={ROUTES.services} className="btn-primary text-base sm:text-lg px-6 sm:px-8 py-3">Browse Services</Link>
           </div>
         </section>
       </ScrollReveal>

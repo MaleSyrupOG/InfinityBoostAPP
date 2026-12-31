@@ -374,7 +374,7 @@ test.describe('Service Detail Flash Sale Display', () => {
     await page.waitForLoadState('networkidle');
 
     // Should show the discount badge
-    await expect(page.getByText('20% OFF')).toBeVisible();
+    await expect(page.getByText('20% off')).toBeVisible();
 
     // Should show original price crossed out (50K for EU)
     const priceSection = page.locator('.line-through');

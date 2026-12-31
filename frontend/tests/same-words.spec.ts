@@ -62,6 +62,12 @@ test('what is late is late, an admin helps, and an order has no sign before its 
   expect(shared.flatMap((file) => said(file).filter((words) => before.test(words)).map((words) => `${file}: ${words}`))).toEqual([]);
 });
 
+test('one signs in and signs out, and joins Discord: each of the three has one name', () => {
+  const before = /\blog(ged|ging)? ?(in|out)\b|\bjoin (our discord|server|discord server)\b(?! server)|discord membership/i;
+  // That one has to be in the server first is said with the whole of it: "Join Our Discord Server First"
+  expect(SOURCES.flatMap((file) => said(file).filter((words) => before.test(words)).map((words) => `${file}: ${words}`))).toEqual([]);
+});
+
 test('a payment is what a customer sends, and a payout what the platform sends', () => {
   // The pages of what the platform sends: none of their texts calls it a payment
   const payouts = SOURCES.filter((file) => /(EarningsPage|PaymentsPage|BoosterPays\w*|AdvertiserPaysTab|PaymentDetailPanel|PayoutQueue|ActivePayouts|PayBoosterPanel|EarningDetailPanel|BoosterEarningsSummary)\.tsx$/.test(file));

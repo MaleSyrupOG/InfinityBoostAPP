@@ -1,5 +1,5 @@
 import { loginAndGoTo } from '../utils/discordLogin'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ChangeEvent } from 'react'
 import { useLocation } from 'react-router'
 import { useMutation } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -8,21 +8,23 @@ import { categoryName, categoryOptions, ordersApi } from '../services/api'
 import { useGoToOrder } from '../hooks/useGoToOrder'
 import { useOrderId } from '../hooks/useOrderId'
 import Choice, { FACTIONS, regionOptions, StillToChoose, type Faction } from '../components/Choice'
-import InfinityLoader from '../components/InfinityLoader'
+import { DiscordIcon } from '../components/JoinDiscord'
+import Field from '../components/ui/Field'
 import type { Region } from '../types/region'
 import { apiReason } from '../utils/apiError'
+import { categoryIcon } from '../utils/categories'
 
 const EMPTY = {
   title: '',
   description: '',
-  category: 'MYTHIC_PLUS',
+  category: '',
   characterName: '',
   realm: '',
   faction: '' as Faction | '',
   budget: '',
 }
 
-const SEND = 'w-full py-4 rounded-xl font-bold text-lg transition-all duration-300 bg-gradient-to-r from-wow-gold to-yellow-500 text-black hover:from-yellow-400 hover:to-wow-gold disabled:opacity-50 disabled:cursor-not-allowed shadow-lg hover:shadow-wow-gold/25'
+const SEND = 'btn-primary w-full py-4 text-lg inline-flex items-center justify-center gap-2'
 
 /** What somebody had written when they went to sign in. Only this tab keeps it, and only until they are back. */
 const DRAFT = 'custom_order_draft'
@@ -72,10 +74,20 @@ export default function CustomOrderForm({ region, onRegionChange }: CustomOrderF
   // Also until the page of the order is there: they do not order twice
   const customOrderSubmitting = createCustomOrder.isPending || createCustomOrder.isSuccess
 
+  const left = [
+    !customOrderForm.title && 'What You Need', !customOrderForm.category && 'Category', !region && 'Region', !customOrderForm.faction && 'Faction',
+    !customOrderForm.description && 'Details',
+  ].filter((name) => name !== false)
+  const write = (name: 'title' | 'category' | 'budget' | 'characterName' | 'realm' | 'description') => ({
+    value: customOrderForm[name],
+    onChange: ({ target }: ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setCustomOrderForm({ ...customOrderForm, [name]: target.value }),
+  })
+  const Icon = categoryIcon('custom_order')
+
   const handleCustomOrderSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     const { faction } = customOrderForm
-    if (!isAuthenticated || !region || !faction) return
+    if (!isAuthenticated || !region || !faction || left.length > 0) return
 
     const notes = `
 🎯 CUSTOM ORDER REQUEST
@@ -101,140 +113,66 @@ ${customOrderForm.description}
 
   return (
     <div className="max-w-4xl mx-auto">
-      {/* Hero Section */}
       <div className="text-center mb-8">
-        <div className="inline-flex items-center justify-center w-20 h-20 rounded-full bg-gradient-to-br from-wow-gold/20 to-purple-600/20 border border-wow-gold/30 mb-4">
-          <span className="text-4xl">✨</span>
+        <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-wow-accent mb-4">
+          <Icon className="w-7 h-7 text-wow-gold" aria-hidden="true" />
         </div>
-        <h2 className="text-2xl sm:text-3xl font-bold mb-3">
-          Create Your <span className="text-wow-gold">Custom Order</span>
-        </h2>
+        <h2 className="text-2xl sm:text-3xl font-bold mb-3 text-balance">Create Your Custom Order</h2>
         <p className="text-gray-400 max-w-xl mx-auto">
-          Can't find what you're looking for? Describe your needs and our team will create a personalized offer just for you!
+          If what you want is not in the list, describe it here. An admin reads it and gives you a price in your Discord ticket.
         </p>
       </div>
 
-      {/* Form */}
-      <form onSubmit={handleCustomOrderSubmit} className="bg-gradient-to-br from-wow-card to-wow-accent/10 border border-wow-accent/30 rounded-2xl p-6 sm:p-8">
+      <form onSubmit={handleCustomOrderSubmit} className="card p-6 sm:p-8">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 mb-6">
-          {/* Order Title */}
           <div className="sm:col-span-2">
-            <label className="block text-sm font-medium text-gray-300 mb-2">
-              What do you need? *
-            </label>
-            <input
-              type="text"
-              value={customOrderForm.title}
-              onChange={(e) => setCustomOrderForm({ ...customOrderForm, title: e.target.value })}
-              placeholder="e.g., Mythic +20 weekly run, Specific achievement..."
-              className="input w-full"
-              required
-            />
+            <Field label="What You Need" required>
+              {(control) => <input {...control} {...write('title')} type="text" placeholder="e.g., One +20 key each week" className="input" />}
+            </Field>
           </div>
-
-          {/* Category */}
-          <div>
-            <label className="block text-sm font-medium text-gray-300 mb-2">
-              Category
-            </label>
-            <select
-              value={customOrderForm.category}
-              onChange={(e) => setCustomOrderForm({ ...customOrderForm, category: e.target.value })}
-              className="select w-full"
-            >
-              {categoryOptions().map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
-              <option value="OTHER">Other</option>
-            </select>
-          </div>
-
-          {/* Budget */}
-          <div>
-            <label className="block text-sm font-medium text-gray-300 mb-2">
-              Your Budget (Gold)
-            </label>
-            <input
-              type="text"
-              value={customOrderForm.budget}
-              onChange={(e) => setCustomOrderForm({ ...customOrderForm, budget: e.target.value })}
-              placeholder="e.g., 500K, 1M, Flexible..."
-              className="input w-full"
-            />
-          </div>
-
-          {/* Character Name */}
-          <div>
-            <label className="block text-sm font-medium text-gray-300 mb-2">
-              Character Name
-            </label>
-            <input
-              type="text"
-              value={customOrderForm.characterName}
-              onChange={(e) => setCustomOrderForm({ ...customOrderForm, characterName: e.target.value })}
-              placeholder="Your character name"
-              className="input w-full"
-            />
-          </div>
-
-          {/* Realm */}
-          <div>
-            <label className="block text-sm font-medium text-gray-300 mb-2">
-              Realm
-            </label>
-            <input
-              type="text"
-              value={customOrderForm.realm}
-              onChange={(e) => setCustomOrderForm({ ...customOrderForm, realm: e.target.value })}
-              placeholder="Your realm"
-              className="input w-full"
-            />
-          </div>
+          <Field label="Category" required>
+            {(control) => (
+              <select {...control} {...write('category')} className="select">
+                <option value="">Choose a category</option>
+                {categoryOptions().map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+                <option value="OTHER">Other</option>
+              </select>
+            )}
+          </Field>
+          <Field label="Your Budget in Gold" optional>
+            {(control) => <input {...control} {...write('budget')} type="text" placeholder="e.g., 500K, 1M, Flexible..." className="input" />}
+          </Field>
+          <Field label="Character Name" optional>
+            {(control) => <input {...control} {...write('characterName')} type="text" placeholder="Your character name" className="input" />}
+          </Field>
+          <Field label="Realm" optional>
+            {(control) => <input {...control} {...write('realm')} type="text" placeholder="Your realm" className="input" />}
+          </Field>
 
           <Choice id="custom-region" name="Region" options={regionOptions()} value={region ?? ''} onChange={onRegionChange} />
           <Choice id="custom-faction" name="Faction" options={FACTIONS} value={customOrderForm.faction} onChange={(faction) => setCustomOrderForm({ ...customOrderForm, faction })} />
 
-          {/* Description */}
           <div className="sm:col-span-2">
-            <label className="block text-sm font-medium text-gray-300 mb-2">
-              Describe your request in detail *
-            </label>
-            <textarea
-              value={customOrderForm.description}
-              onChange={(e) => setCustomOrderForm({ ...customOrderForm, description: e.target.value })}
-              placeholder="Tell us exactly what you need. Include any specific requirements, timing preferences, or questions you have..."
-              className="input w-full min-h-[120px] resize-y"
-              required
-            />
+            <Field label="Details" required>
+              {(control) => (
+                <textarea
+                  {...control} {...write('description')} className="input min-h-[120px] resize-y"
+                  placeholder="Tell us exactly what you need. Include any specific requirements, timing preferences, or questions you have..."
+                />
+              )}
+            </Field>
           </div>
         </div>
 
-        <div className="mb-4 empty:hidden">
-          <StillToChoose names={!isAuthenticated ? [] : [!region && 'Region', !customOrderForm.faction && 'Faction']} />
-        </div>
-
-        {/* Submit Button. Until it is known who they are it only waits */}
+        {/* Until it is known who they are the button only waits, and who is not signed in can sign in at any moment */}
+        <div className="mb-4 empty:hidden"><StillToChoose names={isAuthenticated ? left : []} /></div>
         {!isAuthenticated && !isLoading && !isUnread ? (
-          <button type="button" onClick={() => void loginAndGoTo(pathname + search)} className={SEND}>Login to Continue</button>
-        ) : <button
-          type="submit"
-          disabled={!isAuthenticated || customOrderSubmitting || !customOrderForm.title || !customOrderForm.description || !region || !customOrderForm.faction}
-          className={SEND}
-        >
-          {customOrderSubmitting ? (
-            <span className="flex items-center justify-center gap-2">
-              <InfinityLoader size="sm" color="gold" />
-              Submitting...
-            </span>
-          ) : (
-            <span className="flex items-center justify-center gap-2">
-              <span>✨</span>
-              Submit Custom Order
-            </span>
-          )}
-        </button>}
-
-        <p className="text-center text-xs text-gray-500 mt-4">
-          Our team will review your request and contact you with a quote via Discord or email.
-        </p>
+          <button type="button" onClick={() => void loginAndGoTo(pathname + search)} className={SEND}><DiscordIcon /> Sign In to Order</button>
+        ) : (
+          <button type="submit" disabled={!isAuthenticated || customOrderSubmitting || left.length > 0} className={SEND}>
+            {customOrderSubmitting ? 'Submitting...' : 'Submit Custom Order'}
+          </button>
+        )}
       </form>
     </div>
   )

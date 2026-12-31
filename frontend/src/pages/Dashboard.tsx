@@ -195,12 +195,7 @@ function Dashboard() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 sm:mb-8">
           <div>
             <h1 ref={top} className="text-2xl sm:text-3xl font-bold scroll-mt-20">My Orders</h1>
-            <p className="text-sm sm:text-base text-gray-400">
-              Welcome back, {user?.discord_username}
-              {user?.created_at && (
-                <span className="ml-2 text-gray-500">· Member since {formatDate(user.created_at)}</span>
-              )}
-            </p>
+            {user?.created_at && <p className="mt-1 text-sm text-gray-400">Member since {formatDate(user.created_at)}</p>}
           </div>
           <Link to="/services" className="btn-primary w-full sm:w-auto text-center">
             New Order

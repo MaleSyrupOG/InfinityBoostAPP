@@ -1,6 +1,7 @@
 import { formatDate, formatGold, refunded } from '../utils/format'
 import { formatLocalTime } from '../utils/orderTime'
 import { useState, useEffect, useRef } from 'react'
+import { Info, Scale } from 'lucide-react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Navigate, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
@@ -9,6 +10,7 @@ import { operationsApi, ordersApi, Order } from '../services/api'
 import { hasPermission } from '../services/api/auth'
 import { ROUTES } from '../constants/routes'
 import DisputeEvidence, { useDisputeDetail } from '../components/DisputeEvidence'
+import { DiscordIcon } from '../components/JoinDiscord'
 import OrderNumber from '../components/OrderNumber'
 import { SEO } from '../components/SEO'
 import { FailedQuery } from '../components/ui/QueryError'
@@ -59,7 +61,7 @@ const DISPUTE_CATEGORIES = [
 ]
 
 export default function DisputesPage() {
-  const { user, isAuthenticated, isUnread } = useAuth()
+  const { user, isAuthenticated } = useAuth()
   const queryClient = useQueryClient()
   const [searchParams, setSearchParams] = useSearchParams()
   const [isCreating, setIsCreating] = useState(false)
@@ -85,7 +87,7 @@ export default function DisputesPage() {
   }, [searchParams, setSearchParams])
 
   // Fetch user's disputes
-  const { data: disputesData, isLoading } = useQuery({
+  const disputesQuery = useQuery({
     queryKey: ['my-disputes'],
     queryFn: () => operationsApi.getMyDisputes(),
     enabled: isAuthenticated,
@@ -131,7 +133,7 @@ export default function DisputesPage() {
   // Fetch dispute detail when viewing. The list can be old, or without it: it is only for while this one comes
   const detailQuery = useDisputeDetail(viewingId)
   const disputeDetailData = detailQuery.data
-  const disputes = (disputesData?.data?.disputes || []) as unknown as CustomerDispute[]
+  const disputes = (disputesQuery.data?.data?.disputes || []) as unknown as CustomerDispute[]
   const viewingDispute = disputeDetailData ? asInTheList(disputeDetailData.data) : disputes.find(({ id }) => id === viewingId)
 
   // Evidence upload mutation
@@ -207,46 +209,33 @@ export default function DisputesPage() {
   // The channel of a dispute has one link for everybody in it: who settles it has another page
   if (linked && settlesThem) return <Navigate to={ROUTES.adminDispute(linked)} replace />
 
-  if (isUnread) return null  // the website says it over the page
-  if (!isAuthenticated) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="text-center">
-          <h1 className="text-2xl font-bold mb-4">Please Log In</h1>
-          <p className="text-gray-400">You need to be logged in to view your disputes.</p>
-        </div>
-      </div>
-    )
-  }
-
   return (
-    <div className="max-w-6xl mx-auto px-4 py-8">
+    <div className="max-w-6xl mx-auto px-4 py-8 sm:py-12">
       <SEO
-        title="Disputes"
+        title="My Disputes"
         description="Manage your order disputes."
         keywords="disputes, orders"
         noIndex
       />
       {/* Header */}
-      <div className="flex flex-wrap justify-between items-center gap-4 mb-8">
-        <div>
-          <h1 className="text-3xl font-bold">My Disputes</h1>
-          <p className="text-gray-400 mt-1">View and manage your order disputes</p>
-        </div>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 sm:mb-8">
+        <h1 className="text-2xl sm:text-3xl font-bold">My Disputes</h1>
         <button
           onClick={() => setIsCreating(true)}
-          className="btn-primary"
+          className="btn-primary w-full sm:w-auto"
         >
           Open a Dispute
         </button>
       </div>
 
       {/* Disputes List */}
-      {isLoading ? (
+      {disputesQuery.isLoading ? (
         <div className="text-center py-12 text-gray-400">Loading disputes...</div>
+      ) : disputesQuery.isLoadingError ? (
+        <FailedQuery query={disputesQuery} what="your disputes" />
       ) : disputes.length === 0 ? (
         <div className="card p-12 text-center">
-          <div className="text-6xl mb-4">🎫</div>
+          <Scale className="w-10 h-10 mx-auto mb-4 text-gray-400" aria-hidden="true" />
           <h2 className="text-xl font-bold mb-2">No Disputes</h2>
           <p className="text-gray-400">
             You haven't opened any disputes yet. If you have an issue with an order,
@@ -424,7 +413,7 @@ export default function DisputesPage() {
               {/* Info Box */}
               <div className="bg-blue-500/10 border border-blue-500/30 rounded-lg p-4 text-sm">
                 <div className="flex items-start gap-3">
-                  <span className="text-blue-400">ℹ️</span>
+                  <Info size={16} className="mt-0.5 shrink-0 text-blue-400" aria-hidden="true" />
                   <div>
                     <p className="text-blue-400 font-medium mb-1">What happens next?</p>
                     <ul className="text-gray-400 space-y-1">
@@ -634,9 +623,7 @@ export default function DisputesPage() {
               {viewingDispute.discord_channel_id && viewingDispute.status !== 'resolved' && viewingDispute.status !== 'closed' && (
                 <div className="bg-[#5865F2]/10 border border-[#5865F2]/30 rounded-lg p-4">
                   <div className="flex items-center gap-3">
-                    <svg className="w-6 h-6 text-[#5865F2]" viewBox="0 0 24 24" fill="currentColor">
-                      <path d="M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z"/>
-                    </svg>
+                    <DiscordIcon className="w-6 h-6 text-[#5865F2]" />
                     <div>
                       <div className="font-medium text-[#5865F2]">Continue on Discord</div>
                       <p className="text-sm text-gray-400">

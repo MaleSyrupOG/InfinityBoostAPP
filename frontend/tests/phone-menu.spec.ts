@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { BUYER, fitsTheScreen, isOnTheScreen, open } from './shop';
 
-/** On a phone, who is signed in has the bell in the header of every page, and the menu of each panel ends with Settings and Logout. */
+/** On a phone, who is signed in has the bell in the header of every page, and the menu of each panel ends with Settings and Sign Out. */
 
 const ADMIN = { ...BUYER, id: 'admin-1', discord_username: 'Boss', role: 'admin', roles: ['customer', 'admin'], is_owner: true };
 const BOOSTER = { ...BUYER, id: 'booster-1', discord_username: 'Áña', role: 'booster', roles: ['customer', 'booster'] };
@@ -84,13 +84,13 @@ test('who is not signed in has no bell', async ({ page }) => {
 const menu = (page: Page) => page.getByRole('complementary').filter({ has: page.getByRole('button', { name: 'Close navigation' }) });
 
 for (const [whose, [path, user]] of Object.entries(PANELS)) {
-  test(`the menu of ${whose} ends with Settings and Logout on a phone, and they work`, async ({ page }) => {
+  test(`the menu of ${whose} ends with Settings and Sign Out on a phone, and they work`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 700 });
     await open(page, path, { user, answers: ANSWERS });
     await page.getByRole('button', { name: 'Open navigation' }).click();
 
     const last = menu(page).locator('a, button').filter({ hasText: /\S/ });
-    const ends = whose === 'the admins' ? ['Settings', 'Help & Guide', 'Logout'] : ['Settings', 'Logout'];
+    const ends = whose === 'the admins' ? ['Settings', 'Help & Guide', 'Sign Out'] : ['Settings', 'Sign Out'];
     expect((await last.allInnerTexts()).slice(-ends.length)).toEqual(ends);
     await expect.poll(async () => (await menu(page).boundingBox())!.x).toBe(0);  // it has stopped moving
     for (const name of ends) await isOnTheScreen(menu(page).getByText(name, { exact: true }));
@@ -99,7 +99,7 @@ for (const [whose, [path, user]] of Object.entries(PANELS)) {
     await expect(page).toHaveURL('/settings');
     await page.goto(path);
     await page.getByRole('button', { name: 'Open navigation' }).click();
-    await menu(page).getByRole('button', { name: 'Logout' }).click();
+    await menu(page).getByRole('button', { name: 'Sign Out' }).click();
     await expect(page).toHaveURL('/');
     expect(await page.evaluate(() => localStorage.getItem('token'))).toBeNull();
   });
@@ -115,7 +115,7 @@ for (const [whose, [path, user]] of Object.entries(PANELS)) {
     await page.getByRole('button', { name: 'Open navigation' }).click();
     await expect.poll(async () => (await menu(page).boundingBox())!.x).toBe(0);
 
-    const last = menu(page).getByRole('button', { name: 'Logout' });
+    const last = menu(page).getByRole('button', { name: 'Sign Out' });
     const [popup, end] = [(await popups.last().boundingBox())!, (await menu(page).boundingBox())!];
     expect(popup.x).toBeLessThan(end.x + end.width);  // it is in the way
     for (const one of await menu(page).locator('a, button').filter({ hasText: /\S/ }).all()) { await one.scrollIntoViewIfNeeded(); await isOnTheScreen(one); }
@@ -127,9 +127,9 @@ for (const [whose, [path, user]] of Object.entries(PANELS)) {
     await page.setViewportSize({ width: 1366, height: 768 });
     await open(page, path, { user, answers: ANSWERS });
     await expect(bell(page)).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Logout' })).toHaveCount(0);  // it is under their name
+    await expect(page.getByRole('button', { name: 'Sign Out' })).toHaveCount(0);  // it is under their name
     await page.getByRole('banner').getByText(user.discord_username).click();
-    await expect(page.getByRole('button', { name: 'Logout' })).toHaveCount(1);
+    await expect(page.getByRole('button', { name: 'Sign Out' })).toHaveCount(1);
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole('button', { name: 'Open navigation' }).focus();

@@ -141,11 +141,10 @@ for (const [size, viewport] of Object.entries({ 'a computer': { width: 1366, hei
   });
 }
 
-test('the foot of the website has the raids, and Discord once', async ({ page }) => {
+test('the foot of the website has Discord once, and no raids: they are in Services', async ({ page }) => {
   await open(page, '/legal', { user: null });
   const foot = page.getByRole('contentinfo');
 
   await expect(foot.getByRole('link', { name: /discord/i })).toHaveCount(1);
-  await foot.getByRole('link', { name: 'Raids', exact: true }).click();
-  await expect(page).toHaveURL('/raids');
+  await expect(foot.getByRole('link', { name: /raid/i })).toHaveCount(0);
 });

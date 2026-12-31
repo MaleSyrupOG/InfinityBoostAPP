@@ -169,16 +169,6 @@ body::after {
   background: #6b21a8;
 }
 
-/* Shimmer animation for flash sales */
-@keyframes shimmer {
-  0% { transform: translateX(-100%); }
-  100% { transform: translateX(100%); }
-}
-
-.animate-shimmer {
-  animation: shimmer 2s ease-in-out infinite;
-}
-
 /* Slide up animation for PWA install prompt */
 @keyframes slide-up {
   from {
@@ -236,11 +226,6 @@ body::after {
 
 .animate-slide-panel-in {
   animation: slide-panel-in 0.3s ease-out forwards;
-}
-
-/* Text glow for gold headings */
-.text-glow-gold {
-  text-shadow: 0 0 20px rgba(255, 209, 0, 0.4), 0 0 40px rgba(255, 209, 0, 0.2);
 }
 
 /* Text shimmer animation (gold-to-white cycling gradient) */
@@ -357,36 +342,6 @@ body::after {
   box-shadow: 0 0 20px rgba(96, 165, 250, 0.15);
 }
 
-/* Pulse glow for savings badges */
-@keyframes pulse-glow {
-  0%, 100% {
-    box-shadow: 0 0 5px rgba(34, 197, 94, 0.3);
-  }
-  50% {
-    box-shadow: 0 0 20px rgba(34, 197, 94, 0.5), 0 0 40px rgba(34, 197, 94, 0.2);
-  }
-}
-
-.pulse-glow {
-  animation: pulse-glow 2s ease-in-out infinite;
-}
-
-/* Live indicator green pulse dot */
-@keyframes live-pulse {
-  0%, 100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  50% {
-    opacity: 0.5;
-    transform: scale(1.5);
-  }
-}
-
-.live-dot {
-  animation: live-pulse 1.5s ease-in-out infinite;
-}
-
 /* Staggered entrance animations */
 @keyframes fade-in-up {
   from {
@@ -429,25 +384,6 @@ body::after {
 
 .service-card-glow:hover::after {
   opacity: 1;
-}
-
-/* Shimmer animation for badges/buttons */
-@keyframes shimmer-sweep {
-  0% { transform: translateX(-100%); }
-  100% { transform: translateX(100%); }
-}
-
-.shimmer-on-hover {
-  position: relative;
-  overflow: hidden;
-}
-
-.shimmer-on-hover:hover::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.15), transparent);
-  animation: shimmer-sweep 0.8s ease-in-out;
 }
 
 /* Infinity Loader Animations */

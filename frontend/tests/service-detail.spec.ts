@@ -98,7 +98,7 @@ test.describe('Service detail page (Story 1.2)', () => {
     await page.goto('/service/00000000-0000-0000-0000-000000000001');
     await page.waitForLoadState('networkidle');
     await expect(page.getByRole('heading', { name: /service not found/i })).toBeVisible();
-    const backLink = page.getByRole('link', { name: 'Browse services' });
+    const backLink = page.getByRole('link', { name: 'Browse Services' });
     await expect(backLink).toBeVisible();
   });
 
@@ -106,7 +106,7 @@ test.describe('Service detail page (Story 1.2)', () => {
     await page.route('http://localhost:8000/services/**', (route) => route.fulfill({ status: 404, json: { detail: 'Service not found' } }));
     await page.goto('/service/00000000-0000-0000-0000-000000000001?game=test-game&category=RAID');
     await page.waitForLoadState('networkidle');
-    const backLink = page.getByRole('link', { name: 'Browse services' });
+    const backLink = page.getByRole('link', { name: 'Browse Services' });
     await expect(backLink).toBeVisible();
     const href = await backLink.getAttribute('href');
     expect(href).toContain('game=test-game');
@@ -156,7 +156,7 @@ test.describe('Service detail page (Story 1.2)', () => {
     await expect(page.getByText('~2h')).toBeVisible();
 
     // Verify breadcrumb back link
-    const backLink = page.getByRole('link', { name: /back to services/i });
+    const backLink = page.getByRole('link', { name: '← Services' });
     await expect(backLink).toBeVisible();
   });
 

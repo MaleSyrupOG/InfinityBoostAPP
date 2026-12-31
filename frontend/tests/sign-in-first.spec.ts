@@ -22,8 +22,8 @@ const PAGES: [string, object, (page: Page) => ReturnType<Page['getByRole']>, str
   ['/admin/orders?status=pending&at=2026-12-30T10:00:00', ADMIN, (page) => page.getByRole('heading', { name: 'All Orders' })],
 ];
 
-const first = (page: Page) => page.getByRole('heading', { level: 1, name: 'Sign in first' });
-const signIn = (page: Page) => page.getByRole('main').getByRole('button', { name: 'Login with Discord' });
+const first = (page: Page) => page.getByRole('heading', { level: 1, name: 'Sign In First' });
+const signIn = (page: Page) => page.getByRole('main').getByRole('button', { name: 'Sign in with Discord' });
 const withDiscord = (user: object) => ({
   '/auth/oauth-state': { state: 'nonce-1' }, 'POST /auth/discord': { access_token: 'token', refresh_token: 'again', user },
 });
@@ -65,7 +65,7 @@ for (const [screen, size] of Object.entries(SCREENS)) {
       await open(page, path, { user: null, answers: withDiscord(BUYER) });
       await expect(signIn(page)).toBeInViewport({ ratio: 1 });
       expect(await fitsTheScreen(page)).toBe(true);
-      await expect(page.getByRole('main').getByRole('link', { name: 'Back to home' })).toHaveAttribute('href', '/');
+      await expect(page.getByRole('main').getByRole('link', { name: 'Back to Home' })).toHaveAttribute('href', '/');
     }
     await signIn(page).focus();
     await page.keyboard.press('Enter');
@@ -85,7 +85,7 @@ for (const [from, to] of [['/services?category=RAID', '/services?category=RAID']
     await atDiscord(page);
     await open(page, from, { user: null, answers: withDiscord(BUYER) });
 
-    await page.getByRole('banner').getByRole('button', { name: 'Login with Discord' }).click();
+    await page.getByRole('banner').getByRole('button', { name: 'Sign in with Discord' }).click();
     await comeBack(page, BUYER);
 
     await expect(page).toHaveURL(to);
@@ -118,7 +118,7 @@ for (const [what, asked, state] of [
       expect(await page.evaluate(() => localStorage.getItem('token'))).toBe(user ? 'fake-jwt-token' : null);
       if (user) await expect(page.getByRole('banner').getByText(BUYER.discord_username)).toBeVisible();
 
-      await refusal.getByRole('button', { name: 'Login with Discord' }).click();
+      await refusal.getByRole('button', { name: 'Sign in with Discord' }).click();
       await expect(page).toHaveURL(/^https:\/\/discord\.com\/.*state=nonce-1/);
     });
   }
@@ -140,7 +140,7 @@ test('a sign-in is used once', async ({ page }) => {
 
 for (const [status, detail, says] of [
   [403, 'Your account has been banned. Ask an admin why.', 'Your account has been banned. Ask an admin why.'],
-  [400, 'Invalid or expired OAuth state', 'Failed to authenticate with Discord. Please try again.'],
+  [400, 'Invalid or expired OAuth state', 'Something went wrong on the way back from Discord. Please try again.'],
 ] as const) {
   test(`whoever cannot sign in reads ${status === 403 ? 'why' : 'what helps'}, after a ${status}`, async ({ page }) => {
     await open(page, '/legal', { user: null, answers: { ...withDiscord(BUYER), 'POST /auth/discord': () => ({ status, json: { detail } }) } });
@@ -148,8 +148,34 @@ for (const [status, detail, says] of [
 
     await page.goto('/auth/callback?code=code&state=nonce-1');
 
-    await expect(page.getByRole('heading', { name: 'Authentication Failed' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Sign-In Failed' })).toBeVisible();
     await expect(page.getByText(says)).toBeVisible();
+    // Trying again is no help to who was refused
+    await expect(signIn(page)).toHaveCount(status === 403 ? 0 : 1);
+    await expect(page.getByRole('main').getByRole('link', { name: 'Back to Home' })).toHaveClass(status === 403 ? /btn-primary/ : /btn-secondary/);
+  });
+}
+
+for (const [what, answer] of [['the API fails', 'code=code&'], ['they press Cancel in Discord', 'error=access_denied&'], ['Discord sends no code', '']] as const) {
+  test(`when ${what} the button signs in again, and goes to the page that they came from`, async ({ page }) => {
+    let fails = true, given = 0;
+    await atDiscord(page);
+    await open(page, '/services?category=PVP', { user: null, answers: {
+      ...withDiscord(BUYER), '/auth/oauth-state': () => ({ json: { state: `nonce-${++given}` } }),
+      'POST /auth/discord': () => (fails ? { status: 503, json: { detail: 'No' } } : { json: { access_token: 'token', refresh_token: 'again', user: BUYER } }),
+    } });
+    await page.getByRole('banner').getByRole('button', { name: 'Sign in with Discord' }).click();
+    await expect(page).toHaveURL(/state=nonce-1/);
+    await page.goto(`/auth/callback?${answer}state=nonce-1`);
+
+    await expect(page.getByRole('heading', { name: 'Sign-In Failed' })).toBeVisible();
+    fails = false;
+    await signIn(page).click();
+    await expect(page).toHaveURL(/state=nonce-2/);
+    await page.route('http://localhost:8000/auth/me', (route) => route.fulfill({ json: BUYER }));
+    await page.goto('/auth/callback?code=code&state=nonce-2');
+
+    await expect(page).toHaveURL('/services?category=PVP');
   });
 }
 

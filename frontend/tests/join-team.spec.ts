@@ -176,7 +176,7 @@ for (const one of CHOICES) {
     await expect(said.getByRole('heading', { level: 2 })).toHaveText([WORDS.earn, WORDS.steps, WORDS.questions]);
     if (kinds.includes('booster')) await expect(said).toContainText(say('booster_earns', { rate: '65%' }));
     if (kinds.includes('advertiser')) {
-      await expect(said.getByRole('list', { name: 'Tiers' }).getByRole('listitem')).toHaveText(RATES.map((rate) => `${rate.name}${rate.rate_display}${rate.how_to_reach}`));
+      await expect(said.getByRole('table', { name: WORDS.earn }).getByRole('row')).toHaveText(['TierCommissionRequirements', ...RATES.map((rate) => `${rate.name}${rate.rate_display}${rate.how_to_reach}`)]);
     }
     const steps = {
       booster: [WORDS.step_send, WORDS.booster_2, WORDS.booster_3, WORDS.step_gold], advertiser: [WORDS.step_send, WORDS.advertiser_2, WORDS.advertiser_3, WORDS.step_gold],
@@ -194,7 +194,7 @@ test('without the rates it guesses nothing', async ({ page }) => {
   await expect(about(page)).toContainText(say('booster_earns', { rate: WORDS.some }));
   await expect(about(page)).toContainText(say('advertiser_earns', { rate: WORDS.some }));
   await expect(about(page)).not.toContainText('%');
-  await expect(about(page).getByRole('list', { name: 'Tiers' })).toHaveCount(0);
+  await expect(about(page).getByRole('table', { name: WORDS.earn })).toHaveCount(0);
 });
 
 // ------------------------------------------------------------------------------------------------ who cannot send it
@@ -206,11 +206,11 @@ for (const one of CHOICES) {
       '/auth/oauth-state': { state: 'nonce-1' }, 'POST /auth/discord': { access_token: 'token', refresh_token: 'again', user: BUYER },
     } });
     await choice(page, one).check();
-    await expect(frame(page).getByRole('heading', { name: 'Sign in first' })).toBeVisible();
+    await expect(frame(page).getByRole('heading', { name: 'Sign In First' })).toBeVisible();
     await expect(form(page)).toHaveCount(0);
     await expect(page.locator('meta[name="robots"]').last()).toHaveAttribute('content', 'index, follow');  // the page is for everybody
 
-    await frame(page).getByRole('button', { name: 'Login with Discord' }).click();
+    await frame(page).getByRole('button', { name: 'Sign in with Discord' }).click();
     await expect(page).toHaveURL(/^https:\/\/discord\.com\/api\/oauth2\/authorize\?.*state=nonce-1/);
     await page.route('http://localhost:8000/auth/me', (route) => route.fulfill({ json: BUYER }));
     await page.goto('/auth/callback?code=code&state=nonce-1');
@@ -228,7 +228,7 @@ for (const one of CHOICES) {
     await expect(frame(page)).toContainText(WORDS.outside_text);
     await expect(frame(page).getByRole('link', { name: WORDS.outside_link })).toHaveAttribute('href', /^https:\/\/discord\.gg\//);
     await expect(form(page)).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: 'Discord Membership Required' })).toHaveCount(0);  // the choices are still there
+    await expect(choice(page, one)).toBeChecked();  // the choices are still there
     const joined = frame(page).getByRole('button', { name: WORDS.outside_button });
     await joined.click();
     await expect(frame(page).getByRole('status')).toHaveText(WORDS.outside_still);
@@ -258,7 +258,7 @@ test('if it cannot be read whether they have joined, it says that, and not that 
 });
 
 test('only this page is open to who is not in the Discord server, also with a bar at the end of its address', async ({ page }) => {
-  const user = { ...BUYER, is_guild_member: false }, wall = page.getByRole('heading', { name: 'Discord Membership Required' });
+  const user = { ...BUYER, is_guild_member: false }, wall = page.getByRole('heading', { level: 1, name: WORDS.outside });
   await join(page, '/services', { user });
   await expect(wall).toBeVisible();
 

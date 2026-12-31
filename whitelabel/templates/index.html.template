@@ -7,7 +7,7 @@
 
     <title>__BRAND_NAME__ | __BRAND_TAGLINE__</title>
     <meta name="title" content="__BRAND_NAME__ | __BRAND_TAGLINE__" />
-    <meta name="description" content="__BRAND_TAGLINE__. Mythic+ dungeons, raid carries, PvP rating boost, leveling, and achievements. Pay with gold, 100% safe and legit." />
+    <meta name="description" content="__BRAND_TAGLINE__. Mythic+, raids, PvP, leveling, achievements, and bundles, paid with in-game gold." />
     <meta name="author" content="__BRAND_NAME__" />
     <meta name="robots" content="index, follow" />
     <link rel="canonical" href="https://__FRONTEND_DOMAIN__/" />
@@ -15,7 +15,7 @@
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://__FRONTEND_DOMAIN__/" />
     <meta property="og:title" content="__BRAND_NAME__ | __BRAND_TAGLINE__" />
-    <meta property="og:description" content="__BRAND_TAGLINE__. Mythic+ dungeons, raid carries, PvP boost, leveling. Pay with gold, 100% safe!" />
+    <meta property="og:description" content="__BRAND_TAGLINE__. Mythic+, raids, PvP, leveling, achievements, and bundles, paid with in-game gold." />
     <meta property="og:image" content="https://__FRONTEND_DOMAIN__/og-image.png" />
     <meta property="og:image:width" content="1080" />
     <meta property="og:image:height" content="1920" />
@@ -25,7 +25,7 @@
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:url" content="https://__FRONTEND_DOMAIN__/" />
     <meta name="twitter:title" content="__BRAND_NAME__ | __BRAND_TAGLINE__" />
-    <meta name="twitter:description" content="__BRAND_TAGLINE__. Mythic+ dungeons, raid carries, PvP boost, leveling. Pay with gold, 100% safe!" />
+    <meta name="twitter:description" content="__BRAND_TAGLINE__. Mythic+, raids, PvP, leveling, achievements, and bundles, paid with in-game gold." />
     <meta name="twitter:image" content="https://__FRONTEND_DOMAIN__/og-image.png" />
 
     <link rel="preconnect" href="https://fonts.googleapis.com" />

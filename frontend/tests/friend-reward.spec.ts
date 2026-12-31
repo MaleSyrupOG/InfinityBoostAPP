@@ -73,7 +73,7 @@ async function open(page: Page, path: string, changes: Partial<typeof INFO> = {}
   return server;
 }
 
-const card = (page: Page) => page.getByRole('region', { name: 'Bring a friend' });
+const card = (page: Page) => page.getByRole('region', { name: 'Bring a Friend' });
 const rewards = (page: Page) => page.getByRole('region', { name: 'Rewards' });  // it has the balance that the reward goes to
 
 for (const width of [390, 1440]) {
@@ -96,8 +96,8 @@ for (const width of [390, 1440]) {
     await expect(card(page).getByRole('listitem').filter({ hasText: 'Somebody' })).toContainText('You got 30,000g');
     await expect(card(page)).toContainText('You used the code of a friend, and you got 1,200g');
     await expect(card(page).getByRole('textbox')).toHaveCount(0);
-    await expect(card(page)).toContainText('Whoever opens your link has no code to write.');
-    for (const [button, said, copied] of [['Copy link', 'Link copied', LINK], ['Copy code', 'Code copied', 'ANASCODE']]) {
+    await expect(card(page)).toContainText('Friends who open your link do not need to type the code.');
+    for (const [button, said, copied] of [['Copy Link', 'Link copied', LINK], ['Copy Code', 'Code copied', 'ANASCODE']]) {
       await card(page).getByRole('button', { name: button }).click();
       await expect(page.getByText(said)).toBeVisible();
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(copied);
@@ -106,7 +106,7 @@ for (const width of [390, 1440]) {
   });
 }
 
-for (const button of ['Copy link', 'Copy code']) {
+for (const button of ['Copy Link', 'Copy Code']) {
   test(`a browser that does not let the page copy says so: ${button}`, async ({ page }) => {
     // Without https there is no clipboard at all.
     await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
@@ -123,13 +123,13 @@ test('a new customer uses the code of a friend, and reads why one is not valid',
   server.codes.FRIENDLY = { json: { success: true, reward: YOURS, how_it_works: HOW } };
   const field = card(page).getByLabel('Did a friend give you their code?');
   await field.fill('nobodys');
-  await card(page).getByRole('button', { name: 'Use code' }).click();
+  await card(page).getByRole('button', { name: 'Use Code' }).click();
   await expect(card(page).getByRole('alert')).toHaveText(NOT_VALID);
 
   await field.fill(' friendly ');
   await expect(card(page).getByRole('alert')).toHaveCount(0);
   Object.assign(server.info, { can_use_code: false, used: { promise: YOURS, claimed: false, reward: 0 } });
-  await card(page).getByRole('button', { name: 'Use code' }).click();
+  await card(page).getByRole('button', { name: 'Use Code' }).click();
 
   await expect(card(page)).toContainText(`You used the code of a friend, and it waits for your order: ${YOURS}`);
   await expect(field).toHaveCount(0);

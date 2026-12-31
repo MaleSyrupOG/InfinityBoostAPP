@@ -13,6 +13,8 @@ export const ROUTES = {
   bundleDetail: (id: string) => `/bundle/${id}`,
   serviceDetail: (id: string) => `/service/${id}`,
   raids: '/raids',
+  /** The tab of Services with the raids, which their runs are of. */
+  raidsForSale: '/services?category=RAID',
   /** The runs of one raid. */
   raidRuns: (serviceId: string) => `/raids?raid=${serviceId}`,
   raidRun: (number: number) => `/raids/${number}`,

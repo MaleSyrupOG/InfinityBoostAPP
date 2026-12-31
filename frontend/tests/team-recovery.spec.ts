@@ -179,7 +179,7 @@ test('Another order does not show the team of the one before', async ({ page }) 
 
   await page.getByText('WOW-8', { exact: true }).first().click();
 
-  await expect(page.getByText('Loading team…')).toBeVisible();
+  await expect(page.getByText('Loading team...')).toBeVisible();
   await expect(region(page)).toHaveCount(0);
 });
 

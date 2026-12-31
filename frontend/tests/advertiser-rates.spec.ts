@@ -124,9 +124,9 @@ for (const width of [390, 1440]) {
       })),
     } }, null);
 
-    const rates = page.getByRole('list', { name: 'Tiers' });
-    await expect(rates.getByRole('listitem')).toHaveText([
-      'Bronze15%From the start', `Silver20%${RULES.Silver[1]}`, `Platinum30%${RULES.Platinum[1]}`, 'Diamond32%Given by an admin',
+    const rates = page.getByRole('table', { name: 'What You Earn' });
+    await expect(rates.getByRole('row')).toHaveText([
+      'TierCommissionRequirements', 'Bronze15%From the start', `Silver20%${RULES.Silver[1]}`, `Platinum30%${RULES.Platinum[1]}`, 'Diamond32%Given by an admin',
     ]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   });
@@ -136,5 +136,5 @@ test('without the rates, the page of the application still opens', async ({ page
   await open(page, '/become-advertiser', {}, null);
 
   await expect(page.getByRole('heading', { name: 'What You Earn' })).toBeVisible();
-  await expect(page.getByRole('list', { name: 'Tiers' })).toHaveCount(0);
+  await expect(page.getByRole('table', { name: 'What You Earn' })).toHaveCount(0);
 });

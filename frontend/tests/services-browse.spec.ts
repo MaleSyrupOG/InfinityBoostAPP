@@ -41,7 +41,7 @@ test.describe('Services page browsing (Story 1.1)', () => {
 
   test('game selection view renders on initial load', async ({ page }) => {
     await page.goto('/services');
-    await expect(page.getByRole('heading', { name: /select your game/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /choose your game/i })).toBeVisible();
   });
 
   test('URL params restore game and category selection', async ({ page }) => {
@@ -49,15 +49,15 @@ test.describe('Services page browsing (Story 1.1)', () => {
     await page.goto('/services?game=fake-uuid&category=MYTHIC_PLUS');
     await page.waitForLoadState('networkidle');
     // Should NOT show game selection (a game ID is in the URL)
-    await expect(page.getByRole('heading', { name: /select your game/i })).not.toBeVisible();
+    await expect(page.getByRole('heading', { name: /choose your game/i })).not.toBeVisible();
     // Should show services view (back button visible)
-    await expect(page.getByText('Back to Games')).toBeVisible();
+    await expect(page.getByRole('link', { name: '← Games' })).toBeVisible();
   });
 
   test('back to games button clears URL params', async ({ page }) => {
     await page.goto('/services?game=fake-uuid&category=RAID');
     await page.waitForLoadState('networkidle');
-    const backButton = page.getByText('Back to Games');
+    const backButton = page.getByRole('link', { name: '← Games' });
     await expect(backButton).toBeVisible();
     await backButton.click();
     await expect(page).toHaveURL(/\/services$/);
@@ -77,7 +77,7 @@ test.describe('Services page browsing (Story 1.1)', () => {
     await page.goto('/services');
     await page.waitForLoadState('networkidle');
     // Should render without redirect or auth wall
-    await expect(page.getByRole('heading', { name: /select your game/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /choose your game/i })).toBeVisible();
     expect(errors).toEqual([]);
   });
 

@@ -21,11 +21,12 @@ const FORMS: Record<string, Form> = {
     },
   },
   'Custom Order': {
-    path: '/services?category=custom_order', place: (page) => page.locator('form').filter({ hasText: 'Submit Custom Order' }), send: /^✨ Submit Custom Order$|^Submit Custom Order$/,
+    path: '/services?category=custom_order', place: (page) => page.locator('form').filter({ hasText: 'Submit Custom Order' }), send: /^Submit Custom Order$/,
     asks: 'before',
     fill: async (page) => {
-      await page.getByPlaceholder(/^e\.g\., Mythic \+20/).fill('A raid');
+      await page.getByRole('textbox', { name: 'What You Need' }).fill('A raid');
       await page.getByPlaceholder(/^Tell us exactly/).fill('Heroic, with loot');
+      await page.getByRole('combobox', { name: 'Category' }).selectOption('RAID');
     },
   },
 };

@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link } from 'react-router'
 import ApplicationForm, { NOTHING, type Written } from '../components/ApplicationForm'
 import Avatar from '../components/Avatar'
 import InfinityLoader from '../components/InfinityLoader'
 import { SEO } from '../components/SEO'
+import ServerFirst from '../components/ServerFirst'
 import { SignIn } from '../components/SignInFirst'
+import TierTable from '../components/TierTable'
 import { FailedQuery } from '../components/ui/QueryError'
-import { DISCORD_INVITE_URL, QUERY_KEYS, ROUTES } from '../constants'
+import { QUERY_KEYS, ROUTES } from '../constants'
 import { useAuth } from '../context/AuthContext'
 import { useAsked } from '../hooks/useAsked'
 import { useAdvertiserRates, useBoosterShare, useWhatCounts } from '../hooks/useConfig'
@@ -38,12 +41,12 @@ export default function JoinTeam() {
   return (
     <div className="container mx-auto px-4 py-8 sm:py-12 max-w-6xl">
       <SEO
-        title="Join Our Team | Become a WoW Booster or Advertiser - Earn Gold"
-        description="Join Infinity Boost as a booster, an advertiser or both, and earn gold. Boosters complete the orders, and advertisers find the customers."
-        keywords="become WoW booster, become WoW advertiser, join boosting team, earn WoW gold, booster application, advertiser application"
+        title="Join Our Team | Become a WoW Booster or Advertiser"
+        description="Join Infinity Boost as a booster, an advertiser or both. Boosters complete the orders, advertisers find the customers, and both are paid with in-game gold."
+        keywords="become WoW booster, become WoW advertiser, join boosting team, booster application, advertiser application"
       />
-      <h1 className="text-3xl sm:text-4xl font-bold text-wow-gold text-center">{WORDS.title}</h1>
-      <p className="text-gray-300 text-center mt-2 mb-6">{WORDS.intro}</p>
+      <h1 className="text-3xl sm:text-4xl font-bold text-center">{WORDS.title}</h1>
+      <p className="text-balance text-gray-400 text-center mt-3 mb-8">{WORDS.intro}</p>
 
       <fieldset>
         <legend className="font-bold mb-3">{WORDS.question}</legend>
@@ -103,10 +106,9 @@ interface FrameProps {
 
 /** The form, or what comes before it, in the same place for each choice. */
 function Frame({ choice, onChoose, written, onWrite }: FrameProps) {
-  const { user, isAuthenticated, isLoading, isUnread, isAsking, refreshUser } = useAuth()
+  const { user, isAuthenticated, isLoading, isUnread } = useAuth()
   const queryClient = useQueryClient()
   const [sent, setSent] = useState<Kind[]>([])
-  const [answer, setAnswer] = useState('')  // to whoever says that they have joined the server
   const kinds = kindsOf(choice)
 
   const query = useQuery({ queryKey: QUERY_KEYS.myApplications, queryFn: () => applicationsApi.mine(), enabled: !!user?.is_guild_member })
@@ -114,7 +116,7 @@ function Frame({ choice, onChoose, written, onWrite }: FrameProps) {
 
   if (isUnread) return null  // the page says over it that it is not known who they are (Layout.tsx)
   if (!isLoading && !isAuthenticated) {
-    return <div className="py-6 text-center"><SignIn title="h2">You need an account to apply, and you come back here.</SignIn></div>
+    return <div className="py-6 text-center"><SignIn title="h2">You need an account to apply. We bring you back here after you sign in.</SignIn></div>
   }
   if (!user) return <Waits />
 
@@ -124,27 +126,7 @@ function Frame({ choice, onChoose, written, onWrite }: FrameProps) {
       <span className="min-w-0 break-words font-medium">{user.discord_username}</span>
     </div>
   )
-  if (!user.is_guild_member) {
-    return (
-      <>
-        {who}
-        <h2 className="text-2xl font-bold">{WORDS.outside}</h2>
-        <p className="mt-2 mb-6 text-gray-400">{WORDS.outside_text}</p>
-        <div className="flex flex-wrap gap-3">
-          <a href={DISCORD_INVITE_URL} target="_blank" rel="noopener noreferrer" className="btn-primary">{WORDS.outside_link}</a>
-          <button
-            type="button"
-            className="btn-secondary"
-            disabled={isAsking}
-            onClick={() => void refreshUser().then((isRead) => setAnswer(isRead ? WORDS.outside_still : "We couldn't load your account. Please try again."))}
-          >
-            {WORDS.outside_button}
-          </button>
-        </div>
-        {answer && <p role="status" className="mt-4 text-sm text-yellow-400">{answer}</p>}
-      </>
-    )
-  }
+  if (!user.is_guild_member) return <>{who}<ServerFirst title="h2">{WORDS.outside_text}</ServerFirst></>
   if (query.isLoadingError) return <FailedQuery query={query} what="your applications" />
   if (!states) return <Waits />
 
@@ -217,7 +199,7 @@ function Sent({ both }: { both: boolean }) {
   useEffect(() => title.current?.focus(), [])
   return (
     <>
-      <h2 ref={title} tabIndex={-1} className="text-2xl font-bold text-wow-gold scroll-mt-24 focus:outline-none">{both ? WORDS.sent_both : WORDS.sent}</h2>
+      <h2 ref={title} tabIndex={-1} className="text-2xl font-bold scroll-mt-24 focus:outline-none">{both ? WORDS.sent_both : WORDS.sent}</h2>
       <h3 className="mt-6 mb-2 font-bold">{WORDS.next}</h3>
       <Steps steps={[both ? WORDS.next_1_both : WORDS.next_1, WORDS.next_2, WORDS.next_3]} />
     </>
@@ -238,16 +220,13 @@ function About({ choice }: { choice: Choice }) {
         <p>{say('advertiser_earns', { rate: WORDS.some })}</p>
         {tiers.length > 0 && (
           <>
-            <ul aria-label="Tiers" className="my-3 space-y-2">
-              {tiers.map(({ tier, name, rate_display, how_to_reach }) => (
-                <li key={tier} className="grid grid-cols-[4.5rem_3rem_minmax(0,1fr)] gap-2">
-                  <span className="font-bold">{name}</span>
-                  <span className="font-bold text-wow-gold">{rate_display}</span>
-                  <span className="text-gray-400">{how_to_reach}</span>
-                </li>
-              ))}
-            </ul>
+            <div className="my-3">
+              <TierTable name={WORDS.earn} tiers={tiers.map(({ tier, name, rate_display, how_to_reach }) => ({ tier, name, commission: rate_display, needs: how_to_reach }))} />
+            </div>
             <p>{whatCounts} {WORDS.keeps_its_rate}</p>
+            <p className="mt-3 text-gray-400">
+              The <Link to={ROUTES.affiliate} className="text-wow-gold hover:underline">affiliate program</Link> is a separate one, with its own tiers.
+            </p>
           </>
         )}
       </>
@@ -263,10 +242,10 @@ function About({ choice }: { choice: Choice }) {
 
   return (
     <aside aria-label={`About it: ${WORDS[choice]}`} className="card p-4 sm:p-6 space-y-6 text-sm text-gray-300">
-      <section className="space-y-3"><h2 className="text-lg font-bold text-wow-gold">{WORDS.earn}</h2>{ofEach((kind) => earns[kind])}</section>
-      <section className="space-y-3"><h2 className="text-lg font-bold text-wow-gold">{WORDS.steps}</h2>{ofEach((kind) => <Steps steps={STEPS[kind]} />)}</section>
+      <section className="space-y-3"><h2 className="text-lg sm:text-xl font-bold text-white">{WORDS.earn}</h2>{ofEach((kind) => earns[kind])}</section>
+      <section className="space-y-3"><h2 className="text-lg sm:text-xl font-bold text-white">{WORDS.steps}</h2>{ofEach((kind) => <Steps steps={STEPS[kind]} />)}</section>
       <section className="space-y-3">
-        <h2 className="text-lg font-bold text-wow-gold">{WORDS.questions}</h2>
+        <h2 className="text-lg sm:text-xl font-bold text-white">{WORDS.questions}</h2>
         <dl className="space-y-3">
           {(['hours', ...kinds] as const).map((one) => (
             <div key={one}>

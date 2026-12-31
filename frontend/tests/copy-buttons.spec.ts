@@ -33,7 +33,7 @@ const advertiserPays = {
 
 const PLACES: { what: string; copied: string; said: string; show: (page: Page) => Promise<unknown>; button?: string }[] = [
   {
-    what: 'the link of an affiliate', copied: '/?ref=ANA1', said: 'Link copied', button: 'Copy',
+    what: 'the link of an affiliate', copied: '/?ref=ANA1', said: 'Link copied', button: 'Copy Link',
     show: (page) => open(page, 'customer', '/affiliate', { answers: { '/marketing/affiliate/me': {
       enrolled: true, affiliate: AFFILIATE, recent_earnings: [], referrals: [], conversion_rate: 0,
     } } }),

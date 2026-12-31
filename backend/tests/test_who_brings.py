@@ -251,7 +251,7 @@ async def test_whoever_has_only_an_order_of_an_advertiser_reads_why_a_code_is_la
     refused = await use(side, leo, ana.referral_code)
 
     assert (refused.status_code, refused.json()["detail"]) == (
-        400, "The code of a friend is for before your first order. One that an advertiser booked for you counts too",
+        400, "The code of a friend only works before your first order. One that an advertiser booked for you counts too",
     )
 
 

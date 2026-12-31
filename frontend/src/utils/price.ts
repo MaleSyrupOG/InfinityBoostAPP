@@ -1,5 +1,5 @@
 import type { FlashSale, Service } from '../services/api'
-import { utcDate } from './format'
+import { formatGold, formatPercent, utcDate } from './format'
 
 /** The sale that a service has now. `sales`: the ones of the API, the first one that is of the service counts. */
 export function saleOf(service: Pick<Service, 'id' | 'category'>, sales: FlashSale[]): FlashSale | null {
@@ -16,6 +16,10 @@ export function salePrice(price: number, sale: Pick<FlashSale, 'discount_type' |
     ? Math.floor(price * (100 - sale.discount_value) / 100)
     : Math.max(0, price - sale.discount_value)
 }
+
+/** "10% off", and "5,000g off". */
+export const saleText = ({ discount_type, discount_value }: Pick<FlashSale, 'discount_type' | 'discount_value'>): string =>
+  `${discount_type === 'percentage' ? formatPercent(discount_value) : formatGold(discount_value)} off`
 
 /** What is left after the discount of the customer's loyalty tier, which comes after the sale. */
 export function afterLoyalty(price: number, percentage: number): number {

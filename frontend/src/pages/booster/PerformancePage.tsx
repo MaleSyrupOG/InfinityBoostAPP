@@ -1,6 +1,6 @@
 import PageTitle from '../../components/PageTitle'
 import { counted, dayBegins, dayEnds, dayOf, formatDuration, formatPercent } from '../../utils/format'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router'
 import { motion, type Variants } from 'framer-motion'
 import { TrendingUp, TrendingDown } from 'lucide-react'
@@ -13,6 +13,7 @@ import ResponseTimeTrendChart from '../../components/booster/charts/ResponseTime
 import EarningsTrendChart from '../../components/booster/charts/EarningsTrendChart'
 import RankingCard from '../../components/booster/RankingCard'
 import DateRangeFilter from '../../components/booster/DateRangeFilter'
+import { FailedQuery } from '../../components/ui/QueryError'
 
 interface MetricCardProps {
   label: string
@@ -97,7 +98,6 @@ function ChartCard({ title, delta, invertDeltaColor, children }: ChartCardProps)
 
 export default function PerformancePage() {
   const { isAuthenticated, user } = useAuth()
-  const queryClient = useQueryClient()
   const [searchParams, setSearchParams] = useSearchParams()
 
   const activeTab = searchParams.get('tab') || 'overview'
@@ -108,14 +108,14 @@ export default function PerformancePage() {
 
   const enabled = isAuthenticated && (hasRole(user, 'booster') || hasRole(user, 'admin'))
 
-  const { data, isLoading, isError } = useQuery({
+  const performanceQuery = useQuery({
     queryKey: ['booster-performance'],
     queryFn: () => ordersApi.getMyPerformance(),
     enabled,
     refetchInterval: 30000,
   })
 
-  const { data: trendsData, isLoading: trendsLoading } = useQuery({
+  const trendsQuery = useQuery({
     queryKey: ['booster-performance-trends', startDate, endDate, granularity],
     queryFn: () => ordersApi.getMyPerformanceTrends({
       start_date: dayBegins(startDate), end_date: dayEnds(endDate), granularity, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -131,8 +131,8 @@ export default function PerformancePage() {
     refetchInterval: 300000,
   })
 
-  const perf = data?.data
-  const trends = trendsData?.data
+  const perf = performanceQuery.data?.data
+  const trends = trendsQuery.data?.data
   const comparison = trends?.comparison
   const places = placesData?.data
   const hasData = perf && perf.total_completions > 0
@@ -187,22 +187,14 @@ export default function PerformancePage() {
 
         {activeTab === 'overview' && (
           <>
-            {isLoading ? (
+            {performanceQuery.isLoading ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 {[...Array(4)].map((_, i) => (
                   <div key={i} className="bg-wow-accent rounded-lg p-4 h-20 animate-pulse" />
                 ))}
               </div>
-            ) : isError ? (
-              <div className="text-center py-8">
-                <div className="text-red-400 mb-2">Failed to load performance data.</div>
-                <button
-                  onClick={() => queryClient.invalidateQueries({ queryKey: ['booster-performance'] })}
-                  className="text-sm text-wow-gold hover:underline"
-                >
-                  Try again
-                </button>
-              </div>
+            ) : performanceQuery.isLoadingError ? (
+              <FailedQuery query={performanceQuery} what="your performance" />
             ) : !hasData ? (
               <div className="text-center py-12 border-2 border-dashed border-midnight-purple/30 rounded-xl bg-midnight-void/20">
                 <div className="text-4xl mb-3">📊</div>
@@ -277,12 +269,14 @@ export default function PerformancePage() {
               />
             </motion.div>
 
-            {trendsLoading ? (
+            {trendsQuery.isLoading ? (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 {[...Array(4)].map((_, i) => (
                   <div key={i} className="bg-wow-accent rounded-lg p-4 h-[300px] animate-pulse" />
                 ))}
               </div>
+            ) : trendsQuery.isLoadingError ? (
+              <FailedQuery query={trendsQuery} what="your performance" />
             ) : (trends?.data?.length ?? 0) === 0 ? (
               <motion.div variants={itemVariants} className="text-center py-12 border-2 border-dashed border-midnight-purple/30 rounded-xl bg-midnight-void/20">
                 <div className="text-4xl mb-3">📈</div>

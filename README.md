@@ -185,8 +185,8 @@ roll:
 4. The winner accepts the order in **My Orders**.
 
 The demo starts with a raid run that is half full, so everybody has something to do in it. As **Booster**, who leads it, open **Raid Runs** and
-answer the three who wait. As **Administrador**, find in its page the payment that somebody says they sent. As **Cliente**, open **Raids** and
-buy a seat.
+answer the three who wait. As **Administrador**, find in its page the payment that somebody says they sent. As **Cliente**, open **Services**, then
+the tab **Raids**, press **See Runs** and buy a seat.
 
 Grafana is at <http://127.0.0.1:13001> and Prometheus at <http://127.0.0.1:19090>. `python3 local/manage.py down` stops everything and keeps
 the data. [local/README.md](local/README.md) (in Spanish) continues with a team of four, a whole raid run, a payout and a refund.

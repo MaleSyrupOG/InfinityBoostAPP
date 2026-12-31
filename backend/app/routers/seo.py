@@ -18,10 +18,11 @@ router = APIRouter(tags=["seo"])
 
 BASE_URL = "https://infinityboost.me"
 DEFAULT_IMAGE = f"{BASE_URL}/og-image.png"
-DEFAULT_TITLE = "Infinity Boost | Best WoW Boosting Services for In-Game Gold"
+# The same as index.html. Gold is how an order is paid, and never what is sold
+DEFAULT_TITLE = "Infinity Boost | WoW Boosting: Mythic+, Raids, PvP"
 DEFAULT_DESCRIPTION = (
-    "Best World of Warcraft boosting services for Midnight, paid with in-game gold. "
-    "Mythic+ dungeons, raid carries, PvP boost, leveling. Pay with gold, 100% safe!"
+    "World of Warcraft boosting services for Midnight, paid with in-game gold: "
+    "Mythic+, raids by the seat, PvP, leveling, achievements, and bundles."
 )
 
 SITEMAP_CACHE_KEY = "sitemap:xml"
@@ -238,7 +239,7 @@ async def og_bundle(bundle_id: UUID, db: AsyncSession = Depends(get_db)):
             return None
 
         title = f"{row.name} | Bundle Deal | Infinity Boost"
-        desc = row.description or f"Save gold with the {row.name} bundle deal from Infinity Boost."
+        desc = row.description or f"{row.name}: several WoW boosting services together, paid with in-game gold."
         image = _resolve_image(row.image_url)
         canonical = f"{BASE_URL}/bundle/{bundle_id}"
         return _og_html(title, desc, image, canonical, canonical)
@@ -287,7 +288,7 @@ async def og_catchall(path: str):
     if stripped == "lookup":
         html = _og_html(
             "Track Your Order | Infinity Boost",
-            "Track your WoW boost order status in real-time on Infinity Boost.",
+            "Follow how your WoW boost goes, in real time.",
             DEFAULT_IMAGE,
             f"{BASE_URL}/{stripped}",
             f"{BASE_URL}/{stripped}",

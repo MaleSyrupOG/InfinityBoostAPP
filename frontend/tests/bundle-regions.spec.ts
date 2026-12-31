@@ -73,13 +73,14 @@ test('the page of a bundle says where it is not sold, instead of 0g', async ({ p
   await expect(page.getByText('This bundle is not available in the KR region')).toBeVisible();
   await expect(order(page)).toHaveCount(0);
   await expect(page.getByText(NO_PRICE)).toHaveCount(0);
-  await expect(page.getByText(/You save|SAVE|Regular Price|at checkout/)).toHaveCount(0);
+  await expect(page.getByText(/save|Regular Price|at checkout/i)).toHaveCount(0);
   expect(await pricesForSearch(page)).toEqual([null]);
 
   await region(page, 'US').click();
 
   await expect(page.getByText('108,000g', { exact: true })).toBeVisible();
-  await expect(page.getByText('SAVE 20,000g', { exact: true })).toBeVisible();
+  await expect(page.getByText('104,760g', { exact: true })).toBeVisible();  // what this customer pays: their tier takes 3% off
+  await expect(page.getByText('Save 20,000g', { exact: true })).toBeVisible();
   await expect(order(page)).toBeEnabled();
   await expect(page.getByText('not available')).toHaveCount(0);
   expect(await pricesForSearch(page)).toEqual(['108000']);
@@ -101,7 +102,7 @@ test('a form that was open cannot order in a region without a price', async ({ p
   // What was written is still there when the customer goes back.
   await region(page, 'EU').click();
   await expect(page.getByPlaceholder('Your character name')).toHaveValue('Thrall');
-  await expect(page.getByRole('button', { name: 'Order for 120,000g' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Order for 116,400g' })).toBeEnabled();
 });
 
 test('a bundle that somebody else bought while the form was open is no longer offered', async ({ page }) => {
@@ -117,18 +118,17 @@ test('a bundle that somebody else bought while the form was open is no longer of
   await expect(order(page)).toHaveCount(0);
 });
 
-for (const { discount, text, badge } of [
-  { discount: { discount_type: 'flat', discount_value: 20000 }, text: 'You save 20,000g!', badge: 'SAVE 20,000g' },
-  { discount: { discount_type: 'percentage', discount_value: 20, regular_price: 150000 }, text: 'You save 30,000g (20% off)!', badge: 'SAVE 20%' },
+for (const { discount, saves } of [
+  { discount: { discount_type: 'flat', discount_value: 20000 }, saves: 'Save 20,000g' },
+  { discount: { discount_type: 'percentage', discount_value: 20, regular_price: 150000 }, saves: 'Save 20%' },
   // What the admin wrote is not what its services cost one by one
-  { discount: { discount_type: 'percentage', discount_value: 50, regular_price: 150000 }, text: 'You save 30,000g (20% off)!', badge: 'SAVE 20%' },
-  { discount: { discount_type: 'flat', discount_value: 90000, regular_price: 150000 }, text: 'You save 30,000g!', badge: 'SAVE 30,000g' },
+  { discount: { discount_type: 'percentage', discount_value: 50, regular_price: 150000 }, saves: 'Save 20%' },
+  { discount: { discount_type: 'flat', discount_value: 90000, regular_price: 150000 }, saves: 'Save 30,000g' },
 ]) {
   test(`the page says a ${discount.discount_type} discount of ${discount.discount_value} as what it is`, async ({ page }) => {
     await open(page, '/bundle/bundle-1', { bundle: discount });
 
-    await expect(page.getByText(/You save/)).toHaveText(text);
-    await expect(page.getByText(badge, { exact: true })).toBeVisible();
+    await expect(page.getByText(/^Save /)).toHaveText([saves]);  // once
     await expect(page.getByText('Regular Price').locator('..')).toContainText(`${('regular_price' in discount ? 150000 : 140000).toLocaleString('en-US')}g`);
   });
 }
@@ -138,31 +138,33 @@ for (const path of ['/bundle/bundle-1', '/bundles']) {
     await open(page, path, { bundle: { regular_price: null } });
 
     await expect(page.getByText('120,000g', { exact: true }).first()).toBeVisible();
-    await expect(page.getByText(/You save|SAVE|Regular Price/)).toHaveCount(0);
+    await expect(page.getByText(/^Save |You save|Regular Price/)).toHaveCount(0);
   });
 }
 
 test('the page says how many are left, until when, and how many were sold', async ({ page }) => {
   await open(page, '/bundle/bundle-1', { bundle: { max_purchases: 9, times_purchased: 6, ends_at: '2099-01-15T12:00:00' } });
 
-  await expect(page.getByText('Only 3 of 9 bundles remaining!')).toBeVisible();
+  await expect(page.getByText('Only 3 of 9 bundles left.')).toBeVisible();
   await expect(page.getByText('Available until Jan 15, 2099')).toBeVisible();
-  await expect(page.getByText('6 players bought this bundle')).toBeVisible();
+  await expect(page.getByText('Bought 6 times')).toBeVisible();
 });
 
 test('a limit that was lowered under what was sold does not say less than none', async ({ page }) => {
   await open(page, '/bundle/bundle-1', { bundle: { max_purchases: 4, times_purchased: 6 } });
 
-  await expect(page.getByText('Only 0 of 4 bundles remaining!')).toBeVisible();
+  await expect(page.getByText('Only 0 of 4 bundles left.')).toBeVisible();
+  await page.goto('/bundles');
+  await expect(page.getByText('0 of 4 left')).toBeVisible();
 });
 
 test('a price that changed while the form was open is told, not charged', async ({ page }) => {
   const sent = await open(page, '/bundle/bundle-1', { newPrice: 130000 });
   await fillCharacter(page);
-  await page.getByRole('button', { name: 'Order for 120,000g' }).click();
+  await page.getByRole('button', { name: 'Order for 116,400g' }).click();
 
   await expect(page.getByText('The price is now 130,000g. Please check it and order again.')).toBeVisible();
-  await page.getByRole('button', { name: 'Order for 130,000g' }).click();
+  await page.getByRole('button', { name: 'Order for 126,100g' }).click();
 
   await expect.poll(() => sent.map(({ bundle_id, expected_price }) => [bundle_id, expected_price])).toEqual([
     ['bundle-1', 120000], ['bundle-1', 130000],
@@ -173,20 +175,22 @@ for (const path of ['/bundles', '/services?game=game-1&category=bundles']) {
   test(`its card in ${path.split('?')[0]} has the price of the chosen region`, async ({ page }) => {
     await open(page, path);
     const card = page.locator('.card').filter({ hasText: 'Weekly Pack' });
-    await expect(card.getByText('120,000g', { exact: true })).toBeVisible();
+    // What this customer pays, as on its page: their tier takes 3% off
+    await expect(card.getByText('116,400g', { exact: true })).toBeVisible();
 
     await region(page, 'US').click();
-    await expect(card.getByText('108,000g', { exact: true })).toBeVisible();
-    await expect(card).toContainText('SAVE 20,000g');
-
-    await region(page, 'KR').click();
-    await expect(card.getByText('Not available in KR')).toBeVisible();
-    await expect(card.getByText(NO_PRICE)).toHaveCount(0);
-    await expect(card).not.toContainText('SAVE');
-    await expect(card.getByRole('link', { name: 'View Bundle' })).toBeVisible();
+    await expect(card.getByText('104,760g', { exact: true })).toBeVisible();
+    await expect(card).toContainText('Save 20,000g');
+    await expect(card).toContainText('Silver -3%');
 
     // The page of the bundle opens in the same region.
     await card.getByRole('link', { name: 'View Bundle' }).click();
-    await expect(page.getByText('This bundle is not available in the KR region')).toBeVisible();
+    await expect(page.getByText('104,760g', { exact: true })).toBeVisible();
+    await page.goBack();
+
+    // Where it is not sold it is not in the shop
+    await region(page, 'KR').click();
+    await expect(page.getByRole('heading', { name: 'No Bundles in KR Yet' })).toBeVisible();
+    await expect(card).toHaveCount(0);
   });
 }

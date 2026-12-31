@@ -7,9 +7,9 @@ const SERVICE_PATH = '/service/00000000-0000-0000-0000-000000000099';
 const orderWindow = (page: Page) => page.getByRole('dialog').getByRole('button', { name: 'Order for 80,000g' });
 
 for (const [what, path, button, goesOn, back] of [
-  ['a service in the catalogue', '/services?game=game-1&category=MYTHIC_PLUS&search=key%3A+10', 'Login', orderWindow, /^\/services\?game=game-1&category=MYTHIC_PLUS&search=key%3A\+10/],
-  ['the page of a service', SERVICE_PATH, 'Login with Discord to Order', orderWindow, /^\/service\/0+-/],
-  ['the page of a pack', '/bundle/bundle-1?region=us', 'Login with Discord to Order', (page: Page) => page.getByPlaceholder('Your character name'), /^\/bundle\/bundle-1\?region=us/],
+  ['a service in the catalogue', '/services?game=game-1&category=MYTHIC_PLUS&search=key%3A+10', 'Sign In to Order', orderWindow, /^\/services\?game=game-1&category=MYTHIC_PLUS&search=key%3A\+10/],
+  ['the page of a service', SERVICE_PATH, 'Sign In to Order', orderWindow, /^\/service\/0+-/],
+  ['the page of a pack', '/bundle/bundle-1?region=us', 'Sign In to Order', (page: Page) => page.getByPlaceholder('Your character name'), /^\/bundle\/bundle-1\?region=us/],
 ] as const) {
   for (const width of [390, 1366]) {
     test(`the button of ${what} signs in and comes back to it, at ${width} px`, async ({ page }) => {
@@ -38,7 +38,7 @@ for (const [what, path, button, goesOn, back] of [
 test('if the login does not answer they read it, and stay where they were', async ({ page }) => {
   await open(page, '/services?game=game-1', { user: null, answers: { '/auth/oauth-state': () => ({ status: 503, json: { detail: 'No' } }) } });
 
-  await page.getByRole('button', { name: 'Login', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign In to Order', exact: true }).click();
 
   await expect(page.getByText('Unable to connect to authentication service. Please try again.')).toBeVisible();
   await expect(page).toHaveURL(/\/services\?game=game-1$/);

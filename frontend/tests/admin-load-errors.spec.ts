@@ -168,14 +168,14 @@ test('an order that could not be read is not one that does not exist', async ({ 
   await open(page, `/admin/orders/${ORDER.id}`);
 
   await expect(failed(page, 'this order')).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByText('Order not found')).toHaveCount(0);
+  await expect(page.getByText('Order Not Found')).toHaveCount(0);
 });
 
 for (const status of [404, 422]) {
   test(`an order that does not exist says so: ${status}`, async ({ page }) => {
     await open(page, `/admin/orders/${ORDER.id}`, status);
 
-    await expect(page.getByText('Order not found')).toBeVisible();
+    await expect(page.getByText('Order Not Found')).toBeVisible();
     await expect(failed(page, 'this order')).toHaveCount(0);
   });
 }

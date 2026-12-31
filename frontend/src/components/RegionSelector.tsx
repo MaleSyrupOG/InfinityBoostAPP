@@ -10,7 +10,8 @@ interface RegionSelectorProps {
 function RegionSelector({ value, onChange, size = 'md' }: RegionSelectorProps) {
   const btnBase = size === 'sm'
     ? 'px-3 py-1.5 min-h-[44px] rounded-lg text-sm font-medium transition-colors'
-    : 'flex-1 py-2 px-4 rounded-lg font-semibold transition-colors min-h-[44px]'
+    // Inside a card, which has the same background
+    : 'flex-1 py-2 px-4 rounded-lg border border-midnight-purple/30 font-semibold transition-colors min-h-[44px]'
 
   return (
     <div className="flex gap-1" role="group" aria-label="Region selector">
@@ -24,7 +25,7 @@ function RegionSelector({ value, onChange, size = 'md' }: RegionSelectorProps) {
           className={`${btnBase} ${
             value === r
               ? 'bg-wow-gold text-black'
-              : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
+              : 'bg-wow-card text-gray-300 hover:bg-wow-accent'
           }`}
         >
           {REGION_LABELS[r]}

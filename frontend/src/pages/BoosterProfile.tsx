@@ -1,17 +1,22 @@
 import Avatar from '../components/Avatar'
-import { useParams, useSearchParams, Link } from 'react-router'
+import { CircleCheck, ThumbsUp } from 'lucide-react'
+import { useParams, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { customerApi, categoryName, BoosterProfile as BoosterProfileType, BoosterReviewsResponse, Review } from '../services/api'
 import InfinityLoader from '../components/InfinityLoader'
 import { SEO } from '../components/SEO'
 import StarRating from '../components/StarRating'
+import StatCard, { StatCards } from '../components/ui/StatCard'
 import StatusBadge from '../components/ui/StatusBadge'
 import BoosterBadge from '../components/BoosterBadge'
 import TrustScoreBreakdown from '../components/TrustScoreBreakdown'
-import { formatDate } from '../utils/format'
+import { formatCount, formatDate } from '../utils/format'
 import { isNotThere } from '../utils/apiError'
 import { availability } from '../utils/status'
+import BackLink from '../components/ui/BackLink'
+import PreviousNext from '../components/ui/PreviousNext'
 import { FailedQuery } from '../components/ui/QueryError'
+import { ROUTES } from '../constants/routes'
 import NotFound from './NotFound'
 
 interface ReviewCardProps {
@@ -23,22 +28,19 @@ function ReviewCard({ review }: ReviewCardProps) {
 
   return (
     <div className="card p-5">
-      <div className="flex items-start justify-between mb-3">
-        <div>
+      <div className="flex items-start justify-between gap-3 mb-3">
+        <div className="min-w-0 break-words">
           <div className="font-medium">{review.customer_name}</div>
           <div className="text-sm text-gray-400">
             {review.service_name}{review.team_size > 1 && ` · For a team of ${review.team_size}`}
           </div>
         </div>
-        <StarRating rating={review.rating} />
+        <div className="shrink-0"><StarRating rating={review.rating} /></div>
       </div>
 
       {review.is_verified && (
         <span className="text-xs text-green-400 flex items-center gap-1 mb-2">
-          <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-          </svg>
-          Verified Purchase
+          <CircleCheck size={14} aria-hidden="true" /> Verified Purchase
         </span>
       )}
 
@@ -67,67 +69,13 @@ function ReviewCard({ review }: ReviewCardProps) {
         </div>
       )}
 
-      <div className="flex items-center justify-between text-sm text-gray-500">
+      <div className="flex items-center justify-between text-sm text-gray-400">
         <span>{date}</span>
         {review.would_recommend && (
-          <span className="text-green-400">👍 Would recommend</span>
+          <span className="inline-flex items-center gap-1 text-green-400"><ThumbsUp size={14} aria-hidden="true" /> Would recommend</span>
         )}
       </div>
     </div>
-  )
-}
-
-interface PaginationProps {
-  page: number
-  totalPages: number
-  onPageChange: (page: number) => void
-}
-
-function Pagination({ page, totalPages, onPageChange }: PaginationProps) {
-  if (totalPages <= 1) return null
-
-  const pages: number[] = []
-  const start = Math.max(1, page - 2)
-  const end = Math.min(totalPages, page + 2)
-  for (let i = start; i <= end; i++) {
-    pages.push(i)
-  }
-
-  return (
-    <nav className="flex items-center justify-center gap-2 mt-6" aria-label="Reviews pagination">
-      <button
-        onClick={() => onPageChange(page - 1)}
-        disabled={page <= 1}
-        className="px-3 py-2 rounded-lg bg-gray-800 text-gray-300 hover:bg-gray-700 disabled:opacity-40 disabled:cursor-not-allowed min-h-[44px] min-w-[44px] transition-colors"
-        aria-label="Previous page"
-      >
-        ←
-      </button>
-
-      {pages.map((p) => (
-        <button
-          key={p}
-          onClick={() => onPageChange(p)}
-          aria-current={p === page ? 'page' : undefined}
-          className={`px-3 py-2 rounded-lg min-h-[44px] min-w-[44px] transition-colors ${
-            p === page
-              ? 'bg-wow-gold text-black font-bold'
-              : 'bg-gray-800 text-gray-300 hover:bg-gray-700'
-          }`}
-        >
-          {p}
-        </button>
-      ))}
-
-      <button
-        onClick={() => onPageChange(page + 1)}
-        disabled={page >= totalPages}
-        className="px-3 py-2 rounded-lg bg-gray-800 text-gray-300 hover:bg-gray-700 disabled:opacity-40 disabled:cursor-not-allowed min-h-[44px] min-w-[44px] transition-colors"
-        aria-label="Next page"
-      >
-        →
-      </button>
-    </nav>
   )
 }
 
@@ -144,15 +92,14 @@ function BoosterProfile() {
     enabled: !!id,
   })
 
-  const { data: reviewsData, isLoading: reviewsLoading } = useQuery({
+  const reviewsQuery = useQuery({
     queryKey: ['booster-reviews', id, page],
     queryFn: () => customerApi.getBoosterReviews(id!, page),
     enabled: !!id,
   })
 
   const booster: BoosterProfileType | undefined = profile.data?.data
-  const reviewsResponse: BoosterReviewsResponse | undefined = reviewsData?.data
-  const totalPages = reviewsResponse ? Math.ceil(reviewsResponse.total / reviewsResponse.page_size) : 0
+  const reviewsResponse: BoosterReviewsResponse | undefined = reviewsQuery.data?.data
 
   const handlePageChange = (newPage: number) => {
     const params = new URLSearchParams(searchParams)
@@ -218,12 +165,7 @@ function BoosterProfile() {
       <div className="container mx-auto px-4">
         {/* Breadcrumb */}
         <nav className="mb-6" aria-label="Breadcrumb">
-          <Link
-            to="/"
-            className="text-gray-400 hover:text-wow-gold transition-colors min-h-[44px] inline-flex items-center"
-          >
-            ← Back to Home
-          </Link>
+          <BackLink to={ROUTES.home}>Home</BackLink>
         </nav>
 
         {/* Profile Header — Two-column desktop, stacked mobile */}
@@ -265,34 +207,26 @@ function BoosterProfile() {
 
           {/* Right: Stats */}
           <div className="lg:col-span-2">
-            <div className="grid grid-cols-2 gap-4">
-              <div className="card p-4 text-center">
-                <div className="text-2xl font-bold text-wow-gold">{booster.total_completed}</div>
-                <div className="text-sm text-gray-400 mt-1">Orders Completed</div>
-              </div>
-              <div className="card p-4 text-center">
-                <div className="text-2xl font-bold text-wow-gold">
-                  {booster.average_rating !== null ? booster.average_rating.toFixed(1) : '—'}
-                </div>
-                <div className="text-sm text-gray-400 mt-1">Avg Rating</div>
-              </div>
-            </div>
+            <StatCards>
+              <StatCard label="Orders Completed" value={formatCount(booster.total_completed)} />
+              <StatCard label="Average Rating" value={booster.average_rating?.toFixed(1)} />
+            </StatCards>
           </div>
         </div>
 
         {/* Badges & Trust Score */}
         {(booster.badges?.length > 0 || booster.trust_score !== null) && (
           <div className="mb-10">
-            <div className="flex items-center justify-between mb-4">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 mb-4">
               <h2 className="text-xl font-bold">Trust & Achievements</h2>
               {booster.trust_score !== null && (
                 <div className="flex items-center gap-2">
-                  <span className="text-sm text-gray-400">Trust Score</span>
+                  <span className="text-sm text-gray-400 whitespace-nowrap">Trust Score</span>
                   <TrustScoreBreakdown score={booster.trust_score} breakdown={booster.trust_breakdown} />
                 </div>
               )}
               {booster.trust_score === null && booster.total_completed < 5 && (
-                <span className="text-sm text-gray-500 italic">The trust score starts after 5 completed orders</span>
+                <span className="text-sm text-gray-400 italic">The trust score starts after 5 completed orders</span>
               )}
             </div>
             {booster.badges?.length > 0 && (
@@ -316,21 +250,20 @@ function BoosterProfile() {
             )}
           </h2>
 
-          {reviewsLoading ? (
+          {reviewsQuery.isLoading ? (
             <div className="text-center py-8">
               <InfinityLoader size="md" color="gold" />
               <p className="text-gray-400 mt-2">Loading reviews...</p>
             </div>
+          ) : reviewsQuery.isLoadingError ? (
+            <FailedQuery query={reviewsQuery} what="the reviews" />
           ) : isNewBooster ? (
             <div className="card p-8 text-center">
-              <div className="text-4xl mb-3">🌟</div>
-              <p className="text-gray-400">
-                No reviews yet — this booster is just getting started!
-              </p>
+              <p className="text-gray-400">No reviews yet: this booster is just getting started</p>
             </div>
           ) : !reviewsResponse || reviewsResponse.reviews.length === 0 ? (
             <div className="card p-8 text-center">
-              <p className="text-gray-400">No reviews yet for this booster.</p>
+              <p className="text-gray-400">No reviews yet for this booster</p>
             </div>
           ) : (
             <>
@@ -339,11 +272,7 @@ function BoosterProfile() {
                   <ReviewCard key={review.id} review={review} />
                 ))}
               </div>
-              <Pagination
-                page={page}
-                totalPages={totalPages}
-                onPageChange={handlePageChange}
-              />
+              <PreviousNext page={page} size={reviewsResponse.page_size} total={reviewsResponse.total} what="review" onPage={handlePageChange} />
             </>
           )}
         </section>

@@ -129,7 +129,8 @@ The answer lists the price, the discount and what is left to pay, and leads to t
   says that such an order counts too, and it does.
 - `/referral` also shows what was promised when you used a code, or what you got, and the friends whose order has not come yet.
 - `/apply-referral` works once, before the first order, also one that an advertiser booked for you, and not with your own code. The
-  numbers that it says stay, whatever changes later. The code of an affiliate goes only in the order window of the web.
+  numbers that it says stay, whatever changes later. The code of an affiliate goes only in the order window of the web, and only works
+  before the first order too: the answer says which of the two it is.
 
 `/link-character`, `/verify-character` and `/set-payout-alt`
 - A character, with its realm and its region, is of one person: the one of somebody else is refused, and an admin can change it with

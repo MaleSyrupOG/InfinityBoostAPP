@@ -5,6 +5,7 @@ import { advertiserApi } from '../../services/api'
 import EmptyState from '../../components/EmptyState'
 import TierBadge from '../../components/advertiser/TierBadge'
 import TierCard from '../../components/advertiser/TierCard'
+import { FailedQuery } from '../../components/ui/QueryError'
 import { formatLocalTime } from '../../utils/orderTime'
 
 const TRIGGER_LABELS: Record<string, string> = {
@@ -38,7 +39,7 @@ function capitalize(str: string): string {
 function TierHistoryPage() {
   const [page, setPage] = useState(1)
 
-  const { data: historyData, isLoading, isError, refetch } = useQuery({
+  const historyQuery = useQuery({
     queryKey: ['advertiser-tier-history', page],
     queryFn: () => advertiserApi.getTierHistory(page),
   })
@@ -50,7 +51,7 @@ function TierHistoryPage() {
     staleTime: 60000,
   })
 
-  const history = historyData?.data
+  const history = historyQuery.data?.data
   const tierBenefits = tierData?.data?.tier_benefits
 
   // Build color map from API tier_benefits, no hardcoded fallbacks needed
@@ -76,19 +77,14 @@ function TierHistoryPage() {
       <div className="card p-6">
         <h2 className="text-xl font-bold mb-4">Tier History</h2>
 
-        {isLoading ? (
+        {historyQuery.isLoading ? (
           <div className="space-y-4">
             {[...Array(3)].map((_, i) => (
               <div key={i} className="h-16 bg-wow-accent rounded-lg animate-pulse" />
             ))}
           </div>
-        ) : isError ? (
-          <div className="text-center py-8">
-            <div className="text-red-400 mb-2">Failed to load tier history.</div>
-            <button type="button" onClick={() => refetch()} className="text-sm text-wow-gold hover:underline">
-              Try again
-            </button>
-          </div>
+        ) : historyQuery.isLoadingError ? (
+          <FailedQuery query={historyQuery} what="the changes of your tier" />
         ) : history && history.items.length > 0 ? (
           <>
             <div role="list" className="space-y-3">

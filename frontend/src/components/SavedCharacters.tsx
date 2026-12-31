@@ -4,6 +4,7 @@ import { customerApi, SavedCharacter, CreateCharacterData, UpdateCharacterData }
 import { nameOfKey } from '../utils/wow-constants'
 import ClassSelect from './ClassSelect'
 import { apiReason } from '../utils/apiError'
+import { FailedQuery } from './ui/QueryError'
 
 const factionColors = {
   alliance: 'bg-blue-600',
@@ -43,13 +44,15 @@ function SavedCharacters() {
   const [editApiError, setEditApiError] = useState<string | null>(null)
   const [formData, setFormData] = useState<CreateCharacterData>(NEW_CHARACTER)
 
-  const { data: characters, isLoading } = useQuery({
+  const charactersQuery = useQuery({
     queryKey: ['saved-characters'],
     queryFn: async () => {
       const res = await customerApi.getCharacters()
       return res.data as SavedCharacter[]
     },
   })
+
+  const { data: characters } = charactersQuery
 
   const createMutation = useMutation({
     mutationFn: (data: CreateCharacterData) => customerApi.createCharacter(data),
@@ -255,8 +258,10 @@ function SavedCharacters() {
         </form>
       )}
 
-      {isLoading ? (
+      {charactersQuery.isLoading ? (
         <div className="text-gray-400">Loading...</div>
+      ) : charactersQuery.isLoadingError ? (
+        <FailedQuery query={charactersQuery} what="your characters" />
       ) : !characters?.length ? (
         <p className="text-gray-400 text-sm">
           No saved characters yet. Add one for faster ordering!

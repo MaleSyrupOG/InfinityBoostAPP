@@ -380,8 +380,8 @@ export default function OrderFormFields({
               className={`text-xs mt-1 ${codeProblem ? 'text-red-400' : codeGives ? 'text-green-400' : 'text-gray-500'}`}
             >
               {codeProblem ?? codeGives ?? (friendCodes
-                ? 'Did a friend or an affiliate give you their code? It is for before your first order.'
-                : 'Did an affiliate give you their code? It is for before your first order.')}
+                ? 'Did a friend or an affiliate give you their code? It only works before your first order.'
+                : 'Did an affiliate give you their code? It only works before your first order.')}
             </p>
           </div>
         )}

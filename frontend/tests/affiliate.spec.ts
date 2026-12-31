@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { BUYER, fitsTheScreen, open } from './shop';
 
-/** The affiliate program and Bring a friend are two programs. The page of the first one says what each tier gives and asks for, as the API has it,
+/** The affiliate program and Bring a Friend are two programs. The page of the first one says what each tier gives and asks for, as the API has it,
  *  and that it is balance for their own orders. Each one says what the other is. The API is mocked. */
 
 const TIERS = [
@@ -25,7 +25,7 @@ const show = (page: Page, who: keyof typeof WHO, config = CONFIG) => open(page, 
   user: WHO[who][0], answers: { '/marketing/affiliate/tiers': { tiers: TIERS }, '/marketing/affiliate/me': WHO[who][1], '/config': config },
 });
 const main = (page: Page) => page.getByRole('main');
-const tier = (page: Page, name: string) => page.getByRole('table', { name: 'What you earn' }).getByRole('row').filter({ hasText: name });
+const tier = (page: Page, name: string) => page.getByRole('table', { name: 'What You Earn' }).getByRole('row').filter({ hasText: name });
 
 for (const who of Object.keys(WHO) as (keyof typeof WHO)[]) {
   for (const width of [390, 768, 1366]) {
@@ -34,7 +34,7 @@ for (const who of Object.keys(WHO) as (keyof typeof WHO)[]) {
       await show(page, who);
 
       await expect(tier(page, 'Bronze')).toContainText('4%');
-      await expect(tier(page, 'Bronze')).toContainText('You start here');
+      await expect(tier(page, 'Bronze')).toContainText('From the start');
       await expect(tier(page, 'Silver')).toContainText('6.5%');
       await expect(tier(page, 'Silver')).toContainText('1 customer with a completed order, and 250,000g in all their orders');
       await expect(tier(page, 'Gold')).toContainText('11%');
@@ -57,7 +57,7 @@ for (const who of Object.keys(WHO) as (keyof typeof WHO)[]) {
     await expect(main(page)).not.toContainText(/click|payout|weekly|monthly|dedicated|passive|real-time|minimum|earn (gold|commission)/i);
     // The words of the other program are not here, but in the line that says what it is
     const other = page.getByRole('note');
-    await expect(other).toContainText(`Bring a friend is another program: ${FRIEND}`);
+    await expect(other).toContainText(`Bring a Friend is a separate program: ${FRIEND}`);
     expect((await main(page).innerText()).replace(await other.innerText(), '')).not.toMatch(/friend|referr?al/i);
     await expect(other.getByRole('link', { name: 'My Orders' })).toHaveAttribute('href', '/dashboard');
   });
@@ -101,9 +101,9 @@ test('one presentation: who is signed in joins with the button that asks the vis
     'POST /auth/discord': { access_token: 'token', refresh_token: 'again', user: BUYER },
   } });
   await expect(tier(page, 'Bronze')).toBeVisible();
-  const read = (await main(page).innerText()).replace(/Login with Discord/, '');
+  const read = (await main(page).innerText()).replace(/Sign in with Discord/, '');
 
-  await main(page).getByRole('button', { name: 'Login with Discord' }).click();
+  await main(page).getByRole('button', { name: 'Sign in with Discord' }).click();
   await expect(page).toHaveURL(/^https:\/\/discord\.com\//);
   await page.route('http://localhost:8000/auth/me', (route) => route.fulfill({ json: BUYER }));
   await page.goto('/auth/callback?code=code&state=nonce-1');
@@ -146,15 +146,15 @@ test('who cannot join reads why', async ({ page }) => {
   await expect(page.getByText('Already enrolled as affiliate')).toBeVisible();
 });
 
-test('Bring a friend says what the affiliate program is', async ({ page }) => {
+test('Bring a Friend says what the affiliate program is', async ({ page }) => {
   await open(page, '/dashboard', { answers: {
     '/customer/referral': {
       referral_code: 'ANASCODE', link: 'https://boost.test/?ref=ANASCODE', reward: FRIEND, how_it_works: 'It goes to your milestone balance.', total_referrals: 0, total_reward: 0,
       referrals: [], used: null, can_use_code: false,
     },
   } });
-  const card = page.getByRole('region', { name: 'Bring a friend' });
+  const card = page.getByRole('region', { name: 'Bring a Friend' });
 
-  await expect(card).toContainText('The affiliate program is another one: a commission on the orders that your customers make themselves, as balance for yours. Its code is for before their first order too.');
+  await expect(card).toContainText('The affiliate program is a separate one: you earn a commission on the orders that your customers make themselves, as balance for your own. Its code only works before their first order too.');
   await expect(card.getByRole('link', { name: 'affiliate program' })).toHaveAttribute('href', '/affiliate');
 });

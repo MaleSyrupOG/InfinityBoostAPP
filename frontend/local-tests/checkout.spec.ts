@@ -27,8 +27,8 @@ for (const role of ['admin', 'customer', 'booster', 'booster2', 'booster3', 'boo
 
 test('The page of profiles comes back to the page that asked to sign in', async ({ page }) => {
   await page.goto('/settings');
-  await expect(page.getByRole('heading', { name: 'Sign in first' })).toBeVisible();
-  await page.getByRole('main').getByRole('button', { name: 'Login with Discord' }).click();
+  await expect(page.getByRole('heading', { name: 'Sign In First' })).toBeVisible();
+  await page.getByRole('main').getByRole('button', { name: 'Sign in with Discord' }).click();
   await page.locator('[data-role="customer"]').click();
   await expect(page).toHaveURL('/settings');
   await expect(page.getByRole('button', { name: 'Save Changes' })).toBeVisible();

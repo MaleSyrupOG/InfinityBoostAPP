@@ -48,7 +48,7 @@ for (const [size, viewport] of Object.entries(SIZES)) {
       await expect(rewards(page)).toContainText('Bronze');
       const y = async (what: ReturnType<typeof page.locator>) => (await what.boundingBox())!.y;
       expect(await y(first)).toBeLessThan(await y(rewards(page)));
-      expect(await y(rewards(page))).toBeLessThan(await y(page.getByRole('region', { name: 'Bring a friend' })));
+      expect(await y(rewards(page))).toBeLessThan(await y(page.getByRole('region', { name: 'Bring a Friend' })));
       if (orders.length) await expect(page.getByText('Page 1 of 3, 60 orders')).toBeVisible();
       await expect(page.getByText(/Dashboard|Order History|Avg Rating Given|Total Gold Spent|Battle Tag|Saved Characters|No Favorites Yet/)).toHaveCount(0);
       expect(await fitsTheScreen(page)).toBe(true);
@@ -125,7 +125,7 @@ for (const [size, viewport] of Object.entries(SIZES)) {
     await expect(rewards(page)).toContainText('4 completed orders, worth 1,240,000g');
     await expect(rewards(page).getByText(/4 completed|4 of 5|5 completed orders needed/)).toHaveCount(1);
     await expect(rewards(page)).toContainText('Balance: 7,500g');
-    await expect(page.getByRole('region', { name: 'Bring a friend' })).not.toContainText('7,500g');
+    await expect(page.getByRole('region', { name: 'Bring a Friend' })).not.toContainText('7,500g');
     await expect(rewards(page)).toContainText('1/3 achieved');
     await expect(rewards(page)).toContainText('6 to go');
     await expect(page.getByRole('heading', { name: /tier|milestones/i })).toHaveCount(1);

@@ -1,3 +1,4 @@
+import { Camera } from 'lucide-react'
 import { useScreenshots } from '../hooks/useScreenshots'
 import ScreenshotGrid from './ScreenshotGrid'
 
@@ -9,7 +10,7 @@ export default function ScreenshotGallery({ orderId }: { orderId: string }) {
   return (
     <div className="card p-6">
       <h3 className="text-lg font-bold mb-4 flex items-center gap-2">
-        <span className="text-xl">📸</span>
+        <Camera size={20} className="shrink-0 text-gray-400" aria-hidden="true" />
         Progress Screenshots ({screenshots.length})
       </h3>
       <ScreenshotGrid screenshots={screenshots} renew={renew} />

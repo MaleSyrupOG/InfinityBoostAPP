@@ -1,4 +1,4 @@
-import { motion, Variants } from 'framer-motion'
+import { motion, useReducedMotion, Variants } from 'framer-motion'
 import { ReactNode } from 'react'
 
 interface ScrollRevealProps {
@@ -16,6 +16,8 @@ export default function ScrollReveal({
   threshold = 0.15,
   className = '',
 }: ScrollRevealProps) {
+  // For who asks for less movement it is there from the start: until they went down, the page was empty
+  const isStill = useReducedMotion()
   const directionVariants: Variants = {
     hidden: {
       opacity: 0,
@@ -34,6 +36,7 @@ export default function ScrollReveal({
     },
   }
 
+  if (isStill) return <div className={className}>{children}</div>
   return (
     <motion.div
       variants={directionVariants}

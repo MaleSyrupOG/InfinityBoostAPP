@@ -55,7 +55,7 @@ export function RunFacts({ crew: { run, leader } }: { crew: RunForBooster }) {
     <Section name="The run">
       <dl>
         <Fact name="Starts">{formatMoment(run.start_at)}</Fact>
-        {run.service.estimated_minutes != null && <Fact name="Lasts about">{formatDuration(run.service.estimated_minutes)}</Fact>}
+        {run.service.estimated_minutes != null && <Fact name="Lasts">{formatDuration(run.service.estimated_minutes)}</Fact>}
         <Fact name="Region">{REGION_LABELS[run.region]}</Fact>
         {onlyFaction(run) && <Fact name="Faction">{onlyFaction(run)}</Fact>}
         <Fact name="Leader">{leader ?? 'Nobody yet'}{leader && run.leader_faction && ` · ${nameOfKey(run.leader_faction)}`}</Fact>

@@ -581,9 +581,7 @@ test('nothing slides for who asks their device for less movement', async ({ page
 
   expect((await places()).seen.length).toBeGreaterThan(3);
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  const { parts, seen } = await places();
-  expect(parts).toBeGreaterThan(3);
-  expect(seen.filter((place) => !['none', 'translateY(30px)', 'translateY(0px)', ''].includes(place))).toEqual([]);
+  expect(await places()).toEqual({ parts: 0, seen: [] });  // each part is in its own place from the start
 });
 
 test('on its first day no list of the admins has a control', async ({ page }) => {

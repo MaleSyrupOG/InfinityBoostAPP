@@ -1,13 +1,12 @@
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Copy, Link } from 'lucide-react'
-import { Link as RouterLink } from 'react-router'
+import { Link } from 'react-router'
 import { customerApi } from '../../services/api'
 import { QUERY_KEYS } from '../../constants/queryKeys'
 import { ROUTES } from '../../constants/routes'
 import { apiReason } from '../../utils/apiError'
-import { copy } from '../../utils/copy'
 import { formatGold } from '../../utils/format'
+import LinkAndCode from '../LinkAndCode'
 import QueryError from '../ui/QueryError'
 
 /** The code of a customer, with its link, and the one of whoever brought them. The API says the rule: an admin can change it. */
@@ -23,8 +22,8 @@ export default function FriendRewardCard() {
   if (info && !info.reward && !info.used && info.referrals.length === 0) return null
 
   return (
-    <div role="region" aria-label="Bring a friend" className="card p-4 sm:p-6 space-y-4">
-      <h2 className="text-lg sm:text-xl font-bold text-white">Bring a friend</h2>
+    <div role="region" aria-label="Bring a Friend" className="card p-4 sm:p-6 space-y-4">
+      <h2 className="text-lg sm:text-xl font-bold text-white">Bring a Friend</h2>
 
       {isError || !info ? (
         <QueryError error={error} onRetry={() => refetch()} what="your code" retrying={isFetching} />
@@ -33,24 +32,8 @@ export default function FriendRewardCard() {
           {info.reward && info.link && (
             <>
               <p className="text-white font-medium">{info.reward}</p>
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                <button type="button" className="btn-primary inline-flex items-center gap-2" onClick={() => copy('Link', info.link!)}>
-                  <Link size={16} aria-hidden="true" /> Copy link
-                </button>
-                <div className="flex items-center gap-2">
-                  <code className="bg-midnight-deep border border-midnight-purple/30 rounded-lg px-4 py-2.5 text-wow-gold font-bold tracking-wider">
-                    {info.referral_code}
-                  </code>
-                  <button
-                    type="button"
-                    className="btn-secondary inline-flex items-center gap-2"
-                    onClick={() => copy('Code', info.referral_code)}
-                  >
-                    <Copy size={16} aria-hidden="true" /> Copy code
-                  </button>
-                </div>
-              </div>
-              <p className="text-sm text-gray-300">Whoever opens your link has no code to write.</p>
+              <LinkAndCode link={info.link} code={info.referral_code} />
+              <p className="text-sm text-gray-300">Friends who open your link do not need to type the code.</p>
             </>
           )}
           <p className="text-sm text-gray-400">{info.how_it_works}</p>
@@ -81,8 +64,8 @@ export default function FriendRewardCard() {
           {/* /referral says it too (bot/cogs/orders.py) */}
           {info.reward && (
             <p className="text-sm text-gray-400">
-              The <RouterLink to={ROUTES.affiliate} className="text-wow-gold hover:underline">affiliate program</RouterLink> is another one: a commission on the orders that
-              your customers make themselves, as balance for yours. Its code is for before their first order too.
+              The <Link to={ROUTES.affiliate} className="text-wow-gold hover:underline">affiliate program</Link> is a separate one: you earn a commission on the orders that
+              your customers make themselves, as balance for your own. Its code only works before their first order too.
             </p>
           )}
         </>
@@ -120,7 +103,7 @@ function UseCode() {
           }}
         />
         <button type="submit" className="btn-secondary disabled:opacity-50" disabled={!code.trim() || using.isPending}>
-          {using.isPending ? 'Checking…' : 'Use code'}
+          {using.isPending ? 'Checking...' : 'Use Code'}
         </button>
       </div>
       <p id="friend-code-note" className="text-xs text-gray-500 mt-1">Before your first order. You can write it in the order too.</p>

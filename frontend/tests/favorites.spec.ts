@@ -147,7 +147,7 @@ test('a favourite of a service that is not sold any more says so', async ({ page
   await reorder(page).click();
 
   await expect(page.getByRole('heading', { name: 'Service Unavailable' })).toBeVisible();
-  await expect(page.getByText('The service of your favorite has been discontinued.')).toBeVisible();
+  await expect(page.getByText('It is the one of your favorite.')).toBeVisible();
 });
 
 test('the customer reads why it was not saved', async ({ page }) => {

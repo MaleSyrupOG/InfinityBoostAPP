@@ -720,8 +720,8 @@ class OrdersCog(BaseCog):
         if referral["reward"]:  # as the card of the web says it (FriendRewardCard.tsx)
             embed.add_field(
                 name="Do You Bring Many Players?", inline=False,
-                value=f"The [affiliate program]({Config.FRONTEND_URL}/affiliate) is another one: a commission on the orders that your "
-                      "customers make themselves, as balance for yours. Its code is for before their first order too.",
+                value=f"The [affiliate program]({Config.FRONTEND_URL}/affiliate) is a separate one: you earn a commission on the orders "
+                      "that your customers make themselves, as balance for your own. Its code only works before their first order too.",
             )
         await interaction.followup.send(embed=embed, ephemeral=True)
 

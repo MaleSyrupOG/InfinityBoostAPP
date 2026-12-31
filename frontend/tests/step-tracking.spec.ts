@@ -188,7 +188,7 @@ test.describe('Step Tracking — Progress Timeline & Advance', () => {
     await page.getByText('Mythic+ 10 Carry').click();
     try {
       await expect(page.getByText('Update Progress')).toBeVisible();
-      await expect(page.getByText('Loading progress…')).toBeVisible();
+      await expect(page.getByText('Loading progress...')).toBeVisible();
       await expect(page.getByRole('button', { name: /Advance to:/ })).toHaveCount(0);
       await expect(page.getByText('CURRENT', { exact: true })).toHaveCount(0);
     } finally {
@@ -201,7 +201,7 @@ test.describe('Step Tracking — Progress Timeline & Advance', () => {
     await setupMyOrdersMocks(page, { tracking: null });
     await page.goto('/booster/orders');
     await page.getByText('Mythic+ 10 Carry').click();
-    await expect(page.getByText(/Progress unavailable/)).toBeVisible();
+    await expect(page.getByText("We couldn't load the progress of this order.")).toBeVisible();
     await expect(page.getByRole('button', { name: /Advance to:/ })).toHaveCount(0);
   });
 
@@ -219,6 +219,9 @@ test.describe('Step Tracking — Progress Timeline & Advance', () => {
     await expect(page.getByText('Update Progress').first()).toBeVisible();
     await expect(page.getByText('CURRENT').first()).toBeVisible();
     await expect(page.getByText('Boosting').first()).toBeVisible();
+    // A screen reader does not see the colours
+    await expect(page.getByText('Done: ').locator('..')).toHaveText(['Done: Waiting to Start', 'Done: Preparing']);
+    await expect(page.locator('[aria-current="step"]')).toHaveText(/Boosting.*CURRENT/);
 
     expect(errors).toEqual([]);
   });

@@ -133,17 +133,17 @@ export default function MyOrdersPage() {
               </OrderGroup>
             )}
             {confirmedOrders.length > 0 && (
-              <OrderGroup name="Assigned" count={confirmedOrders.length} icon={'\uD83D\uDEE0\uFE0F'} tone="blue">
+              <OrderGroup name="Assigned" count={confirmedOrders.length} tone="blue">
                 {confirmedOrders.map((one) => rowOf(one, 'blue'))}
               </OrderGroup>
             )}
             {playingOrders.length > 0 && (
-              <OrderGroup name={orderStatus('in_progress').label} count={playingOrders.length} icon={orderStatus('in_progress').icon} tone="orange">
+              <OrderGroup name={orderStatus('in_progress').label} count={playingOrders.length} tone="orange">
                 {playingOrders.map((one) => rowOf(one, 'orange'))}
               </OrderGroup>
             )}
             {jobs.length > 0 && (
-              <OrderGroup name={orderStatus('completed').label} count={completedTotal} icon={orderStatus('completed').icon} tone="green">
+              <OrderGroup name={orderStatus('completed').label} count={completedTotal} tone="green">
                 {jobs.map((job) => (
                   <OrderRow
                     key={job.order_number} number={job.order_number} name={job.service_name}
@@ -154,7 +154,7 @@ export default function MyOrdersPage() {
                   >
                     <span className="flex items-center justify-between gap-2 text-xs text-gray-500 mt-2">
                       <span>{job.completed_at && formatDate(job.completed_at)}</span>
-                      {job.rating !== null && <StarRating rating={job.rating} />}
+                      {job.rating !== null && <StarRating rating={job.rating} size={12} />}
                     </span>
                   </OrderRow>
                 ))}

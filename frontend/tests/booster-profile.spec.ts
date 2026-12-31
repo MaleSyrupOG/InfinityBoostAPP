@@ -154,7 +154,7 @@ test.describe('Booster profile page (Story 1.4)', () => {
     await page.waitForLoadState('networkidle');
 
     await expect(page.getByText('New Booster')).toBeVisible();
-    await expect(page.getByText('No reviews yet — this booster is just getting started!')).toBeVisible();
+    await expect(page.getByText('No reviews yet: this booster is just getting started')).toBeVisible();
   });
 
   test('reviews section renders with star ratings', async ({ page }) => {
@@ -190,14 +190,8 @@ test.describe('Booster profile page (Story 1.4)', () => {
     await page.goto(`/boosters/${BOOSTER_ID}`);
     await page.waitForLoadState('networkidle');
 
-    // Pagination should show (25 total / 10 per page = 3 pages)
-    const nextButton = page.getByRole('button', { name: 'Next page' });
-    await expect(nextButton).toBeVisible();
-
-    // Click page 2
-    const page2Button = page.getByRole('button', { name: '2' });
-    await expect(page2Button).toBeVisible();
-    await page2Button.click();
+    await expect(page.getByText('Page 1 of 3, 25 reviews')).toBeVisible();
+    await page.getByRole('button', { name: 'Next' }).click();
 
     // URL should update
     await page.waitForURL('**/boosters/**?page=2');
@@ -213,7 +207,7 @@ test.describe('Booster profile page (Story 1.4)', () => {
     await page.goto(`/boosters/${BOOSTER_ID}`);
     await page.waitForLoadState('networkidle');
 
-    await expect(page.getByText('No reviews yet for this booster.')).toBeVisible();
+    await expect(page.getByText('No reviews yet for this booster')).toBeVisible();
   });
 
   test('mobile layout (375px viewport)', async ({ page }) => {

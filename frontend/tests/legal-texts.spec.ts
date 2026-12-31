@@ -128,7 +128,7 @@ for (const width of [390, 768, 1366]) {
     await open(page, '/privacy');
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 
-    if (width < 1024) await page.getByRole('button', { name: 'Toggle table of contents' }).click();
+    if (width < 1024) await page.getByRole('button', { name: 'Contents' }).click();
     await page.getByRole('button', { name: '6. Who Sees Your Data' }).filter({ visible: true }).click();
     await expect(page.getByRole('heading', { name: '6. Who Sees Your Data' })).toBeInViewport();
   });

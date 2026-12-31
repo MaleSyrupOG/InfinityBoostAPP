@@ -120,10 +120,10 @@ WORDS = {
     "next_2": "You read the answer in a private message in Discord.",
     "next_3": "If it is a yes, you get the role, and the message says how to start.",
 
-    "outside": "Join our Discord server first",
+    "outside": "Join Our Discord Server First",
     "outside_text": "An admin answers you there, and gives you your role.",
     "outside_link": "Join Discord",
-    "outside_button": "I have joined it",
+    "outside_button": "I Have Joined It",
     "outside_still": "Discord does not have you in it yet. It can take a minute.",
     "waiting": "Your {kind} application waits for an answer",
     "waiting_text": "You sent it on {day}. An admin answers it, and you read the answer in a private message in Discord.",

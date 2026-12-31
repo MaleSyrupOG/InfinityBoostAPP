@@ -32,7 +32,8 @@ const WAYS: Record<string, { path: string; order: (page: Page) => Promise<void>;
     path: '/services?game=game-1&category=custom_order',
     order: async (page) => {
       const form = page.locator('form').filter({ hasText: 'Submit Custom Order' });
-      await form.locator('input[required]').fill('A raid');
+      await form.getByRole('textbox', { name: 'What You Need' }).fill('A raid');
+      await form.getByRole('combobox', { name: 'Category' }).selectOption('RAID');
       await sayWhere(form);
       await form.locator('textarea').fill('Heroic, with loot');
       await form.getByRole('button', { name: 'Submit Custom Order' }).click();

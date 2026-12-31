@@ -33,7 +33,7 @@ from tests.test_raid_seats import _second_waits, at, seat_of  # noqa: F401  fixt
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
-LATE = "The code of an affiliate is for before your first order. One that an advertiser booked for you counts too"
+LATE = "The code of an affiliate only works before your first order. One that an advertiser booked for you counts too"
 
 
 async def _brings(db, who: User, code: str) -> None:

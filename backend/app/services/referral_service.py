@@ -47,7 +47,7 @@ OF_AN_AFFILIATE = "This is the code of an affiliate, not of a friend. Write it i
 
 
 def _too_late(whose: str) -> str:
-    return f"The code of {whose} is for before your first order. One that an advertiser booked for you counts too"
+    return f"The code of {whose} only works before your first order. One that an advertiser booked for you counts too"
 
 
 def reward_text(rate_bp: int, limit: int, who: str = THEIRS) -> str:

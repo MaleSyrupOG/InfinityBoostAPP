@@ -6,7 +6,7 @@ import { isBundleOrder } from '../utils/bundle'
 import { apiReason, isNotThere } from '../utils/apiError'
 import { useState, useEffect, useRef, type ComponentProps } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, Navigate, useLocation, useSearchParams } from 'react-router'
+import { Navigate, useLocation, useSearchParams } from 'react-router'
 import { useLenis } from 'lenis/react'
 import { toast } from 'sonner'
 import { ordersApi, customerApi, Order, OrderTransitionHistory } from '../services/api'
@@ -21,6 +21,7 @@ import ScreenshotGallery from '../components/ScreenshotGallery'
 import FeedbackSurvey from '../components/FeedbackSurvey'
 import SaveAsFavorite from '../components/SaveAsFavorite'
 import TradeStep from '../components/TradeStep'
+import BackLink from '../components/ui/BackLink'
 import QueryError from '../components/ui/QueryError'
 import { ROUTES } from '../constants/routes'
 import { useAuth } from '../context/AuthContext'
@@ -38,7 +39,7 @@ const NOBODY_YET = 'Not assigned yet'
 const isTeam = (order: Order) => order.required_boosters > 1
 
 /** Why there is nothing to see. Any other failure can pass: they can try again. */
-const NOT_THEIRS: Record<number, string> = { 401: 'Please log in to view orders.', 403: 'You can only view your own orders.' }
+const NOT_THEIRS: Record<number, string> = { 401: 'Sign in to see your orders.', 403: 'You can only view your own orders.' }
 
 /** The list where this order is for whoever looks at it, with its name. Without an order it is the one of a customer. */
 function listOf(order: Order | null, user: User | null): [string, string] {
@@ -370,7 +371,7 @@ function OrderLookup() {
       <div className="py-8 sm:py-12">
         <div className="container mx-auto px-4 max-w-2xl">
         {!isOpening && !isMissing && (
-          <Link to={list} className="text-sm text-gray-400 hover:text-wow-gold min-h-[44px] inline-flex items-center">← {listName}</Link>
+          <BackLink to={list}>{listName}</BackLink>
         )}
         {isOpening && (
           <div className="text-center flex flex-col items-center gap-4">

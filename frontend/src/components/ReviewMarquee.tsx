@@ -1,6 +1,7 @@
-import { Star } from 'lucide-react'
+import { CircleCheck } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { customerApi, Review } from '../services/api'
+import StarRating from './StarRating'
 
 /** With fewer, going round would show the same ones again next to each other. */
 const ENOUGH_TO_GO_ROUND = 5
@@ -8,18 +9,9 @@ const ENOUGH_TO_GO_ROUND = 5
 function Card({ review, isCopy = false, className }: { review: Review; isCopy?: boolean; className: string }) {
   return (
     <li aria-hidden={isCopy || undefined} className={`bg-wow-card border border-midnight-purple/30 rounded-xl p-4 shadow-lg ${className}`}>
-      <div className="flex text-wow-gold mb-2" role="img" aria-label={`${review.rating} of 5 stars`}>
-        {[1, 2, 3, 4, 5].map((star) => (
-          <Star key={star} size={14} fill={star <= review.rating ? 'currentColor' : 'none'} />
-        ))}
-      </div>
+      <div className="mb-2"><StarRating rating={review.rating} size={14} /></div>
       {review.is_verified && (
-        <span className="text-xs text-green-400 flex items-center gap-1 mb-1">
-          <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-          </svg>
-          Verified
-        </span>
+        <span className="text-xs text-green-400 flex items-center gap-1 mb-1"><CircleCheck size={12} aria-hidden="true" /> Verified Purchase</span>
       )}
       <p className="text-midnight-silver/90 text-sm italic mb-3 line-clamp-5 break-words">"{review.comment}"</p>
       <p className="text-wow-gold/80 text-xs font-bold break-words">- {review.customer_name}</p>

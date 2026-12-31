@@ -10,7 +10,7 @@ if (!isLoginConfigured && !import.meta.env.DEV) {
   // client_id to Discord (which produced "invalid OAuth2 redirect" 400s).
   // eslint-disable-next-line no-console
   console.error(
-    '[config] VITE_DISCORD_CLIENT_ID is not set — login button will be disabled. ' +
+    '[config] VITE_DISCORD_CLIENT_ID is not set: nobody can sign in. ' +
     'Set it in the build env to enable Discord OAuth.'
   )
 }

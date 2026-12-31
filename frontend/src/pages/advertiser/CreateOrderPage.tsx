@@ -51,7 +51,7 @@ function CreateOrderPage() {
   const [wantsToCollect, setWantsToCollect] = useState(false)
   const [booked, setBooked] = useState<string | null>(null)
 
-  const { data: servicesData } = useQuery({
+  const servicesQuery = useQuery({
     queryKey: ['services'],
     queryFn: () => servicesApi.list(),
     enabled: hasAccess,
@@ -78,7 +78,7 @@ function CreateOrderPage() {
   })
 
   // What has no price in the region is not sold there. A raid is only sold in its runs, and the API refuses it here
-  const everyService: Service[] = servicesData?.data || []
+  const everyService: Service[] = servicesQuery.data?.data || []
   const fullPrice = (service: Service): number => (createForm.region ? service[`price_${createForm.region}`] : 0)
   const services = everyService.filter((service) => !service.raid_max_players && fullPrice(service) > 0)
   // What their customer reads on the website and in Discord
@@ -246,7 +246,7 @@ function CreateOrderPage() {
               className={`${FIELD} disabled:opacity-60`}
               disabled={!createForm.region}
             >
-              <option value="">{createForm.region ? 'Custom Order' : 'Choose the region first'}</option>
+              <option value="">{!createForm.region ? 'Choose the region first' : servicesQuery.isLoading ? 'Loading the services...' : 'Custom Order'}</option>
               {/* What they chose, until the bundles of another region are read */}
               {createForm.bundle_id && !bundle && (
                 <option value={`bundle:${createForm.bundle_id}`}>{createForm.service_name.replace('[BUNDLE] ', '')}</option>
@@ -284,6 +284,7 @@ function CreateOrderPage() {
           </div>
         </div>
 
+        {servicesQuery.isLoadingError && <FailedQuery query={servicesQuery} what="the services" />}
         {bundlesQuery.isLoadingError && <FailedQuery query={bundlesQuery} what="the bundles of this region" />}
 
         <div className="grid grid-cols-2 gap-4">
