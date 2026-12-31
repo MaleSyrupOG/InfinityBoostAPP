@@ -46,7 +46,7 @@ def discord():
 
 
 async def fill():
-    """Somebody who bought something, with their gold, a file that they sent and an open session; and an admin."""
+    """Somebody who bought something, with their gold and a file that they sent, and an admin. Each of them with an open session."""
     from datetime import datetime
     from app.database import async_session
     from app.models import Order, OrderStatus, Service, ServiceCategory, Transaction, User, UserRole
@@ -76,7 +76,7 @@ async def fill():
         db.add(Transaction(order_id=order.id, type=TransactionType.PAYMENT, gold_amount=50_000, character_received="Bank", realm_received="Silvermoon"))
         await db.commit()
         print(json.dumps({
-            "refresh": await create_refresh_token(WHO), "buyer": create_access_token({"sub": WHO}), "order": str(order.id), "person": str(buyer.id),
+            "refresh": await create_refresh_token(WHO), "stays": await create_refresh_token(admin.discord_id), "buyer": create_access_token({"sub": WHO}), "order": str(order.id), "person": str(buyer.id),
             "admin": create_access_token({"sub": admin.discord_id}),
         }))
     Path("/app/uploads/disputes/proof.png").write_bytes(b"\x89PNG of maria")
@@ -250,9 +250,9 @@ def check(files: Path) -> None:
         say("nobody made a copy yet, and Discord heard it, also with the monitoring made again as in an update")
 
         server.compose("up", "-d", "--wait", "--force-recreate", "--no-deps", "redis")
-        kept = server.compose("exec", "-T", "redis", "redis-cli", "--scan", "--pattern", "refresh:*")
-        assert kept.strip(), "the sessions went away with Redis"
-        say("Redis was made again, and the sessions are there")
+        kept = server.compose("exec", "-T", "redis", "redis-cli", "--scan", "--pattern", "refresh:*").split()
+        assert len(kept) == 1, f"{len(kept)} sessions, and not the one of the admin: the buyer was suspended, which ends theirs"
+        say("Redis was made again, and the session is there")
 
         before = json.loads(server.inside("figures"))
         say(server.run("sh", "scripts/backup.sh").strip())
@@ -279,7 +279,7 @@ def check(files: Path) -> None:
         say(f"without Redis: {waits.strip()}. Discord heard that too")
 
         log = server.compose("logs", "--no-log-prefix")
-        found = [one for one in (WHO, NAME, made["refresh"], made["admin"]) if one in log]
+        found = [one for one in (WHO, NAME, made["refresh"], made["stays"], made["admin"]) if one in log]
         assert not found, f"the logs have {found}: " + "\n".join(line for line in log.splitlines() if any(one in line for one in found))[:2000]
         say("the logs name nobody. The memory of each part:\n" + server.run(
             "docker", "stats", "--no-stream", "--format", "{{.Name}} {{.MemUsage}}", *server.compose("ps", "-q").split(),
