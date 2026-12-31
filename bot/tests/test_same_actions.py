@@ -449,7 +449,7 @@ async def test_the_ticket_of_a_booked_order_has_its_name_and_the_whole_request(f
     fake_guild.add_channel(FakeChannel(id=Config.WFPAYMENT_CATEGORY_ID, name="Payments"))
     fake_bot.cogs["OrdersCog"] = OrdersCog(fake_bot)
     fake_api.responses.update(
-        create_order={"order_number": NUMBER, "advertiser_cut": 1, "commission_rate_display": "15%"},
+        create_order={"order_number": NUMBER, "total_gold": 70000, "advertiser_cut": 1, "commission_rate_display": "15%"},
         get_order=make_order(
             status="pending", total_gold=70000, service_name=f"[Custom] {asked[:50]}", notes=f"Custom Request: {asked}\n\n[Booked by advertiser: Ana]\n",
         ), get_payment=PAYMENT,

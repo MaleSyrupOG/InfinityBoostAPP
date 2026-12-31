@@ -132,7 +132,7 @@ def book(backend, fake_bot, fake_guild, booster_member):
 ])
 async def test_the_character_gets_to_the_api_as_it_was_written(written, read, book, backend):
     backend.answers["post", "/bot/orders"] = (200, {
-        "order_number": NUMBER, "advertiser_cut": 75000, "commission_rate_display": "15%",
+        "order_number": NUMBER, "total_gold": 500000, "advertiser_cut": 75000, "commission_rate_display": "15%",
     })
 
     said = await book(character_info=written)

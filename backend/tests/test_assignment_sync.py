@@ -17,6 +17,7 @@ from app.services import assignment_service
 from app.services.assembly_service import assembly_service, estimate_payout_per_booster
 from app.services.auth import YOU_HAVE_NO_PROFILE
 from app.websocket import manager
+from tests.test_disputes import VALID_PNG
 from tests.test_roll_close import _pending_order, _slot
 from tests.test_roll_expiry import _now, _rolling_order, _slots
 
@@ -161,6 +162,23 @@ async def test_an_order_that_started_cannot_be_declined(
     assert told["bot"] == []
 
 
+async def test_who_has_an_account_and_no_booster_role_reads_one_sentence(bot_client, customer_client, db_session, customer_user, booster_user, test_service):
+    """In every command of the boosters, and on the web: what is missing, and who gives it. They had the role when they took the order."""
+    order = await _pending_order(db_session, bot_client, booster_user, customer_user, test_service)
+    path, who = f"/bot/orders/{order.order_number}", customer_user.discord_id
+    picture = {"files": {"file": ("p.png", VALID_PNG, "image/png")}, "data": {"booster_discord_id": who, "message": "Half of it"}}
+
+    refused = [
+        await bot_client.get(f"/bot/boosters/{who}/orders"),
+        await bot_client.post(f"{path}/progress", json={"booster_discord_id": who, "message": "Half of it"}),
+        await bot_client.post(f"{path}/progress/picture", **picture),
+        *[await bot_client.post(f"{path}/assignment/{answer}", json={"discord_id": who}) for answer in ("accept", "decline")],
+        await customer_client.post(f"/orders/{order.id}/accept-assignment"),
+    ]
+
+    assert {(one.status_code, one.json()["detail"]) for one in refused} == {(403, "You are not a booster on the website. An admin gives you the role")}
+
+
 async def test_discord_refuses_what_the_web_refuses(
     told, client, booster_client, booster2_client, bot_client, db_session,
     customer_user, booster_user, booster2_user, test_service,
@@ -176,7 +194,7 @@ async def test_discord_refuses_what_the_web_refuses(
     for answer in ("accept", "decline"):
         assert await refused(answer, booster2_user.discord_id) == (403, "You are not the assigned booster")
         assert await refused(answer, "000000000000000000") == (404, YOU_HAVE_NO_PROFILE)
-        assert await refused(answer, customer_user.discord_id) == (403, "Booster or admin access required")
+        assert await refused(answer, customer_user.discord_id) == (403, "You are not a booster on the website. An admin gives you the role")
         assert await refused(answer, booster_user.discord_id, "/bot/orders/WOW-999999/assignment") == (
             404, "Order not found",
         )

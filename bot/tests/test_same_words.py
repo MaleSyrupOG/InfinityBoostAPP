@@ -545,7 +545,7 @@ async def test_the_figures_have_every_status_and_every_order(command, run, admin
 
 
 async def test_the_list_of_the_orders_can_be_of_the_ones_that_roll(run, admin_api, make_order):  # noqa: F811
-    admin_api.answers["get", "/bot/orders"] = (200, {"orders": [make_order(status="rolling", customer_name="Leo")]})
+    admin_api.answers["get", "/bot/orders"] = (200, {"orders": [make_order(status="rolling", customer_name="Leo")], "total": 1})
 
     (shown,), _ = await run(AdminCog.view_orders, "rolling")
 
@@ -584,7 +584,7 @@ async def test_the_board_of_the_orders_counts_all_of_them(fake_bot, backend, ord
 async def test_no_message_shows_a_word_of_the_program(api, fake_guild, run, admin_api, monkeypatch):  # noqa: F811
     monkeypatch.setattr(Config, "SLA_ALERT_CHANNEL_ID", 60)
     alerts = fake_guild.add_channel(FakeChannel(60, "alerts"))
-    await ask(webhook_handlers.handle_stuck_order, order_number=NUMBER, status="in_progress", hours_stuck=30, service_name="M+")
+    await ask(webhook_handlers.handle_stuck_order, order_number=NUMBER, status="in_progress", hours_stuck=30, service_name="M+", reason="Its stage has not changed")
     await ask(webhook_handlers.handle_recovery_scan, flagged_count=3, breakdown={"in_progress": 2, "rolling": 1}, message="3 orders have not moved")
 
     stuck, scan = [message.embed for message in alerts.sent]

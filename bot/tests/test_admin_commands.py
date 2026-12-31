@@ -183,7 +183,7 @@ async def test_the_orders_and_the_figures_are_shown_to_whoever_can_read_them(run
         make_order(status="completed", total_gold=70000, customer_name="Leo"),
         make_order(order_number="WOW-0002", status="pending", total_gold=5000, gold_paid=0, customer_name="Eva"),
     ]
-    api.answers["get", "/bot/orders"] = lambda sent: (200, {"orders": listed[int(sent.query["offset"]):]})
+    api.answers["get", "/bot/orders"] = (200, {"orders": listed, "total": 2})
     api.answers["get", "/bot/stats/boosters"] = (200, {"boosters": [{"discord_username": "Ana", "orders": 2, "gold": 900}]})
     api.answers["get", "/bot/stats/orders"] = STATS
 
@@ -191,8 +191,26 @@ async def test_the_orders_and_the_figures_are_shown_to_whoever_can_read_them(run
     (summary,), _ = await run(AdminCog.view_summary)
 
     assert "Customer: Leo" in next(value for name, value in embed_fields(orders).items() if NUMBER in name)
-    assert api.asked[0].query == {"status": "completed", "limit": "50", "offset": "0", "admin_discord_id": BOSS}
+    assert api.asked[0].query == {"status": "completed", "limit": "15", "admin_discord_id": BOSS}
     assert "**Ana** - 2 orders (900g)" in embed_fields(summary)["Top Boosters"]
+
+
+@pytest.mark.parametrize("status, total, title, says, page", [
+    ("completed", 37, "Orders (Completed)", "37 orders. These are the 15 newest.", "/admin/orders?status=completed"),
+    (None, 1240, "Orders", "1,240 orders. These are the 15 newest.", "/admin/orders"),
+    ("pending", 15, "Orders (Pending)", "15 orders.", "/admin/orders?status=pending"), (None, 1, "Orders", "1 order.", "/admin/orders"),
+])
+async def test_the_list_of_the_orders_says_how_many_there_are_and_where_the_old_ones_are(status, total, title, says, page, run, api, make_order):
+    """Other messages send an admin here to see if something was done, and it can be in an order of weeks ago."""
+    orders = [make_order(order_number=f"WOW-{n:04}", status=status or "completed", customer_name="Leo") for n in range(min(total, 15))]
+    api.answers["get", "/bot/orders"] = (200, {"orders": orders, "total": total})
+
+    (shown,), _ = await run(AdminCog.view_orders, status)
+
+    *listed, (name, where) = embed_fields(shown).items()
+    assert (shown.title, shown.description, len(listed)) == (title, says, len(orders))
+    assert (name, where) == ("On the Website", f"[All Orders](https://app.test{page}), with the seats of the raid runs too")
+    assert len(shown) <= 6000 and len(shown.fields) <= 25  # what Discord takes
 
 
 async def test_no_order_has_ended_and_nothing_is_said_of_how_many_were_completed(run, api):

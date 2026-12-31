@@ -103,7 +103,7 @@ def world(fake_bot, fake_api, fake_guild, booster_cog, make_order, customer_memb
 
     def order(**changes):
         made = make_order(service_name=NAMES[0], customer_name="Leo", customer_discord_id="222", booster_discord_id="111", **changes)
-        fake_api.responses.update(get_order=made, list_orders=[made], staff_orders={"orders": [made]})
+        fake_api.responses.update(get_order=made, list_orders=[made], staff_orders={"orders": [made], "total": 1})
         return made
     fake_api.responses.update(change_order={"success": True}, get_payment={"left": 5, "pay_to": None, "code": "PAY-1", "waits": True})
     return SimpleNamespace(
@@ -150,7 +150,7 @@ async def the_orders_of_an_advertiser(world):
 
 
 async def _book(world) -> None:
-    world.api.responses["create_order"] = {"order_number": NUMBER, "advertiser_cut": 5, "commission_rate_display": "15%"}
+    world.api.responses["create_order"] = {"order_number": NUMBER, "total_gold": 5000, "advertiser_cut": 5, "commission_rate_display": "15%"}
     world.bot.cogs["OrdersCog"] = OrdersCog(world.bot)
     form = BookOrderModal(SimpleNamespace(api=world.api, bot=world.bot))
     fill(form, customer_discord_id="222", service_description=LINKS, character_info="Thrall - Draenor (EU/Horde)", total_gold="5000", notes="")

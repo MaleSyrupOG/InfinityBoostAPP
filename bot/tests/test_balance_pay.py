@@ -54,7 +54,7 @@ async def test_the_list_of_the_staff_says_the_price(order, text, fake_bot, fake_
     async def answer(**kwargs):
         said.append(kwargs.get("embed"))
 
-    fake_api.responses["staff_orders"] = {"orders": [make_order(customer_name="Ana", **order)]}
+    fake_api.responses["staff_orders"] = {"orders": [make_order(customer_name="Ana", **order)], "total": 1}
     await AdminCog.view_orders.callback(AdminCog(fake_bot), SimpleNamespace(
         user=SimpleNamespace(id=888), response=SimpleNamespace(defer=answer), followup=SimpleNamespace(send=answer),
     ))

@@ -4,15 +4,18 @@ object, so it refuses every request: "Save as Favorite" and the booster applicat
 from __future__ import annotations
 
 import enum
+import re
 import tracemalloc
 import typing
 import uuid
 from datetime import date
+from pathlib import Path
 
 import pytest
 from fastapi.routing import APIRoute
 from pydantic import BaseModel
 
+import app as package
 from app.main import app
 from app.models.booster_application import BoosterApplication
 from app.validation import _unsavable, refuse_unsavable_text
@@ -54,6 +57,17 @@ def test_no_body_refuses_what_json_can_say():
         if any(issubclass(found, (uuid.UUID, date, enum.Enum)) for found in _types(field.annotation))
     )
     assert refused == []
+
+
+def test_every_schema_is_used():
+    """One that nothing uses looks like a rule of the API, and is none."""
+    folder = Path(package.__file__).resolve().parent
+    code = {path: path.read_text(encoding="utf-8") for path in folder.rglob("*.py")}
+    names = [name for path, text in code.items() if path.parent.name == "schemas" for name in re.findall(r"^class (\w+)", text, re.M)]
+    written = re.findall(r"\w+", "\n".join(code.values()))
+
+    assert len(names) > 100
+    assert [name for name in names if written.count(name) == 1] == []
 
 
 APPLICATION = {  # what ApplicationForm.tsx and bot/apply_form.py send

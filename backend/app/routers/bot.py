@@ -50,7 +50,7 @@ from sqlalchemy.orm import joinedload
 from uuid import UUID, uuid4
 from app.models.user import User, UserRole
 from app.services.auth import (
-    NOT_A_BOOSTER, YOU_HAVE_NO_PROFILE, discord_account, has_role, refuse_outside_the_server, refuse_unless_booster,
+    NOT_A_BOOSTER, YOU_ARE_NO_BOOSTER, YOU_HAVE_NO_PROFILE, discord_account, has_role, refuse_outside_the_server, refuse_unless_booster,
 )
 from app.models.service import MAX_BOOSTERS, Service, ServiceCategory
 from app.models.customer import OrderProgress
@@ -1780,7 +1780,7 @@ async def toggle_booster_availability(
         raise HTTPException(status_code=404, detail=YOU_HAVE_NO_PROFILE)
 
     if not (has_role(user, "booster") or has_role(user, "admin")):
-        raise HTTPException(status_code=403, detail="You are not a booster on the website. An admin gives you the role")
+        raise HTTPException(status_code=403, detail=YOU_ARE_NO_BOOSTER)
 
     # Toggle availability
     user.is_available = not user.is_available
@@ -1811,7 +1811,7 @@ async def set_booster_availability(
         raise HTTPException(status_code=404, detail=YOU_HAVE_NO_PROFILE)
 
     if not (has_role(user, "booster") or has_role(user, "admin")):
-        raise HTTPException(status_code=403, detail="You are not a booster on the website. An admin gives you the role")
+        raise HTTPException(status_code=403, detail=YOU_ARE_NO_BOOSTER)
 
     if user.is_available == available:
         return {"success": True, "discord_id": discord_id, "is_available": available, "changed": False}
@@ -1838,7 +1838,7 @@ async def get_booster_info(
         raise HTTPException(status_code=404, detail=YOU_HAVE_NO_PROFILE)
 
     if not (has_role(user, "booster") or has_role(user, "admin")):
-        raise HTTPException(status_code=403, detail="You are not a booster on the website. An admin gives you the role")
+        raise HTTPException(status_code=403, detail=YOU_ARE_NO_BOOSTER)
 
     # Count orders
     in_progress_count = await current_orders_of(db, user.id)
@@ -1877,7 +1877,7 @@ async def get_booster_orders(
         raise HTTPException(status_code=404, detail=YOU_HAVE_NO_PROFILE)
 
     if not (has_role(user, "booster") or has_role(user, "admin")):
-        raise HTTPException(status_code=403, detail="You are not a booster on the website. An admin gives you the role")
+        raise HTTPException(status_code=403, detail=YOU_ARE_NO_BOOSTER)
 
     query = select(Order).options(selectinload(Order.order_boosters)).where(booster_order_filter(user.id))
 

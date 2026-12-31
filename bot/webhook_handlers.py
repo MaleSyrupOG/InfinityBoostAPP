@@ -1520,7 +1520,7 @@ async def handle_stuck_order(request):
 
         embed = discord.Embed(
             **looks.heading("stuck", f"Order {order_number} Is Stuck"),
-            description=f"It has been **{looks.of(status).name}** for too long. {looks.STUCK.get(status) or as_text(reason, FIELD)}.",
+            description=f"It has been **{looks.of(status).name}** for too long. {as_text(reason, FIELD)}.",
         )
         embed.add_field(name="Service", value=service, inline=True)
         embed.add_field(name="Stuck For", value=lasted(hours_stuck * 60), inline=True)
@@ -1546,11 +1546,12 @@ async def handle_stuck_order(request):
             if not _validate_discord_id(booster_discord_id):
                 logger.warning("[Webhook] Invalid booster_discord_id: %s", booster_discord_id)
                 return web.json_response({"error": "Invalid booster_discord_id"}, status=400)
-            # What takes it out of there. A progress update does not: the time runs until its stage changes
+            # What takes it out of there. News of an order that has not started do not: the time runs until it starts
             now = (
                 f"It has waited for {lasted(hours_stuck * 60)} to start. Start it on the website or, if you lead a team, with `/start` in its ticket once "
                 "every place is taken." if status == "confirmed" else
-                f"Its stage has not changed for {lasted(hours_stuck * 60)}. Say which one it is at with `/booster track`, or on the website."
+                f"There has been no news of it for {lasted(hours_stuck * 60)}. Say which stage it is at with `/booster track`, or how it goes with "
+                "`/booster progress`. On the website you can move its stage too, or upload a screenshot."
             )
             dm_embed = discord.Embed(**looks.heading("stuck", f"How Is Order {order_number} Going?"), description=now)
             dm_embed.add_field(name="Service", value=service, inline=True)

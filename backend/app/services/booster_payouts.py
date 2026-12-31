@@ -335,7 +335,8 @@ async def _whom_it_pays(db: AsyncSession, order: Order, discord_id: str | None) 
 
 
 def most_by_hand(order: Order) -> int:
-    """What the boosters of an order without places earn in all: the payouts by hand of it are not more, and /admin payout says it."""
+    """What the boosters of an order without places earn in all: the payouts by hand of it are not more, and Booster Payouts and /admin
+    payout say it."""
     return share_to_lock(order) * max(order.required_boosters, 1)
 
 

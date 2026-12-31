@@ -702,7 +702,7 @@ def do(as_user, bot_client, invite, person):
 
 
 NOT_ANY_MORE = {
-    "lost the role": ({"roles": ["customer"], "role": UserRole.CUSTOMER}, "Booster or admin access required"),
+    "lost the role": ({"roles": ["customer"], "role": UserRole.CUSTOMER}, "You are not a booster on the website. An admin gives you the role"),
     "suspended": ({"is_banned": True}, "Your account has been suspended"),
 }
 

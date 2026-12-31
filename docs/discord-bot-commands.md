@@ -78,6 +78,8 @@ Before anything is ordered:
 - If the balance changed meanwhile, the order is refused and the message shows the new figures.
 - If the balance covers everything, the order is confirmed on its own and has no payment ticket.
 - Cancelling the order gives the balance back.
+- If the website does not answer, the order can be made already. Whoever orders the same again within a day gets that one, as on the web.
+  **Custom Order** and `/book-order` do the same. Of the same form sent twice at once, only the first one makes an order and opens its ticket.
 - A suspended account cannot order, here or with any other command.
 - Ten orders of any kind that they made themselves can wait for their first payment at once (`UNPAID_ORDERS_PER_CUSTOMER`), a seat of a
   run included. With more, the answer says which ones wait.
@@ -309,7 +311,7 @@ history of the order and in the Audit Log with their name.
 
 | Command | Permission | What it does |
 |---------|------------|--------------|
-| `/admin orders` | Manage Orders | View the newest orders, of one status if you choose it |
+| `/admin orders` | Manage Orders | View the 15 newest orders, of one status if you choose it, with how many there are and the link to the others |
 | `/admin stats` | Manage Orders | View how many orders there are in each status, the gold received and the Platform Earnings |
 | `/admin summary` | Manage Orders | The same, with the best boosters and the completion rate |
 | `/admin assign` | Manage Orders | Give an order to a booster, or to another one |
@@ -441,7 +443,7 @@ see it there, and who takes care of it. Each one links to the page that the bell
 | An order is at Waiting for Completion | The channel | Yes |
 | The hour of a scheduled order came, and no character receives the gold of its region and faction. It goes on waiting | The channel, once for each hour | Yes |
 | An order is late, or almost: how long it has taken, and how long it was going to take. Its booster reads it in private too, with the link to My Orders | The channel | Yes |
-| An order is stuck | The channel | No |
+| An order is stuck: its booster has not started it, its roll is over and nobody has it, or there has been no news of it for 6 hours once it has started. A new stage, a `/booster progress` and a screenshot are news. Its booster reads it in private too | The channel | No |
 | The time to complete a team ran out | The ticket of the team, or the channel | Yes |
 | Somebody asks for help with `/ticket` and it cannot be opened | The channel | Yes |
 | An order was completed and somebody has to be paid for it: who, and how much | The channel, one message for each order | No |

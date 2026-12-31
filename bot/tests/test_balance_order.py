@@ -94,7 +94,7 @@ async def test_who_has_no_balance_orders_as_before(open_form, backend, interact,
 
     assert message["embed"].title == "📦 Order Created" and "view" not in message
     (order,) = _ordered(backend)
-    assert not {"affiliate_balance", "loyalty_balance", "expected_to_pay", "order_id"} & order.keys()
+    assert not {"affiliate_balance", "loyalty_balance", "expected_to_pay"} & order.keys()
     assert tickets == [("WOW-0001", 100000)]
 
 
@@ -380,7 +380,7 @@ async def test_an_order_cancelled_before_its_answer_arrived_opens_no_ticket(revi
 
     shown = (await asked.press("Finish or See My Order")).shown[-1]
 
-    assert shown["content"] == "Your order **WOW-0001** was created, and it is cancelled now."
+    assert shown["content"] == "Your order **WOW-0001** was created, and it is cancelled now. Order again if you want another one."
     assert (shown["embed"], shown["view"], tickets) == (None, None, [])
 
 

@@ -64,7 +64,7 @@ def test_no_command_has_a_rate_of_its_own():
 def book(ask, backend, fake_bot):  # noqa: F811
     """Send the form of /book-order. Returns what whoever books it reads."""
     async def send(**made):
-        backend.answers["post", "/bot/orders"] = (200, {"order_number": NUMBER, **made})
+        backend.answers["post", "/bot/orders"] = (200, {"order_number": NUMBER, "total_gold": 500000, **made})
         form = BookOrderModal(SimpleNamespace(api=fake_bot.shared_api, bot=fake_bot))
         for name, value in {
             "customer_discord_id": "222", "service_description": "A raid", "character_info": "Thrall - Draenor (EU/Horde)", "total_gold": "500000",

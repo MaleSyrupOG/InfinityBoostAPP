@@ -205,6 +205,25 @@ async def test_the_name_has_to_be_an_id(clients, catalogue):  # noqa: F811
     assert (await clients.customer.post("/orders/", json={**asked, "order_id": "mine"})).status_code == 422
 
 
+@pytest.mark.parametrize("what", ["/order without balance", "Custom Order", "/book-order"])
+async def test_so_is_one_that_is_asked_for_twice_in_discord(what, clients, catalogue, advertiser_user):  # noqa: F811
+    service = await catalogue(price_eu=PRICE)
+    asked = {
+        **{field: CHARACTER[field] for field in ("character_name", "character_realm", "region", "faction")}, "order_id": str(uuid.uuid4()),
+        "discord_id": clients.user.discord_id, "discord_username": clients.user.discord_username, **{
+            "/order without balance": {"service_id": str(service.id), "service_name": service.name, "total_gold": PRICE},
+            "Custom Order": {"service_name": "[CUSTOM] A raid", "total_gold": 0},
+            "/book-order": {"service_name": "[ADVERTISER] A raid", "total_gold": 5000, "advertiser_discord_id": advertiser_user.discord_id},
+        }[what],
+    }
+
+    first, second = [await clients.bot.post("/bot/orders", json=asked) for _ in range(2)]
+
+    assert first.status_code == second.status_code == 200, second.text
+    assert first.json() == second.json() and first.json()["id"] == asked["order_id"]
+    assert await _orders(clients) == 1
+
+
 # ------------------------------------------------------------------------------------------- the two forms
 
 

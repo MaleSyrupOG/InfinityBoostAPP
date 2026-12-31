@@ -108,7 +108,7 @@ async def test_only_what_is_in_the_list_is_taken(side, words, zoe, say, said_in)
 async def test_only_who_boosts_says_it(side, account, say, zoe, bot_client, db_session):  # noqa: F811
     customer = await account("Leo")
     refused = await say(side, customer, "raid")
-    assert (refused.status_code, refused.json()["detail"]) == (403, "Booster or admin access required")
+    assert (refused.status_code, refused.json()["detail"]) == (403, "You are not a booster on the website. An admin gives you the role")
 
     zoe.is_banned = True
     await db_session.commit()

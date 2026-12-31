@@ -11,7 +11,7 @@ from app.schemas.raid import SeatOfOrder
 from app.schemas.team import TeamRoles, TeamSize, check_roles
 from app.validation import (
     CharacterName, ClassName, DiscordId, OrderNotes, OrderVersion, RealmName, only_what_was_chosen, sanitize_string,
-    validate_dict_size, validate_discord_id,
+    validate_dict_size,
 )
 
 
@@ -502,37 +502,6 @@ class ExtendTimeoutRequest(BaseModel):
     model_config = ConfigDict()
 
     minutes: int = Field(..., ge=15, le=1440, description="Minutes to extend timeout by (15-1440)")
-
-
-class InviteBoostersRequest(BaseModel):
-    """Request to invite boosters to a multi-booster order."""
-    model_config = ConfigDict()
-
-    booster_discord_ids: list[str]
-
-    @field_validator('booster_discord_ids')
-    @classmethod
-    def validate_booster_ids(cls, v):
-        if len(v) > 50:
-            raise ValueError("Cannot invite more than 50 boosters at once")
-        return [validate_discord_id(discord_id) for discord_id in v]
-
-
-class InviteBoostersResponse(BaseModel):
-    """Response after inviting boosters, including per-booster errors."""
-    invited: list[OrderBoosterResponse]
-    errors: list[dict]
-
-
-class GroupStatusResponse(BaseModel):
-    """Detailed group status for a multi-booster order."""
-    order_number: str
-    required_boosters: int
-    assembly_status: AssemblyStatus | None = None
-    boosters: list[OrderBoosterResponse]
-    filled_slots: int
-    remaining_slots: int
-    is_ready: bool
 
 
 class QueueOrderResponse(BaseModel):

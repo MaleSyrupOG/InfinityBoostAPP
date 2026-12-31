@@ -21,6 +21,7 @@ from tests.fakes import FakeReply, embed_fields
 from tests.test_looks import CATEGORIES
 
 NOT_READ = "The server does not answer. Try again, or use the website."
+NO_BOOSTER = "You are not a booster on the website. An admin gives you the role"
 NOT_SAVED = "What you boost was not saved. The server does not answer. Try again, or use the website."
 
 
@@ -143,7 +144,7 @@ async def test_what_was_not_saved_is_not_shown(answer, reads, choose, fake_api):
     assert embed_fields(shown["embed"]) == {"You Boost": "PvP"} and _chosen(shown["view"]) == ["pvp"]
 
 
-@pytest.mark.parametrize("answer, reads", [(None, NOT_READ), ({"error": "Booster or admin access required"}, "Booster or admin access required")])
+@pytest.mark.parametrize("answer, reads", [(None, NOT_READ), ({"error": NO_BOOSTER}, NO_BOOSTER)])
 async def test_without_an_answer_there_is_no_menu(answer, reads, ask, fake_api):
     """An empty one would be taken for what they have said."""
     fake_api.responses["get_specialties"] = answer
@@ -173,7 +174,7 @@ async def test_what_the_api_is_asked():
     assert asked == [("get", "/bot/boosters/111/specialties", None), ("put", "/bot/boosters/111/specialties", said)]
 
     api = client(
-        get=answers("get", aiohttp.ClientConnectionError()), put=answers("put", FakeReply(403, {"detail": "Booster or admin access required"})),
+        get=answers("get", aiohttp.ClientConnectionError()), put=answers("put", FakeReply(403, {"detail": NO_BOOSTER})),
     )
     assert await api.get_specialties(111) is None
-    assert await api.say_specialties(111, []) == {"error": "Booster or admin access required"}
+    assert await api.say_specialties(111, []) == {"error": NO_BOOSTER}

@@ -91,10 +91,6 @@ TIME_LIMIT = {
     "critical": Look("Almost Late", "⚠️", discord.Color.orange()),
     "breached": Look("Late", "🚨", discord.Color.red()),
 }
-# Why an order that does not move is one for an admin, by where it is
-STUCK = {
-    "confirmed": "Its booster has not started it", "in_progress": "Its stage has not changed", "rolling": "Its roll is over, and nobody has it",
-}
 # How a dispute ended: its name and its colour
 DISPUTE_END = {
     "full_refund": ("Full Refund", discord.Color.green()),

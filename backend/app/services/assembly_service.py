@@ -203,10 +203,11 @@ def estimate_payout_per_booster(total_gold: int, num_boosters: int, rate_bp: int
 
 
 def booster_share(order: Order, locked: int | None = None) -> int:
-    """What each booster of an order earns, for every screen, message and export.
+    """What each booster of an order earns, for the screens, the messages and the exports.
 
     A locked share never changes. A finished order without one is older than the locked shares:
     it keeps the figure it always had, like the totals that add up finished orders in SQL.
+    What an admin can write down as paid of one without places is another question: most_by_hand answers it.
     """
     if locked is not None:
         return locked

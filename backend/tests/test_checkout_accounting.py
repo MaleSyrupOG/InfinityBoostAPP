@@ -165,6 +165,31 @@ async def test_payment_panel_total_matches_allocated_orders(db_session, customer
     assert summary["in_progress"] == 65000
 
 
+@pytest.mark.parametrize("gold, balance, boosters", [(100_000, 0, 1), (60_000, 40_000, 1), (0, 100_000, 1), (60_000, 40_001, 2)])
+async def test_what_an_order_without_places_owes_is_what_can_be_written_down(
+    gold, balance, boosters, db_session, customer_user, booster_user, admin_client, bot_client,
+):
+    """The balance of the customer pays its booster too. Booster Payouts, /admin payout and what the API takes are one number."""
+    order = completed_order(customer_user, gold, boosters)
+    order.booster_id, order.gold_paid, order.affiliate_balance_used, order.loyalty_balance_used = booster_user.id, gold, balance - 1 if balance else 0, balance and 1
+    db_session.add(order)
+    await db_session.commit()
+
+    listed, = [one for one in (await admin_client.get("/admin/booster-earnings")).json()["orders"] if one["order_id"] == str(order.id)]
+    in_discord = (await bot_client.get(f"/bot/transactions/{order.order_number}")).json()["boosters_earn"]
+
+    async def written(amount: int):
+        return await admin_client.post("/transactions", json={
+            "order_number": order.order_number, "type": "payout", "gold_amount": amount, "arrived_before": 0,
+            "character_received": "Alt", "realm_received": "Draenor",
+        })
+    assert listed["booster_earnings"] == listed["unpaid"] == in_discord == (gold + balance) * 65 // 100 // boosters * boosters
+    assert (await written(in_discord + 1)).status_code == 409
+    assert (await written(in_discord)).status_code == 200
+    again, = [one for one in (await admin_client.get("/admin/booster-earnings")).json()["orders"] if one["order_id"] == str(order.id)]
+    assert (again["paid_out"], again["unpaid"], again["payment_status"]) == (in_discord, 0, "paid")
+
+
 @pytest.mark.parametrize("problem", ["duplicate", "mismatch", "missing", "paid", "malformed"])
 async def test_invalid_batch_cannot_create_payout(db_session, customer_user, booster_user, problem):
     order = completed_order(customer_user, 100000)

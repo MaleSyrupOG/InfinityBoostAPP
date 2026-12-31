@@ -42,6 +42,11 @@ class RaidsCog(BaseCog):
             await self.follow_runs()
         except Exception as e:
             logger.error("[Raids] Could not follow the runs: %s", e, exc_info=True)
+        if orders := self.bot.get_cog("OrdersCog"):
+            try:
+                await orders.follow_the_catalogue()
+            except Exception as e:
+                logger.error("[Orders] Could not follow the catalogue: %s", e, exc_info=True)
 
     @follow_runs_task.before_loop
     async def before_follow_runs(self) -> None:

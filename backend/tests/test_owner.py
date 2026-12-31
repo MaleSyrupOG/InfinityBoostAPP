@@ -466,9 +466,12 @@ async def test_the_permissions_of_an_admin_go_with_the_role(where, helper, serve
     assert (refused.status_code, refused.json()["detail"]) == (403, MISSING)
 
 
-async def test_a_server_that_does_not_answer_takes_no_permission_away(owner, helper, web, sign_in, db_session, monkeypatch):  # noqa: F811
+@pytest.mark.parametrize("answers", [True, False], ids=["it fails", "no answer"])
+async def test_a_server_that_does_not_answer_takes_no_permission_away(answers, owner, helper, web, sign_in, db_session, monkeypatch):  # noqa: F811
     async def fails(discord_id):
         asked = httpx.Request("GET", "https://discord.test")
+        if not answers:
+            raise httpx.ConnectTimeout("out", request=asked)
         raise httpx.HTTPStatusError("It is out", request=asked, response=httpx.Response(503, request=asked))
     monkeypatch.setattr("app.routers.auth.get_discord_guild_member", fails)
     owner.roles = ["customer", "booster", "admin"]
@@ -476,7 +479,7 @@ async def test_a_server_that_does_not_answer_takes_no_permission_away(owner, hel
 
     assert (await web(helper, "GET", "/auth/me")).json()["roles"] == ["customer", "admin"]
     refused = await sign_in(HELPER)
-    assert (refused.status_code, refused.json()["detail"]) == (403, "DISCORD_MEMBERSHIP_REQUIRED")  # as somebody who is not in it
+    assert (refused.status_code, refused.json()["detail"]) == (503, "Discord does not answer now. Try again in a minute.")
     assert (await sign_in(OWNER)).status_code == 200  # nobody else could let them in
 
     saved = await _saved(db_session, HELPER)

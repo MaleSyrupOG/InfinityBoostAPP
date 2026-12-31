@@ -10,7 +10,7 @@ from gold import (
     ask_to_give_back, ask_to_return, ask_who_gave_it, nothing_to_return, refusal, write_down,
 )
 from gold_by_mail import ArrivedView, what_arrived
-from pages import link
+from pages import add_page, link
 from paid_to_advertiser import named
 from service_prices import add_team
 from discord import app_commands
@@ -77,7 +77,7 @@ class AdminCog(BaseCog):
         answer = await self.api.staff_orders(interaction.user.id, status)
         if await refused(interaction, answer):
             return
-        orders = answer["orders"]
+        orders, total = answer["orders"], answer["total"]
 
         if not orders:
             await interaction.followup.send(f"No order is {looks.of(status).name} now." if status else "There are no orders yet.", ephemeral=True)
@@ -85,10 +85,11 @@ class AdminCog(BaseCog):
 
         embed = discord.Embed(
             title="Orders" + (f" ({looks.of(status).name})" if status else ""),
+            description=f"{counted(total, 'order')}." + (f" These are the {len(orders)} newest." if total > len(orders) else ""),
             color=discord.Color.blue()
         )
 
-        for order in orders[:15]:
+        for order in orders:
             look = looks.of(order["status"])
             embed.add_field(
                 name=f"{look.icon} {order['order_number']}",
@@ -101,6 +102,8 @@ class AdminCog(BaseCog):
                 ),
                 inline=True
             )
+        # The old ones are there. Its list has every order, and this one has not the seats of a run that are paid (GET /bot/orders)
+        add_page(embed, "/admin/orders" + (f"?status={status}" if status else ""), "{}, with the seats of the raid runs too")
 
         await interaction.followup.send(embed=embed, ephemeral=True)
 

@@ -253,6 +253,8 @@ def follow_the_server(user: User, roles: list[str]) -> bool:
 
 # Whoever uses a command of the bot, and has never signed in on the web
 YOU_HAVE_NO_PROFILE = "Your Discord account has no profile on the website. Sign in there once and try again"
+# Whoever has one and cannot boost, on the web and in Discord
+YOU_ARE_NO_BOOSTER = "You are not a booster on the website. An admin gives you the role"
 
 
 async def discord_account(db: AsyncSession, discord_id: str) -> User:
@@ -276,7 +278,7 @@ def refuse_unless_booster(user: User) -> None:
     if user.is_banned:
         raise HTTPException(status_code=403, detail="Your account has been suspended")
     if not (has_role(user, "booster") or has_role(user, "admin")):
-        raise HTTPException(status_code=403, detail="Booster or admin access required")
+        raise HTTPException(status_code=403, detail=YOU_ARE_NO_BOOSTER)
 
 
 async def get_admin_user(user: User = Depends(get_current_user)) -> User:
@@ -296,35 +298,48 @@ async def get_advertiser_or_admin(user: User = Depends(get_current_user)) -> Use
     return user
 
 
+def discord_is_out(error: httpx.HTTPError) -> HTTPException:
+    """Discord failed, or did not answer, while somebody signed in. It is nothing of theirs: neither their account nor the server."""
+    logger.warning("Discord did not say who signs in: %s", (
+        error.response.status_code if isinstance(error, httpx.HTTPStatusError) else type(error).__name__
+    ))
+    return HTTPException(503, "Discord does not answer now. Try again in a minute.", headers={"Retry-After": "60"})
+
+
+async def _ask_who_signs_in(method: str, path: str, refused: str, **sent) -> dict:
+    """What Discord says of somebody who signs in. `refused`: it does not take what they brought. Any other error is its own."""
+    try:
+        async with httpx.AsyncClient() as client:
+            response = await client.request(method, f"{DISCORD_API_URL}{path}", **sent)
+        if response.status_code == 429 or response.is_server_error:
+            response.raise_for_status()
+    except httpx.HTTPError as e:
+        raise discord_is_out(e)
+    if response.status_code != 200:
+        raise HTTPException(status_code=400, detail=refused)
+    return response.json()
+
+
 async def exchange_discord_code(code: str, redirect_uri: str | None = None) -> dict:
     """Exchange Discord OAuth code for tokens."""
-    async with httpx.AsyncClient() as client:
-        response = await client.post(
-            f"{DISCORD_API_URL}/oauth2/token",
-            data={
-                "client_id": settings.discord_client_id,
-                "client_secret": settings.discord_client_secret,
-                "grant_type": "authorization_code",
-                "code": code,
-                "redirect_uri": redirect_uri or settings.discord_redirect_uri,
-            },
-            headers={"Content-Type": "application/x-www-form-urlencoded"}
-        )
-        if response.status_code != 200:
-            raise HTTPException(status_code=400, detail="Failed to exchange Discord code")
-        return response.json()
+    return await _ask_who_signs_in(
+        "POST", "/oauth2/token", "Failed to exchange Discord code",
+        data={
+            "client_id": settings.discord_client_id,
+            "client_secret": settings.discord_client_secret,
+            "grant_type": "authorization_code",
+            "code": code,
+            "redirect_uri": redirect_uri or settings.discord_redirect_uri,
+        },
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+    )
 
 
 async def get_discord_user(access_token: str) -> dict:
     """Get Discord user info from access token."""
-    async with httpx.AsyncClient() as client:
-        response = await client.get(
-            f"{DISCORD_API_URL}/users/@me",
-            headers={"Authorization": f"Bearer {access_token}"}
-        )
-        if response.status_code != 200:
-            raise HTTPException(status_code=400, detail="Failed to get Discord user")
-        return response.json()
+    return await _ask_who_signs_in(
+        "GET", "/users/@me", "Failed to get Discord user", headers={"Authorization": f"Bearer {access_token}"},
+    )
 
 
 # The ones that Discord is ending: asyncio only keeps a weak reference to a task.

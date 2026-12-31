@@ -5,7 +5,7 @@ import re
 import discord
 import looks
 from cogs.base import BaseCog, RoleNeeded, has_admin_role, refused
-from cogs.orders import receiver
+from cogs.orders import receiver, went_on
 from discord import app_commands
 from datetime import datetime, timezone
 from config import Config
@@ -128,7 +128,10 @@ class BookOrderModal(discord.ui.Modal, title="Book Order for Customer"):
 
         result = await self.cog.api.create_order(order_data)
 
-        if result and "order_number" in result:
+        if result and "error" not in result and (gone := went_on(result, "The", "Book it")):
+            await interaction.followup.send(gone, ephemeral=True)
+        elif result and "order_number" in result:
+            total_gold = result["total_gold"]  # an admin can have changed the price of one that was made before
             # Create payment ticket for the customer
             payment_channel = None
             try:

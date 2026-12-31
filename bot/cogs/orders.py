@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import re
+import time
 import uuid
 from datetime import datetime, timezone
 
@@ -270,6 +271,18 @@ def add_what_was_asked(embed: discord.Embed, order: dict) -> None:
         embed.add_field(name="Requested Time", value=requested_time(order["scheduled_for"]), inline=False)
 
 
+def went_on(made: dict, whose: str = "Your", again: str = "Order") -> str | None:
+    """What whoever orders reads if it was asked for before, its answer was lost and it is not new any more, as on the web (given_before): it was
+    paid or it ended, and its ticket would ask for its gold again. None: it waits for its payment, or their balance pays it."""
+    status = made.get("status", "pending")
+    if status == "pending" or made.get("paid_with_balance") and status in ("confirmed", "rolling"):
+        return None
+    return (
+        f"{whose} order **{made['order_number']}** was created, and it is {looks.of(status).name.lower()} now. "
+        f"{again} again if you want another one."
+    )
+
+
 def _where(order: dict | None, region: str) -> str:
     """The side of the character too, if the API says how the order is."""
     return region_and_faction(order["region"], order["faction"]) if order else region.upper()
@@ -280,6 +293,8 @@ class OrdersCog(BaseCog):
         self.bot = bot
         self.api = bot.shared_api
         self.schedule_max_days = None  # the limit of the API, for the form of /schedule
+        self._offer: tuple[discord.Message, dict] | None = None  # the message of the orders channel, and what it says
+        self._looked_at = 0.0  # when the catalogue was read for it
         # Register persistent view
         self.bot.add_view(CreateOrderView(self))
 
@@ -492,7 +507,8 @@ class OrdersCog(BaseCog):
         if not Config.CREATE_ORDER_CHANNEL_ID:
             return
 
-        sold = await self.api.fetch_categories()
+        self._looked_at = time.monotonic()
+        offer = self._what_we_sell(await self.api.fetch_categories())
         for guild in self.bot.guilds:
             channel = guild.get_channel(Config.CREATE_ORDER_CHANNEL_ID)
             if channel:
@@ -511,18 +527,6 @@ class OrdersCog(BaseCog):
                 except Exception:
                     pass
 
-                # Create the embed
-                embed = discord.Embed(
-                    title="📦 Create Your Order",
-                    description=(
-                        "**📦 Browse Services**: choose from our catalog, with its prices.\n\n"
-                        "**✨ Custom Order**: say what you need, and an admin writes its price."
-                    ),
-                    color=discord.Color.gold()
-                )
-                if sold:
-                    embed.add_field(name="What We Sell", value="\n".join(f"{one['icon']} {as_text(one['name'])}" for one in sold), inline=False)
-
                 view = CreateOrderView(self)
 
                 # Always delete old message and create fresh one to ensure buttons work
@@ -535,11 +539,44 @@ class OrdersCog(BaseCog):
 
                 # Send new message with fresh view
                 try:
-                    await channel.send(embed=embed, view=view)
+                    self._offer = await channel.send(embed=offer, view=view), offer.to_dict()
                     logger.info("[Orders] Sent Create Order embed to %s", channel.mention)
                 except discord.HTTPException as e:
                     logger.error("[Orders] Error sending embed: %s", e)
                 break
+
+    @staticmethod
+    def _what_we_sell(sold: list[dict] | None) -> discord.Embed:
+        """The message of the orders channel. Without the categories if the API does not say them, or there are none."""
+        embed = discord.Embed(
+            title="📦 Create Your Order",
+            description=(
+                "**📦 Browse Services**: choose from our catalog, with its prices.\n\n"
+                "**✨ Custom Order**: say what you need, and an admin writes its price."
+            ),
+            color=discord.Color.gold()
+        )
+        if sold:
+            embed.add_field(name="What We Sell", value="\n".join(f"{one['icon']} {as_text(one['name'])}" for one in sold), inline=False)
+        return embed
+
+    async def follow_the_catalogue(self) -> None:
+        """The message of the orders channel names what is sold now. The loop of the raid runs calls this: nothing tells the bot that the
+        catalogue has changed. It is read once a minute, and the message is written again only if it says something else."""
+        if self._offer is None or time.monotonic() - self._looked_at < 60:
+            return
+        self._looked_at = time.monotonic()
+        sold = await self.api.fetch_categories()
+        if sold is None:
+            return
+        (message, says), offer = self._offer, self._what_we_sell(sold)
+        if offer.to_dict() == says:
+            return
+        try:
+            await message.edit(embed=offer)
+            self._offer = message, offer.to_dict()
+        except discord.NotFound:  # somebody deleted it. It is back when the bot starts
+            self._offer = None
 
     @app_commands.command(name="order", description="Create an order")
     @app_commands.checks.cooldown(1, 30.0)
@@ -990,6 +1027,15 @@ class CustomOrderModal(discord.ui.Modal, title="Custom Order Request"):
             return
 
         order_number = result["order_number"]
+        if gone := went_on(result):
+            await interaction.followup.send(gone, ephemeral=True)
+            return
+        if result.get("total_gold"):  # it was asked for before, and it has its price now
+            async def tell(embed: discord.Embed) -> None:
+                await interaction.followup.send(embed=embed, ephemeral=True)
+
+            await order_made(self.cog, interaction, order_data["service_name"].removeprefix("[CUSTOM] "), order_data, result, tell)
+            return
 
         # Create confirmation embed
         embed = discord.Embed(
@@ -1211,6 +1257,9 @@ class OrderModalWithService(discord.ui.Modal):
                 )
             await interaction.followup.send(**answer, ephemeral=True)
             return
+        if gone := went_on(result):
+            await interaction.followup.send(gone, ephemeral=True)
+            return
 
         async def tell(embed: discord.Embed) -> None:
             await interaction.followup.send(embed=embed, ephemeral=True)
@@ -1359,8 +1408,8 @@ class BalanceView(discord.ui.View):
                 return
             self.read(quote)
             await self.show(interaction, result["error"])
-        elif result.get("status") == "cancelled":
-            await self.end(interaction, f"Your order **{result['order_number']}** was created, and it is cancelled now.")
+        elif gone := went_on(result):
+            await self.end(interaction, gone)
         else:
             async def tell(embed: discord.Embed) -> None:
                 await self.end(interaction, embed=embed)

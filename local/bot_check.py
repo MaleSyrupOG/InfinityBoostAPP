@@ -1367,7 +1367,12 @@ async def check_shared_rules():
             "discord_id": customer, "discord_username": "Local Customer", "service_name": "[CUSTOM] A raid",
             "total_gold": 0, "character_name": "Sharedrules", "character_realm": "Silvermoon", "region": "eu", "faction": "horde",
         }
+        # Its answer is lost here too, and the customer orders the same again: it is the order that was made.
+        with patch.object(api, "_answer_or_reason", AsyncMock(return_value=None)):
+            assert await api.create_order(request) is None
         other = await api.create_order(request)
+        waiting = [one for one in await api.list_orders(status="pending", customer_discord_id=customer) if one["character_name"] == "Sharedrules"]
+        assert [one["id"] for one in waiting] == [other["id"]], waiting
         await invoke("admin cancel", "admin", other["order_number"], why)
         told, written = [(await call(session, "GET", f"/orders/{other['id']}/history"))[-1] for session in (buyer, boss)]
         assert (told["to_value"], told["reason"], written["actor_display_name"]) == ("cancelled", why, "Local Admin"), written
@@ -1382,7 +1387,7 @@ async def check_shared_rules():
         finally:
             await call(boss, "POST", f"/admin/users/{me}/ban", params={"ban": "false"})
         assert refused == {"error": "Your account has been suspended"}, refused
-    print("OK An order asked twice is one, the customer reads why it was cancelled, and a suspended account orders nothing")
+    print("OK An order asked twice is one, on the web and in Discord, the customer reads why it was cancelled, and a suspended account orders nothing")
 
 
 def picture_form(**fields):

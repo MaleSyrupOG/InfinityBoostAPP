@@ -21,7 +21,7 @@ from app.services.auth import (
     get_current_user, get_discord_guild_member, determine_user_role,
     determine_user_roles, get_discord_roles_json, create_refresh_token,
     validate_refresh_token, revoke_refresh_token, blacklist_access_token,
-    decode_token, end_discord_token, follow_the_server, has_ended, roles_of,
+    decode_token, discord_is_out, end_discord_token, follow_the_server, has_ended, roles_of,
 )
 from app.websocket import manager
 
@@ -94,9 +94,10 @@ async def discord_callback(
         # Exchange code for Discord tokens
         tokens = await exchange_discord_code(code, redirect_uri)
         discord_access_token = tokens["access_token"]
-    except HTTPException:
-        # Record failed attempt
-        login_tracker.record_attempt(who, success=False)
+    except HTTPException as refused:
+        # Record failed attempt. That Discord is out is not one: nobody is locked out for it
+        if refused.status_code != 503:
+            login_tracker.record_attempt(who, success=False)
         raise
 
     # Get Discord user info
@@ -106,10 +107,11 @@ async def discord_callback(
         end_discord_token(discord_access_token)
 
     # Get guild member info to check roles
+    member_data = unknown = None
     try:
         member_data = await get_discord_guild_member(discord_user["id"])
-    except httpx.HTTPStatusError:  # it cannot say it now: nobody gets in without the server
-        member_data = None
+    except httpx.HTTPError as e:  # it cannot say it now
+        unknown = e
     user_role = determine_user_role(discord_user["id"], member_data)
     user_roles = determine_user_roles(discord_user["id"], member_data)
     discord_roles_json = get_discord_roles_json(member_data)
@@ -130,7 +132,9 @@ async def discord_callback(
             detail="Your account has been banned. Ask an admin why."
         )
 
-    # Block login for non-guild members
+    # Block login for non-guild members, and nobody gets in while Discord does not say if they are one
+    if unknown and not the_owner:
+        raise discord_is_out(unknown)
     if not is_guild_member and not the_owner:
         raise HTTPException(
             status_code=403,

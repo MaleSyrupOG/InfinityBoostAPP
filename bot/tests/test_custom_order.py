@@ -75,7 +75,8 @@ async def test_the_form_creates_the_order_and_opens_its_ticket(send_form, backen
 
     confirmation, link = await send_form()
 
-    # backend/tests/test_custom_order.py sends this same payload to the real route.
+    # backend/tests/test_custom_order.py sends this same payload to the real route, and test_order_asked_twice.py says what its id is for.
+    assert len(backend.asked[0][2].pop("order_id")) == 36
     assert backend.asked[0] == ("post", "/bot/orders", {
         "discord_id": "222",
         "discord_username": "newcomer",

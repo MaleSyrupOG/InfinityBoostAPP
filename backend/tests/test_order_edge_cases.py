@@ -21,7 +21,11 @@ from app.models.order import (
     BoosterRole, BoostStep, Faction, Region, _utc_now_naive,
 )
 from app.models.audit import AuditLog, AuditAction
+from app.models.customer import OrderProgress
+from app.models.customer_experience import OrderScreenshot
 from app.models.user import User, UserRole
+from app.services.recovery_service import scan_transitional_orders
+from app.services.stuck_order_service import check_stuck_orders
 from app.utils.code_generation import generate_payment_code
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
@@ -361,6 +365,84 @@ class TestStuckOrderDetection:
         )
         logs = result.scalars().all()
         assert [one.user_name for one in logs] == ["System"]
+
+
+# What a booster posts of their order: the text of /booster progress, or a picture on the web
+POSTS = {
+    "an update": lambda order, who, when: OrderProgress(order_id=order.id, booster_id=who.id, message="The second boss is down", created_at=when),
+    "a picture": lambda order, who, when: OrderScreenshot(order_id=order.id, booster_id=who.id, image_url="/uploads/a.png", created_at=when),
+}
+# Each look for the orders that do not move, with how long it waits
+LOOKS = pytest.mark.parametrize("look, waits", [(check_stuck_orders, timedelta(hours=6)), (scan_transitional_orders, timedelta(hours=24))], ids=[
+    "every five minutes", "after a restart"])
+
+
+@LOOKS
+@pytest.mark.parametrize("post", POSTS.values(), ids=POSTS)
+async def test_an_order_that_its_booster_tells_about_is_not_stuck(post, look, waits, db_session, customer_user, booster_user, test_service):
+    now = _utc_now_naive()
+    quiet, told, told_before = [await _create_order_in_db(
+        db_session, customer_user.id, test_service.id, status=OrderStatus.IN_PROGRESS, booster_id=booster_user.id,
+        **dict.fromkeys(("updated_at", "step_updated_at", "started_at"), now - timedelta(days=9)),
+    ) for _ in range(3)]
+    last = now - waits - timedelta(hours=1)
+    db_session.add_all([
+        post(told, booster_user, now - timedelta(days=8)), post(told, booster_user, now - timedelta(hours=1)), post(told_before, booster_user, last),
+    ])
+    await db_session.commit()
+
+    stuck = {one["order_number"]: one for one in await look(db_session)}
+
+    assert stuck.keys() == {quiet.order_number, told_before.order_number}
+    # The time runs from the last thing that somebody said of it
+    assert stuck[told_before.order_number]["last_update"] == last.isoformat()
+    if look is check_stuck_orders:
+        assert (stuck[told_before.order_number]["hours_stuck"], stuck[quiet.order_number]["hours_stuck"]) == (7.0, 216.0)
+
+
+@LOOKS
+@pytest.mark.parametrize("post", POSTS.values(), ids=POSTS)
+async def test_what_is_said_of_an_order_does_not_start_it(post, look, waits, db_session, customer_user, booster_user, test_service):
+    now = _utc_now_naive()
+    order = await _create_order_in_db(
+        db_session, customer_user.id, test_service.id, status=OrderStatus.CONFIRMED, booster_id=booster_user.id, updated_at=now - timedelta(days=2),
+    )
+    db_session.add(post(order, booster_user, now - timedelta(hours=1)))
+    await db_session.commit()
+
+    assert [one["order_number"] for one in await look(db_session)] == [order.order_number]
+
+
+@LOOKS
+async def test_the_audit_log_says_why_an_order_is_stuck_in_the_words_of_the_alert(
+    look, waits, db_session, customer_user, booster_user, test_service, admin_client,
+):
+    now = _utc_now_naive()
+    old = {"updated_at": now - timedelta(days=2), "roll_ends_at": now - timedelta(days=2)}
+    says = {
+        OrderStatus.CONFIRMED: "Its booster has not started it",
+        OrderStatus.IN_PROGRESS: "Its stage has not changed, and nobody has posted a new update",
+        OrderStatus.ROLLING: "Its roll is over, and nobody has it",
+    }
+    for status in says:
+        await _create_order_in_db(db_session, customer_user.id, test_service.id, status=status, booster_id=booster_user.id, **old)
+    await db_session.commit()
+
+    alert = {one["order_number"]: one["reason"] for one in await look(db_session)}  # the bot writes it as it comes
+
+    lines = (await admin_client.get("/admin/audit-logs")).json()["logs"]
+    assert {one["resource_name"]: one["details"]["reason"] for one in lines if one["resource_name"] in alert} == alert
+    assert sorted(alert.values()) == sorted(says.values())
+
+
+async def test_so_does_the_one_that_nobody_has_touched_for_three_days(db_session, customer_user, booster_user, test_service):
+    order = await _create_order_in_db(
+        db_session, customer_user.id, test_service.id, status=OrderStatus.CONFIRMED, updated_at=_utc_now_naive() - timedelta(days=4),
+    )
+    await db_session.commit()
+
+    assert [(one["order_number"], one["reason"]) for one in await scan_transitional_orders(db_session)] == [
+        (order.order_number, "Nothing in it has changed for three days")]
 
 
 # ============================================================================

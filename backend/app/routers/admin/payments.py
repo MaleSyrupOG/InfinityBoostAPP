@@ -8,9 +8,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 from uuid import UUID
 
-from app.config import get_settings
 from app.database import get_db
-from app.services.booster_payouts import job_name, open_payouts, reservations
+from app.services.booster_payouts import job_name, most_by_hand, open_payouts, reservations
 from app.models.user import User
 from app.models.order import (
     Order, OrderStatus,
@@ -23,7 +22,7 @@ from app.services.commission_service import (
     calculate_commission, order_rate_bp, orders_on_their_way, paid_commissions, paid_out, settled, tier_rates, waiting_commissions,
 )
 from app.services.owed_gold import owed_now
-from app.services.assembly_service import booster_share, estimate_payout_per_booster
+from app.services.assembly_service import booster_share
 
 logger = logging.getLogger(__name__)
 
@@ -197,13 +196,8 @@ async def get_booster_earnings(
             continue
 
         service = order.service
-        # A finished one keeps its figure. The settlement still has to give the others their share.
-        if order.status == OrderStatus.COMPLETED:
-            booster_earnings = estimate_payout_per_booster(
-                order.gold_paid, 1, get_settings().booster_earnings_rate_bp
-            )
-        else:
-            booster_earnings = booster_share(order)
+        # A finished one is paid by hand, so it says what can be written down of it. The settlement still has to give the others their share.
+        booster_earnings = most_by_hand(order) if order.status == OrderStatus.COMPLETED else booster_share(order)
         paid_out = payout_map.get(order.id, 0)
         unpaid = max(0, booster_earnings - paid_out)
 

@@ -81,9 +81,12 @@ function AuthCallback() {
         if (apiReason(err, '') === 'DISCORD_MEMBERSHIP_REQUIRED') {
           setOutside(returnUrl)
         } else {
-          // A 403 says why they cannot come in, as a ban. In any other case what helps is to try again
-          const refusal = err?.response?.status === 403 ? apiReason(err, '') : ''
-          setFailure(refusal ? { says: refusal } : { says: 'Something went wrong on the way back from Discord. Please try again.', back: returnUrl })
+          // A 403 says why they cannot come in, as a ban. In any other case what helps is to try again, and a 503 says when
+          const status = err?.response?.status
+          const reason = [403, 503].includes(status) ? apiReason(err, '') : ''
+          setFailure({
+            says: reason || 'Something went wrong on the way back from Discord. Please try again.', back: status === 403 && reason ? undefined : returnUrl,
+          })
         }
       })
   }, [searchParams, login, navigate])

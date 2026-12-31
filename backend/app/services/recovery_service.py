@@ -7,12 +7,13 @@ after a crash or deploy. Flags only — never auto-transitions.
 import logging
 from datetime import timedelta
 
-from sqlalchemy import select, or_, and_
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.audit import AuditAction, AuditLog
 from app.models.order import Order, OrderStatus, _utc_now_naive
 from app.services.audit_service import log_audit_event
+from app.services.stuck_order_service import NO_NEWS, NOBODY_HAS_IT, NOT_STARTED, last_news
 
 logger = logging.getLogger("app")
 
@@ -41,7 +42,7 @@ async def scan_transitional_orders(db: AsyncSession) -> list[dict]:
             "order_id": str(order.id),
             "order_number": order.order_number,
             "status": order.status.value,
-            "reason": "Roll period expired without winner selection",
+            "reason": NOBODY_HAS_IT,
             "last_update": (order.roll_ends_at or order.updated_at).isoformat(),
         })
 
@@ -60,34 +61,33 @@ async def scan_transitional_orders(db: AsyncSession) -> list[dict]:
             "order_id": str(order.id),
             "order_number": order.order_number,
             "status": order.status.value,
-            "reason": "Booster assigned but no activity for 24+ hours",
+            "reason": NOT_STARTED,
             "last_update": order.updated_at.isoformat(),
         })
 
-    # 3. Stale progress: IN_PROGRESS with no step update for 24 hours
+    # 3. Stale progress: IN_PROGRESS with no news for 24 hours
     # Also catch orders where step_updated_at is NULL (no step ever recorded)
     stale_progress_threshold = now - timedelta(hours=24)
+    moved = func.coalesce(Order.step_updated_at, Order.updated_at)
+    news = last_news(moved)
     stale_progress = await db.execute(
-        select(Order).where(
+        select(Order, news).where(
             Order.takes_a_booster,
             Order.status == OrderStatus.IN_PROGRESS,
-            or_(
-                and_(Order.step_updated_at.isnot(None), Order.step_updated_at < stale_progress_threshold),
-                and_(Order.step_updated_at.is_(None), Order.updated_at < stale_progress_threshold),
-            ),
+            moved < stale_progress_threshold,  # its updates and its pictures are only read then
+            news < stale_progress_threshold,
         )
     )
-    for order in stale_progress.scalars().all():
-        last_step_time = order.step_updated_at or order.updated_at
+    for order, said_at in stale_progress.all():
         flagged.append({
             "order_id": str(order.id),
             "order_number": order.order_number,
             "status": order.status.value,
-            "reason": "No step progress update for 24+ hours",
-            "last_update": last_step_time.isoformat(),
+            "reason": NO_NEWS,
+            "last_update": said_at.isoformat(),
         })
 
-    # 4. Very old active orders: any non-terminal order updated 72+ hours ago
+    # 4. Very old active orders: any non-terminal order with no change and no news for 72+ hours
     very_old_threshold = now - timedelta(hours=72)
     terminal_statuses = [OrderStatus.COMPLETED, OrderStatus.CANCELLED]
     very_old = await db.execute(
@@ -95,6 +95,7 @@ async def scan_transitional_orders(db: AsyncSession) -> list[dict]:
             Order.takes_a_booster,
             Order.status.notin_(terminal_statuses),
             Order.updated_at < very_old_threshold,
+            last_news(Order.updated_at) < very_old_threshold,
         )
     )
     existing_ids = {f["order_id"] for f in flagged}
@@ -104,7 +105,7 @@ async def scan_transitional_orders(db: AsyncSession) -> list[dict]:
                 "order_id": str(order.id),
                 "order_number": order.order_number,
                 "status": order.status.value,
-                "reason": "Active order with no updates for 72+ hours",
+                "reason": "Nothing in it has changed for three days",
                 "last_update": order.updated_at.isoformat(),
             })
 

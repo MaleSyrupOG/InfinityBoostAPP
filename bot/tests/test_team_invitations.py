@@ -1036,7 +1036,7 @@ async def test_the_roll_offers_the_roles_of_the_team(roles, offered, fake_bot, m
 # ------------------------------------------------------------------- /start and /leave
 
 
-ROLE = "Booster or admin access required"
+ROLE = "You are not a booster on the website. An admin gives you the role"
 
 
 async def test_the_leader_starts_the_team(command, backend, booster_member, ticket):

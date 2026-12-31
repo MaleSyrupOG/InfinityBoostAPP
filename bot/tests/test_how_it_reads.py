@@ -21,6 +21,7 @@ import pytest
 from discord import app_commands
 
 import webhook_handlers
+from cogs import orders
 from cogs.admin import AdminCog
 from cogs.advertiser import Advertiser
 from cogs.applications import ApplicationsCog
@@ -29,6 +30,7 @@ from cogs.characters import CharactersCog
 from cogs.macro_export import MacroExportCog
 from cogs.orders import OrdersCog, order_made
 from cogs.payments import PaymentsCog
+from cogs.raids import RaidsCog
 from cogs.recruitment import RecruitmentCog, _build_invite_embed
 from cogs.services import BUNDLES, ServiceCategoryView, ServicesCog
 from cogs.tickets import BoosterCog, CannedResponsesView, StaleOrderRollView, TicketControlView, build_pending_dm_embed
@@ -37,7 +39,7 @@ from config import Config
 from error_handler import setup_error_handler
 from roll_embed import build_roll_embed, empty_roll_state, offered_in
 from talk import NO_ANSWER
-from tests.fakes import CATEGORIES, FakeChannel, FakeMember, embed_fields, fill, iso_in
+from tests.fakes import CATEGORIES, FakeChannel, FakeMember, embed_fields, fill, iso_in, not_found
 from tests.test_commands_doc import every_command, helped  # noqa: F401
 from tests.test_admin_commands import api as admin_api, boss, run  # noqa: F401  fixtures
 from tests.test_notices import alerts, ask, stage, tell_admins, work  # noqa: F401
@@ -209,6 +211,54 @@ async def test_the_orders_channel_lists_what_is_sold_now(fake_bot, backend, fake
     old, new = channel.sent
     assert old.deleted and embed_fields(old.embed) == {"What We Sell": "🔑 Mythic+\n⚔️ Raids"}  # nothing of Achievements
     assert embed_fields(new.embed) == {} and "Most customers" not in str(new.embed.to_dict())
+
+
+async def test_the_orders_channel_follows_the_catalogue(fake_bot, backend, fake_guild, monkeypatch):  # noqa: F811
+    """In the loop of the raid runs, which works without a channel for them: nobody has to restart the bot."""
+    monkeypatch.setattr(Config, "CREATE_ORDER_CHANNEL_ID", 12)
+    channel = fake_guild.add_channel(FakeChannel(12, "create-order"))
+    fake_bot.guilds = [fake_guild]
+    fake_bot.cogs["OrdersCog"] = cog = OrdersCog(fake_bot)
+    runs, listed, now = RaidsCog(fake_bot), "/services/categories", [1000]
+    monkeypatch.setattr(orders, "time", SimpleNamespace(monotonic=lambda: now[0]))
+
+    async def turns(answer, times=4):
+        backend.answers[listed] = answer
+        for _ in range(times):
+            now[0] += 15
+            await runs.follow_runs_task.coro(runs)
+        return embed_fields(message.embed).get("What We Sell"), len(message.edits)
+
+    await runs.follow_runs_task.coro(runs)  # the bot has not written it yet
+    backend.answers[listed] = (500, {})  # the API starts after the bot
+    await cog.setup_create_order_embed()
+    message, = channel.sent
+    assert await turns((500, {})) == (None, 0)
+    assert await turns((200, CATEGORIES)) == ("🔑 Mythic+\n⚔️ Raids", 1)
+    before = len(backend.asked)
+    assert await turns((200, CATEGORIES), times=8) == ("🔑 Mythic+\n⚔️ Raids", 1)  # the same: there is nothing to write
+    assert [path for path, _ in backend.asked[before:]].count(listed) == 2  # one question in a minute, and not in each round
+    assert await turns((500, {})) == ("🔑 Mythic+\n⚔️ Raids", 1)
+    assert await turns((200, CATEGORIES[1:])) == ("⚔️ Raids", 2)
+    assert await turns((200, [])) == (None, 3)
+    assert len(channel.sent) == 1 and message.view.children[0].custom_id == "create_order_button"  # and its buttons stay
+
+    edit = message.edit
+
+    async def fails(**kwargs):  # once. The loop goes on, and a minute later it is written
+        message.edit = edit
+        raise discord.HTTPException(SimpleNamespace(status=503, reason="Service Unavailable"), "out")
+    message.edit = fails
+    assert await turns((200, CATEGORIES)) == (None, 3)
+    assert await turns((200, CATEGORIES)) == ("🔑 Mythic+\n⚔️ Raids", 4)
+
+    async def gone(**kwargs):  # somebody deleted it: it is back when the bot starts, as before, and until then nothing asks for it
+        raise not_found()
+    message.edit = gone
+    await turns((200, CATEGORIES[1:]))
+    before = len(backend.asked)
+    await turns((200, CATEGORIES[1:]), times=8)
+    assert len(channel.sent) == 1 and listed not in [path for path, _ in backend.asked[before:]]
 
 
 @pytest.mark.parametrize("target", ["booster", "customer"])
@@ -491,11 +541,11 @@ async def test_a_booster_reads_how_far_their_team_is(booster_cog, fake_api, fake
 async def test_an_admin_reads_who_does_each_order(run, admin_api, make_order):  # noqa: F811
     admin_api.answers["get", "/bot/orders"] = (200, {"orders": [
         make_order(status="in_progress", customer_name="Leo", booster_names=["Ana", "Bea"]), make_order(status="pending", customer_name="Eva", booster_names=[]),
-    ]})
+    ], "total": 2})
 
     (embed,), _ = await run(AdminCog.view_orders)
 
-    first, second = [field.value.splitlines() for field in embed.fields]
+    first, second = [field.value.splitlines() for field in embed.fields[:2]]
     assert (first[-2:], second[-2:]) == (["Booster: Ana, Bea", "Status: In Progress"], ["Booster: Unassigned", "Status: Pending"])
 
 
@@ -615,7 +665,7 @@ async def test_the_ticket_of_a_completed_order_speaks_plainly(api, tickets, fake
 
 
 async def test_what_asks_for_something_says_where(api, alerts, fake_guild, booster_member, customer_member):  # noqa: F811
-    stuck = {"order_number": NUMBER, "order_id": "o-1", "status": "in_progress", "hours_stuck": 26.5, "reason": "No step progress update"}
+    stuck = {"order_number": NUMBER, "order_id": "o-1", "status": "in_progress", "hours_stuck": 26.5, "reason": "Its stage has not changed"}
     await ask(webhook_handlers.handle_stuck_order, **stuck, booster_discord_id="111", booster_name="Ana", service_name="Mythic+ 10")
     await ask(webhook_handlers.handle_recovery_scan, flagged_count=2, breakdown={"rolling": 2}, message="2 orders have not moved for too long.")
     await ask(webhook_handlers.handle_payment_stale, booster_discord_id="111", admin_discord_id="222", amount=5, payment_code=CODE, hours_stale=30.5)
@@ -636,17 +686,19 @@ async def test_what_asks_for_something_says_where(api, alerts, fake_guild, boost
     assert private[1].color == discord.Color.yellow()
 
 
-@pytest.mark.parametrize("status, for_admins, for_booster", [
-    ("in_progress", "It has been **In Progress** for too long. Its stage has not changed.",
-     "Its stage has not changed for 26h 30m. Say which one it is at with `/booster track`, or on the website."),
-    ("confirmed", "It has been **Confirmed** for too long. Its booster has not started it.",
+@pytest.mark.parametrize("status, reason, for_admins, for_booster", [
+    ("in_progress", "Its stage has not changed, and nobody has posted a new update",
+     "It has been **In Progress** for too long. Its stage has not changed, and nobody has posted a new update.",
+     "There has been no news of it for 26h 30m. Say which stage it is at with `/booster track`, or how it goes with `/booster progress`. On the "
+     "website you can move its stage too, or upload a screenshot."),
+    ("confirmed", "Its booster has not started it", "It has been **Confirmed** for too long. Its booster has not started it.",
      "It has waited for 26h 30m to start. Start it on the website or, if you lead a team, with `/start` in its ticket once every place is taken."),
 ])
-async def test_the_next_step_of_a_stuck_order_is_one_that_works(status, for_admins, for_booster, api, alerts, booster_member):  # noqa: F811
-    """It sent them to /booster progress, which does not move the stage, and which an order that has not started refuses."""
+async def test_the_next_step_of_a_stuck_order_is_one_that_works(status, reason, for_admins, for_booster, api, alerts, booster_member):  # noqa: F811
+    """What they post counts as news of an order that has started. One that has not started only waits for that."""
     await ask(
         webhook_handlers.handle_stuck_order, order_number=NUMBER, order_id="o-1", status=status, hours_stuck=26.5, booster_discord_id="111",
-        booster_name="Ana", service_name="Mythic+ 10",
+        booster_name="Ana", service_name="Mythic+ 10", reason=reason,
     )
 
     (written,), (private,) = alerts.sent, booster_member.dms

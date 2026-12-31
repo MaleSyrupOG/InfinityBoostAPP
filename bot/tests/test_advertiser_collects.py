@@ -606,7 +606,7 @@ def book(fake_bot, fake_api, click, seller):  # noqa: F811
     return send
 
 
-MADE = {"order_number": NUMBER, "advertiser_cut": 20_000, "commission_rate_display": "20%"}
+MADE = {"order_number": NUMBER, "total_gold": 100_000, "advertiser_cut": 20_000, "commission_rate_display": "20%"}
 
 
 async def test_whoever_books_it_says_if_they_collect(book, fake_api):

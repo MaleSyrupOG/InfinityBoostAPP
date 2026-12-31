@@ -8,6 +8,8 @@ All methods delegate to the shared aiohttp session from BackendAPIClient.
 
 import asyncio
 import logging
+import time
+import uuid
 from urllib.parse import urlencode
 
 import aiohttp
@@ -19,12 +21,25 @@ logger = logging.getLogger(__name__)
 
 SOON = {"timeout": aiohttp.ClientTimeout(total=1.5)}  # for a figure that a message can go without
 
+KEPT_FOR = 24 * 60 * 60  # seconds. After this, whoever orders the same again wants another one, as on the web (useOrderId)
+# What the bot reads again before each try, and not what is ordered: the order that was made can have used it up
+READ_AGAIN = {"order_id", "affiliate_balance", "loyalty_balance", "expected_to_pay", "discord_username", "discord_avatar"}
+
+
+def _what_it_asks(order: dict) -> tuple:
+    """What an order asks for, to know it when it is asked for again. The price of a service is read again too. The one of an order that an
+    advertiser books is what they wrote."""
+    apart = READ_AGAIN | ({"total_gold"} if order.get("service_id") else set())
+    return tuple(sorted((field, " ".join(str(value).lower().split())) for field, value in order.items() if field not in apart))
+
 
 class SharedAPIClient:
     """Consolidated API client for all common bot endpoints."""
 
     def __init__(self, bot):
         self._bot = bot
+        self._unanswered: dict[tuple, tuple[str, float]] = {}  # what was ordered and has no answer yet: its id, and when it was asked for
+        self._being_made: set[tuple] = set()  # what the API is being asked for right now
 
     @property
     def _session(self):
@@ -44,20 +59,11 @@ class SharedAPIClient:
         answer = await self._ask("get", f"/bot/stats/boosters?limit={limit}&admin_discord_id={admin_id}")
         return answer.get("boosters") if answer else None
 
-    async def staff_orders(self, admin_id: int, status: str = None, limit: int = 50) -> dict | None:
-        """GET /bot/orders for an admin: {"orders": [...]}, read in pages like list_orders."""
-        orders = []
-        while len(orders) < limit:
-            size = min(200, limit - len(orders))
-            page = await self._ask("get", "/bot/orders?" + urlencode({
-                **({"status": status} if status else {}), "limit": size, "offset": len(orders), "admin_discord_id": admin_id,
-            }))
-            if not page or "error" in page:
-                return page
-            orders.extend(page["orders"])
-            if len(page["orders"]) < size:
-                break
-        return {"orders": orders}
+    async def staff_orders(self, admin_id: int, status: str = None, limit: int = 15) -> dict | None:
+        """GET /bot/orders for an admin: {"orders": the newest ones, "total": how many there are}."""
+        return await self._ask("get", "/bot/orders?" + urlencode({
+            **({"status": status} if status else {}), "limit": limit, "admin_discord_id": admin_id,
+        }))
 
     async def change_order(self, order_number: str, changes: dict, admin_id: int) -> dict | None:
         """PATCH /bot/orders/{order_number} by an admin. What the bot does by itself goes in update_order."""
@@ -195,18 +201,36 @@ class SharedAPIClient:
         }))
 
     async def create_order(self, order_data: dict) -> dict | None:
-        """POST /bot/orders. The customer wants to read why it was refused: trying again may not help."""
+        """POST /bot/orders. The customer wants to read why it was refused: trying again may not help.
+
+        Its answer can be lost. Asked for again with the same id, the API gives the order that it made and not a second one, so what was
+        asked for keeps its id until an order is answered. No refusal says that an earlier one was not made.
+
+        The same form sent twice at once is that order too, and only the first one opens its ticket.
+        """
+        what, now = _what_it_asks(order_data), time.monotonic()
+        if what in self._being_made:
+            return {"error": "You sent this order already, and it is being made. Wait for its answer before you send it again."}
+        self._unanswered = {one: kept for one, kept in self._unanswered.items() if now - kept[1] <= KEPT_FOR}
+        order_id = self._unanswered[what][0] if what in self._unanswered else order_data.get("order_id") or str(uuid.uuid4())
+        self._unanswered[what] = order_id, now
+        self._being_made.add(what)
         try:
-            async with self._session.post("/bot/orders", json=order_data) as resp:
+            async with self._session.post("/bot/orders", json={**order_data, "order_id": order_id}) as resp:
                 if resp.status != 200:
                     logger.error("The API answered %s to a new order", resp.status)
-                return await self._answer_or_reason(resp)
+                answer = await self._answer_or_reason(resp)
+                if answer and "error" not in answer:
+                    self._unanswered.pop(what, None)
+                return answer
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
             logger.warning("API connection error (create_order): %s", e)
             return None
         except Exception as e:
             logger.error("API connection error (create_order): %s", e)
             return None
+        finally:
+            self._being_made.discard(what)
 
     async def update_order(self, order_number: str, update_data: dict) -> bool:
         """PATCH /bot/orders/{order_number} by the bot itself: the ticket of an order, and starting one that has its
