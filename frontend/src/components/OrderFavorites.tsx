@@ -1,14 +1,23 @@
-import { formatDate } from '../utils/format'
+import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router'
+import { toast } from 'sonner'
 import { customerExperienceApi, OrderFavorite } from '../services/api'
+import { apiReason } from '../utils/apiError'
+import { characterIn, counted, formatDate } from '../utils/format'
+import { ConfirmAction } from './admin/shared/ConfirmAction'
 import TeamNotice from './TeamNotice'
+import { FailedQuery } from './ui/QueryError'
+
+const howOften = ({ times_used, last_used_at }: OrderFavorite) =>
+  times_used ? `Used ${counted(times_used, 'time')}${last_used_at ? `, last on ${formatDate(last_used_at)}` : ''}` : 'Never used'
 
 export default function OrderFavorites() {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
+  const [asked, setAsked] = useState<OrderFavorite | null>(null)
 
-  const { data } = useQuery({
+  const query = useQuery({
     queryKey: ['favorites'],
     queryFn: () => customerExperienceApi.getFavorites(),
   })
@@ -16,58 +25,56 @@ export default function OrderFavorites() {
   const deleteMutation = useMutation({
     mutationFn: (id: string) => customerExperienceApi.deleteFavorite(id),
     onSuccess: () => {
+      toast.success('Favorite deleted')
       queryClient.invalidateQueries({ queryKey: ['favorites'] })
     },
+    onError: (error) => toast.error(apiReason(error, 'Failed to delete the favorite')),
+    onSettled: () => setAsked(null),
   })
 
-  const favorites: OrderFavorite[] = data?.data || []
+  const favorites: OrderFavorite[] = query.data?.data || []
 
-  if (favorites.length === 0) return null
+  if (favorites.length === 0 && !query.isLoadingError) return null
 
   return (
-    <div className="card p-4 sm:p-6">
-      <h3 className="text-lg font-bold mb-4 flex items-center gap-2">
-        <span className="text-xl">⭐</span>
-        Quick Reorder ({favorites.length})
-      </h3>
+    <section aria-labelledby="favorites-title" className="card p-4 sm:p-6">
+      <h2 id="favorites-title" className="text-lg sm:text-xl font-bold mb-4">Favorites</h2>
 
-      <div className="space-y-3">
+      {query.isLoadingError ? <FailedQuery query={query} what="your favorites" /> : <ul className="space-y-3">
         {favorites.map((favorite) => (
-          <div
-            key={favorite.id}
-            className="bg-midnight-void/50 rounded-lg p-4 hover:bg-midnight-void/70 transition-colors"
-          >
-            <div className="flex items-start justify-between gap-4">
-              <div className="flex-1 min-w-0">
-                <div className="font-medium text-wow-gold truncate">{favorite.name}</div>
-                <div className="text-sm text-gray-400">{favorite.service_name}</div>
-                <TeamNotice boosters={favorite.required_boosters} className="text-xs mt-1" />
-                <div className="text-xs text-gray-500 mt-1">
-                  {favorite.character_name} @ {favorite.character_realm} ({favorite.region.toUpperCase()})
-                </div>
-                <div className="flex items-center gap-3 mt-2 text-xs text-gray-500">
-                  <span>Used {favorite.times_used}x</span>
-                  <span>Last: {favorite.last_used_at ? formatDate(favorite.last_used_at) : 'Never used'}</span>
-                </div>
+          <li key={favorite.id} className="bg-midnight-void/50 rounded-lg p-4 flex items-start justify-between gap-4">
+            <div className="flex-1 min-w-0 break-words">
+              <div className="font-medium">{favorite.name}</div>
+              <div className="text-sm text-gray-400">{favorite.service_name}</div>
+              <TeamNotice boosters={favorite.required_boosters} className="text-xs mt-1" />
+              <div className="text-xs text-gray-400 mt-1">
+                {characterIn({ name: favorite.character_name, realm: favorite.character_realm, region: favorite.region, faction: favorite.faction })}
               </div>
-
-              <div className="flex flex-col gap-2">
-                {/* As the one of My Orders: it opens the window of the order, filled in and with its price */}
-                <button onClick={() => navigate(`/service/${favorite.service_id}?favorite=${favorite.id}`)} className="btn-primary text-sm px-4 py-1.5">
-                  Reorder
-                </button>
-                <button
-                  onClick={() => deleteMutation.mutate(favorite.id)}
-                  disabled={deleteMutation.isPending}
-                  className="text-xs text-gray-500 hover:text-red-400 transition-colors"
-                >
-                  Remove
-                </button>
-              </div>
+              <div className="text-xs text-gray-400 mt-1">{howOften(favorite)}</div>
             </div>
-          </div>
+
+            <div className="flex flex-col gap-1 shrink-0">
+              {/* As the one of My Orders: it opens the window of the order, filled in and with its price */}
+              <button type="button" onClick={() => navigate(`/service/${favorite.service_id}?favorite=${favorite.id}`)} className="btn-primary text-sm">
+                Reorder
+              </button>
+              <button type="button" onClick={() => setAsked(favorite)} aria-label={`Delete ${favorite.name}`} className="min-h-[44px] text-sm text-red-400 hover:text-red-300 hover:underline">
+                Delete
+              </button>
+            </div>
+          </li>
         ))}
-      </div>
-    </div>
+      </ul>}
+
+      <ConfirmAction
+        isOpen={!!asked}
+        title="Delete Favorite?"
+        message={asked ? `“${asked.name}” will not be in your favorites any more. Your orders stay as they are.` : ''}
+        confirmLabel="Delete"
+        isPending={deleteMutation.isPending}
+        onConfirm={() => asked && deleteMutation.mutate(asked.id)}
+        onCancel={() => setAsked(null)}
+      />
+    </section>
   )
 }

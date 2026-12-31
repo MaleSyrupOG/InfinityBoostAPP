@@ -20,6 +20,11 @@ const cors = {
   'access-control-allow-origin': 'http://127.0.0.1:49321', 'access-control-allow-credentials': 'true',
   'access-control-allow-headers': '*, authorization, content-type, x-csrf-token, x-requested-with', 'access-control-allow-methods': '*',
 };
+const ORDER = {
+  id: 'o-1', order_number: 'WOW-0001', status: 'completed', service_name: 'Mythic+ 10', service_id: 's-1', total_gold: 80000, gold_paid: 80000, needs_price: false, paid_with_balance: false, required_boosters: 1,
+  character_name: 'Arthas', character_realm: 'Draenor', region: 'eu', faction: 'horde', created_at: '2026-06-01T10:00:00',
+};
+const PAYOUT = { id: 'p-1', amount: 5000, status: 'confirmed', admin_name: 'Carla', created_at: '2026-06-01T10:00:00', confirmed_at: '2026-06-01T10:00:00', expires_at: '2026-06-02T10:00:00', payment_code: 'PAY-1' };
 const FIGURES = { completions_delta: null, rating_delta: null, response_time_delta: null, earnings_delta: null };
 
 /** Open a page. It gives the days that something with days is asked for, in order. */
@@ -35,7 +40,8 @@ async function open(page: Page, now: string, role: string, path: string, more: R
     },
     '/booster-payments': { payments: [], total: 0 }, '/admin/booster-earnings': { orders: [], booster_totals: [] },
     '/orders/my-performance/trends': { data: [], comparison: FIGURES, start_date: '', end_date: '', granularity: 'week' },
-    '/services/export': { services: [] }, '/orders/': { orders: [], total: 0 }, '/booster-payments/my-history': { payments: [], total: 0 },
+    '/orders/my-performance': { total_completions: 4, average_rating: null, review_count: 0, avg_response_time_minutes: null, acceptance_rate: null },
+    '/services/export': { services: [] }, '/orders/': { orders: [ORDER], total: 1 }, '/booster-payments/my-history': { payments: [PAYOUT], total: 1 },  // an empty list has no filters
     '/admin/audit-logs': { logs: [], total: 0 }, '/admin/audit-logs/actions': { actions: [] },
     ...more,
   };

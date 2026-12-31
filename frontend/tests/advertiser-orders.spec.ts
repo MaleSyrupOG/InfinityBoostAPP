@@ -80,10 +80,10 @@ test.describe('Advertiser: My Orders', () => {
 
     await statusFilter(page).selectOption('completed');
 
-    await expect(page.getByRole('heading', { name: 'No orders match this filter' })).toBeVisible();
-    await expect(page.getByText("You haven't booked any orders yet")).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'No Orders Match Your Filters' })).toBeVisible();
+    await expect(page.getByText('No Orders Yet')).toHaveCount(0);
 
-    await page.getByRole('button', { name: 'Clear filter' }).click();
+    await page.getByRole('button', { name: 'Clear Filters' }).click();
     await expect(page.getByText('WOW-0101')).toBeVisible();
     await expect(statusFilter(page)).toHaveValue('');
   });
@@ -93,7 +93,7 @@ test.describe('Advertiser: My Orders', () => {
     await openMyOrders(page, () => (failing ? { code: 500 } : { code: 200, orders: [ORDER] }));
 
     await expect(page.getByRole('alert').filter({ hasText: "We couldn't load your orders." })).toBeVisible();
-    await expect(page.getByText('No Orders Found')).toHaveCount(0);
+    await expect(page.getByText('No Orders Yet')).toHaveCount(0);
 
     failing = false;
     // The layout's tier card has its own "Try again" when its request fails: use this page's.
@@ -104,8 +104,8 @@ test.describe('Advertiser: My Orders', () => {
   test('an advertiser with no orders is invited to book the first one', async ({ page }) => {
     await openMyOrders(page, () => ({ code: 200, orders: [] }));
 
-    await expect(page.getByRole('heading', { name: 'No Orders Found' })).toBeVisible();
-    await expect(page.getByText("You haven't booked any orders yet")).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Clear filter' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'No Orders Yet' })).toBeVisible();
+    await expect(page.getByRole('main').getByRole('link', { name: 'Book Order' })).toHaveAttribute('href', '/advertiser/create');
+    await expect(page.getByRole('button', { name: 'Clear Filters' })).toHaveCount(0);
   });
 });

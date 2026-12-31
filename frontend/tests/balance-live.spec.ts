@@ -70,7 +70,7 @@ async function open(page: Page, path: string, discount = 0) {
 async function openWindow(page: Page, discount = 0) {
   const live = await open(page, `/service/${SERVICE.id}`, discount);
   await page.getByRole('button', { name: /order now/i }).click();
-  await expect(page.getByText('40,000g available')).toBeVisible();
+  await expect(page.getByText('Use my affiliate balance (40,000g)')).toBeVisible();
   return live;
 }
 
@@ -85,23 +85,23 @@ async function send(page: Page) {
 
 test('the open order window follows an order of Discord and its cancellation', async ({ page }) => {
   const { has, hear } = await openWindow(page);
-  await page.getByRole('switch', { name: /affiliate/i }).click();
-  await page.getByRole('switch', { name: /milestone/i }).click();
+  await page.getByRole('checkbox', { name: /affiliate/i }).check();
+  await page.getByRole('checkbox', { name: /milestone/i }).check();
   await expect(submit(page)).toHaveText('Order for 40,000g');
 
   Object.assign(has, { affiliate: 0, milestones: 5000 });
   hear('balance_update');
   await expect(submit(page)).toHaveText('Order for 95,000g');
-  await expect(page.getByRole('switch', { name: /affiliate/i })).toHaveCount(0);
-  await expect(page.getByText('5,000g available')).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: /affiliate/i })).toHaveCount(0);
+  await expect(page.getByText('Use my milestone balance (5,000g)')).toBeVisible();
   // The rest of the sum stays on the screen without the balance that is gone.
-  await expect(page.getByText('You pay:').locator('../..').locator(':scope > div'))
-    .toHaveText(['Service price:100,000g', 'Milestone balance:-5,000g', 'You pay:95,000g']);
+  await expect(page.getByRole('group', { name: 'Price' }).locator('dl > div'))
+    .toHaveText(['Service100,000g', 'Milestone balance−5,000g', 'You pay95,000g']);
 
   Object.assign(has, { affiliate: 40000, milestones: 20000 });
   hear('balance_update');
-  await expect(page.getByText('40,000g available')).toBeVisible();
-  await expect(page.getByText('20,000g available')).toBeVisible();
+  await expect(page.getByText('Use my affiliate balance (40,000g)')).toBeVisible();
+  await expect(page.getByText('Use my milestone balance (20,000g)')).toBeVisible();
 });
 
 test('the open affiliate page follows them too', async ({ page }) => {
@@ -124,7 +124,7 @@ test('a page that lost the connection reads the balance when it is back', async 
   const before = sockets.length;  // the dev server mounts the page twice, and drops its first connection
   await sockets[before - 1].close();
   await expect.poll(() => sockets.length).toBeGreaterThan(before);
-  await expect(page.getByText('10,000g available')).toBeVisible();
+  await expect(page.getByText('Use my affiliate balance (10,000g)')).toBeVisible();
 });
 
 test('the gold of a milestone is in the open order window', async ({ page }) => {
@@ -133,13 +133,13 @@ test('the gold of a milestone is in the open order window', async ({ page }) => 
   hear('milestone', { label: 'Regular!', reward_type: 'bonus_gold', reward_value: 25000 });
   await early;  // the API says it before it saves it, so the first answer can be the old balance
   has.milestones = 45000;
-  await expect(page.getByText('45,000g available')).toBeVisible();
+  await expect(page.getByText('Use my milestone balance (45,000g)')).toBeVisible();
 });
 
 test('an order sends what it showed and its page keeps it', async ({ page }) => {
   const { has, orders, hear } = await openWindow(page);
-  await page.getByRole('switch', { name: /affiliate/i }).click();
-  await page.getByRole('switch', { name: /milestone/i }).click();
+  await page.getByRole('checkbox', { name: /affiliate/i }).check();
+  await page.getByRole('checkbox', { name: /milestone/i }).check();
   await send(page);
 
   await expect(page).toHaveURL('/lookup?order=WOW-0100');
@@ -152,14 +152,14 @@ test('an order sends what it showed and its page keeps it', async ({ page }) => 
   // The balance is spent now. What this order took from it does not change.
   Object.assign(has, { affiliate: 0, milestones: 0 });
   hear('balance_update');
-  await expect(page.getByText('Affiliate Balance', { exact: true }).locator('..')).toContainText('-40,000g');
-  await expect(page.getByText('Milestone Balance', { exact: true }).locator('..')).toContainText('-20,000g');
+  await expect(page.getByText('Affiliate balance', { exact: true }).locator('..')).toContainText('-40,000g');
+  await expect(page.getByText('Milestone balance', { exact: true }).locator('..')).toContainText('-20,000g');
 });
 
 test('an order refused because the balance changed shows the new figures', async ({ page }) => {
   const { has, orders, state } = await openWindow(page);
-  await page.getByRole('switch', { name: /affiliate/i }).click();
-  await page.getByRole('switch', { name: /milestone/i }).click();
+  await page.getByRole('checkbox', { name: /affiliate/i }).check();
+  await page.getByRole('checkbox', { name: /milestone/i }).check();
   has.affiliate = 0;  // Discord spent it and this page has not heard yet
   state.order = { status: 409, json: { detail: CHANGED } };
   await send(page);
@@ -175,7 +175,7 @@ test('an order refused because the balance changed shows the new figures', async
 
 test('an order refused because the discount is lower shows the new sum and can be sent again', async ({ page }) => {
   const { has, orders, state } = await openWindow(page, 5);
-  await page.getByRole('switch', { name: /affiliate/i }).click();
+  await page.getByRole('checkbox', { name: /affiliate/i }).check();
   await expect(submit(page)).toHaveText('Order for 55,000g');
   has.discount = 0;  // the page reads the discount again only every five minutes
   state.order = { status: 409, json: { detail: CHANGED } };

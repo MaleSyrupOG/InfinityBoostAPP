@@ -451,8 +451,11 @@ async def test_an_old_button_to_leave_says_how_they_are(status, run_status, says
     ({"run_status": "reported", "status": "in_progress", "bosses_killed": 6, "bosses_total": 8, "is_absent": True, "can_object": True},
      "By the report of its leader, you did not come. An admin looks at it and closes the run."),
     ({"run_status": "completed", "status": "completed", "bosses_killed": 6, "bosses_total": 8, "returned": 500_000,
-      "return_why": "The item did not drop, and 2 of 8 bosses were left"},
-     "This run is over: 6 of 8 bosses died. 500,000g goes back to you. The item did not drop, and 2 of 8 bosses were left."),
+      "return_why": "The item did not drop, and 2 of 8 bosses were left", "item_result": "not_given", "is_back": False},
+     "This run is over: 6 of 8 bosses died and your item did not drop. 500,000g goes back to you."),
+    ({"run_status": "completed", "status": "completed", "bosses_killed": 6, "bosses_total": 8, "returned": 300_000,
+      "return_why": "2 of 8 bosses were left. A dispute decided it", "item_result": "given", "is_back": True},
+     "This run is over: 6 of 8 bosses died. You got 300,000g back. A dispute decided it."),
 ])
 async def test_my_raid_of_a_customer_in_each_moment(more, says, press, shop):  # noqa: F811
     shop.page = page(seat=mine(**{"can_cancel": False, "can_object": False, **more}))

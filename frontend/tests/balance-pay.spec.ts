@@ -96,7 +96,7 @@ for (const [name, order] of [['paid with balance', ORDER], ['that cost nothing',
   test(`an order ${name} that goes on does not say that somebody had to pay it`, async ({ page }) => {
     await open(page, 'customer', '/lookup?order=WOW-0100', { '/orders/lookup/WOW-0100': { ...order, status: 'confirmed' } });
 
-    await expect(page.getByRole('listitem').first()).toHaveText('Pending');
+    await expect(page.getByRole('listitem').first()).toHaveText('Done: Pending');
     await expect(page.getByRole('listitem').nth(1)).toHaveText('Payment Confirmed');
     await expect(page.getByText('Pending Payment')).toHaveCount(0);
   });
@@ -132,15 +132,15 @@ test('an order that the balance pays whole asks for no gold', async ({ page }) =
 
 // The loyalty discount comes off the whole price, whatever the balance: 5% of 100,000 is always 5,000.
 for (const { name, affiliate, milestones, lines } of [
-  { name: 'no balance', affiliate: 0, milestones: 0, lines: ['Service price:100,000g', 'Silver discount (5%):-5,000g', 'You pay:95,000g'] },
+  { name: 'no balance', affiliate: 0, milestones: 0, lines: ['Service:100,000g', 'Silver discount (5%):−5,000g', 'You pay:95,000g'] },
   { name: 'part of it with affiliate balance', affiliate: 40000, milestones: 0,
-    lines: ['Original price:100,000g', 'Silver discount (5%):-5,000g', 'Affiliate credit:-40,000g', 'You pay:55,000g'] },
+    lines: ['Service:100,000g', 'Silver discount (5%):−5,000g', 'Affiliate balance:−40,000g', 'You pay:55,000g'] },
   { name: 'affiliate balance for more than the discounted price', affiliate: 100000, milestones: 0,
-    lines: ['Original price:100,000g', 'Silver discount (5%):-5,000g', 'Affiliate credit:-95,000g', 'You pay:0g'] },
+    lines: ['Service:100,000g', 'Silver discount (5%):−5,000g', 'Affiliate balance:−95,000g', 'You pay:0g'] },
   { name: 'part of it with milestone balance', affiliate: 0, milestones: 40000,
-    lines: ['Service price:100,000g', 'Silver discount (5%):-5,000g', 'Milestone balance:-40,000g', 'You pay:55,000g'] },
+    lines: ['Service:100,000g', 'Silver discount (5%):−5,000g', 'Milestone balance:−40,000g', 'You pay:55,000g'] },
   { name: 'more balance than the price', affiliate: 60000, milestones: 90000,
-    lines: ['Original price:100,000g', 'Silver discount (5%):-5,000g', 'Affiliate credit:-60,000g', 'Milestone balance:-35,000g', 'You pay:0g'] },
+    lines: ['Service:100,000g', 'Silver discount (5%):−5,000g', 'Affiliate balance:−60,000g', 'Milestone balance:−35,000g', 'You pay:0g'] },
 ]) {
   test(`the order window takes the loyalty discount off the whole price with ${name}`, async ({ page }) => {
     await open(page, 'customer', `/service/${SERVICE.id}`, {
@@ -151,13 +151,12 @@ for (const { name, affiliate, milestones, lines } of [
       '/customer/loyalty-balance': { balance: milestones, has_balance: milestones > 0 },
     });
     await page.getByRole('button', { name: /order now/i }).click();
-    if (affiliate) await page.getByRole('switch', { name: /affiliate/i }).click();
-    if (milestones) await page.getByRole('switch', { name: /milestone/i }).click();
+    if (affiliate) await page.getByRole('checkbox', { name: /affiliate/i }).check();
+    if (milestones) await page.getByRole('checkbox', { name: /milestone/i }).check();
 
     const pay = lines[lines.length - 1].split(':')[1];
     await expect(page.getByRole('button', { name: /^order for/i })).toHaveText(`Order for ${pay}`);
-    const breakdown = page.getByText('You pay:').locator('../..').locator(':scope > div');
-    await expect(breakdown).toHaveText(lines);
+    await expect(page.getByRole('group', { name: 'Price' }).locator('dl > div')).toHaveText(lines.map((line) => line.replace(':', '')));
   });
 }
 

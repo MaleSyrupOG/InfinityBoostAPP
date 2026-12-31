@@ -70,15 +70,15 @@ async def test_the_profile_shows_the_tier_of_the_web(use, fake_bot):
     fields = embed_fields(shown)
     assert (fields["Loyalty Tier"], fields["Current Discount"]) == ("Moon", "4%")
     assert (fields["Total Orders"], fields["Completed"], fields["Gold of Completed Orders"]) == ("9", "7", "90,000,000g")
-    assert fields["Next Tier"] == "8 more completed orders to Gold. Orders of 10,000g or more count" and fields["Progress"] == "`██░░░░░░░░` 20%"
+    assert fields["Next Tier"] == "8 more completed orders to the Gold tier. Orders of 10,000g or more count" and fields["Progress"] == "`██░░░░░░░░` 20%"
     assert shown.color == discord.Color.from_rgb(192, 192, 192)
     assert "Diamond" not in str(shown.to_dict()) and "15%" not in str(shown.to_dict())
 
 
 @pytest.mark.parametrize("changes, following", [
-    ({"orders_left": 1}, "1 more completed order to Gold. Orders of 10,000g or more count"), ({"next_tier": None, "orders_left": None, "progress": 100.0}, None),
-    ({"completed_orders": 12}, "8 more completed orders to Gold. Orders of 10,000g or more count. You have 7 of them"),
-    ({"orders_that_count": 0, "orders_left": 15}, "15 more completed orders to Gold. Orders of 10,000g or more count. You have none of them"),
+    ({"orders_left": 1}, "1 more completed order to the Gold tier. Orders of 10,000g or more count"), ({"next_tier": None, "orders_left": None, "progress": 100.0}, None),
+    ({"completed_orders": 12}, "8 more completed orders to the Gold tier. Orders of 10,000g or more count. You have 7 of them"),
+    ({"orders_that_count": 0, "orders_left": 15}, "15 more completed orders to the Gold tier. Orders of 10,000g or more count. You have none of them"),
 ], ids=["the last order", "the highest", "with some that do not count", "and none that does"])
 async def test_the_profile_says_what_is_left(changes, following, use):
     fields = embed_fields(await use(OrdersCog.view_profile, (200, {**PROFILE, **changes})))

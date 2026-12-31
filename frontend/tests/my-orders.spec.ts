@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { BUYER, FAVOURITE, SCREENS, fitsTheScreen, isOnTheScreen, open } from './shop';
+import { BUYER, FAVOURITE, SCREENS, fitsTheScreen, isOnTheScreen, open, sayWhere } from './shop';
 
 /** The page of a customer is My Orders: their orders first, and then what those orders give them, in one card. The numbers are the ones of
  *  the API (backend/tests/test_customer_page.py), which is mocked here. */
@@ -43,13 +43,13 @@ for (const [size, viewport] of Object.entries(SIZES)) {
 
       await expect(page.getByRole('heading', { name: 'My Orders', level: 1 })).toBeVisible();
       await expect(page).toHaveTitle('My Orders | Infinity Boost');
-      const first = orders.length ? card(page, 'WOW-0001') : page.getByText("You haven't placed any orders yet.");
+      const first = orders.length ? card(page, 'WOW-0001') : page.getByRole('heading', { name: 'No Orders Yet' });
       await expect(first).toBeInViewport();
       await expect(rewards(page)).toContainText('Bronze');
       const y = async (what: ReturnType<typeof page.locator>) => (await what.boundingBox())!.y;
       expect(await y(first)).toBeLessThan(await y(rewards(page)));
       expect(await y(rewards(page))).toBeLessThan(await y(page.getByRole('region', { name: 'Bring a Friend' })));
-      if (orders.length) await expect(page.getByText('Page 1 of 3, 60 orders')).toBeVisible();
+      if (orders.length) await expect(page.getByText('Page 1 of 6, 60 orders')).toBeVisible();
       await expect(page.getByText(/Dashboard|Order History|Avg Rating Given|Total Gold Spent|Battle Tag|Saved Characters|No Favorites Yet/)).toHaveCount(0);
       expect(await fitsTheScreen(page)).toBe(true);
     });
@@ -89,7 +89,7 @@ test('orders that cannot be read are not an empty list', async ({ page }) => {
   await open(page, '/dashboard', { answers: { ...MINE, 'GET /orders/': () => (isBack ? { json: listOf([order(1)]) } : { status: 500, json: { detail: 'No' } }) } });
 
   await expect(page.getByRole('alert').filter({ hasText: "We couldn't load your orders." })).toBeVisible();
-  await expect(page.getByText(/You haven't placed any orders yet|Browse Services|No orders match/)).toHaveCount(0);
+  await expect(page.getByText(/No Orders|Browse Services/)).toHaveCount(0);
   isBack = true;
   await page.getByRole('main').getByRole('button', { name: 'Try again' }).click();
 
@@ -121,15 +121,15 @@ for (const [size, viewport] of Object.entries(SIZES)) {
     await page.setViewportSize(viewport);
     await open(page, '/dashboard', { answers: MINE });
 
-    await expect(rewards(page)).toContainText('1 more completed order to Silver');  // the sentence of /profile
+    await expect(rewards(page)).toContainText('1 more completed order to the Silver tier');  // the sentence of /profile
     await expect(rewards(page)).toContainText('4 completed orders, worth 1,240,000g');
     await expect(rewards(page).getByText(/4 completed|4 of 5|5 completed orders needed/)).toHaveCount(1);
-    await expect(rewards(page)).toContainText('Balance: 7,500g');
+    await expect(rewards(page)).toContainText('Milestone balance: 7,500g, for your next orders');
     await expect(page.getByRole('region', { name: 'Bring a Friend' })).not.toContainText('7,500g');
     await expect(rewards(page)).toContainText('1/3 achieved');
     await expect(rewards(page)).toContainText('6 to go');
     await expect(page.getByRole('heading', { name: /tier|milestones/i })).toHaveCount(1);
-    await rewards(page).getByRole('button', { name: 'View all tiers' }).click();
+    await rewards(page).getByRole('button', { name: 'View All Tiers' }).click();
     await expect(rewards(page)).toContainText('5% off');
     expect(await fitsTheScreen(page)).toBe(true);
   });
@@ -144,7 +144,7 @@ test('in the highest tier there is nothing left to count', async ({ page }) => {
 });
 
 for (const [before, after, says] of [
-  [0, 1, "Congratulations! You've reached Silver tier! You now get 3% off all orders."], [1, 0, null],
+  [0, 1, "You have reached the Silver tier. You get 3% off every order."], [1, 0, null],
 ] as const) {
   test(`a tier that goes ${says ? 'up is said while the page is open, and once' : 'down is not said'}`, async ({ page }) => {
     const is = (n: number) => tier({ current_tier: TIERS[n][0], current_tier_display: TIERS[n][1], current_discount: TIERS[n][3] });
@@ -152,7 +152,7 @@ for (const [before, after, says] of [
     await page.clock.install();
     await open(page, '/dashboard', { answers: { ...MINE, '/customer/tier': () => ({ json: is(now) }) } });
     await expect(rewards(page)).toContainText(TIERS[before][3] ? '3% discount' : 'No discount yet');
-    const said = page.getByText(/Congratulations|You've reached/);
+    const said = page.getByText(/You have reached the .* tier/);
     await expect(said).toHaveCount(0);  // the first time that it is read is not a change
 
     now = after;
@@ -173,14 +173,14 @@ test('a part of the rewards that cannot be read says so, and the other one is th
   isBack = true;
   await rewards(page).getByRole('button', { name: 'Try again' }).click();
 
-  await expect(rewards(page)).toContainText('1 more completed order to Silver');
+  await expect(rewards(page)).toContainText('1 more completed order to the Silver tier');
 });
 
 test('the changes of tier open in the card, and close', async ({ page }) => {
   await open(page, '/dashboard', { answers: { ...MINE, '/customer/tier/history': (_, query) => ({ json: {
     items: [change(Number(query.get('page') ?? 1))], total_count: 21, page: Number(query.get('page') ?? 1), page_size: 20,
   } }) } });
-  const button = rewards(page).getByRole('button', { name: 'Tier changes' });
+  const button = rewards(page).getByRole('button', { name: 'Tier Changes' });
   await expect(rewards(page).getByText('WOW-0001')).toHaveCount(0);
 
   await button.click();
@@ -196,7 +196,7 @@ test('the changes of tier open in the card, and close', async ({ page }) => {
 test('nobody who has never changed of tier reads an empty list', async ({ page }) => {
   await open(page, '/dashboard?section=tier-history', { answers: { ...MINE, '/customer/tier/history': { items: [], total_count: 0, page: 1, page_size: 20 } } });
 
-  await expect(rewards(page)).toContainText('Your tier has not changed yet.');
+  await expect(rewards(page)).toContainText('Your tier has not changed yet');
 });
 
 for (const [size, viewport] of Object.entries(SCREENS)) {
@@ -251,11 +251,11 @@ test('a notice opens the milestones from My Orders too, also a second time', asy
 
 test('the favorites are there when there is one', async ({ page }) => {
   await open(page, '/dashboard', { answers: { ...MINE, '/customer/favorites': [FAVOURITE] } });
-  await expect(page.getByText('Quick Reorder (1)')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Favorites', exact: true })).toBeVisible();
 
   await open(page, '/dashboard', { answers: MINE });
   await expect(rewards(page)).toContainText('Bronze');
-  await expect(page.getByText(/Quick Reorder|Favorites/)).toHaveCount(0);
+  await expect(page.getByText(/Favorites/)).toHaveCount(0);
 });
 
 for (const [size, viewport] of Object.entries(SIZES)) {
@@ -269,17 +269,14 @@ for (const [size, viewport] of Object.entries(SIZES)) {
     await expect(saved).toContainText(LONG);
 
     await saved.getByRole('button', { name: '+ Add Character' }).click();
-    for (const [label, says] of [['Region', 'Choose the region'], ['Faction', 'Choose the faction']]) {
-      await expect(saved.getByLabel(label, { exact: true }).locator('option:checked')).toHaveText(says);
-    }
-    await saved.getByLabel('Character Name').fill('Árthás');
+    await expect(saved.getByRole('radio', { checked: true })).toHaveCount(0);
+    await saved.getByLabel('Name').fill('Árthás');
     await saved.getByLabel('Realm').fill('Draenor');
     await saved.getByRole('button', { name: 'Save Character' }).click();
-    await expect(saved.getByLabel('Region', { exact: true })).toBeFocused();
+    await expect(saved.getByRole('group', { name: /^Region/ })).toBeFocused();
     expect(asked.filter(({ method, path }) => method === 'POST' && path === '/customer/characters')).toEqual([]);
 
-    await saved.getByLabel('Region', { exact: true }).selectOption('eu');
-    await saved.getByLabel('Faction', { exact: true }).selectOption('alliance');
+    await sayWhere(saved);
     await saved.getByRole('button', { name: 'Save Character' }).click();
     await expect.poll(() => asked.find(({ method, path }) => method === 'POST' && path === '/customer/characters')?.body).toMatchObject({ name: 'Árthás', region: 'eu', faction: 'alliance' });
     expect(await fitsTheScreen(page)).toBe(true);

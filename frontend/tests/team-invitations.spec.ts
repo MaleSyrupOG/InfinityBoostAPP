@@ -101,11 +101,11 @@ test.describe('The panel of the team', () => {
     await expect(section).toContainText('1/5');
     await expect(section).toContainText('Leader · Tank');
     await expect(section).toContainText('Still free: 1 Healer, 2 Melee DPS, 1 Ranged DPS');
-    expect(await section.getByLabel('Team role').locator('option').allTextContents())
-      .toEqual(['Choose role', 'Healer', 'Melee DPS', 'Ranged DPS']);
+    expect(await section.getByRole('combobox', { name: 'Role', exact: true }).locator('option').allTextContents())
+      .toEqual(['Choose a role', 'Healer', 'Melee DPS', 'Ranged DPS']);
 
-    await section.getByLabel('Team booster').selectOption('booster-2');
-    await section.getByLabel('Team role').selectOption('healer');
+    await section.getByRole('combobox', { name: 'Booster', exact: true }).selectOption('booster-2');
+    await section.getByRole('combobox', { name: 'Role', exact: true }).selectOption('healer');
     await section.getByRole('button', { name: 'Send Invitation' }).click();
 
     await expect.poll(() => sent).toEqual([{ path: `${TEAM_PATH}/invite`, body: { booster_id: 'booster-2', role: 'healer' } }]);
@@ -116,7 +116,7 @@ test.describe('The panel of the team', () => {
     await open(page, 'booster', '/booster/orders', { team: { free: null } });
     const section = await panel(page);
 
-    await expect(section.getByLabel('Team role').locator('option')).toHaveCount(5);
+    await expect(section.getByRole('combobox', { name: 'Role', exact: true }).locator('option')).toHaveCount(5);
     await expect(section).not.toContainText('Still free');
   });
 
@@ -124,10 +124,10 @@ test.describe('The panel of the team', () => {
     const { sent } = await open(page, 'booster', '/booster/orders');
     const section = await panel(page);
 
-    await expect(section.getByLabel('Team booster').locator('option'))
-      .toHaveText(['Select booster', 'Bea · healer', 'Cid · unavailable · in 1 active order', 'Dan · in 2 active orders']);
-    await section.getByLabel('Team booster').selectOption('booster-4');
-    await section.getByLabel('Team role').selectOption('rdps');
+    await expect(section.getByRole('combobox', { name: 'Booster', exact: true }).locator('option'))
+      .toHaveText(['Choose a booster', 'Bea · healer', 'Cid · unavailable · in 1 active order', 'Dan · in 2 active orders']);
+    await section.getByRole('combobox', { name: 'Booster', exact: true }).selectOption('booster-4');
+    await section.getByRole('combobox', { name: 'Role', exact: true }).selectOption('rdps');
     await expect(section.getByText('Dan is in 2 active orders now. You can invite them all the same.')).toBeVisible();
     await section.getByRole('button', { name: 'Send Invitation' }).click();
     await expect.poll(() => sent.length).toBe(1);
@@ -204,8 +204,8 @@ test.describe('An admin, from the page of the order', () => {
       expect(await card.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
     }
 
-    await section.getByLabel('Team booster').selectOption('booster-3');
-    await section.getByLabel('Team role').selectOption('mdps');
+    await section.getByRole('combobox', { name: 'Booster', exact: true }).selectOption('booster-3');
+    await section.getByRole('combobox', { name: 'Role', exact: true }).selectOption('mdps');
     await section.getByRole('button', { name: 'Send Invitation' }).click();
     await expect.poll(() => sent[sent.length - 1]).toEqual({ path: `${TEAM_PATH}/invite`, body: { booster_id: 'booster-3', role: 'mdps' } });
 

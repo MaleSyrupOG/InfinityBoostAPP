@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router'
+import { toast } from 'sonner'
 import { useAuth } from '../context/AuthContext'
 import { show } from '../hooks/useInPlace'
 import { ABOUT_SPECIALTIES, authApi, NO_SPECIALTIES, SPECIALTIES, type User } from '../services/api'
@@ -7,8 +8,24 @@ import { hasRole } from '../services/api/auth'
 import { ConfirmAction } from '../components/admin/shared/ConfirmAction'
 import SavedCharacters from '../components/SavedCharacters'
 import { SEO } from '../components/SEO'
+import Field from '../components/ui/Field'
 import { apiReason, cameNoAnswer } from '../utils/apiError'
 import { GAME_ROLES } from '../utils/wow-constants'
+
+const CARD = 'card p-4 sm:p-6 mb-6', TITLE = 'text-lg sm:text-xl font-bold mb-4'
+
+/** Something that can be on: a tick with the whole row to press. */
+function Tick({ name, about, isOn, onChange }: { name: string; about?: string; isOn: boolean; onChange: (isOn: boolean) => void }) {
+  return (
+    <label className="flex items-center gap-3 p-3 min-h-[44px] bg-midnight-deep rounded-lg cursor-pointer hover:bg-wow-accent/60 transition-colors">
+      <input type="checkbox" className="w-5 h-5 shrink-0" checked={isOn} onChange={(e) => onChange(e.target.checked)} />
+      <span className="min-w-0">
+        <span className="block font-medium">{name}</span>
+        {about && <span className="block text-sm text-gray-400">{about}</span>}
+      </span>
+    </label>
+  )
+}
 
 export default function Settings() {
   const { user } = useAuth()
@@ -27,7 +44,7 @@ function SettingsForm({ user }: { user: User }) {
   const specialtiesSection = useRef<HTMLElement>(null)
   const { hash } = useLocation()
   const [isSaving, setIsSaving] = useState(false)
-  const [saveMessage, setSaveMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
+  const [refusal, setRefusal] = useState<string | null>(null)
 
   // Also when it is read again after saving: /booster specialties can have changed it in Discord since
   useEffect(() => setSpecialties(user.said_specialties ?? []), [user.said_specialties])
@@ -51,7 +68,7 @@ function SettingsForm({ user }: { user: User }) {
 
   const handleSave = async () => {
     setIsSaving(true)
-    setSaveMessage(null)
+    setRefusal(null)
 
     try {
       // Only what they changed: one of before can have another form, and it does not stop the rest from being saved
@@ -63,15 +80,14 @@ function SettingsForm({ user }: { user: User }) {
       })
       if (isBooster) await saveSpecialties()
       await refreshUser()
-      setSaveMessage({ type: 'success', text: 'Settings saved successfully!' })
+      toast.success('Settings saved')
     } catch (error) {
       console.error('Failed to save settings:', error)
       const failed = 'Failed to save settings. Please try again.'
-      setSaveMessage({ type: 'error', text: cameNoAnswer(error) ? failed : apiReason(error, failed) })
+      setRefusal(cameNoAnswer(error) ? failed : apiReason(error, failed))
     }
 
     setIsSaving(false)
-    setTimeout(() => setSaveMessage((said) => (said?.type === 'success' ? null : said)), 3000)  // why it was not saved stays
   }
 
   const isBooster = hasRole(user, 'booster') || hasRole(user, 'admin')
@@ -92,134 +108,57 @@ function SettingsForm({ user }: { user: User }) {
       />
       <h1 className="text-2xl sm:text-3xl font-bold mb-6 sm:mb-8">Settings</h1>
 
-      {/* Profile Section */}
-      <div className="bg-wow-card border border-midnight-purple/30 rounded-lg p-6 mb-6">
-        <h2 className="text-lg font-semibold text-white mb-4">Profile</h2>
-
+      <section aria-labelledby="profile-title" className={CARD}>
+        <h2 id="profile-title" className={TITLE}>Profile</h2>
         <div className="space-y-4">
-          <div>
-            <label className="block text-sm text-gray-400 mb-1">Discord Username</label>
-            <input
-              type="text"
-              value={user.discord_username}
-              disabled
-              className="w-full bg-wow-darker border border-midnight-purple/30 rounded px-3 py-2 text-gray-500 cursor-not-allowed"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm text-gray-400 mb-1">Email Address</label>
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="your@email.com"
-              className="w-full bg-wow-darker border border-midnight-purple/30 rounded px-3 py-2 text-white focus:border-wow-gold focus:outline-none"
-            />
-            <p className="text-xs text-gray-500 mt-1">Used for order notifications and updates</p>
-          </div>
-
-          <div>
-            <label className="block text-sm text-gray-400 mb-1">Battle Tag</label>
-            <input
-              type="text"
-              value={battleTag}
-              onChange={(e) => setBattleTag(e.target.value)}
-              placeholder="YourTag#1234"
-              className="w-full bg-wow-darker border border-midnight-purple/30 rounded px-3 py-2 text-white focus:border-wow-gold focus:outline-none"
-            />
-          </div>
+          <dl>
+            <dt className="text-sm font-medium mb-1">Discord Username</dt>
+            <dd className="text-gray-300 break-words">{user.discord_username}</dd>
+          </dl>
+          <Field label="Email" optional>
+            {(control) => <input {...control} type="email" className="input" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="your@email.com" />}
+          </Field>
+          <Field label="BattleTag" optional>
+            {(control) => <input {...control} type="text" className="input" value={battleTag} onChange={(e) => setBattleTag(e.target.value)} placeholder="YourTag#1234" />}
+          </Field>
         </div>
-      </div>
+      </section>
 
-      {/* Email Notifications Section */}
-      <div className="bg-wow-card border border-midnight-purple/30 rounded-lg p-6 mb-6">
-        <h2 className="text-lg font-semibold text-white mb-4">Email Notifications</h2>
-        <p className="text-sm text-gray-400 mb-4">
-          Choose which emails you'd like to receive. You'll always get important account-related emails.
-        </p>
+      <section aria-labelledby="emails-title" className={CARD}>
+        <h2 id="emails-title" className={TITLE}>Emails</h2>
+        <Tick name="Order Updates" about="The changes of your orders, by email" isOn={emailOrderUpdates} onChange={setEmailOrderUpdates} />
+        {!email && emailOrderUpdates && <p className="mt-3 text-sm text-yellow-400">Write your email above to get them.</p>}
+      </section>
 
-        <div className="space-y-4">
-          <label className="flex items-center justify-between p-3 bg-wow-darker rounded-lg cursor-pointer hover:bg-wow-darker/80 transition-colors">
-            <div>
-              <p className="text-white font-medium">Order Updates</p>
-              <p className="text-sm text-gray-400">Get notified when your order status changes</p>
-            </div>
-            <div className="relative">
-              <input
-                type="checkbox"
-                checked={emailOrderUpdates}
-                onChange={(e) => setEmailOrderUpdates(e.target.checked)}
-                className="sr-only peer"
-              />
-              <div className="w-11 h-6 bg-gray-600 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-wow-gold"></div>
-            </div>
-          </label>
-        </div>
-
-        {!email && (
-          <div className="mt-4 p-3 bg-yellow-500/10 border border-yellow-500/30 rounded-lg">
-            <p className="text-sm text-yellow-400">
-              Add an email address above to receive email notifications.
-            </p>
-          </div>
-        )}
-      </div>
-
-      {/* WoW Roles Section (booster/admin only) */}
+      {/* The next two are only for the boosters and the admins */}
       {isBooster && (
-        <div className="bg-wow-card border border-midnight-purple/30 rounded-lg p-6 mb-6">
-          <h2 className="text-lg font-semibold text-white mb-4">WoW Roles</h2>
-          <p className="text-sm text-gray-400 mb-4">
-            Select your preferred WoW roles. This helps match you with the orders of a team.
-          </p>
-
-          <div className="grid grid-cols-2 gap-3">
-            {GAME_ROLES.map((opt) => (
-              <label
-                key={opt.value}
-                className="flex items-center gap-3 p-3 bg-wow-darker rounded-lg cursor-pointer hover:bg-wow-darker/80 transition-colors"
-              >
-                <input
-                  type="checkbox"
-                  checked={selectedRoles.includes(opt.value)}
-                  onChange={() => toggleRole(opt.value)}
-                  className="w-4 h-4 rounded border-gray-600 bg-gray-700 text-wow-gold focus:ring-wow-gold focus:ring-offset-0"
-                />
-                <span className="text-white font-medium">{opt.label}</span>
-              </label>
-            ))}
+        <section aria-labelledby="roles-title" className={CARD}>
+          <h2 id="roles-title" className={TITLE}>WoW Roles</h2>
+          <p className="text-sm text-gray-400 mb-4">The roles that you play. Leaders and admins see them when they build a team.</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {GAME_ROLES.map(({ value, label }) => <Tick key={value} name={label} isOn={selectedRoles.includes(value)} onChange={() => toggleRole(value)} />)}
           </div>
-        </div>
+        </section>
       )}
 
-      {/* What they boost (booster/admin only) */}
       {isBooster && (
         <section
           ref={specialtiesSection}
           aria-labelledby="specialties-title"
-          className="scroll-mt-20 scroll-mb-4 bg-wow-card border border-midnight-purple/30 rounded-lg p-6 mb-6"
+          className={`scroll-mt-20 scroll-mb-4 ${CARD}`}
         >
-          <h2 id="specialties-title" className="text-lg font-semibold text-white mb-4">What You Boost</h2>
+          <h2 id="specialties-title" className={TITLE}>What You Boost</h2>
           <p className="text-sm text-gray-400 mb-4">{ABOUT_SPECIALTIES} {NO_SPECIALTIES}</p>
 
-          <div className="grid grid-cols-2 gap-3">
-            {SPECIALTIES.map((opt) => (
-              <label
-                key={opt.value}
-                className="flex items-center gap-3 p-3 bg-wow-darker rounded-lg cursor-pointer hover:bg-wow-darker/80 transition-colors"
-              >
-                <input
-                  type="checkbox"
-                  checked={specialties.includes(opt.value)}
-                  onChange={() => {
-                    hasTouchedSpecialties.current = true
-                    setSpecialties((prev) => prev.includes(opt.value) ? prev.filter((one) => one !== opt.value) : [...prev, opt.value])
-                  }}
-                  className="w-4 h-4 shrink-0 rounded border-gray-600 bg-gray-700 text-wow-gold focus:ring-wow-gold focus:ring-offset-0"
-                />
-                <span className="text-white font-medium">{opt.label}</span>
-              </label>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {SPECIALTIES.map(({ value, label }) => (
+              <Tick
+                key={value} name={label} isOn={specialties.includes(value)}
+                onChange={() => {
+                  hasTouchedSpecialties.current = true
+                  setSpecialties((prev) => prev.includes(value) ? prev.filter((one) => one !== value) : [...prev, value])
+                }}
+              />
             ))}
           </div>
         </section>
@@ -235,15 +174,11 @@ function SettingsForm({ user }: { user: User }) {
           {isSaving ? 'Saving...' : 'Save Changes'}
         </button>
 
-        {saveMessage && (
-          <p role={saveMessage.type === 'success' ? 'status' : 'alert'} className={`text-sm ${saveMessage.type === 'success' ? 'text-green-400' : 'text-red-400'}`}>
-            {saveMessage.text}
-          </p>
-        )}
+        {refusal && <p role="alert" className="text-sm text-red-400">{refusal}</p>}
       </div>
 
       {/* Each one is saved with its own button */}
-      <div className="mt-8">
+      <div className="mt-6">
         <SavedCharacters />
       </div>
 
@@ -273,12 +208,12 @@ function SignOutEverywhere() {
   }
 
   return (
-    <section aria-labelledby="sessions-title" className="mt-8 bg-wow-card border border-midnight-purple/30 rounded-lg p-6">
-      <h2 id="sessions-title" className="text-lg font-semibold text-white mb-4">Where You Are Signed In</h2>
+    <section aria-labelledby="sessions-title" className={`mt-6 ${CARD}`}>
+      <h2 id="sessions-title" className={TITLE}>Where You Are Signed In</h2>
       <p className="text-sm text-gray-400 mb-4">
         If you left your account open on another computer or phone, sign out of all of them at once. It also stops the notices of each browser.
       </p>
-      <button type="button" onClick={() => setIsAsking(true)} className="px-4 py-2 min-h-[44px] rounded border-2 border-red-500 text-red-400 hover:bg-red-500/20 transition-colors">
+      <button type="button" onClick={() => setIsAsking(true)} className="btn-danger">
         Sign Out Everywhere
       </button>
       {refusal && <p role="alert" className="mt-3 text-sm text-red-400">{refusal}</p>}

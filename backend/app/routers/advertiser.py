@@ -146,7 +146,7 @@ class TierProgressResponse(BaseModel):
     current_rate_display: str
     current_color: str
     orders_30d: int
-    completion_rate: float
+    completion_rate: float | None  # none: nothing was booked in the last 30 days, and 0 would say that nothing of it was completed
     completion_rate_display: str
     next_tier: str | None
     next_tier_display: str | None
@@ -317,8 +317,8 @@ async def get_tier_progress(
         current_rate_display=current_config.commission_rate_display,
         current_color=current_config.color,
         orders_30d=orders_30d,
-        completion_rate=round(completion_rate, 4),
-        completion_rate_display=percent(completion_rate * 100),
+        completion_rate=round(completion_rate, 4) if metrics["total_orders_30d"] else None,
+        completion_rate_display=percent(completion_rate * 100) if metrics["total_orders_30d"] else "—",
         next_tier=next_config.tier_level.value if next_config else None,
         next_tier_display=next_config.display_name if next_config else None,
         next_tier_orders_required=next_config.min_orders_30d if next_config else None,

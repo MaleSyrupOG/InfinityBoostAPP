@@ -12,6 +12,7 @@ import { parseDiscordRoles } from '../../utils/discord'
 import { hasRole } from '../../services/api/auth'
 import type { AdvertiserOrder } from '../../services/api'
 import EmptyState from '../../components/EmptyState'
+import { Loading } from '../../components/InfinityLoader'
 import OrderNumber from '../../components/OrderNumber'
 import PreviousNext from '../../components/ui/PreviousNext'
 import { FailedQuery } from '../../components/ui/QueryError'
@@ -29,15 +30,11 @@ function collectedMark(order: AdvertiserOrder) {
   const gold = order.hand_over
   if (!gold) return null
   const page = ROUTES.order(order.order_number)
-  if (gold.state === 'to_hand_over' || gold.state === 'to_collect') {
-    return (
-      <Link to={page} className={`block text-xs hover:underline ${gold.state === 'to_hand_over' ? 'text-red-400' : 'text-yellow-400'}`}>
-        {gold.state === 'to_hand_over' ? `Hand over ${formatGold(gold.left)}` : 'You collect it'}
-      </Link>
-    )
-  }
-  if (gold.state === 'handed_over') return <Link to={page} className="block text-xs text-blue-400 hover:underline">Being checked</Link>
-  return gold.kept > 0 ? <Link to={page} className="block text-xs text-gray-400 hover:underline">Kept {formatGold(gold.kept)}</Link> : null
+  // It has 24 hours: it is what they have to do first
+  if (gold.state === 'to_hand_over') return <Link to={page} className="btn-primary text-sm px-3 py-1.5 max-md:w-full md:mt-2">Hand Over {formatGold(gold.left)}</Link>
+  const [says, color] = gold.state === 'to_collect' ? ['You collect it', 'text-yellow-400'] : gold.state === 'handed_over' ? ['Being checked', 'text-blue-400']
+    : gold.kept > 0 ? [`Kept ${formatGold(gold.kept)}`, 'text-gray-400'] : []
+  return says ? <Link to={page} className={`inline-flex items-center max-md:min-h-[44px] text-sm md:text-xs hover:underline ${color}`}>{says}</Link> : null
 }
 
 /** What the order gives them, and if they have it. */
@@ -97,6 +94,8 @@ function MyOrdersPage() {
     if (isTooFar) ask({ page: last })
   }, [isTooFar, last, ask])
 
+  const isEmpty = ordersQuery.isSuccess && orders.length === 0 && !isTooFar
+
   // Another page is read from its beginning
   const top = useRef<HTMLDivElement>(null)
   const goTo = (page: number) => {
@@ -124,7 +123,8 @@ function MyOrdersPage() {
         </section>
       )}
 
-      <div className="flex flex-wrap gap-3 mb-4 text-sm">
+      {/* They would filter nothing */}
+      {!(isEmpty && !isFiltered) && <div className="flex flex-wrap gap-3 mb-4 text-sm">
         <div className="flex flex-col gap-1 min-w-0 max-sm:flex-1">
           <label htmlFor="orders-status" className="text-gray-400">Status</label>
           <select id="orders-status" value={filters.status} onChange={(e) => ask({ status: e.target.value })} className="bg-gray-700 border border-gray-600 rounded px-3 py-2">
@@ -139,7 +139,7 @@ function MyOrdersPage() {
             {COMMISSION_STATES.map((state) => <option key={state} value={state}>{stateOf('commission', state).label}</option>)}
           </select>
         </div>
-      </div>
+      </div>}
 
       {(canCopy || isChecked || wasSaid) && (
         <div className="mb-4">
@@ -149,21 +149,15 @@ function MyOrdersPage() {
       )}
 
       {ordersQuery.isLoading || isTooFar ? (
-        <div className="text-center py-8 text-gray-400">Loading orders...</div>
+        <Loading>Loading your orders...</Loading>
       ) : ordersQuery.isLoadingError ? (
         <FailedQuery query={ordersQuery} what="your orders" />
-      ) : orders.length === 0 && isFiltered ? (
+      ) : isEmpty && isFiltered ? (
+        <EmptyState variant="orders" title="No Orders Match Your Filters" action={{ label: 'Clear Filters', onClick: () => ask({ status: '', commission: '' }) }} />
+      ) : isEmpty ? (
         <EmptyState
-          variant="orders"
-          title="No orders match this filter"
-          description="None of your orders is like this."
-          action={{ label: 'Clear filter', onClick: () => ask({ status: '', commission: '' }) }}
-        />
-      ) : orders.length === 0 ? (
-        <EmptyState
-          variant="orders"
-          title="No Orders Found"
-          description="You haven't booked any orders yet. Book your first order to get started!"
+          variant="orders" title="No Orders Yet" description="Each order that you book is here, with your commission."
+          action={{ label: 'Book Order', href: ROUTES.advertiserCreate }}
         />
       ) : isPhone ? (
         <ul className="space-y-3">

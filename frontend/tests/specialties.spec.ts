@@ -52,7 +52,7 @@ test('Settings has what they said already chosen, and saves what they choose', a
   await section(page).getByText('Mythic+').click();
   await page.getByRole('button', { name: 'Save Changes' }).click();
 
-  await expect(page.getByText('Settings saved successfully!')).toBeVisible();
+  await expect(page.getByText('Settings saved')).toBeVisible();
   expect(saved()).toEqual([{ specialties: ['raid', 'mythic_plus'] }]);
 
   for (const name of ['Mythic+', 'Raids']) await section(page).getByText(name).click();
@@ -69,7 +69,7 @@ for (const [who, said, user] of [
     await page.getByPlaceholder('your@email.com').fill('two@example.com');
     await page.getByRole('button', { name: 'Save Changes' }).click();
 
-    await expect(page.getByText('Settings saved successfully!')).toBeVisible();
+    await expect(page.getByText('Settings saved')).toBeVisible();
     expect(saved()).toEqual([]);
     if (user !== BOOSTER) return;
     await page.goto('/booster/queue');
@@ -85,7 +85,7 @@ for (const [how, path, clicks] of [['came from the question', '/settings#special
     await expect(chosen(page)).toHaveCount(0);
     await page.getByRole('button', { name: 'Save Changes' }).click();
 
-    await expect(page.getByText('Settings saved successfully!')).toBeVisible();
+    await expect(page.getByText('Settings saved')).toBeVisible();
     expect(saved()).toEqual([{ specialties: [] }]);
   });
 }
@@ -112,7 +112,7 @@ test('Settings does not say that it is saved if it is not', async ({ page }) => 
   await page.getByRole('button', { name: 'Save Changes' }).click();
 
   await expect(page.getByText('Failed to save settings. Please try again.')).toBeVisible();
-  await expect(page.getByText('Settings saved successfully!')).toHaveCount(0);
+  await expect(page.getByText('Settings saved')).toHaveCount(0);
   await expect(chosen(page)).toHaveCount(2);  // what they chose is there, to try again
 });
 
@@ -141,7 +141,7 @@ for (const width of [320, 390, 768, 1366]) {
     expect(await fitsTheScreen(page)).toBe(true);
     // The longest word leaves room for its box
     const boxes = await section(page).getByRole('checkbox').evaluateAll((all) => all.map((one) => one.getBoundingClientRect().width));
-    expect(boxes).toEqual([16, 16, 16, 16, 16]);
+    expect(boxes).toEqual([20, 20, 20, 20, 20]);
   });
 }
 

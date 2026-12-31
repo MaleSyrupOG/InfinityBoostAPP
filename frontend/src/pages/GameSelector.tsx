@@ -1,5 +1,6 @@
 import { ChevronRight } from 'lucide-react'
 import { pictureUrl } from '../components/CatalogPicture'
+import EmptyState from '../components/EmptyState'
 import type { Game } from '../services/api'
 
 interface GameSelectorProps {
@@ -17,9 +18,7 @@ export default function GameSelector({ games, onGameSelect }: GameSelectorProps)
         </div>
 
         {games.length === 0 ? (
-          <div className="text-center py-12 text-gray-400">
-            No games available at the moment. Check back soon!
-          </div>
+          <EmptyState variant="generic" title="No Games Yet" />
         ) : (
           <div className={`grid grid-cols-1 ${games.length > 1 ? 'md:grid-cols-2' : ''} gap-6 max-w-3xl mx-auto justify-center`}>
             {games.map((game) => (

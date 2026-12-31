@@ -91,7 +91,7 @@ for (const width of [390, 1440]) {
 
     await expect(card(page)).toContainText(THEIRS);
     await expect(card(page)).toContainText(HOW);
-    await expect(rewards(page)).toContainText('Balance: 2,500g');
+    await expect(rewards(page)).toContainText('Milestone balance: 2,500g');
     await expect(card(page).getByRole('listitem').filter({ hasText: 'Leo' })).toContainText(`Waiting for their order: ${THEIRS}`);
     await expect(card(page).getByRole('listitem').filter({ hasText: 'Somebody' })).toContainText('You got 30,000g');
     await expect(card(page)).toContainText('You used the code of a friend, and you got 1,200g');
@@ -150,7 +150,7 @@ test('an open dashboard hears that the friend completed their order', async ({ p
 
   await expect(page.getByText('You got 9,000g', { exact: true }).first()).toBeVisible();
   await expect(card(page).getByRole('listitem')).toContainText('You got 9,000g');
-  await expect(rewards(page)).toContainText('Balance: 11,500g');
+  await expect(rewards(page)).toContainText('Milestone balance: 11,500g');
 });
 
 test('while the reward is off the dashboard offers none, and keeps the ones that were promised', async ({ page }) => {
@@ -186,8 +186,8 @@ test('a code that could not be read is not an empty card', async ({ page }) => {
 const code = (page: Page) => page.getByLabel(/affiliate or friend's code/i);
 
 async function fill(page: Page) {
-  await page.locator('#order-character-name').fill('Arthas');
-  await page.locator('#order-realm').fill('Silvermoon');
+  await page.getByLabel(/^Character Name/).fill('Arthas');
+  await page.getByLabel(/^Realm/).fill('Silvermoon');
   await sayWhere(page);
 }
 const send = (page: Page) => page.getByRole('button', { name: /^order for/i }).click();
@@ -322,7 +322,7 @@ test('whoever has ordered before is not asked for a code, and the one that they 
   await page.goto('/service/s1?order=true');
   await fill(page);
   await expect(page.getByRole('dialog').getByLabel('Additional Notes')).toBeVisible();
-  await expect(page.locator('#order-referral')).toHaveCount(0);
+  await expect(page.getByLabel(/code \(optional\)$/)).toHaveCount(0);
   await expect(page.getByRole('dialog')).not.toContainText(/code/i);
 
   await send(page);

@@ -377,14 +377,14 @@ test('a part of a seat goes back with its receipt once the run is closed', async
     after: { '/orders/o-1/refund/confirm': { ...OVER.refund, status: 'refunded', confirmed_at: inDays(0) } },
   });
   const seat = region(page, 'Your seat');
-  await expect(seat).toContainText('This run is over: 6 of 8 bosses died. 500,000g goes back to you. The item did not drop, and 2 of 8 bosses were left.');
+  await expect(seat).toContainText('This run is over: 6 of 8 bosses died and your item did not drop. 500,000g goes back to you.');
   const refund = region(page, 'Order refund');
   await expect(refund).toContainText('500,000g');
   await page.waitForTimeout(1000);  // the window that asks for an opinion opens by itself before this, and it would be over the code
   await refund.getByLabel('Refund code').fill('REF-ABCDEF123456');
   await refund.getByRole('checkbox').check();
   await refund.getByRole('button', { name: 'Confirm refund' }).click();
-  await expect(refund).toContainText('Receipt confirmed');
+  await expect(seat).toContainText('You got 500,000g back.');
   expect(server.sent[0]).toEqual({ method: 'POST', path: '/orders/o-1/refund/confirm', body: { code: 'REF-ABCDEF123456' } });
   // A seat has no team, and its opinion is of who boosted in the run
   await expect(page.getByText('How was your experience?')).toBeVisible();
@@ -409,7 +409,7 @@ test('an admin reads the steps of a seat, which are the ones of its run and not 
   } });
 
   const steps = page.getByRole('list').filter({ hasText: 'Pending' }).getByRole('listitem');
-  await expect(steps).toHaveText([`Pending${formatLocalTime(hour(0))}`, `Confirmed${formatLocalTime(hour(1))}`, `In Progress${formatLocalTime(hour(2))}`, 'Completed']);
+  await expect(steps).toHaveText([`Done: Pending${formatLocalTime(hour(0))}`, `Done: Confirmed${formatLocalTime(hour(1))}`, `In Progress${formatLocalTime(hour(2))}`, 'Completed']);
   await expect(steps.nth(2)).toHaveAttribute('aria-current', 'step');
 });
 

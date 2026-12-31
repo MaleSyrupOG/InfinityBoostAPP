@@ -137,20 +137,9 @@ export default function HandOver({ order, gold, onChange }: { order: Order; gold
         <div role="alertdialog" aria-label={button} className="bg-yellow-500/10 border border-yellow-500/50 rounded p-3 space-y-3">
           <p className="text-yellow-300">{question}</p>
           <div className="flex gap-3">
-            <button
-              type="button"
-              onClick={() => say.mutate()}
-              disabled={say.isPending}
-              className="flex-1 bg-wow-gold hover:bg-wow-gold/80 text-black font-bold py-2 px-4 rounded transition-colors disabled:opacity-50 min-h-[44px]"
-            >
+            <button type="button" onClick={() => { say.reset(); setAsked(null) }} className="btn-secondary flex-1">Not Yet</button>
+            <button type="button" onClick={() => say.mutate()} disabled={say.isPending} className="btn-primary flex-1">
               {say.isPending ? 'Saving...' : 'Yes'}
-            </button>
-            <button
-              type="button"
-              onClick={() => { say.reset(); setAsked(null) }}
-              className="flex-1 bg-gray-600 hover:bg-gray-700 text-white font-medium py-2 px-4 rounded transition-colors min-h-[44px]"
-            >
-              Not Yet
             </button>
           </div>
         </div>

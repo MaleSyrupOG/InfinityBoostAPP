@@ -26,6 +26,9 @@ export function afterLoyalty(price: number, percentage: number): number {
   return price - Math.floor(price * percentage / 100)
 }
 
+/** The discount of a tier in a sum: "Silver discount (3%)". */
+export const discountName = (tier: string, percentage: number) => `${tier} discount (${formatPercent(percentage)})`
+
 /** The choice of an option multiplies the price: it is not an amount of gold. */
 export function modifierLabel(modifier: number | null | undefined): string {
   return modifier == null || modifier === 1 ? '' : `x${modifier}`

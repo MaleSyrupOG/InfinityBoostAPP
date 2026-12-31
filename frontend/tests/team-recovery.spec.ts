@@ -195,7 +195,7 @@ test.describe('Somebody is replaced after the start', () => {
 
     await expect.poll(() => sent.map(({ path }) => path)).toEqual([`${TEAM_PATH}/place-2/remove`]);
     // It invites nobody until then.
-    await expect(region(page).getByLabel('Team booster')).toHaveCount(0);
+    await expect(region(page).getByRole('combobox', { name: 'Booster', exact: true })).toHaveCount(0);
   });
 
   test('not by the leader', async ({ page }) => {

@@ -712,6 +712,6 @@ async def seat_page(db: AsyncSession, number: int, who: User | None) -> SeatPage
             total_gold=order.total_gold, gold_paid=order.gold_paid or 0, balance_used=order.balance_used,
             affiliate_balance_used=order.affiliate_balance_used or 0,
             is_sent=order.status == OrderStatus.PENDING and order.payment_submitted_at is not None,
-            pay_before=order.pay_before,
+            pay_before=order.pay_before, is_back=not order.refund or order.refund["status"] == "refunded",
         )
     return SeatPage(run=PublicRun(**shown), cannot_buy=await why_not_buy(db, run, who, people), seat=seat)

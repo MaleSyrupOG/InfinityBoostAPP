@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react'
+
 interface InfinityLoaderProps {
   size?: 'sm' | 'md' | 'lg' | 'xl'
   color?: 'gold' | 'purple' | 'silver'
@@ -63,3 +65,11 @@ export default function InfinityLoader({
     </svg>
   )
 }
+
+/** A page, or a list that is most of one, while it waits: the sign with what is on its way under it. */
+export const Loading = ({ children }: { children: ReactNode }) => (
+  <div className="flex flex-col items-center gap-4 py-8 text-center">
+    <InfinityLoader size="lg" color="gold" />
+    <p className="text-gray-400">{children}</p>
+  </div>
+)

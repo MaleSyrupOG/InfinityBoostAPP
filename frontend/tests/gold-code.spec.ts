@@ -370,11 +370,11 @@ test('the open page of its customer says that the gold comes back', async ({ pag
 
   // More gold can arrive when it was all given back. The connection can open again while the page loads: it is told until it
   // has heard it.
-  for (const [order, says] of [[refund('pending', 45000), '45,000g'], [refund('refunded', 45000), 'Refunded'], [refund('pending', 5000), '5,000g']] as const) {
+  for (const [order, says] of [[refund('pending', 45000), '45,000g'], [refund('refunded', 45000), 'You got 45,000g back'], [refund('pending', 5000), '5,000g']] as const) {
     server.order = order;
     await expect(async () => {
       tell();
-      await expect(page.getByRole('region', { name: 'Order refund' })).toContainText(says, { timeout: 1000 });
+      await expect(page.getByRole('main')).toContainText(says, { timeout: 1000 });
     }).toPass();
   }
   await expect(page.getByRole('region', { name: 'Order refund' })).toContainText('Pending Refund');
@@ -406,8 +406,8 @@ for (const [name, order, withTicket, without] of [
 }
 
 for (const [name, channel, says] of [
-  ['with its ticket', '777', 'Dispute created'],
-  ['without its ticket', null, 'Dispute created. Its Discord ticket could not be opened, so an admin will write to you'],
+  ['with its ticket', '777', 'Dispute opened'],
+  ['without its ticket', null, 'Dispute opened. Its Discord ticket could not be opened, so an admin will write to you'],
 ] as const) {
   test(`whoever opens a dispute ${name} reads it`, async ({ page }) => {
     // The mock answers with the order, which has the channel too

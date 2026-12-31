@@ -704,7 +704,7 @@ class OrdersCog(BaseCog):
             left, done, count = profile["orders_left"], int(profile["progress"] // 10), profile["orders_that_count"]
             embed.add_field(
                 name="Next Tier", inline=False,
-                value=f"{counted(left, 'more completed order')} to {as_text(profile['next_tier'])}. {profile['what_counts']}"
+                value=f"{counted(left, 'more completed order')} to the {as_text(profile['next_tier'])} tier. {profile['what_counts']}"
                 + (f". You have {count or 'none'} of them" if count < profile["completed_orders"] else ""),
             )
             embed.add_field(

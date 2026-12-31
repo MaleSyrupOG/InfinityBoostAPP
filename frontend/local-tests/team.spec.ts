@@ -83,8 +83,8 @@ test('Active Orders elects a leader who recruits three boosters', { tag: '@team'
   const guests = boosters.filter(b => b.id !== lead.id);
   for (const [i, guest] of guests.entries()) {
     await lead.page.bringToFront();
-    await team.getByLabel('Team booster').selectOption({ value: guest.id });
-    await team.getByLabel('Team role').selectOption(['tank', 'healer', 'rdps'][i]);
+    await team.getByRole('combobox', { name: 'Booster', exact: true }).selectOption({ value: guest.id });
+    await team.getByRole('combobox', { name: 'Role', exact: true }).selectOption(['tank', 'healer', 'rdps'][i]);
     const created = lead.page.waitForResponse(r => r.url().endsWith('/team/invite'));
     await team.getByRole('button', { name: 'Send Invitation' }).click();
     expect((await created).status()).toBe(200);

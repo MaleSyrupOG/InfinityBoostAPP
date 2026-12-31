@@ -369,6 +369,13 @@ async def test_get_tier_progress_with_orders(
     assert "completion_rate_display" in body
 
 
+async def test_who_has_booked_nothing_has_no_completion_rate(advertiser_client):
+    """0% would say that none of theirs was completed."""
+    page = (await advertiser_client.get("/advertiser/tier")).json()
+
+    assert (page["orders_30d"], page["completion_rate"], page["completion_rate_display"], page["completion_progress_pct"]) == (0, None, "—", 0)
+
+
 async def test_get_tier_progress_max_tier(
     db_session, test_app
 ):

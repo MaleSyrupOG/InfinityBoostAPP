@@ -1,72 +1,16 @@
-import PageTitle from '../../components/PageTitle'
-import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { advertiserApi } from '../../services/api'
-import EmptyState from '../../components/EmptyState'
-import TierBadge from '../../components/advertiser/TierBadge'
+import PageTitle from '../../components/PageTitle'
 import TierCard from '../../components/advertiser/TierCard'
-import { FailedQuery } from '../../components/ui/QueryError'
-import { formatLocalTime } from '../../utils/orderTime'
+import TierChanges from '../../components/customer/TierChanges'
+import BlockTitle from '../../components/ui/BlockTitle'
+import { advertiserApi } from '../../services/api'
 
-const TRIGGER_LABELS: Record<string, string> = {
-  order_completion: 'Order Completion',
-  scheduled_evaluation: 'Scheduled Evaluation',
-  admin_override: 'Admin Override',
-  system_migration: 'System Migration',
-}
+const nameOf = (page: number) => ['advertiser-tier-history', page]
 
-const TIER_SORT_ORDER: Record<string, number> = {
-  bronze: 1,
-  silver: 2,
-  gold: 3,
-  platinum: 4,
-  diamond: 5,
-}
-
-function getBorderColor(oldTier: string, newTier: string, trigger: string): string {
-  if (trigger === 'admin_override') return 'border-purple-500'
-  const oldOrder = TIER_SORT_ORDER[oldTier] ?? 0
-  const newOrder = TIER_SORT_ORDER[newTier] ?? 0
-  if (newOrder > oldOrder) return 'border-green-500'
-  if (newOrder < oldOrder) return 'border-amber-500'
-  return 'border-gray-500'
-}
-
-function capitalize(str: string): string {
-  return str.charAt(0).toUpperCase() + str.slice(1)
-}
-
-function TierHistoryPage() {
-  const [page, setPage] = useState(1)
-
-  const historyQuery = useQuery({
-    queryKey: ['advertiser-tier-history', page],
-    queryFn: () => advertiserApi.getTierHistory(page),
-  })
-
-  // Use tier progress query to get dynamic colors from API
-  const { data: tierData } = useQuery({
-    queryKey: ['advertiser-tier'],
-    queryFn: () => advertiserApi.getTierProgress(),
-    staleTime: 60000,
-  })
-
-  const history = historyQuery.data?.data
-  const tierBenefits = tierData?.data?.tier_benefits
-
-  // Build color map from API tier_benefits, no hardcoded fallbacks needed
-  const tierColorMap: Record<string, string> = {}
-  if (tierBenefits) {
-    for (const b of tierBenefits) {
-      tierColorMap[b.tier] = b.color
-    }
-  }
-
-  function getTierColor(tier: string): string {
-    return tierColorMap[tier] ?? '#888'
-  }
-
-  const totalPages = history ? Math.ceil(history.total_count / history.page_size) : 0
+/** The tier of an advertiser, how far the next one is and how it has changed. */
+export default function TierHistoryPage() {
+  // The card asks for the same
+  const { data: tier } = useQuery({ queryKey: ['advertiser-tier'], queryFn: () => advertiserApi.getTierProgress() })
 
   return (
     <div className="space-y-6">
@@ -74,87 +18,10 @@ function TierHistoryPage() {
 
       <TierCard />
 
-      <div className="card p-6">
-        <h2 className="text-xl font-bold mb-4">Tier History</h2>
-
-        {historyQuery.isLoading ? (
-          <div className="space-y-4">
-            {[...Array(3)].map((_, i) => (
-              <div key={i} className="h-16 bg-wow-accent rounded-lg animate-pulse" />
-            ))}
-          </div>
-        ) : historyQuery.isLoadingError ? (
-          <FailedQuery query={historyQuery} what="the changes of your tier" />
-        ) : history && history.items.length > 0 ? (
-          <>
-            <div role="list" className="space-y-3">
-              {history.items.map((item) => (
-                <div
-                  key={item.id}
-                  role="listitem"
-                  className={`border-l-4 ${getBorderColor(item.old_tier, item.new_tier, item.trigger)} bg-wow-card rounded-r-lg p-4`}
-                >
-                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                    <div className="flex items-center gap-3 flex-wrap">
-                      <TierBadge
-                        tier={capitalize(item.old_tier)}
-                        color={getTierColor(item.old_tier)}
-                        size="sm"
-                      />
-                      <span className="text-gray-400">&rarr;</span>
-                      <TierBadge
-                        tier={capitalize(item.new_tier)}
-                        color={getTierColor(item.new_tier)}
-                        size="sm"
-                      />
-                      <span className="text-xs text-gray-500 px-2 py-0.5 bg-wow-accent rounded">
-                        {TRIGGER_LABELS[item.trigger] ?? item.trigger}
-                      </span>
-                    </div>
-                    <span className="text-sm text-gray-500 shrink-0">{formatLocalTime(item.created_at)}</span>
-                  </div>
-                  {item.reason && (
-                    <div className="text-sm text-gray-400 mt-2">{item.reason}</div>
-                  )}
-                </div>
-              ))}
-            </div>
-
-            {/* Pagination controls */}
-            {totalPages > 1 && (
-              <div className="flex items-center justify-between pt-4">
-                <button
-                  type="button"
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  disabled={page <= 1}
-                  className="text-sm text-wow-gold hover:underline disabled:text-gray-500 disabled:no-underline disabled:cursor-not-allowed"
-                >
-                  Previous
-                </button>
-                <span className="text-sm text-gray-400">
-                  Page {page} of {totalPages}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setPage((p) => p + 1)}
-                  disabled={page >= totalPages}
-                  className="text-sm text-wow-gold hover:underline disabled:text-gray-500 disabled:no-underline disabled:cursor-not-allowed"
-                >
-                  Next
-                </button>
-              </div>
-            )}
-          </>
-        ) : (
-          <EmptyState
-            variant="earnings"
-            title="No tier changes yet"
-            description="Keep completing orders to advance!"
-          />
-        )}
-      </div>
+      <section aria-labelledby="tier-changes" className="card p-4 sm:p-6">
+        <BlockTitle id="tier-changes">Tier Changes</BlockTitle>
+        <TierChanges tiers={tier?.data.tier_benefits ?? []} name={nameOf} read={advertiserApi.getTierHistory} />
+      </section>
     </div>
   )
 }
-
-export default TierHistoryPage

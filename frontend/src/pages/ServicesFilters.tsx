@@ -128,29 +128,29 @@ export default function ServicesFilters({
       {activeFilterCount > 0 && (
         <div className="flex flex-wrap items-center gap-2 mb-4">
           {search && (
-            <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-wow-gold/20 text-wow-gold text-sm">
+            <span className="inline-flex items-center pl-4 rounded-full bg-wow-gold/20 text-wow-gold text-sm">
               Search: &ldquo;{search}&rdquo;
-              <button onClick={() => onClearFilter('search')} aria-label="Clear search filter" className="ml-1 hover:text-white transition-colors">
-                <X className="w-3.5 h-3.5" />
+              <button onClick={() => onClearFilter('search')} aria-label="Clear search filter" className="w-11 h-11 inline-flex items-center justify-center hover:text-white transition-colors">
+                <X size={16} aria-hidden="true" />
               </button>
             </span>
           )}
           {(priceMin !== undefined || priceMax !== undefined) && (
-            <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-wow-gold/20 text-wow-gold text-sm">
+            <span className="inline-flex items-center pl-4 rounded-full bg-wow-gold/20 text-wow-gold text-sm">
               {priceMin !== undefined && priceMax !== undefined
                 ? `Price: ${formatGold(priceMin)} – ${formatGold(priceMax)}`
                 : priceMin !== undefined
                   ? `Min: ${formatGold(priceMin)}`
                   : `Max: ${formatGold(priceMax!)}`}
-              <button onClick={() => onClearFilter('price')} aria-label="Clear price filter" className="ml-1 hover:text-white transition-colors">
-                <X className="w-3.5 h-3.5" />
+              <button onClick={() => onClearFilter('price')} aria-label="Clear price filter" className="w-11 h-11 inline-flex items-center justify-center hover:text-white transition-colors">
+                <X size={16} aria-hidden="true" />
               </button>
             </span>
           )}
           {activeFilterCount >= 2 && (
             <button
               onClick={onClearAllFilters}
-              className="px-3 py-1 rounded-full text-sm text-gray-400 hover:text-white hover:bg-wow-accent/50 transition-colors"
+              className="px-3 min-h-[44px] rounded-full text-sm text-gray-400 hover:text-white hover:bg-wow-accent/50 transition-colors"
             >
               Clear All
             </button>

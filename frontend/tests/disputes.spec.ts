@@ -16,14 +16,14 @@ const MANY = Array.from({ length: 130 }, (_, n) => ({
   ...ORDER, id: `o-${n + 1}`, order_number: `WOW-${String(n + 1).padStart(4, '0')}`, service_name: n % 2 ? 'Heroic Raid' : '[BUNDLE] Weekly Pack', status: n === 0 ? 'cancelled' : n === 1 ? 'pending' : 'completed',
 }));
 const opens = (page: Page) => page.getByRole('main').getByRole('button', { name: 'Open a Dispute' });
-const orders = (page: Page) => page.getByLabel('Select Order *');
+const orders = (page: Page) => page.getByLabel('Order *');
 
 for (const [size, viewport] of Object.entries({ ...SCREENS, 'a tablet': { width: 768, height: 1024 } })) {
   test(`without disputes there is one button to open one, and no numbers, on ${size}`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await open(page, '/disputes', { answers: { '/operations/disputes/my': { disputes: [] } } });
 
-    await expect(page.getByText('No Disputes')).toBeVisible();
+    await expect(page.getByText('No Disputes Yet')).toBeVisible();
     await expect(opens(page)).toHaveCount(1);
     await isOnTheScreen(opens(page));
     await expect(page.getByText(/Total Disputes|Active|Awaiting Response|^Resolved$/)).toHaveCount(0);
@@ -58,8 +58,8 @@ test('a long word in what a dispute is about does not push its close button out 
   const heading = page.getByRole('heading', { name: one.subject, level: 2 });
 
   await expect(heading).toBeVisible();
-  await isOnTheScreen(heading.locator('xpath=../following-sibling::button'));
-  expect(await page.locator('.fixed .card').evaluate((card) => card.scrollWidth <= card.clientWidth)).toBe(true);
+  await isOnTheScreen(page.getByRole('dialog').getByRole('button', { name: 'Close' }));
+  expect(await page.getByRole('dialog').evaluate((card) => card.scrollWidth <= card.clientWidth)).toBe(true);
 });
 
 for (const [who, can_open] of [['who has its order', true], ['who boosted in its run', false]] as const) {
@@ -72,7 +72,7 @@ for (const [who, can_open] of [['who has its order', true], ['who boosted in its
     await open(page, '/disputes', { answers: { '/operations/disputes/my': { disputes: [one] }, '/operations/disputes/d-1': { ...one, resolution: null, evidence: [], messages: [] } } });
     await page.getByText('It is late').click();
 
-    await expect(page.getByText('80,000g / 80,000g')).toBeVisible();  // what else was saved of it when it was opened is there
+    await expect(page.getByText('Paid when it was opened: 80,000g of 80,000g')).toBeVisible();  // what else was saved of it when it was opened is there
     await expect(page.getByText('Reassignment History')).toBeVisible();
     await expect(page.getByText(/Order Timeline|→|by admin|Final Stage|Payment Confirmed/)).toHaveCount(0);
     const number = page.locator('.fixed').getByText(ORDER.order_number, { exact: true });
@@ -110,11 +110,11 @@ test('while the orders are read nobody is told that they have none', async ({ pa
   await page.route((url) => url.port === '8000' && url.pathname === '/orders/', async (route) => { await read; await route.fulfill({ json: { orders: [], total: 0, page: 1, page_size: 100 } }); });
   await opens(page).click();
   await expect(orders(page).locator('option:checked')).toHaveText('Loading your orders...');
-  await expect(page.getByText(/No eligible orders/)).toHaveCount(0);
+  await expect(page.getByText(/You have no order to open one about/)).toHaveCount(0);
 
   come();
 
-  await expect(page.getByText(/No eligible orders/)).toBeVisible();
+  await expect(page.getByText(/You have no order to open one about/)).toBeVisible();
 });
 
 test('My Orders opens a dispute about its order, with the same words', async ({ page }) => {
@@ -131,7 +131,7 @@ test('a new dispute takes twenty files, and says so when somebody chooses more',
   await open(page, '/disputes', { answers: { '/operations/disputes/my': { disputes: [] }, 'GET /orders/': { orders: [MANY[4]], total: 1, page: 1, page_size: 100 } } });
   await opens(page).click();
   const choose = (...names: string[]) => page.locator('input[type=file]').first().setInputFiles(names.map((name) => ({ name, mimeType: 'image/png', buffer: Buffer.from('png') })));
-  const files = page.getByRole('button', { name: 'Remove', exact: true });
+  const files = page.getByRole('button', { name: /^Remove / });
   const tooMany = page.getByText('A dispute takes 20 files at most');
 
   await choose(...Array.from({ length: 18 }, (_, n) => `first-${n}.png`));
@@ -162,15 +162,15 @@ test('a file that is refused with a new dispute says why, and the others are sen
   });
   await opens(page).click();
   await orders(page).selectOption('o-5');
-  await page.locator('select').filter({ hasText: 'Select a category...' }).selectOption('timing');
+  await page.locator('select').filter({ hasText: 'Choose a category' }).selectOption('timing');
   await page.getByPlaceholder('Brief summary of the issue').fill('It is late');
-  await page.getByPlaceholder('Please describe your issue in detail').fill('Two days later than it said');
+  await page.getByPlaceholder('What happened, and when').fill('Two days later than it said');
   await page.locator('input[type=file]').first().setInputFiles(['a', 'b'].map((name) => ({ name: `${name}.png`, mimeType: 'image/png', buffer: Buffer.from('png') })));
 
   await page.getByRole('button', { name: 'Submit Dispute' }).click();
 
   await expect(page.getByText('a.png: Maximum 20 files per dispute')).toBeVisible();
-  await expect(page.getByText('Dispute created')).toBeVisible();
+  await expect(page.getByText('Dispute opened')).toBeVisible();
   expect(files).toBe(2);
 });
 
@@ -187,12 +187,12 @@ test('nobody chooses a priority, nor reads one', async ({ page }) => {
   await expect(page.getByText(/priority/i)).toHaveCount(0);
 
   await orders(page).selectOption('o-5');
-  await page.locator('select').filter({ hasText: 'Select a category...' }).selectOption('timing');
+  await page.locator('select').filter({ hasText: 'Choose a category' }).selectOption('timing');
   await page.getByPlaceholder('Brief summary of the issue').fill('It is late');
-  await page.getByPlaceholder('Please describe your issue in detail').fill('Two days later than it said');
+  await page.getByPlaceholder('What happened, and when').fill('Two days later than it said');
   await page.getByRole('button', { name: 'Submit Dispute' }).click();
 
-  await expect(page.getByText('Dispute created')).toBeVisible();
+  await expect(page.getByText('Dispute opened')).toBeVisible();
   expect(asked.filter(({ method }) => method === 'POST').map(({ body }) => body)).toEqual([
     { order_id: 'o-5', category: 'timing', subject: 'It is late', description: 'Two days later than it said' },
   ]);
@@ -218,5 +218,5 @@ test('an old dispute that suspended a booster still says so', async ({ page }) =
   const one = dispute(1, { status: 'resolved', resolution_type: 'booster_suspended', resolution_notes: 'They were rude', resolved_at: '2026-12-27T10:00:00' });
   await open(page, '/disputes', { answers: { '/operations/disputes/my': { disputes: [one] } } });
 
-  await expect(page.getByText('Resolved: booster suspended')).toBeVisible();
+  await expect(page.getByText('Booster Suspended')).toBeVisible();
 });

@@ -93,7 +93,7 @@ for (const [what, agrees] of [['is updated if they ask for it', true], ['stays a
     const { asked } = await open(page, `/service/${SERVICE.id}`, { answers: { 'GET /customer/characters': [SAVED], 'PATCH /customer/characters/c-1': SAVED } });
     await page.getByRole('button', { name: 'Order Now' }).click();
     const form = page.getByRole('dialog'), update = form.getByRole('checkbox', { name: 'Save these changes in Árthás too' });
-    await form.getByLabel('Select saved character').selectOption('c-1');
+    await form.getByLabel('Saved Character').selectOption('c-1');
     await expect(form.getByLabel(/character name/i)).toHaveValue('Árthás');
     await expect(update).toHaveCount(0);  // nothing was changed
 

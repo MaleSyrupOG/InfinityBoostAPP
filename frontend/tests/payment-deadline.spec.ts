@@ -77,7 +77,7 @@ test('it goes away when the customer marks the payment as sent', async ({ page }
   await page.getByRole('button', { name: 'I Sent the Gold' }).click();
   await page.getByRole('button', { name: 'Yes, I Sent It' }).click();
 
-  await expect(page.getByText('Payment Submitted', { exact: true })).toBeVisible();
+  await expect(page.getByText(/sent the gold\. An admin is checking it\.$/)).toBeVisible();
   await expect(promise(page)).toHaveCount(0);
 });
 
@@ -98,14 +98,14 @@ test('a refresh that was on its way does not undo the payment', async ({ page })
   await asked;
   await page.getByRole('button', { name: 'I Sent the Gold' }).click();
   await page.getByRole('button', { name: 'Yes, I Sent It' }).click();
-  await expect(page.getByText('Payment Submitted', { exact: true })).toBeVisible();
+  await expect(page.getByText(/sent the gold\. An admin is checking it\.$/)).toBeVisible();
 
   const answered = page.waitForResponse('**/orders/lookup/**');
   answer();
   await (await answered).finished();
   await page.waitForTimeout(300);
 
-  await expect(page.getByText('Payment Submitted', { exact: true })).toBeVisible();
+  await expect(page.getByText(/sent the gold\. An admin is checking it\.$/)).toBeVisible();
   await expect(promise(page)).toHaveCount(0);
 });
 
@@ -129,13 +129,13 @@ for (const heard of [true, false]) {
     await expect(page.getByText('How to Pay:')).toHaveCount(0);
     await expect(promise(page)).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'I Sent the Gold' })).toHaveCount(0);
-    await expect(page.getByText('Order Cancelled', { exact: true })).toBeVisible();
+    await expect(page.getByText('Cancelled', { exact: true })).toBeVisible();
     await expect(page.getByText(`Reason: ${reason}`)).toBeVisible();
   });
 }
 
 for (const [name, change, shown] of [
-  ['the payment is marked as sent', { payment_submitted_at: '2026-12-26T19:00:00' }, 'Payment Submitted'],
+  ['the payment is marked as sent', { payment_submitted_at: '2026-12-26T19:00:00' }, /sent the gold\. An admin/],
   ['the order is partly paid', { gold_paid: 40000 }, 'How to Pay:'],
   ['the order waits for a price', { total_gold: 0, needs_price: true }, /Awaiting Quote/],
   ['the order has no deadline', { payment_due_at: undefined }, 'How to Pay:'],
@@ -227,7 +227,7 @@ for (const [name, change] of [
     await lookup(page, { ...ORDER, ...change });
 
     await expect(page.getByText('WOW-0100').first()).toBeVisible();
-    await expect(page.getByText(/How to Pay:|Payment Submitted/).first()).toBeVisible();
+    await expect(page.getByText(/How to Pay:|sent the gold\. An admin/).first()).toBeVisible();
     await expect(later(page)).toHaveCount(0);
     await expect(promise(page)).toHaveCount(0);
   });

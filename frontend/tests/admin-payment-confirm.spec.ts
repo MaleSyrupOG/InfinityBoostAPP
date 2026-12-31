@@ -284,7 +284,7 @@ test.describe('Admin Payment Confirm/Reject (Story 2.5)', () => {
     await expect(page.getByText('WOW-0050')).toBeVisible();
 
     // Should show rejection banner
-    await expect(page.getByText('Payment Rejected')).toBeVisible();
+    await expect(page.getByText('Payment Not Confirmed')).toBeVisible();
     await expect(page.getByText('Gold was sent to wrong character')).toBeVisible();
 
     // Should show payment instructions again (resubmission flow)

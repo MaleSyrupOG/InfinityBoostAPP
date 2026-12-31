@@ -72,14 +72,14 @@ test('an order is saved as a favourite, and Reorder opens its window filled in a
 
   await save(page, ' My weekly key ');
 
-  await expect(page.getByRole('button', { name: 'Saved to Favorites' })).toBeVisible();
+  await expect(page.getByText('In Your Favorites')).toBeVisible();
   expect(saved).toEqual([{
     name: 'My weekly key', service_id: ORDER.service_id, character_name: 'Peón', character_realm: "Quel'Thalas", character_class: 'Druid',
     faction: 'horde', region: 'us', selected_options: { 'Key Level': '12', 'Extra Runs': 2 },
   }]);
 
   await page.evaluate(() => { history.pushState({}, '', '/dashboard'); dispatchEvent(new PopStateEvent('popstate')); });
-  await expect(page.getByText('Quick Reorder (1)')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Favorites' })).toBeVisible();
   await expect(page.getByText('My weekly key')).toBeVisible();
   await reorder(page).click();
 
@@ -117,7 +117,7 @@ test('the name of a favourite can be long and without spaces, and the window sti
 test('leaving the window orders nothing, and it is not open again when the page is loaded', async ({ page }) => {
   const { ordered } = await open(page, '/dashboard', { favorites: [FAVOURITE] });
   await reorder(page).click();
-  await window_(page).getByRole('button', { name: 'Close order form' }).click();
+  await window_(page).getByRole('button', { name: 'Close', exact: true }).click();
 
   await expect(window_(page)).toHaveCount(0);
   await page.reload();

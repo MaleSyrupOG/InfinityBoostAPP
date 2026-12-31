@@ -9,11 +9,10 @@ import { ordersApi, Order, QueueOrder, categoryName } from '../../services/api'
 import { ROLE_DISPLAY } from './shared/boosterHelpers'
 import ListAndDetail from './shared/ListAndDetail'
 import OrderDetailPanel from './shared/OrderDetailPanel'
-import { OrderGroup, OrderRow } from './shared/OrderRow'
+import { GreyRows, OrderGroup, OrderRow } from './shared/OrderRow'
 import RollCountdown from './shared/RollCountdown'
 import { useOpenedOrder } from './shared/useOpenedOrder'
 import EmptyState from '../../components/EmptyState'
-import BoosterPageSkeleton from '../../components/booster/BoosterPageSkeleton'
 import RecommendedOrders from '../../components/booster/RecommendedOrders'
 import SayWhatYouBoost from '../../components/booster/SayWhatYouBoost'
 import { soldAs } from '../../utils/status'
@@ -77,7 +76,7 @@ export default function QueuePage() {
             <PageTitle className="mb-4" />
             {/* If one of the lists cannot be read, the other one is still good */}
             {failed && <FailedQuery query={failed} what={failed === rolling ? 'the orders that are open for a roll' : 'the orders that come next'} />}
-            {isEmpty && (rolling.isLoading || queue.isLoading) ? <BoosterPageSkeleton />
+            {isEmpty && (rolling.isLoading || queue.isLoading) ? <GreyRows />
               : isEmpty ? !failed && (
                 <EmptyState variant="rolling" title="No Orders Available" description="No orders available right now. Check back soon!" />
               ) : failed !== rolling && (

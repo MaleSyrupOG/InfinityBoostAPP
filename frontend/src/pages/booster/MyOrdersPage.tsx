@@ -9,7 +9,7 @@ import { toast } from 'sonner'
 import { ROUTES } from '../../constants/routes'
 import ListAndDetail from './shared/ListAndDetail'
 import OrderDetailPanel from './shared/OrderDetailPanel'
-import { OrderGroup, OrderRow, type Tone } from './shared/OrderRow'
+import { GreyRows, OrderGroup, OrderRow, type Tone } from './shared/OrderRow'
 import { useOpenedOrder } from './shared/useOpenedOrder'
 import WaitingOrder, { WaitingRow } from './shared/WaitingOrder'
 import EmptyState from '../../components/EmptyState'
@@ -113,9 +113,7 @@ export default function MyOrdersPage() {
       list={
         <div className="card p-4">
           <PageTitle className="mb-4" />
-          {isLoading && isEmpty && (
-            <div className="text-center py-8 text-gray-400">Loading...</div>
-          )}
+          {isLoading && isEmpty && <GreyRows />}
           {failed ? <FailedQuery query={failed} what="your orders" /> : !isLoading && isEmpty && (
             <EmptyState
               variant="orders"

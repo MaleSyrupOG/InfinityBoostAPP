@@ -290,7 +290,7 @@ for (const [width, height] of [[390, 844], [1366, 768]]) {
 }
 
 for (const [asks, says, yes, before, after] of [
-  ['Cancel seat', 'This seat is cancelled.', 'Yes, cancel my seat', {}, { status: 'cancelled' }],
+  ['Cancel seat', 'Cancelled', 'Yes, cancel my seat', {}, { status: 'cancelled' }],
   ["I can't come (no gold back)", 'You said that you cannot come.', "Yes, I can't come", { can_cancel: false, can_say_absent: true }, { is_absent: true }],
 ] as const) {
   test(`${yes}: they go on from their seat, because its button is not there any more`, async ({ page }) => {
@@ -301,7 +301,7 @@ for (const [asks, says, yes, before, after] of [
     await page.getByRole('button', { name: yes }).click();
 
     const seat = page.getByRole('region', { name: 'Your seat' });
-    await expect(seat).toContainText(says);
+    await expect(page.getByRole('main').getByText(says)).toBeVisible();
     await expect(page.getByRole('button', { name: asks })).toHaveCount(0);
     await expect(seat).toBeFocused();
   });

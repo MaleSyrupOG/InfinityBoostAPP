@@ -163,12 +163,12 @@ const STATES: Record<string, { what: Case; advertiser: string[]; button?: string
   },
   'it was cancelled and it can still be said': {
     what: { order: CANCELLED, gold: { state: 'closed', ...ENDED, can_say_paid: true, collect_with: null }, collected: { can_say_paid: true } }, button: 'I Have the Gold',
-    advertiser: ['This order was cancelled. Do not take its gold.'], customer: ['Order Cancelled', `Had you already paid ${BRUNO}?`], customerButton: 'I Had Already Paid',
+    advertiser: ['This order was cancelled. Do not take its gold.'], customer: ['Cancelled', `Had you already paid ${BRUNO}?`], customerButton: 'I Had Already Paid',
   },
   'an admin took it and then it was cancelled': {
     what: { order: CANCELLED, pay_to: TO_VAULT, gold: { state: 'closed', ...ENDED, can_say_paid: true, collect_with: null }, collected: { until: at(-1), can_say_paid: true } },
     button: 'I Have the Gold', advertiser: ['This order was cancelled. Do not take its gold.'],
-    customer: ['Order Cancelled', `Had you already paid ${BRUNO}?`], not: ['do not pay again'], customerButton: 'I Had Already Paid',
+    customer: ['Cancelled', `Had you already paid ${BRUNO}?`], not: ['do not pay again'], customerButton: 'I Had Already Paid',
   },
   'an admin closed it': {
     what: { order: { ...CANCELLED, payment_rejection_reason: 'It was another order' }, gold: { state: 'closed', ...ENDED, collect_with: null } },
@@ -233,7 +233,7 @@ test('the customer says that they paid the character that the page showed', asyn
   server.replies['/orders/order-1/submit-payment'] = seenBy('customer', STATES['the advertiser has the gold'].what);
 
   await page.getByRole('button', { name: 'I Sent the Gold' }).click();
-  await expect(page.getByRole('alertdialog')).toHaveText('Have you made the trade for order WOW-0012 in the game? Say it only if you did.Yes, I Sent ItCancel');
+  await expect(page.getByRole('alertdialog')).toHaveText('Have you made the trade for order WOW-0012 in the game? Say it only if you did.Not YetYes, I Sent It');
   await page.getByRole('button', { name: 'Yes, I Sent It' }).click();
 
   await expect(page.getByText(`Paid to ${BRUNO}`)).toBeVisible();
@@ -448,7 +448,7 @@ test('what an admin writes down shows by itself in the pages of the advertiser',
     '/advertiser/orders': { orders: [{ ...LISTED, hand_over: SUMMARY }], total: 1, page: 1, page_size: 20 }, '/advertiser/earnings': { ...EARNINGS, to_hand_over: { gold: 80000, orders: 1 } },
   };
   const server = await open(page, 'advertiser', '/advertiser/orders', answers);
-  await expect(page.getByRole('link', { name: 'Hand over 80,000g', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Hand Over 80,000g', exact: true })).toBeVisible();
   await expect.poll(() => server.socket !== undefined).toBe(true);
 
   answers['/advertiser/orders'] = { orders: [{ ...LISTED, status: 'confirmed', hand_over: { ...SUMMARY, state: 'arrived', kept: 20000, left: 0 } }], total: 1, page: 1, page_size: 20 };

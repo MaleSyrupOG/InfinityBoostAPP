@@ -1,12 +1,14 @@
 import { useState, useRef, useEffect } from 'react'
 import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { notificationsApi, Notification } from '../services/api'
-import { Link } from 'react-router'
+import { Link, useNavigate } from 'react-router'
+import { Bell as BellIcon, X } from 'lucide-react'
 import { ROUTES } from '../constants/routes'
 import { orderStatus } from '../utils/status'
 import { showTimes, timeAgo } from '../utils/format'
 import { SectionErrorBoundary } from './ErrorBoundary'
 import { FailedQuery } from './ui/QueryError'
+import { pressed } from './ui/RowCard'
 
 /** A notice of a change of an order looks like its status, as its message of Discord does. */
 const ofStatus = (status: string) => {
@@ -57,7 +59,7 @@ function Bell() {
   const [shown, setShown] = useState(FIRST)
   const [isMoreMissing, setIsMoreMissing] = useState(false)
   const dropdownRef = useRef<HTMLDivElement>(null)
-  const queryClient = useQueryClient()
+  const queryClient = useQueryClient(), navigate = useNavigate()
 
   // Close dropdown when clicking outside
   useEffect(() => {
@@ -119,11 +121,8 @@ function Bell() {
   const notifications: Notification[] = notificationsData?.data?.notifications || []
   const hasMore = isPlaceholderData || shown < Math.min(notificationsData?.data?.total ?? 0, MOST)
 
-  const handleNotificationClick = (notification: Notification) => {
-    if (!notification.is_read) {
-      markAsReadMutation.mutate(notification.id)
-    }
-    setIsOpen(false)
+  const read = ({ id, is_read }: Notification) => {
+    if (!is_read) markAsReadMutation.mutate(id)
   }
 
   // On a phone the list is as wide as the header that has the bell, and not as the bell
@@ -134,20 +133,7 @@ function Bell() {
         className="relative p-2 text-midnight-silver/80 hover:text-wow-gold transition-colors"
         aria-label="Notifications"
       >
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          className="h-6 w-6"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth={2}
-            d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"
-          />
-        </svg>
+        <BellIcon size={24} aria-hidden="true" />
         {unreadCount > 0 && (
           <span className="absolute -top-1 -right-1 flex items-center justify-center min-w-[20px] h-5 px-1 text-xs font-bold bg-red-500 text-white rounded-full">
             {unreadCount > 99 ? '99+' : unreadCount}
@@ -162,10 +148,10 @@ function Bell() {
             {unreadCount > 0 && (
               <button
                 onClick={() => markAllAsReadMutation.mutate()}
-                className="text-sm text-wow-gold hover:underline"
+                className="text-sm max-md:min-h-[44px] text-wow-gold hover:underline"
                 disabled={markAllAsReadMutation.isPending}
               >
-                Mark all read
+                Mark All as Read
               </button>
             )}
           </div>
@@ -177,23 +163,7 @@ function Bell() {
             ) : isLoadingError ? (
               <div className="p-4"><FailedQuery query={notificationsQuery} what="your notifications" /></div>
             ) : notifications.length === 0 ? (
-              <div className="p-8 text-center text-gray-400">
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  className="h-12 w-12 mx-auto mb-3 opacity-50"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={1.5}
-                    d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"
-                  />
-                </svg>
-                <p>No notifications yet</p>
-              </div>
+              <p className="p-8 text-center text-gray-400">No notifications yet</p>
             ) : (
               notifications.map((notification) => {
                 const config = notificationConfig[notification.type] || {
@@ -205,10 +175,15 @@ function Bell() {
                 return (
                   <div
                     key={notification.id}
-                    className={`group block px-4 py-3 border-b border-gray-800 hover:bg-wow-accent/30 transition-colors cursor-pointer ${
+                    className={`group block px-4 py-3 border-b border-gray-800 transition-colors ${link ? 'cursor-pointer hover:bg-wow-accent/30' : ''} ${
                       !notification.is_read ? 'bg-midnight-void/50' : ''
                     }`}
-                    onClick={() => handleNotificationClick(notification)}
+                    onClick={pressed(() => {
+                      read(notification)
+                      if (!link) return
+                      setIsOpen(false)
+                      navigate(link[0])
+                    })}
                   >
                     <div className="flex items-start space-x-3">
                       <span className="text-xl flex-shrink-0">{config.icon}</span>
@@ -224,42 +199,27 @@ function Bell() {
                           {link && (
                             <Link
                               to={link[0]}
+                              onClick={() => { read(notification); setIsOpen(false) }}
                               className="text-xs text-wow-gold hover:underline"
                             >
                               {link[1]}
                             </Link>
                           )}
-                          <span className="text-xs text-gray-500">
+                          <span className="text-xs text-gray-400">
                             {timeAgo(notification.created_at)}
                           </span>
                         </div>
                       </div>
-                      <div className="flex items-center space-x-2 flex-shrink-0">
-                        {!notification.is_read && (
-                          <span className="w-2 h-2 bg-blue-500 rounded-full mt-2"></span>
-                        )}
+                      <div className="flex items-center flex-shrink-0 max-md:-mt-3 max-md:-mr-4">
+                        {!notification.is_read && <span className="w-2 h-2 bg-blue-500 rounded-full"></span>}
                         <button
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            deleteMutation.mutate(notification.id)
-                          }}
-                          className="p-1 text-gray-500 hover:text-red-400 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+                          type="button"
+                          onClick={() => deleteMutation.mutate(notification.id)}
+                          aria-label="Delete notification"
+                          className="p-1 md:ml-2 max-md:w-11 max-md:h-11 inline-flex items-center justify-center text-gray-400 hover:text-red-400 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
                           title="Delete notification"
                         >
-                          <svg
-                            xmlns="http://www.w3.org/2000/svg"
-                            className="h-4 w-4"
-                            fill="none"
-                            viewBox="0 0 24 24"
-                            stroke="currentColor"
-                          >
-                            <path
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              strokeWidth={2}
-                              d="M6 18L18 6M6 6l12 12"
-                            />
-                          </svg>
+                          <X size={16} aria-hidden="true" />
                         </button>
                       </div>
                     </div>

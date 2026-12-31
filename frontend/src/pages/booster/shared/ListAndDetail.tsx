@@ -48,7 +48,7 @@ export default function ListAndDetail({ list, opened, children, onBack }: ListAn
       <div
         ref={theList}
         onClickCapture={(event) => remember(event.target as Element)}
-        className={`min-w-0 space-y-6 lg:col-span-1 lg:self-start lg:sticky lg:top-6 lg:max-h-[calc(100vh-6.5rem)] lg:overflow-y-auto ${opened ? 'max-lg:hidden' : ''}`}
+        className={`min-w-0 space-y-6 lg:col-span-1 lg:self-start lg:sticky lg:top-0 lg:max-h-[calc(100vh-6.5rem)] lg:overflow-y-auto ${opened ? 'max-lg:hidden' : ''}`}
       >
         {list}
       </div>

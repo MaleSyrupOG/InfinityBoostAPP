@@ -292,7 +292,7 @@ test('an order whose answer was lost is asked for again with the code that it us
   });
   const { fill, send } = WINDOWS['the window of a service'];
   await fill(page);
-  await page.locator('#order-referral').fill('FRIENDLY');
+  await page.getByLabel(/code \(optional\)$/).fill('FRIENDLY');
   await expect(page.getByText(gives)).toBeVisible();
   await send(page);
   await expect(page.getByText('Failed to create order. Please try again.')).toBeVisible();

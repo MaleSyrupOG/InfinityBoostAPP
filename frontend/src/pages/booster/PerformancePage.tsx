@@ -1,7 +1,7 @@
 import PageTitle from '../../components/PageTitle'
 import { counted, dayBegins, dayEnds, dayOf, formatDuration, formatPercent } from '../../utils/format'
 import { useQuery } from '@tanstack/react-query'
-import { Link, useSearchParams } from 'react-router'
+import { useSearchParams } from 'react-router'
 import { motion, type Variants } from 'framer-motion'
 import { TrendingUp, TrendingDown } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
@@ -13,6 +13,8 @@ import ResponseTimeTrendChart from '../../components/booster/charts/ResponseTime
 import EarningsTrendChart from '../../components/booster/charts/EarningsTrendChart'
 import RankingCard from '../../components/booster/RankingCard'
 import DateRangeFilter from '../../components/booster/DateRangeFilter'
+import EmptyState from '../../components/EmptyState'
+import { ROUTES } from '../../constants/routes'
 import { FailedQuery } from '../../components/ui/QueryError'
 
 interface MetricCardProps {
@@ -96,6 +98,13 @@ function ChartCard({ title, delta, invertDeltaColor, children }: ChartCardProps)
   )
 }
 
+const NO_FIGURES = (
+  <EmptyState
+    variant="generic" title="No Figures Yet" description="They start with your first completed order."
+    action={{ label: 'See Available Orders', href: ROUTES.boosterQueue }}
+  />
+)
+
 export default function PerformancePage() {
   const { isAuthenticated, user } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -136,6 +145,7 @@ export default function PerformancePage() {
   const comparison = trends?.comparison
   const places = placesData?.data
   const hasData = perf && perf.total_completions > 0
+  const hasNone = !!perf && !hasData  // no dates would have anything
 
   function setTab(tab: string) {
     const params = new URLSearchParams(searchParams)
@@ -195,21 +205,7 @@ export default function PerformancePage() {
               </div>
             ) : performanceQuery.isLoadingError ? (
               <FailedQuery query={performanceQuery} what="your performance" />
-            ) : !hasData ? (
-              <div className="text-center py-12 border-2 border-dashed border-midnight-purple/30 rounded-xl bg-midnight-void/20">
-                <div className="text-4xl mb-3">📊</div>
-                <h3 className="text-lg font-bold text-white mb-2">No Performance Data Yet</h3>
-                <p className="text-sm text-gray-400 max-w-xs mx-auto mb-4">
-                  Complete your first order to start tracking your performance metrics. Head to Available Orders to find one!
-                </p>
-                <Link
-                  to="/booster/queue"
-                  className="inline-block text-sm text-wow-gold hover:underline font-semibold"
-                >
-                  Browse Available Orders
-                </Link>
-              </div>
-            ) : (
+            ) : !hasData ? NO_FIGURES : (
               <motion.div
                 variants={containerVariants}
                 initial="hidden"
@@ -250,7 +246,8 @@ export default function PerformancePage() {
           </>
         )}
 
-        {activeTab === 'trends' && (
+        {activeTab === 'trends' && hasNone && NO_FIGURES}
+        {activeTab === 'trends' && !hasNone && (
           <motion.div
             variants={containerVariants}
             initial="hidden"
@@ -278,19 +275,7 @@ export default function PerformancePage() {
             ) : trendsQuery.isLoadingError ? (
               <FailedQuery query={trendsQuery} what="your performance" />
             ) : (trends?.data?.length ?? 0) === 0 ? (
-              <motion.div variants={itemVariants} className="text-center py-12 border-2 border-dashed border-midnight-purple/30 rounded-xl bg-midnight-void/20">
-                <div className="text-4xl mb-3">📈</div>
-                <h3 className="text-lg font-bold text-white mb-2">No trend data available for this period.</h3>
-                <p className="text-sm text-gray-400 max-w-xs mx-auto mb-4">
-                  Complete orders to start tracking your progress!
-                </p>
-                <Link
-                  to="/booster/queue"
-                  className="inline-block text-sm text-wow-gold hover:underline font-semibold"
-                >
-                  Browse Available Orders
-                </Link>
-              </motion.div>
+              <EmptyState variant="generic" title="Nothing in These Dates" description="None of your orders was completed then. Try other dates." />
             ) : (
               <>
                 <motion.div

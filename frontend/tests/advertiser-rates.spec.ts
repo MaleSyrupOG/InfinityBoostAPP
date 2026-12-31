@@ -45,9 +45,9 @@ for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await open(page, '/advertiser/tier/history', { '/advertiser/tier': progress('Bronze', 'Silver') });
 
-    await expect(card(page)).toContainText(`Next tier: Silver — ${RULES.Silver[1]}`);
-    await expect(card(page)).toContainText('4 of 10 orders');
-    await card(page).getByRole('button', { name: 'View all tiers' }).click();
+    await expect(card(page)).toContainText('Next tier: Silver');
+    await expect(card(page)).toContainText('Completed orders in 30 days4 of 10');
+    await card(page).getByRole('button', { name: 'View All Tiers' }).click();
     for (const name of Object.keys(RULES) as Tier[]) {
       await expect(card(page).locator('.grid > div').filter({ hasText: name })).toContainText(RULES[name].join(''));
     }
@@ -63,8 +63,8 @@ test('a completion rate with decimals is told with them', async ({ page }) => {
 });
 
 for (const [current, says] of [
-  ['Platinum', 'You have reached the highest tier that orders lead to. An admin gives the ones above.'],
-  ['Diamond', 'You have reached the highest tier. Keep up the great work!'],
+  ['Platinum', 'You have the highest tier that orders lead to. An admin gives the ones above.'],
+  ['Diamond', 'You have the highest tier.'],
 ] as const) {
   test(`nothing says that orders lead further than ${current}`, async ({ page }) => {
     await open(page, '/advertiser/tier/history', { '/advertiser/tier': progress(current, null) });

@@ -325,6 +325,7 @@ class MySeat(SeatOfOrder):
     affiliate_balance_used: int  # of it, what pays first what they owe as an affiliate if it comes back
     is_sent: bool  # they said that they sent the gold, and an admin has not looked for it yet
     pay_before: datetime | None
+    is_back: bool  # they have what the run gave back: all of it was balance, or they confirmed its gold (Order.refund)
 
 
 class SeatPage(BaseModel):

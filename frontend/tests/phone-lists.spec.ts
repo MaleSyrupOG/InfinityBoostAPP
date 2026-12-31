@@ -125,7 +125,7 @@ test('My Orders is a card for each order on a phone, with its buttons, and press
   await expect(page.getByRole('main').getByRole('table')).toHaveCount(0);
   for (const says of [SERVICE, '125,000,001g', 'Pending Payment', 'Not assigned yet', 'Dec 26']) await expect(bought).toContainText(says);
   await expect(bought.getByText('Total', { exact: true }).locator('xpath=following-sibling::*')).toHaveText('125,000,001gPaid: 0g');  // no discount, and no zero for it
-  for (const says of ['Completed', LONG, '-5,000g loyalty']) await expect(done).toContainText(says);
+  for (const says of ['Completed', LONG, '−5,000g discount']) await expect(done).toContainText(says);
   for (const says of ['Loot seat with Any Plate Helmet', 'Cancel for your gold', 'Ana']) await expect(seat).toContainText(says);
   for (const name of ['View', 'Open a Dispute']) await isOnTheScreen(await seen(done.getByRole('link', { name })));
   for (const name of ['Reorder', 'Screenshots (1)']) await isOnTheScreen(await seen(done.getByRole('button', { name })));

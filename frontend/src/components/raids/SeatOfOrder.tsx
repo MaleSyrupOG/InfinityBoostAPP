@@ -7,6 +7,7 @@ import { ROUTES } from '../../constants/routes'
 import { useInPlace } from '../../hooks/useInPlace'
 import { apiReason } from '../../utils/apiError'
 import { BALANCE_KEYS } from '../../utils/balance'
+import { isOnItsWay, whatComesBack } from '../../utils/comesBack'
 import { formatDuration, formatGold, formatMoment, utcDate } from '../../utils/format'
 import NotRight from './NotRight'
 import { CANCEL_SEAT, CANNOT_COME, SALES_ARE_CLOSED, WAIT_FOR_A_SEAT } from '../../utils/status'
@@ -25,14 +26,19 @@ export const untilWhen = ({ cancel_until }: Pick<Seat, 'cancel_until'>): string 
 const YOUR_ITEM: Record<string, string> = { given: 'you got your item', not_given: 'your item did not drop', their_fault: 'you could not receive your item' }
 
 /** A seat that is paid, from the day before to the end of its run. */
-function howItGoes(seat: Seat): string {
+function howItGoes(order: Order, seat: Seat): string {
   if (['scheduled', 'in_progress'].includes(seat.run_status)) {
     if (seat.is_absent) return 'You said that you cannot come. Its leader knows it.'
     return seat.run_status === 'in_progress' ? 'It has started.' : 'Your seat is reserved.'
   }
   const died = `${seat.bosses_killed} of ${seat.bosses_total} bosses died`
   if (seat.run_status === 'completed') {
-    if (seat.returned) return `This run is over: ${seat.is_absent ? 'you did not come' : died}. ${formatGold(seat.returned)} goes back to you. ${seat.return_why}.`
+    if (seat.returned) {
+      // Why it goes back is in how it went. What somebody decided apart from that is not
+      const how = seat.is_absent ? 'you did not come' : [died, seat.item_result === 'not_given' && YOUR_ITEM.not_given].filter(Boolean).join(' and ')
+      const gold = formatGold(seat.returned), decided = (seat.return_why ?? '').split('. ').find((why) => why.endsWith('decided it'))
+      return `This run is over: ${how}. ${isOnItsWay(order) ? `${gold} goes back to you.` : `You got ${gold} back.`}${decided ? ` ${decided}.` : ''}`
+    }
     return `This run is over: ${seat.is_absent ? 'you did not come, so its gold is not given back' : died}.`
   }
   const how = seat.is_absent ? 'you did not come' : [died, seat.item_result && YOUR_ITEM[seat.item_result]].filter(Boolean).join(' and ')
@@ -40,11 +46,9 @@ function howItGoes(seat: Seat): string {
 }
 
 /** What its customer has to know now. Discord says the same (bot/seat_buttons.py). */
-function howItIs(order: Order, seat: Seat, why?: string | null): string {
-  if (order.status === 'cancelled') {
-    return seat.run_status === 'cancelled' ? 'This run is cancelled, and your seat with it.' : `This seat is cancelled.${why ? ` Reason: ${why}` : ''}`
-  }
-  if (order.status !== 'pending') return howItGoes(seat)
+function howItIs(order: Order, seat: Seat): string | null {
+  if (order.status === 'cancelled') return null  // the page says it by its number, as of every order
+  if (order.status !== 'pending') return howItGoes(order, seat)
   if (seat.no_seat_left) return `${seat.no_seat_left}. An admin looks at your payment and gives your gold back.`
   if (order.payment_submitted_at) return 'The seat is yours when an admin confirms your payment.'
   if (seat.hold) return `${WAIT_FOR_A_SEAT} You will read here if it is free, and no time to pay runs meanwhile.`
@@ -61,9 +65,9 @@ function whoInvites(order: Order, seat: Seat): string {
 }
 
 /** The seat of an order in the run of a raid: when it is, who leads it, and the two ways of not going. `isTheirs`: whoever reads it is the
- *  customer, and not an admin. `why` it was cancelled, if somebody said it. */
-export default function SeatOfOrder({ order, seat, isTheirs, why, onChange }: {
-  order: Order; seat: Seat; isTheirs: boolean; why?: string | null; onChange: () => void
+ *  customer, and not an admin. */
+export default function SeatOfOrder({ order, seat, isTheirs, onChange }: {
+  order: Order; seat: Seat; isTheirs: boolean; onChange: () => void
 }) {
   const client = useQueryClient()
   const asks = useInPlace(), section = useRef<HTMLElement>(null)
@@ -78,29 +82,21 @@ export default function SeatOfOrder({ order, seat, isTheirs, why, onChange }: {
     // Also after an error: the limit can have passed while the page was open
     onSettled: () => {
       onChange()
-      for (const queryKey of [['orders'], ['customer-orders'], ['raid-run'], ['raid-seat'], ...BALANCE_KEYS]) void client.invalidateQueries({ queryKey })
+      for (const queryKey of [['orders'], ['my-orders'], ['raid-run'], ['raid-seat'], ...BALANCE_KEYS]) void client.invalidateQueries({ queryKey })
     },
   })
-  // Once the order is read again its button is not there. Whoever had it goes on from their seat, which says how it is now
+  // Once the order is read again its button is not there. Whoever had it goes on from their seat. How it is now is said there, and of one that
+  // was cancelled under the number of the order
   const hadIt = asks.isOpen || !change.isIdle
   useLayoutEffect(() => {
     if (!isOffered && hadIt && document.activeElement === document.body) section.current?.focus({ preventScroll: true })
   }, [isOffered, hadIt])
   const objects = useMutation({ mutationFn: (text: string) => seatsApi.isWrong(seat.run_number, text), onSettled: onChange })
-  const balance = (order.affiliate_balance_used ?? 0) + (order.loyalty_balance_used ?? 0)
-  const back = [
-    order.gold_paid > 0 && `An admin gives you your ${formatGold(order.gold_paid)} back in the game.`,
-    balance > 0 && `You have your ${formatGold(balance)} of balance again at once.`,
-    !!order.affiliate_balance_used && 'If you owe gold as an affiliate, your affiliate balance pays that first.',
-    order.status === 'pending' && order.payment_submitted_at && !order.gold_paid && 'If you sent its gold already, an admin gives it back when it arrives.',
-  ].filter(Boolean).join(' ')
 
   return (
     <section ref={section} tabIndex={-1} aria-label="Your seat" className="min-w-0 outline-none">
       <h3 className="text-base sm:text-lg font-bold">Your seat in <Link to={ROUTES.raidRun(seat.run_number)} className="text-wow-gold hover:underline">{seat.run_name}</Link></h3>
-      <p aria-live="polite" className={`mt-1 break-words ${order.status === 'cancelled' ? 'text-red-400' : seat.hold || seat.no_seat_left ? 'text-yellow-400' : 'text-gray-300'}`}>
-        {howItIs(order, seat, why)}
-      </p>
+      <p aria-live="polite" className={`mt-1 break-words ${seat.hold || seat.no_seat_left ? 'text-yellow-400' : 'text-gray-300'}`}>{howItIs(order, seat)}</p>
       <dl className="mt-3 text-sm sm:text-base">
         <Fact name="Raid">{seat.raid}</Fact>
         <Fact name="Seat">{seat.seat}{seat.item && ` with ${seat.item}`}</Fact>
@@ -128,14 +124,14 @@ export default function SeatOfOrder({ order, seat, isTheirs, why, onChange }: {
             <div ref={asks.form} role="alertdialog" tabIndex={-1} aria-label={cancels ? CANCEL_SEAT : CANNOT_COME} className="bg-red-500/10 border border-red-500/50 rounded p-4 outline-none">
               <p className="text-red-300 text-sm mb-3">
                 {cancels
-                  ? `Your seat will be for somebody else. ${back}`.trim()
+                  ? `Your seat will be for somebody else. ${whatComesBack(order)}`.trim()
                   : 'The limit to cancel has passed, so your gold is not given back. Its leader will know that you cannot come, and your seat stays in the run.'}
               </p>
               <div className="flex gap-3">
-                <button type="button" onClick={() => change.mutate()} disabled={change.isPending} className="flex-1 bg-red-500 hover:bg-red-600 text-white font-bold py-2 px-4 rounded disabled:opacity-50 min-h-[44px]">
+                <button type="button" onClick={asks.close} className="btn-secondary flex-1">Keep it</button>
+                <button type="button" onClick={() => change.mutate()} disabled={change.isPending} className="btn-danger flex-1">
                   {change.isPending ? 'Saving...' : cancels ? 'Yes, cancel my seat' : "Yes, I can't come"}
                 </button>
-                <button type="button" onClick={asks.close} className="flex-1 bg-gray-600 hover:bg-gray-700 text-white font-medium py-2 px-4 rounded min-h-[44px]">Keep it</button>
               </div>
             </div>
           )}

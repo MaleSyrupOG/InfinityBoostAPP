@@ -28,8 +28,8 @@ export default function SayWhatYouBoost({ className = '' }: { className?: string
       <h2 id="say-what-you-boost" className="font-semibold text-white">Say what you boost</h2>
       <p className="mt-1 text-sm text-gray-400">{ABOUT_SPECIALTIES}</p>
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-        <Link to={`${ROUTES.settings}#specialties`} className="btn-primary text-sm py-2 px-4">Choose</Link>
-        <button type="button" onClick={sayNone} disabled={isSaving} className="text-sm text-gray-400 hover:text-white transition-colors disabled:opacity-50">
+        <Link to={`${ROUTES.settings}#specialties`} className="btn-primary text-sm">Choose</Link>
+        <button type="button" onClick={sayNone} disabled={isSaving} className="min-h-[44px] text-sm text-gray-400 hover:text-white transition-colors disabled:opacity-50">
           I would rather not say it
         </button>
       </div>

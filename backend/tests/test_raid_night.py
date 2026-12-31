@@ -595,6 +595,7 @@ async def test_an_admin_closes_it(side, started, night, reports, closes, ana, be
     assert "500,000g goes back to you" in said and "The item did not drop, and 2 of 8 bosses were left" in said
     seat = (await at(side, eva, "GET", night)).json()["seat"]
     assert (seat["returned"], seat["return_why"], seat["can_review"]) == (500_000, "The item did not drop, and 2 of 8 bosses were left", True)
+    assert seat["is_back"] is False
     pays = [(await done(side, who, "GET", night, "crew"))["pay"] for who in (bea, ana)]
     assert [(pay["share"], pay["leader"], pay["is_final"]) for pay in pays] == [(370_500, None, True), (370_500, 409_500, True)]
     owed = [body["message"] for _, body in told if body.get("title") == "Payouts to Start"]

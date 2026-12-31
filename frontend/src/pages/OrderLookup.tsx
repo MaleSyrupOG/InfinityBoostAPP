@@ -2,6 +2,7 @@ import { CustomerStatusBadge } from '../components/ui/StatusBadge'
 import { COSTS_NOTHING, formatGold, goldPaid, hasGoldToPay, isPaidWithBalance, orderPrice } from '../utils/format'
 import { isCollected, isWhole, refreshHandOvers } from '../utils/handOver'
 import { formatLocalTime } from '../utils/orderTime'
+import { whatComesBack } from '../utils/comesBack'
 import { isBundleOrder } from '../utils/bundle'
 import { apiReason, isNotThere } from '../utils/apiError'
 import { useState, useEffect, useRef, type ComponentProps } from 'react'
@@ -11,10 +12,11 @@ import { useLenis } from 'lenis/react'
 import { toast } from 'sonner'
 import { ordersApi, customerApi, Order, OrderTransitionHistory } from '../services/api'
 import HandOver from '../components/HandOver'
-import InfinityLoader from '../components/InfinityLoader'
+import { Loading } from '../components/InfinityLoader'
+import OrderLinks from '../components/OrderLinks'
 import { AlreadyPaid, GoldWithAdvertiser, PaidToAdvertiser } from '../components/PaidToAdvertiser'
 import FollowOrder from '../components/FollowOrder'
-import { whyCancelled } from '../components/OrderProgressTracker'
+import { WhenCancelled } from '../components/OrderProgressTracker'
 import PaymentDeadline from '../components/PaymentDeadline'
 import SeatOfOrder from '../components/raids/SeatOfOrder'
 import ScreenshotGallery from '../components/ScreenshotGallery'
@@ -22,6 +24,7 @@ import FeedbackSurvey from '../components/FeedbackSurvey'
 import SaveAsFavorite from '../components/SaveAsFavorite'
 import TradeStep from '../components/TradeStep'
 import BackLink from '../components/ui/BackLink'
+import Meter from '../components/ui/Meter'
 import QueryError from '../components/ui/QueryError'
 import { ROUTES } from '../constants/routes'
 import { useAuth } from '../context/AuthContext'
@@ -127,7 +130,7 @@ function OrderLookup() {
       showChanged(response.data)
       setShowCancelConfirm(false)
       queryClient.invalidateQueries({ queryKey: ['orders'] })
-      toast.success('Order cancelled successfully')
+      toast.success('Order cancelled')
     },
     onError: (err) => toast.error(apiReason(err, 'Failed to cancel order')),
   })
@@ -220,7 +223,7 @@ function OrderLookup() {
   const sayItWasSent = (order: Order, label: string) => !showPaymentConfirm ? (
     <button
       onClick={() => setConfirming(receiver)}
-      className="w-full bg-wow-gold hover:bg-wow-gold/80 text-black font-bold py-3 px-4 rounded transition-colors min-h-[44px]"
+      className="btn-primary w-full"
     >
       {label}
     </button>
@@ -235,20 +238,20 @@ function OrderLookup() {
       </p>
       <div className="flex gap-3">
         <button
-          onClick={() => submitPaymentMutation.mutate({ orderId: order.id, toAdvertiser: confirming === 'advertiser' })}
-          disabled={submitPaymentMutation.isPending}
-          className="flex-1 bg-wow-gold hover:bg-wow-gold/80 text-black font-bold py-2 px-4 rounded transition-colors disabled:opacity-50 min-h-[44px]"
-        >
-          {submitPaymentMutation.isPending ? 'Submitting...' : YES_SENT}
-        </button>
-        <button
           onClick={() => {
             setConfirming(null)
             setPaymentError(null)
           }}
-          className="flex-1 bg-gray-600 hover:bg-gray-700 text-white font-medium py-2 px-4 rounded transition-colors min-h-[44px]"
+          className="btn-secondary flex-1 px-3"
         >
-          Cancel
+          Not Yet
+        </button>
+        <button
+          onClick={() => submitPaymentMutation.mutate({ orderId: order.id, toAdvertiser: confirming === 'advertiser' })}
+          disabled={submitPaymentMutation.isPending}
+          className="btn-primary flex-1 px-3"
+        >
+          {submitPaymentMutation.isPending ? 'Submitting...' : YES_SENT}
         </button>
       </div>
     </Opened>
@@ -278,15 +281,12 @@ function OrderLookup() {
       )}
       {hasPayment(order) && !order.payment_submitted_at && order.payment_rejection_reason && (
         <div className="bg-red-500/10 border border-red-500/50 rounded p-4 mb-4" role="alert">
-          <h4 className="text-red-400 font-bold mb-2">Payment Rejected</h4>
-          <p className="text-gray-300 text-sm">
-            Your payment was not verified. Reason: <span className="text-red-300 font-medium">{order.payment_rejection_reason}</span>
+          {/* In the words of its notice (order_notices.py) */}
+          <h4 className="text-red-400 font-bold mb-2">Payment Not Confirmed</h4>
+          <p className="text-gray-300 text-sm break-words">
+            We could not confirm your payment: <span className="text-red-300 font-medium">{order.payment_rejection_reason}</span>
           </p>
-          {canPay(order) && (
-            <p className="text-gray-400 text-sm mt-2">
-              Please resolve the issue and resubmit your payment below.
-            </p>
-          )}
+          {canPay(order) && <p className="text-gray-300 text-sm mt-2">Send it and press {SENT_THE_GOLD} again.</p>}
         </div>
       )}
       {/* The API gives the code to whoever pays, and to the admins. The others are not told how to pay */}
@@ -341,22 +341,32 @@ function OrderLookup() {
       )}
       {hasPayment(order) && order.payment_submitted_at && (order.verification_code || isCustomer) && !who?.has && (
         <div className="bg-blue-500/10 border border-blue-500/50 rounded p-4">
-          <p className="text-blue-400">
-            <strong>Payment Submitted</strong> — Awaiting admin confirmation.
+          <p className="text-blue-400" role="status">
+            {isCustomer ? 'You said that you sent the gold.' : 'The customer said that they sent the gold.'} An admin is checking it.
           </p>
           <p className="text-gray-400 text-sm mt-2">
-            Submitted: <time dateTime={order.payment_submitted_at + 'Z'}>{formatLocalTime(order.payment_submitted_at)}</time>
+            On <time dateTime={order.payment_submitted_at + 'Z'}>{formatLocalTime(order.payment_submitted_at)}</time>.
+            {isCustomer && " You'll be notified when it is confirmed."}
           </p>
-          <p className="text-gray-400 text-sm mt-1">
-            An admin will verify your gold trade and confirm the payment. You'll be notified when it's confirmed.
-          </p>
-          <span className="sr-only" aria-live="polite">Payment has been submitted and is awaiting admin confirmation</span>
         </div>
       )}
     </div>
   )
   // It is the first thing. Only a seat says how it is before: they can have to wait with the gold
   const isFirst = !!order && (!order.seat || isToPay(order))
+  /** The gold that comes back to its customer. Once an admin has sent it they have something to do, or they have it already, and then it is
+   *  where what to do about a payment is. Before that it is under the rest. */
+  const isRefundFirst = isCustomer && !!order.refund && order.refund.status !== 'pending'
+  const itsRefund = order && canGoBack && (
+    <OrderRefund key={order.id} order={order} onConfirmed={isCustomer
+      ? refund => {
+        dropEarlierRead()
+        const left = isCancelled ? 0 : Math.max(0, order.gold_paid - (order.refund?.amount ?? 0))
+        setOrder(current => current?.id === order.id
+          ? { ...current, refund, gold_paid: left, given_back: (current.given_back ?? 0) + refund.amount } : current)
+      }
+      : undefined} />
+  )
 
   if (!orderFromUrl) return <Navigate to={ROUTES.dashboard} replace />
   const [list, listName] = listOf(order, user)
@@ -373,12 +383,7 @@ function OrderLookup() {
         {!isOpening && !isMissing && (
           <BackLink to={list}>{listName}</BackLink>
         )}
-        {isOpening && (
-          <div className="text-center flex flex-col items-center gap-4">
-            <InfinityLoader size="lg" color="gold" />
-            <p className="text-gray-400">Loading order...</p>
-          </div>
-        )}
+        {isOpening && <Loading>Loading order...</Loading>}
 
         {isMissing && (
           <NotFound what="Order" others={{ to: list, label: listName }}>There is no order {orderFromUrl}. Check its number.</NotFound>
@@ -399,6 +404,7 @@ function OrderLookup() {
                   {/* Not a bundle: a favorite is one service, and it would be charged at its own price. Nor a seat, which is of one run. */}
                   {order.service_id && !order.seat && !isBundleOrder(order) && (
                     <SaveAsFavorite
+                      key={order.id}
                       serviceId={order.service_id}
                       serviceName={soldAs(order)}
                       characterName={order.character_name}
@@ -412,23 +418,25 @@ function OrderLookup() {
                 </div>
                 {!order.seat && <p className="text-gray-300 mt-1 break-words">{soldAs(order)}</p>}
               </div>
-              {/* One that was cancelled says it once, under this, with the reason */}
-              {!isCancelled && <CustomerStatusBadge order={order} size="md" />}
+              {/* This and the next one are read aloud when they change. Both are always there: what comes together with its text is not read */}
+              <div aria-live="polite"><CustomerStatusBadge order={order} size="md" /></div>
             </div>
+            <div aria-live="polite">{isCancelled && <WhenCancelled history={transitionHistory} isUnderBadge />}</div>
 
             {isFirst && whatNow}
+            {isRefundFirst && <div className="mb-6 sm:mb-8 empty:hidden">{itsRefund}</div>}
 
             {/* How it goes. A seat has no stages of its own: its run is played on one night */}
-            <div className="mb-6 sm:mb-8">
+            <div className="mb-6 sm:mb-8 empty:hidden">
               {order.seat ? (
                 <>
                   <SeatOfOrder
-                    key={order.id} order={order} seat={order.seat} isTheirs={isCustomer} why={whyCancelled(transitionHistory)}
+                    key={order.id} order={order} seat={order.seat} isTheirs={isCustomer}
                     onChange={() => queryClient.invalidateQueries({ queryKey: ['order-lookup', order.id] })}
                   />
                   {!canPay(order) && whyNotSaid && <div className="mt-4">{whyNotSaid}</div>}
                 </>
-              ) : <FollowOrder key={order.id} order={order} history={transitionHistory} isTheirs={isCustomer} />}
+              ) : !isCancelled && <FollowOrder key={order.id} order={order} history={transitionHistory} isTheirs={isCustomer} />}
             </div>
             {!isFirst && whatNow}
 
@@ -491,10 +499,13 @@ function OrderLookup() {
                       <dd className="text-green-400">{order.loyalty_discount_display}</dd>
                     </div>
                   )}
-                  {([['Affiliate Balance', order.affiliate_balance_used], ['Milestone Balance', order.loyalty_balance_used]] as const).map(([name, used]) => !!used && (
-                    <div key={name} className="flex justify-between">
+                  {([['Affiliate balance', order.affiliate_balance_used], ['Milestone balance', order.loyalty_balance_used]] as const).map(([name, used]) => !!used && (
+                    <div key={name} className="flex justify-between gap-3">
                       <dt className="text-gray-400">{name}</dt>
-                      <dd className="text-green-400">-{formatGold(used)}</dd>
+                      {/* The one of an affiliate pays first what they owe, so it can be in no account */}
+                      {isCancelled
+                        ? <dd className="text-right">{formatGold(used)}, {isCustomer && name === 'Milestone balance' ? 'back in your account' : 'given back'}</dd>
+                        : <dd>-{formatGold(used)}</dd>}
                     </div>
                   ))}
                   {hasGoldToPay(order) && (
@@ -517,6 +528,12 @@ function OrderLookup() {
                     <dt className="text-gray-400">Created</dt>
                     <dd>{formatLocalTime(order.created_at)}</dd>
                   </div>
+                  {order.scheduled_for && (
+                    <div className="flex justify-between gap-3">
+                      <dt className="text-gray-400">Requested Time</dt>
+                      <dd className="text-right">{formatLocalTime(order.scheduled_for)}</dd>
+                    </div>
+                  )}
                   {order.completed_at && (
                     <div className="flex justify-between">
                       <dt className="text-gray-400">Completed</dt>
@@ -565,8 +582,10 @@ function OrderLookup() {
                   <h3 className="font-bold">Team</h3>
                   <span className="text-wow-gold">{order.filled_slots ?? 0}/{order.required_boosters} boosters</span>
                 </div>
-                <progress className="mt-2 w-full accent-yellow-400" max={order.required_boosters}
-                  value={order.filled_slots ?? 0} aria-label="Confirmed boosters" />
+                {/* Only while it is built: after that it says nothing more than the number */}
+                {(order.status === 'rolling' || (order.status === 'confirmed' && order.assembly_status !== 'ready')) && (
+                  <Meter label="Confirmed boosters" percent={((order.filled_slots ?? 0) / order.required_boosters) * 100} className="mt-2" />
+                )}
                 {order.booster_names?.length ? (
                   <ul className="my-2 flex flex-wrap gap-2">
                     {order.booster_names.map((name, place) => <li key={place} className="bg-gray-800/50 rounded-lg px-3 py-1 text-sm max-w-full break-words">{name}</li>)}
@@ -590,16 +609,7 @@ function OrderLookup() {
               {isWhole(order.hand_over) && user?.id === order.advertiser_id && (
                 <HandOver key={order.id} order={order} gold={order.hand_over} onChange={(changed) => { dropEarlierRead(); setOrder(changed) }} />
               )}
-              {canGoBack && (
-                <OrderRefund key={order.id} order={order} onConfirmed={user?.id === order.customer_id
-                  ? refund => {
-                    dropEarlierRead()
-                    const left = isCancelled ? 0 : Math.max(0, order.gold_paid - (order.refund?.amount ?? 0))
-                    setOrder(current => current?.id === order.id
-                      ? { ...current, refund, gold_paid: left, given_back: (current.given_back ?? 0) + refund.amount } : current)
-                  }
-                  : undefined} />
-              )}
+              {!isRefundFirst && itsRefund}
               {order.status === 'cancelled' && who && who.has > 0 && <GoldWithAdvertiser who={who} />}
               {order.status === 'cancelled' && alreadyPaid}
               {order.status === 'cancelled' && who && !who.has && order.payment_rejection_reason && (
@@ -627,27 +637,16 @@ function OrderLookup() {
                     aria-describedby="cancel-confirm-text"
                   >
                     <p id="cancel-confirm-text" className="text-red-300 text-sm mb-3">
-                      Are you sure you want to cancel this order? This action cannot be undone.
-                      {who && isCustomer && who.has > 0 && (
-                        ` ${who.name} has your ${formatGold(who.has)}. They hand it to an admin, who gives it back to you.`
-                      )}
-                      {who && isCustomer && !who.has && !order.payment_submitted_at && !order.gold_paid && (
-                        ` If you have already paid ${who.name}, press ${SENT_THE_GOLD} first, so that we know that your gold has to come back.`
-                      )}
+                      {`This order ends, and it cannot be opened again. ${isCustomer ? whatComesBack(order) : ''}`.trim()}
                     </p>
                     <div className="flex gap-3">
+                      <button onClick={() => setShowCancelConfirm(false)} className="btn-secondary flex-1">Keep It</button>
                       <button
                         onClick={() => cancelOrderMutation.mutate(order.id)}
                         disabled={cancelOrderMutation.isPending}
-                        className="flex-1 bg-red-500 hover:bg-red-600 text-white font-bold py-2 px-4 rounded transition-colors disabled:opacity-50 min-h-[44px]"
+                        className="btn-danger flex-1"
                       >
                         {cancelOrderMutation.isPending ? 'Cancelling...' : 'Yes, Cancel Order'}
-                      </button>
-                      <button
-                        onClick={() => setShowCancelConfirm(false)}
-                        className="flex-1 bg-gray-600 hover:bg-gray-700 text-white font-medium py-2 px-4 rounded transition-colors min-h-[44px]"
-                      >
-                        Keep Order
                       </button>
                     </div>
                   </Opened>
@@ -668,6 +667,7 @@ function OrderLookup() {
         {order && order.status === 'completed' && hasReviewFetched && (!order.seat || order.seat.can_review) && (
           <div className="mt-8">
             <FeedbackSurvey
+              key={order.id}
               orderId={order.id}
               orderStatus={order.status}
               boosters={order.seat ? 1 : order.required_boosters}
@@ -675,6 +675,11 @@ function OrderLookup() {
               onReviewSubmitted={() => refetchHasReview()}
             />
           </div>
+        )}
+
+        {/* The same as in its row of My Orders */}
+        {isCustomer && (
+          <div className="mt-6 flex flex-wrap gap-x-6 text-sm [&>*]:min-h-[44px] [&>*]:inline-flex [&>*]:items-center empty:hidden"><OrderLinks order={order} /></div>
         )}
         </div>
       </div>

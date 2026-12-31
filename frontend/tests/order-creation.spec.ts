@@ -562,8 +562,7 @@ test.describe('Payment submission (Story 2.4)', () => {
     await page.getByRole('button', { name: /yes, i sent it/i }).click();
 
     // After confirmation, should show submitted state
-    await expect(page.getByText(/payment submitted/i)).toBeVisible();
-    await expect(page.locator('p').filter({ hasText: /awaiting admin confirmation/i })).toBeVisible();
+    await expect(page.getByText(/sent the gold\. An admin is checking it\.$/)).toBeVisible();
   });
 
   test('already submitted order shows submitted state', async ({ page }) => {
@@ -578,8 +577,7 @@ test.describe('Payment submission (Story 2.4)', () => {
     await expect(page.getByText('WOW-0100')).toBeVisible();
 
     // Should show submitted state, not the submit button
-    await expect(page.getByText(/payment submitted/i)).toBeVisible();
-    await expect(page.locator('p').filter({ hasText: /awaiting admin confirmation/i })).toBeVisible();
+    await expect(page.getByText(/sent the gold\. An admin is checking it\.$/)).toBeVisible();
 
     // The button that says it should NOT be visible
     await expect(page.getByRole('button', { name: /i sent the gold/i })).not.toBeVisible();

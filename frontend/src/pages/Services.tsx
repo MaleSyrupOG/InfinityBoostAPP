@@ -7,7 +7,7 @@ import { useAuth } from '../context/AuthContext'
 import { useNextRuns } from '../hooks/useNextRuns'
 import { useRegion } from '../hooks/useRegion'
 import EmptyState from '../components/EmptyState'
-import InfinityLoader from '../components/InfinityLoader'
+import { Loading } from '../components/InfinityLoader'
 import OrderModal from '../components/OrderModal'
 import BundleCard from '../components/BundleCard'
 import ServiceCard from '../components/ServiceCard'
@@ -318,7 +318,7 @@ function Services() {
 
   // Game Selection View
   if (!selectedGameId) {
-    if (gamesQuery.isLoading) return <div className="flex justify-center py-24"><InfinityLoader size="lg" color="gold" /></div>
+    if (gamesQuery.isLoading) return <div className="py-16"><Loading>Loading the games...</Loading></div>
     if (gamesQuery.isLoadingError) return <div className="container mx-auto max-w-xl px-4 py-12"><FailedQuery query={gamesQuery} what="the games" /></div>
     return <GameSelector games={games} onGameSelect={handleGameSelect} />
   }

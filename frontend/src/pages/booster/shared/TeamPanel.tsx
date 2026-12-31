@@ -6,6 +6,7 @@ import { Order, adminApi, ordersApi } from '../../../services/api'
 import { api } from '../../../services/api/client'
 import { ConfirmAction } from '../../../components/admin/shared'
 import { BoosterGold } from '../../../components/admin/OrderBoosters'
+import Field from '../../../components/ui/Field'
 import { FailedQuery } from '../../../components/ui/QueryError'
 import StatusBadge from '../../../components/ui/StatusBadge'
 import { GAME_ROLES, GAME_ROLE_LABELS } from '../../../utils/wow-constants'
@@ -176,10 +177,10 @@ export default function TeamPanel({ order, showGold = false }: { order: Order; s
                   <Check size={16} className="text-emerald-400" />}
               <span className="font-medium truncate">{m.name}{m.mine && ' (you)'}</span>
             </div>
-            <div className="flex justify-between gap-2 mt-2 text-sm text-gray-400">
+            <div className="flex items-center justify-between gap-2 mt-2 text-sm text-gray-400">
               <span>{[m.role === 'lead' && 'Leader', m.plays && GAME_ROLE_LABELS[m.plays], stateOf('place', m.status).label].filter(Boolean).join(' · ')}</span>
               {m.role !== 'lead' && (editing && (team.manager || m.mine) || playing && team.admin && !m.mine) && (
-                <button disabled={busy} className="text-red-300 underline" onClick={() => askToLeave(m)}>
+                <button type="button" disabled={busy} className="max-md:min-h-[44px] text-red-300 underline" onClick={() => askToLeave(m)}>
                   {m.mine ? 'Leave' : m.status === 'invited' ? 'Revoke' : 'Remove'}
                 </button>
               )}
@@ -200,19 +201,30 @@ export default function TeamPanel({ order, showGold = false }: { order: Order; s
         <div className="space-y-3">
           <h4 className="text-wow-gold font-medium">Invite a booster</h4>
           {team.free && <p className="text-sm text-gray-400">Still free: {rolesText(team.free)}</p>}
-          <input type="search" className="input w-full" aria-label="Search boosters" placeholder="Search boosters by name"
-            maxLength={60} value={filter} onChange={e => { setChoice(''); setFilter(e.target.value) }} />
+          <Field label="Search Boosters">
+            {control => (
+              <input {...control} type="search" className="input" placeholder="By name" maxLength={60} value={filter} onChange={e => { setChoice(''); setFilter(e.target.value) }} />
+            )}
+          </Field>
           <div className={`${COLUMNS} gap-3`}>
-            <select className="input w-full" aria-label="Team booster" value={choice} onChange={e => setChoice(e.target.value)}>
-              <option value="">Select booster</option>
-              {team.candidates.map(c => <option key={c.id} value={c.id}>
-                {[c.name, c.roles.join(', '), !c.available && stateOf('booster', 'unavailable').label.toLowerCase(), c.open_orders > 0 && activeOrders(c.open_orders)].filter(Boolean).join(' · ')}
-              </option>)}
-            </select>
-            <select className="input w-full" aria-label="Team role" value={role} onChange={e => setRole(e.target.value)}>
-              <option value="">Choose role</option>
-              {allowed.map(key => <option key={key} value={key}>{GAME_ROLE_LABELS[key]}</option>)}
-            </select>
+            <Field label="Booster" required>
+              {control => (
+                <select {...control} className="select" value={choice} onChange={e => setChoice(e.target.value)}>
+                  <option value="">Choose a booster</option>
+                  {team.candidates.map(c => <option key={c.id} value={c.id}>
+                    {[c.name, c.roles.join(', '), !c.available && stateOf('booster', 'unavailable').label.toLowerCase(), c.open_orders > 0 && activeOrders(c.open_orders)].filter(Boolean).join(' · ')}
+                  </option>)}
+                </select>
+              )}
+            </Field>
+            <Field label="Role" required>
+              {control => (
+                <select {...control} className="select" value={role} onChange={e => setRole(e.target.value)}>
+                  <option value="">Choose a role</option>
+                  {allowed.map(key => <option key={key} value={key}>{GAME_ROLE_LABELS[key]}</option>)}
+                </select>
+              )}
+            </Field>
           </div>
           {!!chosen?.open_orders && (
             <p className="text-sm text-amber-300">
@@ -255,27 +267,33 @@ export default function TeamPanel({ order, showGold = false }: { order: Order; s
       )}
       {team.admin && (editing || playing) && choosesLeader && (
         <form aria-label="Change leader" className="space-y-3" onSubmit={askForLeader}>
-          <input type="search" className="input w-full" aria-label="Search boosters" placeholder="Search boosters by name"
-            maxLength={60} value={filter} onChange={e => { setChoice(''); setFilter(e.target.value) }} />
-          <select className="input w-full" aria-label="New leader" value={choice}
-            onChange={e => { setRole(''); setChoice(e.target.value) }}>
-            <option value="">Select the new leader</option>
-            <optgroup label="In the team, with the role they have">
-              {team.members.filter(m => m.role !== 'lead').map(m => <option key={m.id} value={m.booster_id}>
-                {[m.name, m.plays && GAME_ROLE_LABELS[m.plays], m.status === 'invited' && 'invited'].filter(Boolean).join(' · ')}
-              </option>)}
-            </optgroup>
-            <optgroup label="Other boosters">
-              {team.candidates.map(c => <option key={c.id} value={c.id}>
-                {[c.name, !c.available && stateOf('booster', 'unavailable').label.toLowerCase(), c.open_orders > 0 && activeOrders(c.open_orders)].filter(Boolean).join(' · ')}
-              </option>)}
-            </optgroup>
-          </select>
-          {chosen && !team.members.some(m => m.booster_id === choice) && (
-            <select className="input w-full" aria-label="Role of the new leader" value={role} onChange={e => setRole(e.target.value)}>
-              <option value="">{leader?.plays ? `${GAME_ROLE_LABELS[leader.plays]}, like ${leader.name}` : 'Any role'}</option>
-              {allowed.filter(key => key !== leader?.plays).map(key => <option key={key} value={key}>{GAME_ROLE_LABELS[key]}</option>)}
+          <Field label="Search Boosters">
+            {control => (
+              <input {...control} type="search" className="input" placeholder="By name" maxLength={60} value={filter} onChange={e => { setChoice(''); setFilter(e.target.value) }} />
+            )}
+          </Field>
+          <Field label="New Leader" required>{control => (
+            <select {...control} className="select" value={choice} onChange={e => { setRole(''); setChoice(e.target.value) }}>
+              <option value="">Choose the new leader</option>
+              <optgroup label="In the team, with the role they have">
+                {team.members.filter(m => m.role !== 'lead').map(m => <option key={m.id} value={m.booster_id}>
+                  {[m.name, m.plays && GAME_ROLE_LABELS[m.plays], m.status === 'invited' && 'invited'].filter(Boolean).join(' · ')}
+                </option>)}
+              </optgroup>
+              <optgroup label="Other boosters">
+                {team.candidates.map(c => <option key={c.id} value={c.id}>
+                  {[c.name, !c.available && stateOf('booster', 'unavailable').label.toLowerCase(), c.open_orders > 0 && activeOrders(c.open_orders)].filter(Boolean).join(' · ')}
+                </option>)}
+              </optgroup>
             </select>
+          )}</Field>
+          {chosen && !team.members.some(m => m.booster_id === choice) && (
+            <Field label="Role of the New Leader">{control => (
+              <select {...control} className="select" value={role} onChange={e => setRole(e.target.value)}>
+                <option value="">{leader?.plays ? `${GAME_ROLE_LABELS[leader.plays]}, like ${leader.name}` : 'Any role'}</option>
+                {allowed.filter(key => key !== leader?.plays).map(key => <option key={key} value={key}>{GAME_ROLE_LABELS[key]}</option>)}
+              </select>
+            )}</Field>
           )}
           <button className="btn-primary w-full disabled:opacity-50" disabled={busy || !nextLeader}>Change Leader</button>
         </form>

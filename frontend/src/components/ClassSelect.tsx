@@ -12,7 +12,7 @@ export default function ClassSelect({ value, onChange, ...select }: ClassSelectP
   const classes = useClasses()
   return (
     <select {...select} value={value} onChange={(e) => onChange(e.target.value)}>
-      <option value="">Select class...</option>
+      <option value="">Choose a class</option>
       {value && !classes.some(({ key }) => key === value) && <option value={value}>{nameOfKey(value)}</option>}
       {classes.map(({ key, name }) => <option key={key} value={key}>{name}</option>)}
     </select>

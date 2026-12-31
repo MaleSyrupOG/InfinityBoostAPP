@@ -113,8 +113,8 @@ test('the progress of a tier says what is needed, and not a part of a percentage
   const card = page.getByRole('region', { name: 'Your tier status' });
 
   await expect(card).toContainText('87.5% (85% needed)');
-  await expect(card).toContainText('14 of 30 orders');
-  await expect(card).not.toContainText('% of ');
+  await expect(card).toContainText('14 of 30');
+  await expect(card).not.toContainText(/% of \d/);
   await expect(card.getByRole('link', { name: 'View tier history' })).toHaveCount(0);  // it is this page
 });
 

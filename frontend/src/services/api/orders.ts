@@ -94,7 +94,7 @@ export interface Order {
   advertiser_id: string | null
   service_id: string | null
   bundle_id?: string | null
-  /** Its bundle can be bought again now, in the region of the order. Only the list of orders says it. */
+  /** Its bundle can be bought again now, in the region of the order: in the lists, and for its customer on its page. */
   bundle_on_sale?: boolean
   /** Only the list of the orders of a customer says it. */
   screenshot_count?: number

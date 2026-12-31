@@ -85,7 +85,7 @@ export function ConfirmAction({
 
         <p
           id="confirm-action-message"
-          className="text-sm text-gray-400 text-center mt-2"
+          className="text-sm text-gray-400 text-center mt-2 break-words"
         >
           {message}
         </p>

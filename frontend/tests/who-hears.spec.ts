@@ -223,7 +223,7 @@ for (const [before, name, after, shown] of [
     await drop(); // and the message with it. An unpaid order is asked for every 15 seconds, which is later than this waits
 
     // One that is cancelled says it under its number, with the reason
-    await expect(after === 'cancelled' ? page.getByText('Order Cancelled', { exact: true }) : statusOf(page)).toContainText(shown);
+    await expect(after === 'cancelled' ? page.getByText('Cancelled', { exact: true }) : statusOf(page)).toContainText(shown);
   });
 }
 

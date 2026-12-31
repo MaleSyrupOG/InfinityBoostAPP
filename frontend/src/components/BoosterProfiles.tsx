@@ -5,6 +5,8 @@ import { customerApi, categoryName, BoosterProfile } from '../services/api'
 import { StarRatingNumeric as StarRating } from './StarRating'
 import StatusBadge from './ui/StatusBadge'
 import BoosterBadge from './BoosterBadge'
+import EmptyState from './EmptyState'
+import { Loading } from './InfinityLoader'
 import { FailedQuery } from './ui/QueryError'
 import { availability } from '../utils/status'
 import { counted } from '../utils/format'
@@ -25,19 +27,13 @@ function BoosterProfiles() {
   const { data: boosters } = query
 
   if (query.isLoading) {
-    return (
-      <div className="text-center py-8 text-gray-400">Loading boosters...</div>
-    )
+    return <Loading>Loading the boosters...</Loading>
   }
 
   if (query.isLoadingError) return <FailedQuery query={query} what="the boosters" />
 
   if (!boosters?.length) {
-    return (
-      <div className="text-center py-8 text-gray-400">
-        No boosters available at the moment.
-      </div>
-    )
+    return <EmptyState variant="generic" title="No Boosters Yet" />
   }
 
   const displayed = boosters.slice(0, HOMEPAGE_DISPLAY_LIMIT)

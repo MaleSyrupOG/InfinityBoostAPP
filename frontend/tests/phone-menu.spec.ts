@@ -38,7 +38,7 @@ for (const [where, [path, user]] of Object.entries(PAGES)) {
       expect(x).toBeGreaterThanOrEqual(0);
       expect(x + wide).toBeLessThanOrEqual(width);
       expect(y + height).toBeLessThanOrEqual(700);
-      await isOnTheScreen(list.getByRole('button', { name: 'Mark all read' }));
+      await isOnTheScreen(list.getByRole('button', { name: 'Mark All as Read' }));
       // Nobody passes a mouse over a phone
       await expect(list.getByRole('button', { name: 'Delete notification' }).first()).toHaveCSS('opacity', '1');
       expect(await fitsTheScreen(page)).toBe(true);

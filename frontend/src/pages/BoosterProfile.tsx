@@ -3,7 +3,8 @@ import { CircleCheck, ThumbsUp } from 'lucide-react'
 import { useParams, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { customerApi, categoryName, BoosterProfile as BoosterProfileType, BoosterReviewsResponse, Review } from '../services/api'
-import InfinityLoader from '../components/InfinityLoader'
+import EmptyState from '../components/EmptyState'
+import { Loading } from '../components/InfinityLoader'
 import { SEO } from '../components/SEO'
 import StarRating from '../components/StarRating'
 import StatCard, { StatCards } from '../components/ui/StatCard'
@@ -115,10 +116,7 @@ function BoosterProfile() {
     return (
       <div className="py-12">
         <div className="container mx-auto px-4">
-          <div className="text-center flex flex-col items-center gap-4">
-            <InfinityLoader size="lg" color="gold" />
-            <p className="text-gray-400">Loading booster profile...</p>
-          </div>
+          <Loading>Loading booster profile...</Loading>
         </div>
       </div>
     )
@@ -251,20 +249,11 @@ function BoosterProfile() {
           </h2>
 
           {reviewsQuery.isLoading ? (
-            <div className="text-center py-8">
-              <InfinityLoader size="md" color="gold" />
-              <p className="text-gray-400 mt-2">Loading reviews...</p>
-            </div>
+            <Loading>Loading reviews...</Loading>
           ) : reviewsQuery.isLoadingError ? (
             <FailedQuery query={reviewsQuery} what="the reviews" />
-          ) : isNewBooster ? (
-            <div className="card p-8 text-center">
-              <p className="text-gray-400">No reviews yet: this booster is just getting started</p>
-            </div>
           ) : !reviewsResponse || reviewsResponse.reviews.length === 0 ? (
-            <div className="card p-8 text-center">
-              <p className="text-gray-400">No reviews yet for this booster</p>
-            </div>
+            <EmptyState variant="generic" title="No Reviews Yet" description={isNewBooster ? 'This booster is new in the team.' : undefined} />
           ) : (
             <>
               <div className="space-y-4">

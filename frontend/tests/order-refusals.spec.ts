@@ -103,8 +103,8 @@ test('and why a service cannot be booked, which comes as a text', async ({ page 
 
 test('the window of a service says what is wrong with the name', async ({ page }) => {
   const broken = await open(page, '/service/s1?order=true', refusal(NAME));
-  await page.locator('#order-character-name').fill('Thr@ll');
-  await page.locator('#order-realm').fill('Draenor');
+  await page.getByLabel(/^Character Name/).fill('Thr@ll');
+  await page.getByLabel(/^Realm/).fill('Draenor');
   await sayWhere(page);
   await expect(page.locator('form button[type="submit"]')).toBeEnabled();
 
@@ -213,8 +213,8 @@ test('a new character that cannot be saved says why, until the form is closed', 
   const form = page.locator('form').filter({ hasText: 'Save Character' });
   await form.locator('input[type="text"]').first().fill('Thr@ll');
   await form.locator('input[type="text"]').nth(1).fill('Draenor');
-  await form.getByLabel('Region').selectOption('eu');
-  await form.getByLabel('Faction').selectOption('horde');
+  await form.getByRole('radio', { name: 'EU', exact: true }).check();
+  await form.getByRole('radio', { name: 'Horde', exact: true }).check();
 
   await form.getByRole('button', { name: 'Save Character' }).click();
 
@@ -229,9 +229,9 @@ test('a new character that cannot be saved says why, until the form is closed', 
 test('and so does one that is changed', async ({ page }) => {
   const broken = await open(page, '/settings', refusal(NAME));
   await page.getByRole('button', { name: 'Edit Arthas' }).click();
-  await page.locator('#edit-name-char-1').fill('Thr@ll');
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Thr@ll');
 
-  await page.getByRole('button', { name: 'Save changes to Arthas' }).click();
+  await page.getByRole('button', { name: 'Save Character' }).click();
 
   await expect(page.getByRole('alert')).toHaveText(NAME);
   expect(broken).toEqual([]);

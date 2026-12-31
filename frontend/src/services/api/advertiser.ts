@@ -83,7 +83,8 @@ export interface TierProgressResponse {
   current_rate_display: string
   current_color: string
   orders_30d: number
-  completion_rate: number
+  /** Null: they have booked nothing in the last 30 days. */
+  completion_rate: number | null
   completion_rate_display: string
   next_tier: string | null
   next_tier_display: string | null

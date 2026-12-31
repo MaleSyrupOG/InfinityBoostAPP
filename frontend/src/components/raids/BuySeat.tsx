@@ -10,20 +10,14 @@ import { useOrderId } from '../../hooks/useOrderId'
 import { clearStoredReferralCode, getStoredReferralCode } from '../../hooks/useReferral'
 import { apiReason } from '../../utils/apiError'
 import { BALANCE_KEYS } from '../../utils/balance'
-import { formatGold } from '../../utils/format'
+import { characterIn, formatGold } from '../../utils/format'
 import { BEFORE_A_SEAT, onlyFaction, WHO_GETS_WHAT } from '../../utils/status'
+import { discountName } from '../../utils/price'
 import { nameOfKey } from '../../utils/wow-constants'
+import PriceSum, { UseBalance } from '../PriceSum'
 
 const EMPTY = { character_name: '', character_realm: '', character_class: '', faction: '' }
-
-function Line({ name, children, isTotal = false }: { name: string; children: string; isTotal?: boolean }) {
-  return (
-    <div className={`flex justify-between gap-3 ${isTotal ? 'font-bold border-t border-gray-700 pt-2' : ''}`}>
-      <dt className={isTotal ? '' : 'text-gray-400'}>{name}</dt>
-      <dd className={`text-right break-words min-w-0 ${isTotal ? 'text-wow-gold' : ''}`}>{children}</dd>
-    </div>
-  )
-}
+const DISCOUNT = ['customer-discount-preview']
 
 /** A customer chooses their seat, reads what it costs and orders it. It is theirs when its payment is confirmed: the page of the order says
  *  how to pay it. Discord asks for the same (bot/seat_buttons.py). */
@@ -49,6 +43,9 @@ export default function BuySeat({ run, ref, onCancel }: { run: RaidRun; ref: Ref
     placeholderData: keepPreviousData, gcTime: 0, retry: false, enabled: !!chosen.price_id,
   })
   const price = priced.error ? undefined : priced.data?.data
+  // Its name is the one that the admins gave the tier, as in the window of an order. How much it takes off is in the price
+  const { data: discount } = useQuery({ queryKey: DISCOUNT, queryFn: () => customerApi.getDiscountPreview(), staleTime: 5 * 60 * 1000 })
+  const itsDiscount = discount?.data.discount_percentage ? discountName(discount.data.tier_display, discount.data.discount_percentage) : 'Discount'
   // What was chosen can be sold out while they write
   useEffect(() => {
     if ((priced.error as AxiosError | null)?.response?.status === 409) void client.invalidateQueries({ queryKey: QUERY_KEYS.raidRun(String(run.number)) })
@@ -72,7 +69,7 @@ export default function BuySeat({ run, ref, onCancel }: { run: RaidRun; ref: Ref
     mutationFn: (data: SeatData) => askFor(data, (order_id) => seatsApi.buy(run.number, { ...data, order_id })),
     onSuccess: ({ data }, sent) => {
       if (sent.referral_code) clearStoredReferralCode()
-      for (const queryKey of [['orders'], ['customer-orders'], ['my-orders'], ...BALANCE_KEYS, QUERY_KEYS.raidSeat(String(run.number)), QUERY_KEYS.raidRun(String(run.number)), QUERY_KEYS.raidRuns()]) {
+      for (const queryKey of [['orders'], ['my-orders'], ...BALANCE_KEYS, DISCOUNT, QUERY_KEYS.raidSeat(String(run.number)), QUERY_KEYS.raidRun(String(run.number)), QUERY_KEYS.raidRuns()]) {
         void client.invalidateQueries({ queryKey })
       }
       toast.success(data.status === 'confirmed' ? 'Your seat is reserved' : `Order ${data.order_number} created`, {
@@ -84,7 +81,7 @@ export default function BuySeat({ run, ref, onCancel }: { run: RaidRun; ref: Ref
       if (error.response?.status !== 409) return
       // Something that they read is not true any more: the price, their balance or what is left
       void priced.refetch()
-      for (const queryKey of [...BALANCE_KEYS, QUERY_KEYS.raidRun(String(run.number)), QUERY_KEYS.raidSeat(String(run.number))]) void client.invalidateQueries({ queryKey })
+      for (const queryKey of [...BALANCE_KEYS, DISCOUNT, QUERY_KEYS.raidRun(String(run.number)), QUERY_KEYS.raidSeat(String(run.number))]) void client.invalidateQueries({ queryKey })
     },
   })
 
@@ -103,9 +100,6 @@ export default function BuySeat({ run, ref, onCancel }: { run: RaidRun; ref: Ref
     const plays = classes.some(({ key }) => key === one.character_class) ? one.character_class! : ''
     setWho({ character_name: one.name, character_realm: one.realm, character_class: plays, faction: one.faction })
   }
-  const balances = [
-    ['use_affiliate_balance', 'affiliate balance', price?.affiliate_balance], ['use_loyalty_balance', 'milestone balance', price?.loyalty_balance],
-  ] as const
   const input = 'input min-h-[44px]'
 
   return (
@@ -146,7 +140,7 @@ export default function BuySeat({ run, ref, onCancel }: { run: RaidRun; ref: Ref
             <label htmlFor={`${id}-saved`} className="block text-sm mb-1">One of your characters</label>
             <select id={`${id}-saved`} className="select w-full min-h-[44px]" defaultValue="" onChange={(e) => pick(e.target.value)}>
               <option value="">Write another one</option>
-              {characters.map((one) => <option key={one.id} value={one.id}>{one.name}-{one.realm}</option>)}
+              {characters.map((one) => <option key={one.id} value={one.id}>{characterIn(one)}</option>)}
             </select>
           </div>
         )}
@@ -182,24 +176,6 @@ export default function BuySeat({ run, ref, onCancel }: { run: RaidRun; ref: Ref
         <div role="status">{howTheyGetIn && <p className="text-sm text-yellow-400">{howTheyGetIn}</p>}</div>
       </div>
 
-      {balances.map(([name, label, has]) => !!has && (
-        <label key={name} className="flex items-center gap-3 min-h-[44px] text-sm">
-          <input type="checkbox" className="accent-wow-gold" checked={choice[name]} onChange={(e) => setChoice({ ...choice, [name]: e.target.checked })} />
-          Use my {label} ({formatGold(has)})
-        </label>
-      ))}
-
-      {price && (
-        <dl aria-label="Price" aria-busy={priced.isFetching} className="bg-midnight-deep rounded-lg p-3 space-y-2 text-sm">
-          <Line name="Seat">{formatGold(price.seat)}</Line>
-          {price.item > 0 && <Line name="Item">{`+ ${formatGold(price.item)}`}</Line>}
-          {price.loyalty_discount_display && <Line name="Loyalty discount">{price.loyalty_discount_display}</Line>}
-          {price.affiliate_balance_used > 0 && <Line name="Affiliate balance">{`− ${formatGold(price.affiliate_balance_used)}`}</Line>}
-          {price.loyalty_balance_used > 0 && <Line name="Milestone balance">{`− ${formatGold(price.loyalty_balance_used)}`}</Line>}
-          <Line name="Gold to pay" isTotal>{formatGold(price.to_pay)}</Line>
-        </dl>
-      )}
-
       {code && checked.data && <p className="text-sm text-green-400">{checked.data.data.message}</p>}
 
       <section aria-label="Before you pay" className="text-sm text-gray-300 space-y-2">
@@ -209,7 +185,22 @@ export default function BuySeat({ run, ref, onCancel }: { run: RaidRun; ref: Ref
         <p>The seat is yours when an admin confirms its payment. If somebody pays for the last one before you, you get all your gold back.</p>
       </section>
 
+      {price && (
+        <div className="empty:hidden">
+          <UseBalance name="affiliate" has={price.affiliate_balance} isUsed={choice.use_affiliate_balance} onChange={(isUsed) => setChoice({ ...choice, use_affiliate_balance: isUsed })} />
+          <UseBalance name="milestone" has={price.loyalty_balance} isUsed={choice.use_loyalty_balance} onChange={(isUsed) => setChoice({ ...choice, use_loyalty_balance: isUsed })} />
+        </div>
+      )}
       {(buy.error ?? priced.error) && <p role="alert" className="text-sm text-red-400">{apiReason(buy.error ?? priced.error, 'It could not be ordered. Try again.')}</p>}
+      {price && (
+        <PriceSum
+          isBusy={priced.isFetching} toPay={price.to_pay}
+          lines={[
+            ['Seat', price.full_seat], [run.sale?.name ?? 'Sale', price.seat - price.full_seat], ['Item', price.item], [itsDiscount, -price.loyalty_discount_gold],
+            ['Affiliate balance', -price.affiliate_balance_used], ['Milestone balance', -price.loyalty_balance_used],
+          ]}
+        />
+      )}
       <div className="flex flex-col-reverse sm:flex-row gap-3">
         <button type="button" onClick={onCancel} className="btn-secondary sm:flex-1 min-h-[44px]">Not now</button>
         <button type="submit" disabled={!price || isChecking || buy.isPending} className="btn-primary sm:flex-1 min-h-[44px] disabled:opacity-50">

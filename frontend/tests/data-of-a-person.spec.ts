@@ -32,7 +32,7 @@ test('an email and a Battle.net tag that are emptied in Settings are saved empty
 
   await page.getByRole('button', { name: /Save/ }).click();
 
-  await expect(page.getByText('Settings saved successfully!')).toBeVisible();
+  await expect(page.getByText('Settings saved')).toBeVisible();
   const [saved] = sent.filter((one) => one.what === 'PATCH /auth/me');
   expect(saved.body).toEqual({ email: null, battle_tag: null, email_order_updates: true });
 });
@@ -48,7 +48,7 @@ test('Settings says why an email is not saved', async ({ page }) => {
   await page.getByRole('button', { name: 'Save Changes' }).click();
 
   await expect(page.getByRole('alert').filter({ hasText: why })).toBeVisible();
-  await expect(page.getByText('Settings saved successfully!')).toHaveCount(0);
+  await expect(page.getByText('Settings saved')).toHaveCount(0);
   // It is not a notice that goes away: they have to correct it
   await page.waitForTimeout(3_500);
   await expect(page.getByText(why)).toBeVisible();
@@ -61,7 +61,7 @@ test('what an account had before does not stop the rest of Settings from being s
 
   await page.getByRole('button', { name: 'Save Changes' }).click();
 
-  await expect(page.getByText('Settings saved successfully!')).toBeVisible();
+  await expect(page.getByText('Settings saved')).toBeVisible();
   const [saved] = sent.filter((one) => one.what === 'PATCH /auth/me');
   expect(saved.body).toEqual({ email_order_updates: false });
 });
@@ -87,7 +87,7 @@ test('Settings waits for what the account has, and does not take off what nobody
   await page.getByPlaceholder('YourTag#1234').fill('One#1234');
   await page.getByRole('button', { name: 'Save Changes' }).click();
 
-  await expect(page.getByText('Settings saved successfully!')).toBeVisible();
+  await expect(page.getByText('Settings saved')).toBeVisible();
   const [saved] = sent.filter((one) => one.what === 'PATCH /auth/me');
   expect(saved.body).toEqual({ battle_tag: 'One#1234', email_order_updates: false, wow_roles: ['healer'] });
 });
@@ -243,9 +243,9 @@ for (const [balance, says] of [[40000, '100,000g, 40,000g of it as balance'], [1
       '/operations/disputes/my': { disputes: [dispute] }, '/operations/disputes/dispute-1': alone(dispute),
     });
 
-    await expect(page.getByText(`(${says} refunded)`)).toBeVisible();
+    await expect(page.getByText(`Full Refund: ${says}`, { exact: true })).toBeVisible();
     await page.getByText('Late', { exact: true }).first().click();
-    await expect(page.getByText('Refund:').locator('..')).toHaveText(`Refund: ${says}`);
+    await expect(page.getByRole('dialog').getByText(`Full Refund: ${says}`, { exact: true })).toBeVisible();
   });
 
   test(`and so does the admin who opens it later: ${balance}`, async ({ page }) => {

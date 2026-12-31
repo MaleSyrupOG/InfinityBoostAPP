@@ -33,7 +33,7 @@ const FROM_DISCORD = 'Bot order update'
 const WITHOUT_CODE = 'The gold came without the payment code'
 
 /** Why it was cancelled, if somebody said it. */
-export function whyCancelled(history: OrderTransitionHistory[]): string | null {
+function whyCancelled(history: OrderTransitionHistory[]): string | null {
   const why = history.find((change) => change.transition_type === 'status' && change.to_value === 'cancelled')?.reason
   return why && why !== FROM_DISCORD ? why : null
 }
@@ -61,7 +61,6 @@ function buildStages(order: Order, history: OrderTransitionHistory[], audience: 
     return true
   })
 
-  const isCancelled = order.status === 'cancelled'
   const isCompleted = order.status === 'completed'
 
   // Determine the current stage index
@@ -94,133 +93,47 @@ function buildStages(order: Order, history: OrderTransitionHistory[], audience: 
       key: stage.key,
       // Also once it goes on: nobody had to pay it
       label: stage.key === 'pending' && audience === 'customer' ? customerStatus({ status: 'pending', total_gold: order.total_gold }).label : stage.label,
-      isCompleted: isCancelled
-        ? false
-        : isCompleted
-          ? i <= completedIndex
-          : i < currentIndex,
-      isCurrent: !isCancelled && !isCompleted && i === currentIndex,
+      isCompleted: isCompleted ? i <= completedIndex : i < currentIndex,
+      isCurrent: !isCompleted && i === currentIndex,
       timestamp,
     }
   })
 }
 
+/** When an order was cancelled, and why. `isUnderBadge`: its badge is right over it, and says that it is. The oldest orders have no history. */
+export function WhenCancelled({ history, isUnderBadge = false }: { history: OrderTransitionHistory[]; isUnderBadge?: boolean }) {
+  const at = history.find((change) => change.transition_type === 'status' && change.to_value === 'cancelled')?.created_at, why = whyCancelled(history)
+  if (!at) return isUnderBadge ? null : <p className="text-sm text-gray-300">Cancelled</p>
+  return (
+    <p className={`text-sm text-gray-300 break-words ${isUnderBadge ? '-mt-2 mb-4 sm:mb-6' : ''}`}>
+      {isUnderBadge ? 'On' : 'Cancelled on'} <time dateTime={at + 'Z'}>{formatLocalTime(at)}</time>.{why && ` Reason: ${why}`}
+    </p>
+  )
+}
+
 interface OrderProgressTrackerProps {
   order: Order
   history: OrderTransitionHistory[]
-  compact?: boolean
-  /** Who reads it. The staff has other names for the same moments. */
+  /** Who reads it: the staff have their own names for the same moments. */
   audience?: StatusAudience
 }
 
-export default function OrderProgressTracker({ order, history, compact, audience = 'customer' }: OrderProgressTrackerProps) {
-  const stages = buildStages(order, history, audience)
-  const isCancelled = order.status === 'cancelled'
+/** How far an order is, one stage in each line with its hour. */
+export default function OrderProgressTracker({ order, history, audience = 'customer' }: OrderProgressTrackerProps) {
+  if (order.status === 'cancelled') return <WhenCancelled history={history} />
   const hadNoCode = history.some((change) => change.to_value === 'confirmed' && change.reason === WITHOUT_CODE)
 
-  if (isCancelled) {
-    const why = whyCancelled(history)
-    const at = history.find((change) => change.transition_type === 'status' && change.to_value === 'cancelled')?.created_at
-    return (
-      <div className="rounded-lg bg-red-900/20 border border-red-500/30 p-4 text-center">
-        <span className="text-red-400 font-semibold">Order Cancelled</span>
-        {at && <time dateTime={at + 'Z'} className="block text-xs text-gray-500">{formatLocalTime(at)}</time>}
-        {why && <p className="text-sm text-gray-300 mt-1 break-words">Reason: {why}</p>}
-      </div>
-    )
-  }
-
-  if (compact) {
-    return (
-      <div role="list" className="space-y-2">
-        {stages.map((stage) => (
-          <div
-            key={stage.key}
-            role="listitem"
-            aria-current={stage.isCurrent ? 'step' : undefined}
-            className="flex items-center gap-3"
-          >
-            <div
-              className={`w-3 h-3 rounded-full flex-shrink-0 ${
-                stage.isCompleted
-                  ? 'bg-wow-gold'
-                  : stage.isCurrent
-                    ? 'bg-wow-gold animate-pulse'
-                    : 'bg-gray-600'
-              }`}
-            />
-            <div className="flex-1 min-w-0">
-              <span
-                className={`text-sm ${
-                  stage.isCompleted || stage.isCurrent ? 'text-white' : 'text-gray-500'
-                }`}
-              >
-                {stage.label}
-              </span>
-              {stage.key === 'confirmed' && hadNoCode && <p className="text-xs text-yellow-400">{WITHOUT_CODE}</p>}
-            </div>
-            {stage.timestamp && (
-              <time dateTime={stage.timestamp + 'Z'} className="text-xs text-gray-500 flex-shrink-0">
-                {formatLocalTime(stage.timestamp)}
-              </time>
-            )}
-          </div>
-        ))}
-      </div>
-    )
-  }
-
   return (
-    <div role="list" className="flex flex-col md:flex-row items-start gap-1 md:gap-0 w-full">
-      {stages.map((stage, i) => (
-        <div
-          key={stage.key}
-          role="listitem"
-          aria-current={stage.isCurrent ? 'step' : undefined}
-          className="flex items-center gap-1 md:flex-1 md:flex-col md:gap-2"
-        >
-          <div className="flex items-center md:w-full">
-            {/* Connector line (before) */}
-            {i > 0 && (
-              <div
-                className={`hidden md:block flex-1 h-0.5 ${
-                  stage.isCompleted || stage.isCurrent ? 'bg-wow-gold' : 'bg-gray-700'
-                }`}
-              />
-            )}
-            {/* Stage dot */}
-            <div
-              className={`w-4 h-4 rounded-full flex-shrink-0 border-2 ${
-                stage.isCompleted
-                  ? 'bg-wow-gold border-wow-gold'
-                  : stage.isCurrent
-                    ? 'bg-transparent border-wow-gold animate-pulse'
-                    : 'bg-transparent border-gray-600'
-              }`}
-            />
-            {/* Connector line (after) */}
-            {i < stages.length - 1 && (
-              <div
-                className={`hidden md:block flex-1 h-0.5 ${
-                  stage.isCompleted ? 'bg-wow-gold' : 'bg-gray-700'
-                }`}
-              />
-            )}
+    <div role="list" className="space-y-2">
+      {buildStages(order, history, audience).map((stage) => (
+        <div key={stage.key} role="listitem" aria-current={stage.isCurrent ? 'step' : undefined} className="flex items-center gap-3">
+          <div className={`w-3 h-3 rounded-full shrink-0 ${stage.isCompleted ? 'bg-wow-gold' : stage.isCurrent ? 'bg-wow-gold animate-pulse' : 'bg-gray-600'}`} />
+          <div className="flex-1 min-w-0">
+            {stage.isCompleted && <span className="sr-only">Done: </span>}
+            <span className={`text-sm ${stage.isCompleted || stage.isCurrent ? 'text-white' : 'text-gray-400'}`}>{stage.label}</span>
+            {stage.key === 'confirmed' && hadNoCode && <p className="text-xs text-yellow-400">{WITHOUT_CODE}</p>}
           </div>
-          <div className="md:text-center md:w-full">
-            <div
-              className={`text-xs font-medium leading-tight ${
-                stage.isCompleted || stage.isCurrent ? 'text-white' : 'text-gray-500'
-              }`}
-            >
-              {stage.label}
-            </div>
-            {stage.timestamp && (
-              <time dateTime={stage.timestamp + 'Z'} className="text-[10px] text-gray-500 block">
-                {formatLocalTime(stage.timestamp)}
-              </time>
-            )}
-          </div>
+          {stage.timestamp && <time dateTime={stage.timestamp + 'Z'} className="text-xs text-gray-400 shrink-0">{formatLocalTime(stage.timestamp)}</time>}
         </div>
       ))}
     </div>

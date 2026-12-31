@@ -399,7 +399,8 @@ class OrderLookupResponse(OrderResponse):
 class CheckoutOrderResponse(CustomerMoney, OrderLookupResponse):
     """Payment instructions for the order owner. Never use as a list item."""
     verification_code: str | None = None
-    open_dispute_id: UUID | None = None  # as in the list
+    open_dispute_id: UUID | None = None  # as in the list, and so is this one
+    bundle_on_sale: bool = False
 
 
 class OrderPerson(BaseModel):

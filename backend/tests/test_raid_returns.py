@@ -95,7 +95,7 @@ async def _returned(db_session, order: Order) -> list[int]:
 
 
 @BOTH
-async def test_gold_goes_back_first_and_then_the_balances(side, crew, account, reserved, eva, done, ana, admin_user, ask, gives_back, db_session):  # noqa: F811
+async def test_gold_goes_back_first_and_then_the_balances(side, crew, account, reserved, eva, done, ana, admin_user, ask, at, gives_back, db_session):  # noqa: F811
     """400,000 of which 100,000 are gold, 200,000 of loyalty and 100,000 of an affiliate. Half of it goes back, and then a bit more."""
     run = await crew()
     who = await account("Mix", loyalty_balance=200_000)
@@ -122,8 +122,13 @@ async def test_gold_goes_back_first_and_then_the_balances(side, crew, account, r
     assert (order.refund["status"], order.refund["amount"], order.gold_paid) == ("pending", 100_000, 100_000)
     # 32,500 of 50,000, and 1,625 of them are of who leads
     assert sum(gold for *_, gold in (await _shares(db_session, order)).values()) == 10_291 * 3 + 1_625
+    async def is_back():
+        return (await at(side, who, "GET", run)).json()["seat"]["is_back"]
+
+    assert await is_back() is False  # the balance is, and its gold waits for them
     order = await gives_back(order, 100_000)
     assert (order.gold_paid, order.refund["status"], await _returned(db_session, order)) == (0, "refunded", [100_000])
+    assert await is_back() is True
     written = await db_session.scalar(select(AuditLog.details).where(AuditLog.action == "raid_seat_returned"))
     assert {name: written[name] for name in ("gold", "loyalty_balance", "affiliate_balance")} == {
         "gold": 100_000, "loyalty_balance": 200_000, "affiliate_balance": 50_000}

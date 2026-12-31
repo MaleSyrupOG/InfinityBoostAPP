@@ -59,7 +59,7 @@ test('the figure of a customer has all of their orders, a milestone only the one
 
   await expect(rewards).toContainText('9 completed orders, worth 90,000g');
   await expect(rewards).toContainText(`${SAYS}. You have 2 of them.`);
-  await expect(rewards).toContainText('3 more completed orders to Silver');
+  await expect(rewards).toContainText('3 more completed orders to the Silver tier');
   await expect(rewards.getByRole('meter', { name: 'Progress to Regular!' })).toHaveAttribute('aria-valuenow', '40');
 });
 
@@ -74,6 +74,6 @@ for (const [what, count, says] of [['none of them counts', 0, `${SAYS}. You have
 test('until the API says it nothing is said', async ({ page }) => {
   await open(page, '/dashboard', { answers: CUSTOMER });
 
-  await expect(page.getByRole('region', { name: 'Rewards' })).toContainText('3 more completed orders to Silver');
+  await expect(page.getByRole('region', { name: 'Rewards' })).toContainText('3 more completed orders to the Silver tier');
   await expect(page.getByText(/or more count/)).toHaveCount(0);
 });

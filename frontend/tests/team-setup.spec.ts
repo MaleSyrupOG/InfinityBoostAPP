@@ -422,8 +422,8 @@ test.describe('A customer reads that a team does it before paying', () => {
     await page.getByRole('button', { name: /order now/i }).click();
     const window = page.getByRole('dialog');
     await expect(window.getByText(NOTICE)).toBeVisible();
-    await window.locator('#order-character-name').fill('Thrall');
-    await window.locator('#order-realm').fill('Illidan');
+    await window.getByLabel(/^Character Name/).fill('Thrall');
+    await window.getByLabel(/^Realm/).fill('Illidan');
     await sayWhere(window);
     await window.getByRole('button', { name: 'Order for 500,000g' }).click();
 

@@ -1212,9 +1212,10 @@ async def set_affiliate_custom_code(
     """Set a custom referral code."""
     success = await marketing_service.set_custom_code(db, current_user.id, data.code)
     if not success:
+        is_in = await marketing_service.get_affiliate(db, current_user.id)
         raise HTTPException(
             status_code=400,
-            detail="Code is already taken or you are not enrolled as an affiliate"
+            detail="Somebody has this code already. Choose another one." if is_in else "You are not in the affiliate program yet."
         )
     return {"message": "Custom code set successfully", "code": data.code.upper()}
 

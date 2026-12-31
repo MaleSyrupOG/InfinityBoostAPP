@@ -20,12 +20,12 @@ export default function FollowOrder({ order, history, isTheirs }: { order: Order
     enabled: isPlaying || order.status === 'completed',
   })
   const left = isPlaying ? eta?.data.remaining_minutes : null
-  const updates = order.status === 'cancelled' ? [] : [...(written ?? [])].reverse()  // the last one first
+  const updates = [...(written ?? [])].reverse()  // the last one first
 
   return (
     <>
       <OrderProgressTracker order={order} history={history} />
-      <div className="mt-4 space-y-1 text-sm md:text-center empty:hidden">
+      <div className="mt-4 space-y-1 text-sm empty:hidden">
         {!!left && <p className="text-gray-300">Time left: <span className="font-medium text-wow-gold">{formatDuration(left)}</span></p>}
         {isPlaying && isTheirs && <p className="text-gray-400">You'll be notified when it's completed.</p>}
       </div>

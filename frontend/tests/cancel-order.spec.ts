@@ -124,8 +124,8 @@ for (const [name, reason, shown] of [
 
     await lookupOrder(page);
 
-    await expect(page.getByText('Order Cancelled')).toBeVisible();
-    if (shown) await expect(page.getByText(shown, { exact: true })).toBeVisible();
+    await expect(page.getByText('Cancelled', { exact: true })).toBeVisible();
+    if (shown) await expect(page.getByText(shown)).toBeVisible();
     else await expect(page.getByText('Reason:')).toHaveCount(0);
   });
 }
@@ -154,7 +154,7 @@ test.describe('Cancel order (Story 2.8)', () => {
     await expect(page.getByText('Invalid refund code.')).toBeVisible();
     await code.fill('REF-000000000001');
     await confirm.click();
-    await expect(page.getByText('Refunded', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText('You got 50,000g back.')).toBeVisible();
     await expect(confirm).toHaveCount(0);
     await expect(code).toHaveCount(0);
   });
@@ -208,15 +208,15 @@ test.describe('Cancel order (Story 2.8)', () => {
     await page.getByRole('button', { name: /cancel.*order/i }).click();
 
     // Confirmation dialog should appear
-    await expect(page.getByText(/are you sure.*cancel/i)).toBeVisible();
+    await expect(page.getByText('This order ends, and it cannot be opened again.')).toBeVisible();
     await expect(page.getByRole('button', { name: /yes, cancel order/i })).toBeVisible();
-    await expect(page.getByRole('button', { name: /keep order/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Keep It' })).toBeVisible();
 
     // Confirm cancellation
     cancelled = true;
     await page.getByRole('button', { name: /yes, cancel order/i }).click();
 
     // Should show cancelled status
-    await expect(page.getByText('Order Cancelled', { exact: true })).toBeVisible();
+    await expect(page.getByText('Cancelled', { exact: true })).toBeVisible();
   });
 });

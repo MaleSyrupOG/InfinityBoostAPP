@@ -7,10 +7,11 @@ import { marketingApi, AffiliateProfile, AffiliateReferral, type AffiliateTier }
 import { useAuth } from '../context/AuthContext'
 import { SEO } from '../components/SEO'
 import { Users, Link2, ShoppingCart, Coins } from 'lucide-react'
-import InfinityLoader from '../components/InfinityLoader'
+import { Loading } from '../components/InfinityLoader'
 import LinkAndCode from '../components/LinkAndCode'
 import LoginButton from '../components/LoginButton'
 import TierTable from '../components/TierTable'
+import Field from '../components/ui/Field'
 import { FailedQuery } from '../components/ui/QueryError'
 import RowCard from '../components/ui/RowCard'
 import StatCard, { StatCards } from '../components/ui/StatCard'
@@ -103,6 +104,7 @@ function Affiliate() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['affiliate'] })
       setCustomCode('')
+      toast.success('Code saved')
     },
   })
 
@@ -112,14 +114,7 @@ function Affiliate() {
   const customers: AffiliateReferral[] = affiliateData?.data?.referrals || []
 
   if (isAuthenticated && isLoading) {
-    return (
-      <div className="py-12">
-        <div className="container mx-auto px-4 flex flex-col items-center gap-4">
-          <InfinityLoader size="lg" color="gold" />
-          <p className="text-gray-400">Loading your affiliate account...</p>
-        </div>
-      </div>
-    )
+    return <div className="container mx-auto px-4 py-12"><Loading>Loading your affiliate account...</Loading></div>
   }
 
   // They can be in it already, so nothing asks them to join
@@ -233,28 +228,22 @@ function Affiliate() {
 
           {/* Custom Code */}
           <div className="mt-6 pt-6 border-t border-gray-700">
-            <label htmlFor="custom-code" className="block text-sm font-medium mb-1">Your Own Code</label>
-            <div className="flex gap-2">
-              <input
-                id="custom-code"
-                type="text"
-                value={customCode}
-                onChange={(e) => setCustomCode(e.target.value.toUpperCase())}
-                placeholder="MYCODE"
-                className="input min-w-0 sm:max-w-48"
-                maxLength={20}
-              />
-              <button
-                onClick={() => setCodeMutation.mutate(customCode)}
-                disabled={!customCode || setCodeMutation.isPending}
-                className="btn-secondary whitespace-nowrap"
-              >
-                {setCodeMutation.isPending ? 'Setting...' : 'Set Code'}
-              </button>
-            </div>
-            {setCodeMutation.isError && (
-              <p className="text-red-400 text-sm mt-1">Code is already taken</p>
-            )}
+            <Field label="Your Own Code" error={setCodeMutation.isError ? apiReason(setCodeMutation.error, 'The code could not be saved. Please try again.') : undefined}>
+              {(control) => (
+                <div className="flex gap-2">
+                  <input
+                    {...control} type="text" className="input min-w-0 sm:max-w-48" placeholder="MYCODE" maxLength={20} value={customCode}
+                    onChange={(e) => {
+                      setCustomCode(e.target.value.toUpperCase())
+                      setCodeMutation.reset()
+                    }}
+                  />
+                  <button type="button" onClick={() => setCodeMutation.mutate(customCode)} disabled={!customCode || setCodeMutation.isPending} className="btn-secondary whitespace-nowrap">
+                    {setCodeMutation.isPending ? 'Setting...' : 'Set Code'}
+                  </button>
+                </div>
+              )}
+            </Field>
           </div>
         </div>
 

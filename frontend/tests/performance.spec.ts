@@ -127,9 +127,9 @@ test.describe('PerformancePage — Performance', () => {
     await expect(page.getByRole('heading', { name: 'Performance', exact: true })).toBeVisible();
 
     // Empty state message
-    await expect(page.getByText('No Performance Data Yet')).toBeVisible();
-    await expect(page.getByText('Complete your first order')).toBeVisible();
-    await expect(page.getByText('Browse Available Orders')).toBeVisible();
+    await expect(page.getByText('No Figures Yet')).toBeVisible();
+    await expect(page.getByText('They start with your first completed order.')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'See Available Orders' })).toBeVisible();
 
     // No misleading zero values — the metric cards should NOT be visible
     await expect(page.getByText('Completed Orders')).not.toBeVisible();

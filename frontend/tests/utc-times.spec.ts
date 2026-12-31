@@ -177,7 +177,7 @@ const REVIEW = {
   id: 'r1', order_id: ORDER_ID, order_number: 'WOW-0500', rating: 5, comment: 'Great', customer_name: 'Buyer', booster_name: 'Boo', is_public: true,
   created_at: LATE, updated_at: null, service_name: 'Heroic Raid',
 };
-const REFUNDED = { ...DONE, status: 'cancelled', completed_at: null, refund: { status: 'refunded', amount: 100000, confirmed_at: LATE, expires_at: null, returned_at: LATE } };
+const REFUNDED = { ...DONE, customer_id: 'u1', status: 'cancelled', completed_at: null, refund: { status: 'refunded', amount: 100000, confirmed_at: LATE, expires_at: null, returned_at: LATE } };
 const PARTNER = {
   id: 'k1', name: 'Shop', key_prefix: 'ib_1234', permissions: [], rate_limit_per_minute: 60, is_active: true, created_at: LATE, last_used_at: LATE, revoked_at: null,
 };
@@ -201,7 +201,7 @@ for (const { name, role, path, answers, says, first } of [
     name: 'the panel of an order of the admins', role: 'admin', path: '/admin/orders', first: 'WOW-0500', says: 'Dec 27, 2026, 12:30 AM',
     answers: { '/orders/': { orders: [{ ...DONE, seat: { run_number: 12, run_name: 'RUN-12', seat: 'VIP', start_at: LATE } }], total: 1, page: 1, page_size: 100 } },
   },
-  { name: 'the receipt of a refund', role: 'customer', path: '/lookup?order=WOW-0500', answers: { '/orders/lookup/WOW-0500': REFUNDED }, says: 'Receipt confirmed · Dec 27, 2026, 12:30 AM' },
+  { name: 'the receipt of a refund', role: 'customer', path: '/lookup?order=WOW-0500', answers: { '/orders/lookup/WOW-0500': REFUNDED }, says: 'back on Dec 27, 2026, 12:30 AM' },
   { name: 'the partners', role: 'admin', path: '/admin/system/partners', answers: { '/admin/partners': [PARTNER] }, says: 'Dec 27, 2026' },
   { name: 'the reviews', role: 'admin', path: '/admin/people/reviews', answers: { '/admin/reviews': { reviews: [REVIEW] } }, says: 'Dec 27, 2026' },
 ] as { name: string; role: string; path: string; answers: Record<string, unknown>; says: string; first?: string }[]) {

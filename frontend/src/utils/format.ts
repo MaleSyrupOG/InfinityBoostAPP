@@ -46,9 +46,13 @@ export function orderPrice(order: Priced): string {
 export const regionAndFaction = ({ region, faction }: { region: string; faction: string }) =>
   `${region.toUpperCase()} ${faction.charAt(0).toUpperCase()}${faction.slice(1)}`
 
-/** The character that receives the gold of an order, as it is found in the game. */
-export const receiverName = (to: { character: string; realm: string; region: string; faction: string }) =>
-  `${to.character}-${to.realm} (${regionAndFaction(to)})`
+/** A character, as it is found in the game: "Localtest-Silvermoon (EU Alliance)". */
+export const characterIn = ({ name, realm, ...where }: { name: string; realm: string; region: string; faction: string }) =>
+  `${name}-${realm} (${regionAndFaction(where)})`
+
+/** The one that receives the gold of an order. */
+export const receiverName = ({ character, ...to }: { character: string; realm: string; region: string; faction: string }) =>
+  characterIn({ name: character, ...to })
 
 /** What a customer has paid. While their advertiser has it, or a part of it, it says with whom it is. */
 export const goldPaid = (order: { gold_paid: number; collected_by?: { name: string; has: number } | null }) =>

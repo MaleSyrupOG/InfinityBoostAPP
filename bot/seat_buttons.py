@@ -192,7 +192,13 @@ def _how_it_goes(seat: dict) -> str:
         return "It has started." if seat["run_status"] == "in_progress" else "Your seat is reserved."
     died = f"{seat['bosses_killed']} of {seat['bosses_total']} bosses died"
     if seat["run_status"] == "completed":
-        back = f" {seat['returned']:,}g goes back to you. {as_text(seat['return_why'])}." if seat["returned"] else ""
+        back = ""
+        if seat["returned"]:
+            # Why it goes back is in how it went. What somebody decided apart from that is not
+            died += f" and {YOUR_ITEM['not_given']}" if seat["item_result"] == "not_given" else ""
+            decided = next((why for why in seat["return_why"].split(". ") if why.endswith("decided it")), None)
+            gold = f"{seat['returned']:,}g"
+            back = (f" You got {gold} back." if seat["is_back"] else f" {gold} goes back to you.") + (f" {as_text(decided)}." if decided else "")
         how = died if not seat["is_absent"] else "you did not come" + ("" if back else ", so its gold is not given back")
         return f"This run is over: {how}.{back}"
     how = "you did not come" if seat["is_absent"] else " and ".join(filter(None, (died, YOUR_ITEM.get(seat["item_result"]))))

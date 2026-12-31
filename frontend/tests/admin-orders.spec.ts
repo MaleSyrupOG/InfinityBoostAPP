@@ -83,13 +83,13 @@ test('the heading of an order is its number, and what goes next to it is no part
   expect((await back.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   // The same moment has the same name at the top and in Progress, and it is the one of the staff
   await expect(page.getByRole('status', { name: 'Current stage' })).toContainText('Waiting to Start');
-  await expect(main(page).getByRole('list').first().getByRole('listitem')).toHaveText(['Pending', 'Confirmed', 'Waiting to Start', 'Preparing', 'Boosting', 'Final Stage', 'Wrapping Up', 'Waiting for Completion', 'Completed']);
+  await expect(main(page).getByRole('list').first().getByRole('listitem')).toHaveText(['Done: Pending', 'Done: Confirmed', 'Waiting to Start', 'Preparing', 'Boosting', 'Final Stage', 'Wrapping Up', 'Waiting for Completion', 'Completed']);
 });
 
 test('a seat has the steps of its run, with the names of the staff', async ({ page }) => {
   await onPage(page, { status: 'confirmed', seat: seat({ returned: 5000, return_why: 'One boss is missing' }) });
 
-  await expect(main(page).getByRole('list').first().getByRole('listitem')).toHaveText(['Pending', 'Confirmed', 'In Progress', 'Completed']);
+  await expect(main(page).getByRole('list').first().getByRole('listitem')).toHaveText(['Done: Pending', 'Confirmed', 'In Progress', 'Completed']);
   await expect(fact(main(page), 'Given Back')).toHaveText('5,000g. One boss is missing');
   await expect(main(page).getByText('Cancel With a Refund Until', { exact: true })).toBeVisible();
 });

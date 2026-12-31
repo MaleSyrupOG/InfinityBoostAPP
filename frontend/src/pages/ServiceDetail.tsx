@@ -431,6 +431,7 @@ function ServiceDetail() {
       {/* Order Modal */}
       {!isRaid && (
         <OrderModal
+          key={service.id}  // the browser can go from one service to another, and what was written for one would be in the other
           service={service}
           region={region}
           saidRegion={saidRegion}

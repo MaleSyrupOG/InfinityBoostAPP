@@ -433,7 +433,7 @@ export default function OrderDetail() {
           {/* Left column: Progress Tracker */}
           <div className="card p-4 sm:p-6">
             <BlockTitle>Progress</BlockTitle>
-            <OrderProgressTracker order={order} history={transitionHistory} compact audience="staff" />
+            <OrderProgressTracker order={order} history={transitionHistory} audience="staff" />
           </div>
 
           {/* Center column: Details + Financials */}

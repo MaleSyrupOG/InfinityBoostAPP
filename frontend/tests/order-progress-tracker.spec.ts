@@ -349,7 +349,7 @@ test.describe('Order Progress Tracker (Story 2.6)', () => {
     // Progress section heading visible
     await expect(page.getByRole('heading', { name: 'Progress', exact: true })).toBeVisible();
 
-    // Key stages should be visible (compact mode uses role=list)
+    // Key stages should be visible
     const progressList = page.getByRole('list').first();
     await expect(progressList).toBeVisible();
 
@@ -479,7 +479,7 @@ test.describe('Order Progress Tracker (Story 2.6)', () => {
     // Wait for order to render
     await expect(page.getByText('WOW-0060')).toBeVisible();
 
-    // Progress tracker should be rendered (full mode, not compact)
+    // Progress tracker should be rendered
     // Check for stage labels
     await expect(page.getByRole('listitem').getByText('Pending Payment', { exact: true })).toBeVisible();
     await expect(page.getByRole('listitem').getByText('Payment Confirmed', { exact: true })).toBeVisible();
@@ -532,8 +532,8 @@ test.describe('Order Progress Tracker (Story 2.6)', () => {
     await page.goto(`/admin/orders/${ORDER_ID}`);
     await page.waitForLoadState('networkidle');
 
-    // Cancelled state shows the red banner
-    await expect(page.getByText('Order Cancelled')).toBeVisible();
+    // When, and why
+    await expect(page.getByText(/^Cancelled on Mar 1, 2026, .*Reason: Customer request$/)).toBeVisible();
 
     expect(errors).toEqual([]);
   });

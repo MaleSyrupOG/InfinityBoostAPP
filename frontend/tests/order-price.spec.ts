@@ -72,8 +72,8 @@ async function openWindow(page: Page) {
 }
 
 async function fillCharacter(page: Page) {
-  await page.locator('#order-character-name').fill('Arthas');
-  await page.locator('#order-realm').fill('Silvermoon');
+  await page.getByLabel(/^Character Name/).fill('Arthas');
+  await page.getByLabel(/^Realm/).fill('Silvermoon');
   await sayWhere(window_(page));
 }
 
@@ -168,7 +168,7 @@ test('the window says which choices are missing, before and after trying to orde
   await buy(page).click();
   for (const name of ['Key Level', 'Stream', 'Extra Runs']) {
     await expect(window_(page).getByRole('alert').filter({ hasText: `${name} is required` })).toBeVisible();
-    await expect(page.getByLabel(name)).toHaveAccessibleDescription(`${name} is required`);
+    await expect(page.getByLabel(name)).toHaveAccessibleDescription(new RegExp(`${name} is required$`));
   }
   await expect(page.getByLabel('Key Level')).toBeFocused();
   expect(sent).toEqual([]);
@@ -207,7 +207,7 @@ test('a choice that multiplies the price is not shown as gold', async ({ page })
   await expect(page.getByText('Ten', { exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'Order Now' }).click();
-  await expect(window_(page).getByLabel('Key Level').locator('option')).toHaveText(['Select Key Level...', 'Ten', 'Twelve (x1.5)']);
+  await expect(window_(page).getByLabel('Key Level').locator('option')).toHaveText(['Choose Key Level', 'Ten', 'Twelve (x1.5)']);
 });
 
 test('the service cards show the reduced price', async ({ page }) => {

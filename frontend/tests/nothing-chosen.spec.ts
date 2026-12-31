@@ -99,7 +99,7 @@ test('a saved character says its region and its faction, and the price is the on
     [`/services/${SERVICE.id}/price`]: (body) => ({ json: { total_gold: prices[body.region], full_price: prices[body.region], sale_name: null } }),
   } });
   const form = page.getByRole('dialog');
-  await form.getByLabel('Select saved character').selectOption('c-1');
+  await form.getByLabel('Saved Character').selectOption('c-1');
 
   await expect(form.getByRole('radio', { name: 'US', exact: true })).toBeChecked();
   await expect(form.getByRole('radio', { name: 'Horde', exact: true })).toBeChecked();
@@ -109,8 +109,8 @@ test('a saved character says its region and its faction, and the price is the on
 
   // Another one, which nobody has saved, starts with nothing
   await page.goto(FORMS['a service'].path);
-  await form.getByLabel('Select saved character').selectOption('c-1');
-  await form.getByLabel('Select saved character').selectOption('');
+  await form.getByLabel('Saved Character').selectOption('c-1');
+  await form.getByLabel('Saved Character').selectOption('');
   await expect(chosen(form)).toHaveCount(0);
 });
 
@@ -119,7 +119,7 @@ test('a saved character of a region where the service is not sold does not say i
   await open(page, FORMS['a service'].path, { answers: { 'GET /customer/characters': [SAVED], [`/services/${SERVICE.id}`]: here } });
   const form = page.getByRole('dialog');
   await expect(form.getByRole('radio', { name: 'US', exact: true })).toHaveCount(0);
-  await form.getByLabel('Select saved character').selectOption('c-1');
+  await form.getByLabel('Saved Character').selectOption('c-1');
 
   await expect(chosen(form)).toHaveCount(1);  // the faction
   await expect(form.getByText('This character is on US')).toBeVisible();
@@ -132,10 +132,10 @@ for (const [before, path, first] of [['that they had said', `${FORMS['a service'
   test(`a saved character of a region where the service is not sold does not take the one ${before}`, async ({ page }) => {
     const { asked } = await open(page, path, { answers: { 'GET /customer/characters': [SAVED, KOREAN], [`/services/${SERVICE.id}`]: NOT_IN_KR } });
     const form = page.getByRole('dialog'), region = form.getByRole('group', { name: /^Region/ });
-    if (first) await form.getByLabel('Select saved character').selectOption(first);
+    if (first) await form.getByLabel('Saved Character').selectOption(first);
     await expect(region.getByRole('radio', { name: 'US', exact: true })).toBeChecked();
 
-    await form.getByLabel('Select saved character').selectOption('c-2');
+    await form.getByLabel('Saved Character').selectOption('c-2');
 
     await expect(chosen(region)).toHaveCount(0);
     await expect(form.getByText('Save these changes in Jaina too')).toHaveCount(0);  // they changed nothing of it
@@ -171,7 +171,7 @@ test('the order that they repeat says both', async ({ page }) => {
   expect(orders(asked)).toEqual([expect.objectContaining({ region: 'kr', faction: 'horde' })]);
 });
 
-test('the window that is closed and opened again starts with nothing', async ({ page }) => {
+test('the window that is closed and opened again has what they said, and nothing else', async ({ page }) => {
   await open(page, FORMS['a service'].path);
   const form = page.getByRole('dialog');
   await sayWhere(form);
@@ -179,5 +179,5 @@ test('the window that is closed and opened again starts with nothing', async ({ 
   await page.getByRole('button', { name: 'Order Now' }).click();
 
   await expect(form.getByRole('group', { name: /^Faction/ })).toBeVisible();
-  await expect(chosen(form)).toHaveCount(0);
+  await expect(chosen(form)).toHaveCount(2);
 });

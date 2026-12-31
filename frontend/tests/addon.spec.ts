@@ -159,7 +159,7 @@ test('the gold of all their orders does not go away with a filter', async ({ pag
 
   await page.getByLabel('Status').selectOption('completed');
 
-  await expect(page.getByText('No orders match this filter')).toBeVisible();
+  await expect(page.getByText('No Orders Match Your Filters')).toBeVisible();
   await expect(list(page)).toContainText('2 mails, 110,000g');
 
   // Nor what was said of it: these orders are not in the first ones of the list

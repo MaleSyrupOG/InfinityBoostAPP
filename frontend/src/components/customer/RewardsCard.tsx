@@ -9,6 +9,7 @@ import { QUERY_KEYS } from '../../constants/queryKeys'
 import { useWhatCounts } from '../../hooks/useConfig'
 import { counted, formatGold, formatPercent } from '../../utils/format'
 import TierBadge from '../advertiser/TierBadge'
+import Meter from '../ui/Meter'
 import { FailedQuery } from '../ui/QueryError'
 import TierChanges from './TierChanges'
 
@@ -24,7 +25,7 @@ function MilestoneItem({ milestone, completedOrders }: { milestone: MilestonePro
     ? `${formatGold(milestone.reward_value)} bonus`
     : milestone.reward_type === 'discount_code'
     ? `${formatPercent(milestone.reward_value)} code`
-    : 'Recognition'
+    : null
 
   return (
     <div
@@ -42,34 +43,17 @@ function MilestoneItem({ milestone, completedOrders }: { milestone: MilestonePro
         {counted(milestone.order_threshold, 'order')}
       </div>
 
-      {/* Progress bar */}
-      <div
-        className="h-1.5 bg-gray-700 rounded-full mt-2 overflow-hidden"
-        role="meter"
-        aria-label={`Progress to ${milestone.label}`}
-        aria-valuenow={progress}
-        aria-valuemin={0}
-        aria-valuemax={100}
-      >
-        <div
-          className={`h-full rounded-full transition-all duration-500 ${
-            milestone.is_achieved ? 'bg-wow-gold' : 'bg-gray-500'
-          }`}
-          style={{ width: `${progress}%` }}
-        />
-      </div>
+      <Meter label={`Progress to ${milestone.label}`} percent={progress} color={milestone.is_achieved ? undefined : 'var(--color-gray-400)'} className="mt-2" />
 
       <div className="text-xs mt-1.5">
         {milestone.is_achieved ? (
-          <span className="text-wow-gold">Achieved!</span>
+          <span className="text-wow-gold">Achieved</span>
         ) : (
           <span className="text-gray-500">{milestone.orders_remaining} to go</span>
         )}
       </div>
 
-      <div className={`text-xs mt-0.5 ${milestone.reward_type === 'bonus_gold' ? 'text-wow-gold/70' : 'text-gray-500'}`}>
-        {rewardLabel}
-      </div>
+      {rewardLabel && <div className={`text-xs mt-0.5 ${milestone.reward_type === 'bonus_gold' ? 'text-wow-gold/70' : 'text-gray-400'}`}>{rewardLabel}</div>}
     </div>
   )
 }
@@ -87,7 +71,7 @@ function usePromotion(tier: CustomerTierProgress | undefined): boolean {
     if (!wentUp) return
     setIsNew(true)
     toast.success(
-      `Congratulations! You've reached ${tier.current_tier_display} tier! You now get ${formatPercent(tier.current_discount)} off all orders.`,
+      `You have reached the ${tier.current_tier_display} tier. You get ${formatPercent(tier.current_discount)} off every order.`,
       {
         icon: <Shield size={20} style={{ color: tier.current_color }} />,
         style: { borderLeft: `4px solid ${tier.current_color}` },
@@ -214,22 +198,17 @@ export default function RewardsCard({ section, isSettled }: { section?: RewardsS
                 </div>
                 {tier.next_tier ? (
                   <div className="flex-1 space-y-2">
-                    <p className="text-sm text-gray-300 md:text-right">{counted(tier.orders_left ?? 0, 'more completed order')} to {tier.next_tier_display}</p>
-                    <div
-                      role="meter" aria-label="Progress to the next tier" aria-valuenow={Math.round(tier.orders_progress_pct)} aria-valuemin={0} aria-valuemax={100}
-                      className="h-3 bg-midnight-deep/80 rounded-full overflow-hidden"
-                    >
-                      <div className="h-full rounded-full transition-all duration-500" style={{ width: `${tier.orders_progress_pct}%`, backgroundColor: tier.current_color }} />
-                    </div>
+                    <p className="text-sm text-gray-300 md:text-right">{counted(tier.orders_left ?? 0, 'more completed order')} to the {tier.next_tier_display} tier</p>
+                    <Meter label="Progress to the next tier" percent={tier.orders_progress_pct} color={tier.current_color} />
                   </div>
                 ) : <p className="flex-1 text-sm text-gray-300 md:text-right">You have the highest tier.</p>}
               </div>
               <div className="flex flex-wrap gap-x-6">
-                {button('tiers', 'View all tiers', 'Hide all tiers')}
-                {button('changes', 'Tier changes', 'Hide tier changes')}
+                {button('tiers', 'View All Tiers', 'Hide All Tiers')}
+                {button('changes', 'Tier Changes', 'Hide Tier Changes')}
               </div>
               {opened === 'tiers' && <AllTiers tier={tier} />}
-              {opened === 'changes' && <TierChanges tiers={tier.tier_benefits} />}
+              {opened === 'changes' && <TierChanges tiers={tier.tier_benefits} name={QUERY_KEYS.customerTierHistory} read={customerApi.getTierHistory} />}
             </>
           )}
       </div>
@@ -238,7 +217,7 @@ export default function RewardsCard({ section, isSettled }: { section?: RewardsS
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
           <h3 className="font-bold text-white">Milestones</h3>
           <p className="flex flex-wrap gap-x-4 text-sm text-gray-400">
-            {balance && <span>Balance: <span className="text-wow-gold font-medium">{formatGold(balance.data.balance)}</span></span>}
+            {balance && <span>Milestone balance: <span className="text-wow-gold font-medium">{formatGold(balance.data.balance)}</span>, for your next orders</span>}
             {milestones && <span>{milestones.available_milestones.filter((one) => one.is_achieved).length}/{milestones.available_milestones.length} achieved</span>}
           </p>
         </div>

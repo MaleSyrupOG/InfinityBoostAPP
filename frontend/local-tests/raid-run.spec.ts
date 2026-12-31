@@ -222,7 +222,7 @@ test('a raid run with eight customers and twenty boosters, from the calendar to 
   await received.getByLabel('Refund code').fill(receipt);
   await received.getByRole('checkbox').check();
   await received.getByRole('button', { name: 'Confirm refund' }).click();
-  await expect(received).toContainText('Receipt confirmed');
+  await expect(seat).toContainText('You got 300,000g back.');
   for (const [key, { id }] of Object.entries(orders)) {
     if (key === 'customer') continue;
     whereFrom.admin = address();

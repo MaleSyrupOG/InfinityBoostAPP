@@ -109,6 +109,17 @@ export default function EarningsPage() {
 
   const history = historyQuery.data?.data
   const totalPages = history ? Math.ceil(history.total / HISTORY_PAGE_SIZE) : 0
+  // What they write, and what the list has been asked for: that one comes a moment later
+  const isFiltered = !!(historySearchInput || historySearch || historyFromDate || historyToDate)
+  // An empty list that is still the one of the filter of before says nothing of this one
+  const isEmpty = history?.payments?.length === 0 && !isFiltered, isAsking = isEmpty && historyQuery.isPlaceholderData
+  const hasNone = isEmpty && !isAsking
+  const clearFilters = () => {
+    setHistorySearchInput('')
+    setHistoryFromDate('')
+    setHistoryToDate('')
+    setHistoryPage(1)
+  }
 
   const earnings = earningsQuery.data?.data
   const waiting: any[] = waitingQuery.data?.data?.pending ?? []
@@ -145,7 +156,7 @@ export default function EarningsPage() {
                   {payment.status === 'awaiting_confirmation' && flaggingPaymentId !== payment.id && (
                     <button
                       onClick={() => setFlaggingPaymentId(payment.id)}
-                      className="text-xs text-red-400 hover:text-red-300"
+                      className="min-h-[44px] text-sm text-red-400 hover:text-red-300 hover:underline"
                     >
                       {WRONG_AMOUNT.button}
                     </button>
@@ -162,7 +173,7 @@ export default function EarningsPage() {
                       placeholder={WRONG_AMOUNT.example}
                       maxLength={500}
                       rows={2}
-                      className="w-full bg-wow-accent border border-gray-600 rounded px-3 py-2 text-sm mb-2"
+                      className="input text-sm mb-2"
                     />
                     <div className="flex gap-2">
                       <button
@@ -170,14 +181,14 @@ export default function EarningsPage() {
                           setFlaggingPaymentId(null)
                           setFlagReason('')
                         }}
-                        className="text-xs bg-gray-600 hover:bg-gray-700 px-3 py-1 rounded"
+                        className="btn-secondary text-sm"
                       >
                         Cancel
                       </button>
                       <button
                         onClick={() => flagAmountMutation.mutate({ paymentId: payment.id, reason: flagReason })}
                         disabled={!flagReason.trim() || flagAmountMutation.isPending}
-                        className="text-xs bg-red-600 hover:bg-red-700 px-3 py-1 rounded disabled:opacity-50"
+                        className="btn-danger text-sm"
                       >
                         {flagAmountMutation.isPending ? 'Sending...' : 'Send'}
                       </button>
@@ -265,9 +276,10 @@ export default function EarningsPage() {
         <h2 className="text-lg font-body font-bold mb-4 text-green-400">Payout History</h2>
 
         {/* Search and date filters */}
-        <div className="flex flex-col sm:flex-row sm:flex-wrap gap-3 mb-4">
+        {!hasNone && <div className="flex flex-col sm:flex-row sm:flex-wrap gap-3 mb-4">
           <input
             type="text"
+            aria-label="Search by code"
             value={historySearchInput}
             onChange={(e) => setHistorySearchInput(e.target.value.toUpperCase())}
             placeholder="Search by code (PAY-...)"
@@ -275,27 +287,26 @@ export default function EarningsPage() {
           />
           <input
             type="date"
+            aria-label="From"
             value={historyFromDate}
             onChange={(e) => { setHistoryFromDate(e.target.value); setHistoryPage(1) }}
             className="bg-wow-accent border border-gray-600 rounded px-3 py-2 text-sm"
           />
           <input
             type="date"
+            aria-label="To"
             value={historyToDate}
             onChange={(e) => { setHistoryToDate(e.target.value); setHistoryPage(1) }}
             className="bg-wow-accent border border-gray-600 rounded px-3 py-2 text-sm"
           />
-          {(historySearchInput || historyFromDate || historyToDate) && (
-            <button
-              onClick={() => { setHistorySearchInput(''); setHistoryFromDate(''); setHistoryToDate(''); setHistoryPage(1) }}
-              className="text-sm text-gray-400 hover:text-white px-3 py-2"
-            >
-              Clear
+          {isFiltered && (history?.payments?.length ?? 0) > 0 && (
+            <button type="button" onClick={clearFilters} className="min-h-[44px] text-sm text-gray-400 hover:text-white px-3">
+              Clear Filters
             </button>
           )}
-        </div>
+        </div>}
 
-        {historyQuery.isLoading ? (
+        {historyQuery.isLoading || isAsking ? (
           <div className="text-center py-8 text-gray-400">Loading...</div>
         ) : historyQuery.isLoadingError ? <FailedQuery query={historyQuery} what="your payouts" /> : (history?.payments?.length ?? 0) > 0 ? (
           <>
@@ -343,6 +354,8 @@ export default function EarningsPage() {
               </div>
             )}
           </>
+        ) : isFiltered ? (
+          <EmptyState variant="earnings" title="No Payouts Match Your Filters" action={{ label: 'Clear Filters', onClick: clearFilters }} />
         ) : (
           <EmptyState
             variant="earnings"

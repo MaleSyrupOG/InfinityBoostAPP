@@ -101,7 +101,7 @@ test('nobody uses a colour that the design does not have: it paints nothing', ()
   expect(ours).toContain('wow-gold');
   expect(files.length).toBeGreaterThan(100);
   // The ones from before, which only become fewer
-  const left = ['pages/Settings.tsx', 'pages/booster/shared/OrderDetailPanel.tsx'];
+  const left = ['pages/booster/shared/OrderDetailPanel.tsx'];
   expect(found.filter((name) => !left.includes(name))).toEqual([]);
 });
 
@@ -113,7 +113,7 @@ test('an icon of the web is drawn, and no emoji that each device draws in its ow
 
   const ofDiscordToo = ['components/NotificationBell.tsx', 'utils/boostSteps.ts', 'utils/status.ts', 'pages/CustomOrderForm.tsx'];  // the last one writes the message that the admins read there
   // The ones from before, which only become fewer
-  const left = ['components/OrderFavorites.tsx', 'components/OrderFormFields.tsx', 'components/SaveAsFavorite.tsx', 'pages/admin/tabs/AnalyticsTab.tsx', 'pages/admin/tabs/ReviewsTab.tsx', 'pages/booster/PerformancePage.tsx'];
+  const left = ['pages/admin/tabs/AnalyticsTab.tsx', 'pages/admin/tabs/ReviewsTab.tsx'];
   expect(files.length).toBeGreaterThan(100);
   expect(found.filter((name) => ![...ofDiscordToo, ...left].includes(name))).toEqual([]);
 
@@ -121,8 +121,7 @@ test('an icon of the web is drawn, and no emoji that each device draws in its ow
   const byHand = files.filter((name) => readFileSync(join('src', name), 'utf8').includes('<svg'));
   const ofOurs = ['components/InfinityLoader.tsx', 'components/JoinDiscord.tsx'];
   const still = [
-    'components/EmptyState.tsx', 'components/FeedbackSurvey.tsx', 'components/GroupComposition.tsx', 'components/NotificationBell.tsx', 'components/ScreenshotGrid.tsx',
-    'pages/DisputesPage.tsx', 'pages/OrderLookup.tsx', 'pages/admin/tabs/OperationsTab.tsx',
+    'components/EmptyState.tsx', 'components/GroupComposition.tsx', 'components/ScreenshotGrid.tsx', 'pages/OrderLookup.tsx', 'pages/admin/tabs/OperationsTab.tsx',
   ];
   expect(byHand.filter((name) => ![...ofOurs, ...still].includes(name))).toEqual([]);
 });

@@ -154,7 +154,7 @@ test.describe('Booster profile page (Story 1.4)', () => {
     await page.waitForLoadState('networkidle');
 
     await expect(page.getByText('New Booster')).toBeVisible();
-    await expect(page.getByText('No reviews yet: this booster is just getting started')).toBeVisible();
+    await expect(page.getByText('This booster is new in the team.')).toBeVisible();
   });
 
   test('reviews section renders with star ratings', async ({ page }) => {
@@ -207,7 +207,7 @@ test.describe('Booster profile page (Story 1.4)', () => {
     await page.goto(`/boosters/${BOOSTER_ID}`);
     await page.waitForLoadState('networkidle');
 
-    await expect(page.getByText('No reviews yet for this booster')).toBeVisible();
+    await expect(page.getByText('No Reviews Yet')).toBeVisible();
   });
 
   test('mobile layout (375px viewport)', async ({ page }) => {

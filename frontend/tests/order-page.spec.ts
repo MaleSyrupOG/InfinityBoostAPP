@@ -78,7 +78,7 @@ for (const [what, more] of [['an order', {}], ['the order of a team', { required
   test(`${what} that was cancelled says nothing of who was going to do it`, async ({ page }) => {
     await lookup(page, { status: 'cancelled', booster_id: 'b-1', ...more });
 
-    await expect(page.getByText('Order Cancelled', { exact: true })).toBeVisible();
+    await expect(page.getByText('Cancelled', { exact: true })).toBeVisible();
     await expect(page.getByText(/Not assigned yet|Waiting for invite|Assigned Booster|boosters/)).toHaveCount(0);
     await expect(fact(page, 'Booster')).toHaveCount(0);
     await expect(team(page)).toHaveCount(0);
@@ -91,7 +91,7 @@ test('a favourite is saved with the name of its service, and not with the number
   await page.getByRole('button', { name: 'Save as Favorite' }).click();
 
   await expect(page.getByPlaceholder('Mythic+ 10 - Árthás')).toBeVisible();
-  await expect(page.getByText('Will save:').locator('..')).toContainText('Mythic+ 10Árthás');
+  await expect(page.getByRole('dialog')).toContainText('Mythic+ 10Árthás-Argent Dawn (EU Alliance)');
 });
 
 // ------------------------------------------------------------------------------------------------ how to pay it
@@ -120,7 +120,7 @@ for (const [name, size] of Object.entries(SCREENS)) {
       answers[LOOKUP] = { ...ORDER, payment_submitted_at: '2026-12-30T10:00:00' };
       await page.getByRole('button', { name: "Yes, I Sent It" }).click();
 
-      await isOnTheScreen(page.getByText('Payment Submitted', { exact: true }));
+      await isOnTheScreen(page.getByText(/sent the gold\. An admin is checking it\.$/));
       await expect(page.getByText('How to Pay:')).toHaveCount(0);
       await expect(page.getByText('Mythic+ 10', { exact: true })).toBeVisible();
       await expect(fact(page, 'Booster')).toHaveText('Not assigned yet');
@@ -134,13 +134,13 @@ for (const [name, size] of Object.entries(SCREENS)) {
       expect(link.y - (button.y + button.height)).toBeGreaterThan(150);
 
       await cancel.click();
-      await isOnTheScreen(page.getByRole('button', { name: 'Keep Order' }));
-      await page.getByRole('button', { name: 'Keep Order' }).click();
+      await isOnTheScreen(page.getByRole('button', { name: 'Keep It' }));
+      await page.getByRole('button', { name: 'Keep It' }).click();
       expect(asked.filter(({ path }) => path.endsWith('/cancel'))).toEqual([]);
 
       await cancel.click();
       await page.getByRole('button', { name: 'Yes, Cancel Order' }).click();
-      await expect(page.getByText('Order Cancelled', { exact: true })).toBeVisible();
+      await expect(page.getByText('Cancelled', { exact: true })).toBeVisible();
       await expect(cancel).toHaveCount(0);
     });
 
@@ -399,9 +399,9 @@ test('nothing covers an order that is done to ask for a review: the card is ther
 
   await page.clock.runFor(5_000);
 
-  await expect(page.getByText('Overall Rating')).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'Overall Rating' })).toHaveCount(0);
   await ask.click();
-  await expect(page.getByText('Overall Rating')).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Overall Rating' })).toBeVisible();
 });
 
 test('a new review is in Home when its customer goes there', async ({ page }) => {
@@ -430,7 +430,7 @@ test('a new review is in Home when its customer goes there', async ({ page }) =>
   await page.locator('form').filter({ hasText: 'Overall Rating' }).getByRole('button').nth(4).click();
   await page.getByPlaceholder('What did you like?').fill('Fast and kind');
   await page.getByRole('button', { name: 'Submit Review' }).click();
-  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.getByRole('banner').getByRole('link', { name: 'Home', exact: true }).click();
 
   await expect(page.getByRole('region', { name: 'Reviews' })).toContainText('Fast and kind');
@@ -464,16 +464,16 @@ test('the code and what was paid are there while there is something to pay', asy
 test('an order that was given back says what went back', async ({ page }) => {
   const refund = { status: 'refunded', amount: 80_000, sent_at: null, expires_at: null, confirmed_at: '2026-12-27T10:00:00' };
   await lookup(page, { status: 'cancelled', gold_paid: 0, given_back: 80_000, refund });
-  await expect(page.getByRole('region', { name: 'Order refund' })).toContainText('80,000g');
-  await expect(page.getByText(/Gold Paid|Given Back/)).toHaveCount(0);  // its receipt says it
+  await expect(page.getByText(/^You got 80,000g back on /)).toBeVisible();
+  await expect(page.getByText(/Gold Paid|Given Back/)).toHaveCount(0);  // that line says it
 
   // A dispute had given back a part before it was cancelled: the receipt is of the rest
   await lookup(page, { status: 'cancelled', gold_paid: 60_000, given_back: 20_000, refund: { ...refund, status: 'pending', amount: 60_000, confirmed_at: null } });
   await expect(page.getByRole('region', { name: 'Order refund' })).toContainText('60,000g');
   await expect(fact(page, 'Given Back')).toHaveText('20,000g');
-  // Once that one is confirmed the gold that went back is all of it, and the receipt has said its part already
+  // Once that one is confirmed the gold that went back is all of it, and its line has said its part already
   await lookup(page, { status: 'cancelled', gold_paid: 0, given_back: 80_000, refund: { ...refund, amount: 60_000 } });
-  await expect(page.getByRole('region', { name: 'Order refund' })).toContainText('Receipt confirmed');
+  await expect(page.getByText(/^You got 60,000g back on /)).toBeVisible();
   await expect(fact(page, 'Given Back')).toHaveText('20,000g');
 
   // By a dispute, of an order that goes on: there is no receipt
@@ -496,7 +496,7 @@ test('what went back before stays the same when its customer confirms the rest',
   await box.getByRole('checkbox').check();
   await box.getByRole('button', { name: 'Confirm refund' }).click();
 
-  await expect(box).toContainText('Receipt confirmed');
+  await expect(page.getByText(/^You got 60,000g back on /)).toBeVisible();
   await expect(fact(page, 'Given Back')).toHaveText('20,000g');
   expect(asked.filter(({ path }) => path.endsWith('/refund/confirm'))).toHaveLength(1);
 });
@@ -508,7 +508,7 @@ test('a seat that was cancelled says it once too, with the reason', async ({ pag
   };
   await lookup(page, { status: 'cancelled', seat }, { [`/orders/${ORDER.id}/history`]: [{ ...CANCELLED, reason: 'No seat was left in RUN-12' }] });
 
-  await expect(page.getByText('This seat is cancelled. Reason: No seat was left in RUN-12')).toBeVisible();
+  await expect(page.getByText('Reason: No seat was left in RUN-12')).toBeVisible();
   await expect(page.getByRole('main').getByText(/cancelled/i)).toHaveCount(1);
 });
 
@@ -518,17 +518,17 @@ test('the button to pay and its question are the ones of Discord', async ({ page
 
   await pay(page).click();
 
-  await expect(page.getByRole('alertdialog')).toHaveText('Have you made the trade for order WOW-0100 in the game? Say it only if you did.Yes, I Sent ItCancel');
+  await expect(page.getByRole('alertdialog')).toHaveText('Have you made the trade for order WOW-0100 in the game? Say it only if you did.Not YetYes, I Sent It');
   expect(asked.filter(({ path }) => path.endsWith('/submit-payment'))).toEqual([]);
   await page.getByRole('button', { name: 'Yes, I Sent It' }).click();
-  await expect(page.getByText('Payment Submitted', { exact: true })).toBeVisible();
+  await expect(page.getByText(/sent the gold\. An admin is checking it\.$/)).toBeVisible();
 });
 
 test('what the balance paid of an order is on its page', async ({ page }) => {
   await lookup(page, { affiliate_balance_used: 40000, loyalty_balance_used: 5000, loyalty_discount_display: '5% Silver tier discount (-4,000g)' });
 
-  await expect(fact(page, 'Affiliate Balance')).toHaveText('-40,000g');
-  await expect(fact(page, 'Milestone Balance')).toHaveText('-5,000g');
+  await expect(fact(page, 'Affiliate balance')).toHaveText('-40,000g');
+  await expect(fact(page, 'Milestone balance')).toHaveText('-5,000g');
   await expect(fact(page, 'Loyalty Discount')).toContainText('-4,000g');
 });
 

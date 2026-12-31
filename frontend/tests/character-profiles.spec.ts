@@ -68,6 +68,7 @@ async function mockOrderModalApis(page: Page) {
     if (!isApiRequest(route)) { await route.fallback(); return; }
     const url = route.request().url();
     if (url.includes('/services/categories')) { await route.fallback(); return; }
+    if (url.includes('/price')) { await route.fulfill({ json: { total_gold: 100000, full_price: 100000, sale_name: null } }); return; }
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -259,16 +260,16 @@ test.describe('Edit mode in SavedCharacters (Story 2.2)', () => {
     await page.getByRole('button', { name: /edit arthas/i }).click();
 
     // Verify edit form appeared with character data
-    const nameInput = page.locator('input[id^="edit-name-"]');
+    const nameInput = page.getByRole('textbox', { name: 'Name', exact: true });
     await expect(nameInput).toBeVisible();
     await expect(nameInput).toHaveValue('Arthas');
 
     // Verify Save and Cancel buttons are visible
-    await expect(page.getByRole('button', { name: /save changes to arthas/i })).toBeVisible();
-    await expect(page.getByRole('button', { name: /cancel editing/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Save Character' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible();
 
     // Cancel returns to view mode
-    await page.getByRole('button', { name: /cancel editing/i }).click();
+    await page.getByRole('button', { name: 'Cancel' }).click();
     await expect(nameInput).not.toBeVisible();
     await expect(page.getByText('Arthas')).toBeVisible();
   });

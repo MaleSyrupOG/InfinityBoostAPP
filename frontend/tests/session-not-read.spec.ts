@@ -181,7 +181,7 @@ for (const when of ['after too many requests', 'when the API is slower than the 
       return route.fulfill({ json: BOOSTER });
     });
     await page.getByRole('button', { name: 'Save Changes' }).click();
-    await expect(page.getByText('Settings saved successfully!')).toBeVisible();  // the form stays while the account is read again
+    await expect(page.getByText('Settings saved')).toBeVisible();  // the form stays while the account is read again
     expect(saved).toEqual({ email_order_updates: false, wow_roles: ['tank', 'healer'] });  // the email and the tag only if they changed
   });
 }

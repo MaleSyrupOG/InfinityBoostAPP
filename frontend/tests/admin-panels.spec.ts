@@ -347,7 +347,7 @@ test('the notice of how a dispute ended says it also to who had the page open be
   await expect(page.getByText('They talked about it')).toBeVisible();
   await expect(page.getByRole('button', { name: '+ Add Evidence' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Close' }).click();
-  await expect(page.getByText('Resolved: no action')).toBeVisible();  // and so does the list behind it
+  await expect(page.getByText('No Action Needed', { exact: true })).toBeVisible();  // and so does the list behind it
 });
 
 test('the link of a dispute opens one that is not among the last ones, and says so if it cannot be read', async ({ page }) => {

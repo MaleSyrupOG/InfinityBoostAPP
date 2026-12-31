@@ -46,6 +46,15 @@ export default function OrderRefund({ order, admin, onConfirmed }: Props) {
   const expired = refund.status === 'expired'
   const reissue = refund.status !== 'pending'
   const isPart = order.status !== 'cancelled'
+  // For its customer it is one line. A seat that gave a part back says it with how its run went, and not gold that had come twice
+  if (done && onConfirmed && order.seat?.returned) return null
+  // There before it says something, or it is not read aloud when they confirm it
+  const isBack = onConfirmed && (
+    <p role="status" className="text-sm sm:text-base text-gray-300">
+      {done && <>You got {formatGold(refund.amount)} back{refund.confirmed_at && <> on <time dateTime={refund.confirmed_at + 'Z'}>{formatLocalTime(refund.confirmed_at)}</time></>}.</>}
+    </p>
+  )
+  if (done && isBack) return isBack
   const amount = formatGold(refund.amount)
   const allowConfirm = !admin && onConfirmed && refund.status === 'awaiting_confirmation'
   const currentCode = issued && !done && !expired &&
@@ -78,7 +87,8 @@ export default function OrderRefund({ order, admin, onConfirmed }: Props) {
     }
   }
 
-  return (
+  return <>
+    {isBack}
     <section aria-label="Order refund" className={`rounded-lg border p-4 space-y-3 text-sm ${done
       ? 'border-emerald-500/30 bg-emerald-500/5' : 'border-wow-gold/30 bg-wow-gold/5'}`}>
       <div className="flex items-center justify-between flex-wrap gap-2">
@@ -86,7 +96,7 @@ export default function OrderRefund({ order, admin, onConfirmed }: Props) {
           {done ? <CheckCircle size={16} className="text-emerald-400" /> : <RotateCcw size={16} className="text-wow-gold" />}
           {/* What a dispute, and a refusal of the API, call it */}
           {admin && <h3 className="text-base font-bold">Refund</h3>}
-          {/* The box is of the gold that went back, also for its customer */}
+          {/* The box is of the gold that went back */}
           <RefundBadge order={{ status: order.status, refund: currentCode?.refund ?? refund }} />
         </div>
         <strong className="ml-auto text-base text-wow-gold tabular-nums">{amount}</strong>
@@ -148,5 +158,5 @@ export default function OrderRefund({ order, admin, onConfirmed }: Props) {
       )}
       {!done && error && <p role="alert" className="text-red-400">{error}</p>}
     </section>
-  )
+  </>
 }

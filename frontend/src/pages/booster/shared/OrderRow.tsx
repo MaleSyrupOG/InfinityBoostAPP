@@ -23,6 +23,13 @@ export function OrderGroup({ name, count, tone, children }: { name: string; coun
   )
 }
 
+/** The rows of a list while it waits. */
+export const GreyRows = () => (
+  <div role="status" aria-label="Loading" className="space-y-2">
+    {[1, 2, 3].map((n) => <div key={n} className="h-24 bg-wow-accent/60 rounded-lg animate-pulse" />)}
+  </div>
+)
+
 interface OrderRowProps {
   number: string
   /** What was bought. */

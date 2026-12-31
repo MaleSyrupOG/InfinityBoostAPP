@@ -90,11 +90,11 @@ export default function EmptyState({ variant, title, description, action }: Empt
   const Illustration = illustrations[variant]
 
   return (
-    <div className="text-center py-10 border-2 border-dashed border-midnight-purple/30 rounded-xl bg-midnight-void/20 hover:bg-midnight-void/40 transition-colors duration-300 mx-auto w-full max-w-lg">
+    <div className="text-center px-4 py-10 border-2 border-dashed border-midnight-purple/30 rounded-xl bg-midnight-void/20 hover:bg-midnight-void/40 transition-colors duration-300 mx-auto w-full max-w-lg">
       <div className="flex justify-center mb-4 opacity-80 drop-shadow-[0_0_15px_rgba(168,85,247,0.4)]">
         <Illustration />
       </div>
-      <h3 className="text-lg font-bold text-white mb-2">{title}</h3>
+      <h3 className={`text-lg font-bold text-white ${description ? 'mb-2' : 'mb-4'}`}>{title}</h3>
       {description && (
         <p className="text-sm text-gray-400 max-w-xs mx-auto mb-4">{description}</p>
       )}

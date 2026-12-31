@@ -800,9 +800,15 @@ async def test_an_affiliate_cannot_take_the_code_of_somebody(ana, booster_client
 
     refused = await booster_client.post("/marketing/affiliate/custom-code", json={"code": "anascode"})
 
-    assert refused.status_code == 400
+    assert (refused.status_code, refused.json()["detail"]) == (400, "Somebody has this code already. Choose another one.")
     await db_session.refresh(affiliate)
     assert affiliate.custom_code is None
+
+
+async def test_who_is_no_affiliate_does_not_read_that_the_code_is_taken(booster_client):
+    refused = await booster_client.post("/marketing/affiliate/custom-code", json={"code": "MINE"})
+
+    assert (refused.status_code, refused.json()["detail"]) == (400, "You are not in the affiliate program yet.")
 
 
 # --------------------------------------------------------------------------------------- the page of the owner

@@ -93,7 +93,7 @@ test('nobody is asked for their faction to buy a seat in a run of only one', asy
 
   await expect(form.getByText('This run is only for the Alliance.')).toBeVisible();
   await expect(form.getByLabel('Faction')).toHaveCount(0);
-  await expect(form.getByLabel('One of your characters').locator('option')).toHaveText(['Write another one', 'Aliada-Draenor']);  // the ones that can go
+  await expect(form.getByLabel('One of your characters').locator('option')).toHaveText(['Write another one', 'Aliada-Draenor (EU Alliance)']);  // the ones that can go
   await form.getByLabel('One of your characters').selectOption('c-2');
   await form.getByRole('button', { name: 'Order for 1,200,000g' }).click();
 

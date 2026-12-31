@@ -3,16 +3,30 @@ import { useQuery } from '@tanstack/react-query'
 import { ChevronDown, ChevronUp } from 'lucide-react'
 import { advertiserApi } from '../../services/api'
 import { useWhatCounts } from '../../hooks/useConfig'
+import { formatPercent } from '../../utils/format'
+import Meter from '../ui/Meter'
 import { FailedQuery } from '../ui/QueryError'
 import TierBadge from './TierBadge'
-import TierProgressBar from './TierProgressBar'
 
-/** A part of one as a percentage, with the decimals that an admin can write in the rule. */
-const percentage = (part: number) => Math.round(part * 10_000) / 100
+/** A part of one, with the decimals that an admin can write in the rule. */
+const percentage = (part: number) => formatPercent(Math.round(part * 10_000) / 100)
+
+/** What the next tier asks for, and how much of it there is. */
+function Goal({ name, says, percent, color }: { name: string; says: string; percent: number; color: string }) {
+  return (
+    <div className="space-y-1.5">
+      <div className="flex justify-between gap-3 text-sm">
+        <span className="text-gray-400">{name}</span>
+        <span className="text-gray-300 font-medium shrink-0 whitespace-nowrap">{says}</span>
+      </div>
+      <Meter label={name} percent={percent} color={color} />
+    </div>
+  )
+}
 
 function TierCardSkeleton() {
   return (
-    <div className="card p-6 animate-pulse space-y-4">
+    <div className="card p-4 sm:p-6 animate-pulse space-y-4">
       <div className="flex items-center gap-4">
         <div className="h-10 w-28 bg-wow-accent rounded-lg" />
         <div className="h-6 w-20 bg-wow-accent rounded" />
@@ -47,65 +61,48 @@ function TierCard() {
   const isHighest = benefits[benefits.length - 1]?.is_current
 
   return (
-    <div role="region" aria-label="Your tier status" className="card p-6 space-y-4">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+    <div role="region" aria-label="Your tier status" className="card p-4 sm:p-6 space-y-4">
+      {/* Header. The menu of the panel leaves no room for both on a tablet */}
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         {/* Left: Badge + Rate */}
         <div className="flex items-center gap-4">
           <TierBadge tier={tier.current_tier_display} color={tier.current_color} size="lg" />
-          <div>
-            <div className="text-lg font-bold text-white">{tier.current_rate_display}</div>
-            <div className="text-sm text-gray-400">Commission rate</div>
-          </div>
+          <p className="text-lg font-bold">{tier.current_rate_display} of the gold paid</p>
         </div>
 
         {/* Right: Progress bars, if orders lead to another tier */}
         {!isMaxTier && (
-          <div className="flex-1 md:max-w-md space-y-3">
-            <TierProgressBar
-              label="Orders"
-              current={tier.orders_30d}
-              target={tier.next_tier_orders_required ?? 0}
-              percentage={tier.orders_progress_pct}
-              color={tier.current_color}
+          <div className="flex-1 lg:max-w-md space-y-3">
+            <p className="text-sm text-gray-400">Next tier: <span className="text-white font-medium">{tier.next_tier_display}</span></p>
+            <Goal
+              name="Completed orders in 30 days" says={`${tier.orders_30d} of ${tier.next_tier_orders_required ?? 0}`}
+              percent={tier.orders_progress_pct} color={tier.current_color}
             />
             {!!tier.next_tier_completion_required && (
-              <TierProgressBar
-                label="Completion rate"
-                current={percentage(tier.completion_rate)}
-                target={percentage(tier.next_tier_completion_required)}
-                percentage={tier.completion_progress_pct}
-                color={tier.current_color}
-                unit="%"
+              <Goal // "87.5% of 85%" would be a part of it
+                name="Completion rate" percent={tier.completion_progress_pct} color={tier.current_color}
+                says={`${tier.completion_rate === null ? '—' : percentage(tier.completion_rate)} (${percentage(tier.next_tier_completion_required)} needed)`}
               />
             )}
           </div>
         )}
       </div>
 
-      {/* Next tier info or max tier */}
       {isMaxTier ? (
-        <div className="text-center text-gray-400 text-sm py-2">
-          {isHighest
-            ? 'You have reached the highest tier. Keep up the great work!'
-            : 'You have reached the highest tier that orders lead to. An admin gives the ones above.'}
-        </div>
-      ) : (
-        <div className="text-sm text-gray-400">
-          Next tier: <span className="text-white font-medium">{tier.next_tier_display}</span>
-          {' — '}
-          {benefits.find((b) => b.is_next)?.how_to_reach}. {whatCounts}
-        </div>
-      )}
+        <p className="text-gray-400 text-sm">
+          {isHighest ? 'You have the highest tier.' : 'You have the highest tier that orders lead to. An admin gives the ones above.'}
+        </p>
+      ) : whatCounts && <p className="text-sm text-gray-400">{whatCounts}</p>}
 
       {/* View all tiers */}
       <button
         type="button"
         onClick={() => setShowBenefits((prev) => !prev)}
-        className="flex items-center gap-1 text-sm text-wow-gold hover:text-wow-gold/80 transition-colors"
+        aria-expanded={showBenefits}
+        className="inline-flex items-center gap-1 min-h-[44px] text-sm text-wow-gold hover:text-wow-gold/80 transition-colors"
       >
         {showBenefits ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-        {showBenefits ? 'Hide all tiers' : 'View all tiers'}
+        {showBenefits ? 'Hide All Tiers' : 'View All Tiers'}
       </button>
 
       {showBenefits && (

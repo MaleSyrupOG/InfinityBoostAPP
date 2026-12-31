@@ -597,10 +597,12 @@ async def test_what_an_advertiser_calls_a_bundle_does_not_matter(book, db_sessio
 
 
 async def _again(client, order) -> bool:
-    """Does the list of the customer say that the bundle of this order can be bought now?"""
-    listed = await client.get("/orders/", params={"my_orders": True})
-    assert listed.status_code == 200, listed.text
-    return next(row["bundle_on_sale"] for row in listed.json()["orders"] if row["id"] == str(order.id))
+    """Does the list of the customer say that the bundle of this order can be bought now? The page of the order says the same."""
+    listed, page = await client.get("/orders/", params={"my_orders": True}), await client.get(f"/orders/lookup/{order.order_number}")
+    assert (listed.status_code, page.status_code) == (200, 200), listed.text + page.text
+    says = next(row["bundle_on_sale"] for row in listed.json()["orders"] if row["id"] == str(order.id))
+    assert page.json()["bundle_on_sale"] is says
+    return says
 
 
 @pytest.mark.parametrize("changes", [

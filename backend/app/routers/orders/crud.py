@@ -198,7 +198,7 @@ async def list_orders(
             resp.customer_discord_username = o.customer.discord_username
             resp.customer_discord_avatar = o.customer.discord_avatar
         resp.service_name = o.sold_as(o.service)
-        resp.bundle_on_sale = o.bundle_id in for_sale and o.bundle.get_price(o.region.value) > 0
+        resp.bundle_on_sale = _is_sold_again(o, for_sale)
         resp.screenshot_count = pictures.get(o.id, 0)
         if my_orders:
             resp.given_back = went_back.get(o.id, 0)
@@ -287,6 +287,11 @@ async def lookup_order(
     return await _as_looked_up(db, order, user)
 
 
+def _is_sold_again(order: Order, for_sale: set[UUID]) -> bool:
+    """Can its bundle be bought now, in the region of the order? `for_sale`: marketing_service.bundles_for_sale."""
+    return order.bundle_id in for_sale and order.bundle.get_price(order.region.value) > 0
+
+
 async def _as_looked_up(db: AsyncSession, order: Order, user: User) -> CheckoutOrderResponse | OrderLookupResponse:
     """The page of an order for whoever may open it. The order comes with its places."""
     sees_code = order.customer_id == user.id or has_permission(user, MANAGE_ORDERS)
@@ -297,6 +302,8 @@ async def _as_looked_up(db: AsyncSession, order: Order, user: User) -> CheckoutO
     await _say_what_it_is(db, order, response)
     if order.customer_id == user.id:
         response.open_dispute_id = (await open_disputes_of(db, user.id, order.id)).get(order.id)
+        if order.bundle:
+            response.bundle_on_sale = _is_sold_again(order, await marketing_service.bundles_for_sale(db, [order.bundle]))
     response.booster_names = (await who_does_it(db, [order]))[order.id]
     await say_who_collects(db, user, (order, response))
     await say_which_seat(db, (order, response))

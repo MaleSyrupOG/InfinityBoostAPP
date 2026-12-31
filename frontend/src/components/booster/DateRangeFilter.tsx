@@ -52,7 +52,7 @@ function DateRangeFilter({
           <button
             key={preset.label}
             onClick={() => onApplyPreset(preset.start, preset.end)}
-            className={`px-3 py-1.5 text-xs font-medium rounded transition-colors ${
+            className={`px-3 py-1.5 max-md:min-h-[44px] text-xs font-medium rounded transition-colors ${
               startDate === preset.start && endDate === preset.end
                 ? 'bg-wow-gold text-black'
                 : 'bg-gray-700/50 text-gray-300 hover:bg-gray-700'
@@ -70,7 +70,7 @@ function DateRangeFilter({
             aria-label="From"
             value={startDate}
             onChange={(e) => onStartDateChange(e.target.value)}
-            className="bg-gray-800 border border-gray-700 rounded px-2 py-1 text-xs text-gray-300"
+            className="input w-auto px-2 py-1 max-md:min-h-[44px] text-xs"
           />
           <span className="text-gray-500 text-xs">to</span>
           <input
@@ -78,13 +78,13 @@ function DateRangeFilter({
             aria-label="To"
             value={endDate}
             onChange={(e) => onEndDateChange(e.target.value)}
-            className="bg-gray-800 border border-gray-700 rounded px-2 py-1 text-xs text-gray-300"
+            className="input w-auto px-2 py-1 max-md:min-h-[44px] text-xs"
           />
         </div>
         <div className="flex items-center gap-1 bg-gray-800 rounded overflow-hidden">
           <button
             onClick={() => onGranularityChange('week')}
-            className={`px-3 py-1 text-xs font-medium transition-colors ${
+            className={`px-3 py-1 max-md:min-h-[44px] text-xs font-medium transition-colors ${
               granularity === 'week'
                 ? 'bg-wow-gold text-black'
                 : 'text-gray-400 hover:text-gray-200'
@@ -94,7 +94,7 @@ function DateRangeFilter({
           </button>
           <button
             onClick={() => onGranularityChange('month')}
-            className={`px-3 py-1 text-xs font-medium transition-colors ${
+            className={`px-3 py-1 max-md:min-h-[44px] text-xs font-medium transition-colors ${
               granularity === 'month'
                 ? 'bg-wow-gold text-black'
                 : 'text-gray-400 hover:text-gray-200'

@@ -97,11 +97,11 @@ test('a customer reads everything, sees the price and orders a seat', async ({ p
   const answers: Record<string, unknown> = {
     '/raids/12/seat/price': ((body: any) => ({
       json: {
-        ...PRICE, item: body.item_id ? 200000 : 0, price: body.item_id ? 1400000 : 1200000, loyalty_discount_display: '5% Gold tier discount (-70,000g)',
+        ...PRICE, item: body.item_id ? 200000 : 0, price: body.item_id ? 1400000 : 1200000, loyalty_discount_gold: 70000, loyalty_discount_display: '5% Gold tier discount (-70,000g)',
         loyalty_balance_used: body.use_loyalty_balance ? 50000 : 0, to_pay: 1330000 - (body.use_loyalty_balance ? 50000 : 0),
       },
     })) as Answer,
-    'POST /raids/12/seat': (() => ({ json: { ...ORDER } })) as Answer,
+    'POST /raids/12/seat': (() => ({ json: { ...ORDER } })) as Answer, '/customer/discount-preview': { discount_percentage: 5, tier_display: 'Gold', color: '#fff' },
   };
   const sent = await open(page, '/raids/12', answers);
   await expect(page.getByText('2 left · Bought by 1 plate, 2 cloth')).toBeVisible();
@@ -114,7 +114,7 @@ test('a customer reads everything, sees the price and orders a seat', async ({ p
   }
   // Only the classes of the armor of the run, and the characters of its region
   await expect(form.getByLabel('Class').locator('option')).toHaveText(['Choose your class', 'Paladin']);
-  await expect(form.getByLabel('One of your characters').locator('option')).toHaveText(['Write another one', 'Áccéntúatíon-Argent Dawn']);
+  await expect(form.getByLabel('One of your characters').locator('option')).toHaveText(['Write another one', 'Áccéntúatíon-Argent Dawn (EU Horde)']);
 
   await form.getByLabel('One of your characters').selectOption('c-1');
   await expect(form.getByLabel('Character', { exact: true })).toHaveValue('Áccéntúatíon');
@@ -122,9 +122,9 @@ test('a customer reads everything, sees the price and orders a seat', async ({ p
   await form.getByLabel('An item on top of it').selectOption('l-3');
   await form.getByLabel(/Use my milestone balance \(50,000g\)/).check();
   const price = form.getByLabel('Price');
-  await expect(price).toContainText('Item+ 200,000g');
-  await expect(price).toContainText('5% Gold tier discount');
-  await expect(price).toContainText('Gold to pay1,280,000g');
+  await expect(price).toContainText('Item200,000g');
+  await expect(price).toContainText('Gold discount (5%)−70,000g');
+  await expect(price).toContainText('You pay1,280,000g');
   await form.getByRole('button', { name: 'Order for 1,280,000g' }).click();
 
   await expect(page).toHaveURL('/lookup?order=WOW-0042');
@@ -232,7 +232,7 @@ test('a seat is cancelled in time, and its customer reads what comes back', asyn
   await page.getByRole('button', { name: 'Cancel seat' }).click();
   await page.getByRole('button', { name: 'Yes, cancel my seat' }).click();
 
-  await expect(page.getByRole('region', { name: 'Your seat' })).toContainText('This seat is cancelled.');
+  await expect(page.getByText('Cancelled', { exact: true })).toBeVisible();
   await expect(page.getByText('Pending Refund')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Cancel seat' })).toHaveCount(0);
   expect(sent.map(({ path }) => path)).toEqual(['/raids/12/seat/cancel']);
@@ -292,7 +292,7 @@ test('who had made the trade before they read that they had to wait can still sa
   expect(sent).toEqual([]);
   await page.getByRole('button', { name: 'Yes, I Sent It' }).click();
 
-  await expect(page.getByText('Payment Submitted')).toBeVisible();
+  await expect(page.getByText('You said that you sent the gold.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'I had sent it already' })).toHaveCount(0);
   expect(sent.map(({ path }) => path)).toEqual(['/orders/o-1/submit-payment']);
 });
@@ -301,7 +301,7 @@ test('a payment that an admin did not find is not asked for again while somebody
   await open(page, '/lookup?order=WOW-0042', { '/orders/lookup/WOW-0042': { ...ORDER, payment_rejection_reason: 'It is not in the mail', seat: { ...SEAT, hold: true, can_pay: false } } });
 
   await expect(page.getByText('It is not in the mail')).toBeVisible();
-  await expect(page.getByText('resubmit your payment')).toHaveCount(0);
+  await expect(page.getByText('I Sent the Gold again')).toHaveCount(0);
 });
 
 test('a payment that is said after the sales closed is not taken as said', async ({ page }) => {
@@ -313,7 +313,7 @@ test('a payment that is said after the sales closed is not taken as said', async
 
   await page.getByRole('button', { name: 'Yes, I Sent It' }).click();
 
-  await expect(page.getByRole('region', { name: 'Your seat' })).toContainText('This seat is cancelled.'); // it is read again at once
+  await expect(page.getByText('Cancelled', { exact: true })).toBeVisible();  // it is read again at once
   await expect(page.getByText(why)).toBeVisible();
   await expect(page.getByText('You said it already')).toHaveCount(0);
 });

@@ -204,15 +204,14 @@ test.describe('PerformancePage — Trends Tab', () => {
     await expect(card.getByText('Completed Orders').locator('..')).toContainText('5th of 24');
   });
 
-  test('empty trends state displays call-to-action', async ({ page }) => {
+  test('dates without a completed order say so', async ({ page }) => {
     await setupTrendsMocks(page, { trends: MOCK_TRENDS_EMPTY });
     const errors = collectErrors(page);
 
     await page.goto('/booster/performance?tab=trends');
     await expect(page.getByRole('heading', { name: 'Performance', exact: true })).toBeVisible();
 
-    await expect(page.getByText('No trend data available for this period.')).toBeVisible();
-    await expect(page.getByText('Browse Available Orders')).toBeVisible();
+    await expect(page.getByText('Nothing in These Dates')).toBeVisible();
 
     expect(errors).toEqual([]);
   });
