@@ -293,7 +293,7 @@ test('the panel has what the customer wrote, and how it ended: a long text in Di
   expect(await panel.getByText(long).evaluate((text) => text.scrollWidth <= text.clientWidth)).toBe(true);
 });
 
-test('the old address with a dispute goes to the new one, and Operations & SLA has nothing of them', async ({ page }) => {
+test('the old address with a dispute goes to the new one, and Operations has nothing of them', async ({ page }) => {
   await as(page, '/admin/analytics/operations?dispute=dispute-1');
   await expect(page).toHaveURL('/admin/orders/disputes?dispute=dispute-1');
   await expect(page.getByRole('dialog', { name: 'Half of the keys' })).toBeVisible();
@@ -581,7 +581,7 @@ test('Assign Booster says how many points came from each thing, and what nobody 
   await expect(rows.nth(2).getByRole('button', { name: 'Assign' })).toBeDisabled();
 });
 
-test('Operations & SLA explains the points with the real ones, and who would be first for each kind of order', async ({ page }) => {
+test('Operations explains the points with the real ones, and who would be first for each kind of order', async ({ page }) => {
   const kinds: (string | null)[] = [];
   page.on('request', (request) => {
     const url = new URL(request.url());

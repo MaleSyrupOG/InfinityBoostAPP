@@ -44,7 +44,7 @@ from app.services.booster_payouts import refuse_if_paid
 from app.services.collected_notices import announce_handed_over, announce_paid_to_advertiser
 from app.services.collected_orders import say_it_was_handed_over, say_it_was_paid, say_who_collects
 from app.services.dispute_refunds import given_back, gold_to_give
-from app.services.operations_service import LATE, operations_service
+from app.services.operations_service import LATE, open_disputes_of, operations_service
 from app.services.payment_confirmation import confirm_payment, refuse_to_cancel_ones_own, refuse_to_confirm_ones_own
 from app.services.payment_deadline import refuse_without_price
 from app.services.raid_prices import refuse_raids
@@ -183,6 +183,7 @@ async def list_orders(
     # The customer opens them from the list of their orders.
     pictures = await count_screenshots(db, [o.id for o in orders]) if my_orders and orders else {}
     went_back = await given_back(db, *orders) if my_orders else {}
+    disputed = await open_disputes_of(db, user.id, *(o.id for o in orders)) if my_orders else {}
 
     # Build response with customer/service/booster info
     order_responses = []
@@ -201,6 +202,7 @@ async def list_orders(
         resp.screenshot_count = pictures.get(o.id, 0)
         if my_orders:
             resp.given_back = went_back.get(o.id, 0)
+            resp.open_dispute_id = disputed.get(o.id)
         if o.booster:
             resp.booster_discord_username = o.booster.discord_username
             resp.booster_discord_avatar = o.booster.discord_avatar
@@ -293,6 +295,8 @@ async def _as_looked_up(db: AsyncSession, order: Order, user: User) -> CheckoutO
     if order.required_boosters > 1:
         response.filled_slots = filled_team_slots(order.order_boosters)
     await _say_what_it_is(db, order, response)
+    if order.customer_id == user.id:
+        response.open_dispute_id = (await open_disputes_of(db, user.id, order.id)).get(order.id)
     response.booster_names = (await who_does_it(db, [order]))[order.id]
     await say_who_collects(db, user, (order, response))
     await say_which_seat(db, (order, response))

@@ -367,6 +367,14 @@ class OrderResponse(OrderBase):
     seat: SeatOfOrder | None = None
 
 
+class RollingOrderResponse(OrderResponse):
+    """An order that is open for a roll, with what QueueOrderResponse says of it before that (orders/_helpers.py, what_it_takes)."""
+    service_category: str | None = None
+    estimated_minutes: int | None = None
+    required_roles: dict[str, int] | None = None
+    filled_roles: dict[str, int] | None = None
+
+
 class OrderOwnerResponse(CustomerMoney, OrderResponse):
     """An order for its customer or for an admin."""
     model_config = ConfigDict(from_attributes=True)
@@ -391,6 +399,7 @@ class OrderLookupResponse(OrderResponse):
 class CheckoutOrderResponse(CustomerMoney, OrderLookupResponse):
     """Payment instructions for the order owner. Never use as a list item."""
     verification_code: str | None = None
+    open_dispute_id: UUID | None = None  # as in the list
 
 
 class OrderPerson(BaseModel):
@@ -451,6 +460,7 @@ class OrderListEntry(OrderOwnerResponse):
     order_boosters: list[OrderBoosterResponse] = []
     bundle_on_sale: bool = False  # its bundle can be bought again now, in the region of the order
     screenshot_count: int = 0  # only in the orders of a customer
+    open_dispute_id: UUID | None = None  # the same: the one that they can add to, so they do not open another
     hand_over: HandOverSummary | None = None  # only for the admins
 
 

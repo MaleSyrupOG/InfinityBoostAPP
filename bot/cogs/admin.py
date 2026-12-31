@@ -47,8 +47,8 @@ def where_the_gold_is(order: dict, cancelled: dict) -> str | None:
     who = cancelled.get("collected_by")
     if who and who["has"]:
         return (
-            f"{named(who['name'])} has the {who['has']:,}g of the customer. An admin of the payments writes it down when they hand it over, and then "
-            "gives it back."
+            f"{named(who['name'])} has the {who['has']:,}g of the customer. An admin with Manage Payments records it once it is handed "
+            "over, and then gives it back to the customer."
         )
     if who and cancelled["kept"]:
         return f"{named(who['name'])} kept {cancelled['kept']:,}g of it. The customer gets all of the {order['gold_paid']:,}g back."

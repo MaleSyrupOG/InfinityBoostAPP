@@ -247,7 +247,7 @@ test('a raid run with eight customers and twenty boosters, from the calendar to 
   const code = '[IBSent:1]' + btoa(JSON.stringify({
     list: said.list, character: 'Localbank-Draenor', sent: said.rows.map((row: { id: string; gold: number }) => ({ id: row.id, gold: row.gold, at: Math.floor(Date.now() / 1000) })),
   }));
-  await opened.getByRole('button', { name: 'Paste the Code of the Addon' }).click();
+  await opened.getByRole('button', { name: 'Paste the Addon Code' }).click();
   await opened.getByLabel('Code that the addon gave you').fill(code);
   await opened.getByRole('button', { name: 'Save It' }).click();
   await expect(opened.getByRole('status')).toContainText('16 written down.');

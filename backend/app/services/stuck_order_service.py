@@ -15,6 +15,7 @@ from sqlalchemy.orm import selectinload
 
 from app.models.audit import AuditAction, AuditLog
 from app.models.order import Order, OrderStatus, _utc_now_naive
+from app.services.audit_service import log_audit_event
 
 logger = logging.getLogger("app")
 
@@ -139,7 +140,8 @@ async def check_stuck_orders(db: AsyncSession) -> list[dict]:
             continue
 
         # Create audit log entry
-        audit = AuditLog(
+        await log_audit_event(
+            db,
             action=AuditAction.ORDER_FLAGGED_STUCK,
             resource_type="order",
             resource_id=info["order_id"],
@@ -151,7 +153,6 @@ async def check_stuck_orders(db: AsyncSession) -> list[dict]:
                 "reason": info["reason"],
             },
         )
-        db.add(audit)
         new_flagged.append(info)
 
     if new_flagged:

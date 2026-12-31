@@ -38,7 +38,7 @@ from tests.test_team_invitations import _ok, _refusal, as_user, person  # noqa: 
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
-WHY = "Nobody pays themselves: another admin of the payments has to do it."
+WHY = "Nobody pays themselves: another admin with Manage Payments has to do it."
 SIDES = ("booster", "advertiser")
 
 

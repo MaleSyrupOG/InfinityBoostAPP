@@ -492,6 +492,40 @@ async def test_who_pays_hears_the_gold_that_a_dispute_gave_back(answer, gold, st
     assert [(one["order_number"], one["gold"]) for one in await waiting()] == [(order.order_number, gold)]  # what it opens
 
 
+@pytest.mark.parametrize("way", ["Cancel", "/admin cancel"])
+async def test_who_pays_hears_the_gold_of_an_order_that_is_cancelled(  # noqa: F811
+    way, bought, customer_user, admin_client, bot_client, hears_of_gold, waiting,
+):
+    """Only the reminder of the next day said it. Once, however it is cancelled, and it opens its refund."""
+    order = await bought(customer_user, 60_000, status=OrderStatus.CONFIRMED, booster_id=None)
+    number = order.order_number
+
+    if way == "Cancel":
+        await _ok(admin_client.patch(f"/orders/{order.id}", json={"status": "cancelled"}))
+    else:
+        await _ok(bot_client.patch(f"/bot/orders/{number}", json={"status": "cancelled"}))
+
+    assert await hears_of_gold() == [
+        f"60,000g of an order that is cancelled goes back to its customer: {number} (TestCustomer) 60,000g. Give it back with its code: in "
+        f"Transactions on the website, or /admin refund {number} in Discord."]
+    assert [(one["order_number"], one["gold"], one["how"]) for one in await waiting()] == [(number, 60_000, "receipt")]
+
+
+@pytest.mark.parametrize("gold, more", [(60_000, False), (5_000, True)], ids=["all of it", "a part"])
+async def test_gold_that_a_dispute_gave_back_is_not_told_again_when_the_order_is_cancelled(  # noqa: F811
+    gold, more, paid_with, solve, admin_client, hears_of_gold,
+):
+    """Only if more of it goes back with that."""
+    _, order = await paid_with(status=OrderStatus.IN_PROGRESS)
+    assert (await solve(order, part(gold))).status_code == 200
+
+    await _ok(admin_client.patch(f"/orders/{order.id}", json={"status": "cancelled"}))
+
+    first, *then = await hears_of_gold()
+    assert first == _goes_back(order, gold)
+    assert [message.partition(" goes back")[0] for message in then] == (["60,000g of an order that is cancelled"] if more else [])
+
+
 async def test_gold_that_nobody_has_to_give_is_not_told(paid_with, solve, hears_of_gold, admin_client, waiting, db_session):  # noqa: F811
     """An order that only the balance paid, one without a refund, gold that was given before the dispute was solved, and an order that is cancelled:
     its gold goes back with that, and not with the dispute."""

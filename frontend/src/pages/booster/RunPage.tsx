@@ -105,8 +105,8 @@ function Me({ crew, number, isLost, button, onWrite }: {
         onConfirm={() => change.mutate(() => crewApi.withdraw(number), { onSettled: () => setIsAsked(false) })}
         title={leaves}
         message={isWaiting ? 'You will not wait for a spot any more.'
-          : crew.is_leader ? 'The run will have no leader, and the admins hear it.'
-            : `Your spot goes to somebody else, and ${crew.leader ? 'the leader hears' : 'the admins hear'} it.`}
+          : crew.is_leader ? 'The run will have no leader, and the admins are told.'
+            : `Your spot goes to somebody else, and ${crew.leader ? 'the leader is' : 'the admins are'} told.`}
         confirmLabel={leaves}
         cancelLabel="Stay"
         variant="danger"

@@ -34,9 +34,9 @@ from app.wording import percent
 logger = logging.getLogger(__name__)
 
 HOW_IT_WORKS = (
-    "It counts the gold paid for that order, after discounts and without the balance used in it. When the order is completed, "
-    "the reward goes to your milestone balance, which pays your next orders, and it is not taken back. An order that an "
-    "advertiser books pays the advertiser for the customer: it gives no reward and does not use the code up."
+    "The reward is worked out on the gold paid, after discounts and balance. When the order is completed, it goes to your milestone "
+    "balance, which pays your next orders, and it is not taken back. An order that an advertiser books pays the advertiser for the "
+    "customer: it gives no reward, and the code can still be used."
 )
 OLD_CODES = "A code that says so below counts it too."
 THEIRS, YOURS = "they make themselves", "you make yourself"  # who reads it: whoever gave the code, or whoever used it

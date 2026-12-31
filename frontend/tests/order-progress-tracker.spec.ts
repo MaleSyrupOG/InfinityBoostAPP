@@ -360,7 +360,7 @@ test.describe('Order Progress Tracker (Story 2.6)', () => {
     // Specific stage labels should be visible
     await expect(page.getByRole('listitem').getByText('Pending Payment', { exact: true })).toBeVisible();
     await expect(page.getByRole('listitem').getByText('Payment Confirmed', { exact: true })).toBeVisible();
-    await expect(page.getByRole('listitem').getByText('In Progress', { exact: true })).toBeVisible();
+    await expect(page.getByRole('listitem').getByText('Boosting', { exact: true })).toBeVisible();
 
     expect(errors).toEqual([]);
   });

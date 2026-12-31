@@ -113,7 +113,7 @@ async def test_whoever_left_the_server_is_told_to_join_it(kind, body, web, accou
     refused = await web(ana, "POST", "/applications", json=body)
 
     assert (refused.status_code, refused.json()["detail"]) == (400, (
-        "You must be a member of our Discord server to apply: the staff answers you there. Join it, and then send your application"
+        "You must be a member of our Discord server to apply: an admin answers you there. Join it, and then send your application"
     ))
     assert asked == [f"{auth.DISCORD_API_URL}/guilds/77/members/{ana.discord_id}"]
     assert await _applications(db_session, kind) == []

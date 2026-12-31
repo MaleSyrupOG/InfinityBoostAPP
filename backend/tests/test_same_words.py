@@ -3,7 +3,8 @@
 Covers:
 - The stages of an order have one text, the one of the web, whoever moves them
 - What the platform keeps is one figure, for the panel and for the commands of the admins
-- Everybody names a category as the web does, and the state and what is wrong with a payout as its messages do
+- Everybody names a category as the web does, and the state and what is wrong with a payout as its messages do, and the end of a dispute too
+- Gold is no category: nothing of that kind is sold, and no list has it
 - The board of the orders in Discord counts all of them, also the ones that it does not list
 - A team is a team and has a leader, in every refusal and in every notice
 - What the platform sends is a payout, and the example of its code looks like a real one
@@ -23,10 +24,11 @@ import app
 from app.models.advertiser_payment import AdvertiserPaymentStatus
 from app.models.booster_payment import BoosterPayment, PaymentStatus
 from app.models.customer_experience import STEP_INFO
+from app.models.operations import DisputeResolution
 from app.models.order import BoostStep, OrderStatus
 from app.models.service import ServiceCategory
 from app.utils.code_generation import generate_payment_code
-from app.wording import CATEGORY_NAMES, PAYOUT_STATES, category_name
+from app.wording import CATEGORY_NAMES, DISPUTE_ENDS, PAYOUT_STATES, category_name
 from tests.test_advertiser_rates import _order
 from tests.test_booster_payments import _create_completed_order_with_booster
 from tests.test_sales_everywhere import catalogue, clients  # noqa: F401  fixtures
@@ -60,7 +62,7 @@ def _texts(path: Path) -> list[str]:
         body = getattr(node, "body", None)
         if isinstance(body, list) and body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
             hidden.add(body[0].value)
-        if isinstance(node, ast.Call) and getattr(getattr(node.func, "value", None), "id", None) == "logger":
+        if isinstance(node, ast.Call) and getattr(getattr(node.func, "value", None), "id", None) in ("logger", "audit_logger"):
             hidden |= set(ast.walk(node))
     return [
         node.value for node in ast.walk(tree)
@@ -71,7 +73,10 @@ def _texts(path: Path) -> list[str]:
 @pytest.mark.parametrize("instead_of", [
     r"\b[Gg]roups?\b(?! Finder)|\blead booster\b|\bLEAD\b|\bassembly\b|\bnot assembling\b", r"discord\.gg/",
     r"(Booster|Advertiser) Pays\b|write it in Payments\b|\bflagged for\b",
-], ids=["Team and Leader", "the invitation of the settings", "the pages of the payouts"])
+    r"\b[Oo]rder #|\bthe administrator\b|\bby (an )?administrator\b|\b[Cc]ontact (?:an admin|support)\b|\bthe staff\b", r"\bSLA\b", r"Paste the Code of the Addon",
+    r"\bhears? it\b", r"\b[Aa]dmins? of the payments\b",
+], ids=["Team and Leader", "the invitation of the settings", "the pages of the payouts", "an order by its number, and an admin who helps",
+        "late, and time limits", "the button of the addon", "who is told", "an admin with Manage Payments"])
 def test_every_text_has_the_same_names(instead_of):
     found = [
         (path.name, text) for path in sorted(APP.rglob("*.py")) if path.name != "config.py" for text in _texts(path)
@@ -165,7 +170,7 @@ def test_a_category_has_the_name_of_the_web():
     web = (REPOSITORY / "frontend" / "src" / "services" / "api" / "services.ts").read_text(encoding="utf-8")
     table = re.search(r"^export const CATEGORY_DISPLAY.*?^\}", web, re.S | re.M)[0]
 
-    assert CATEGORY_NAMES == dict(re.findall(r"^  (\w+): '([^']+)',$", table, re.M)) and len(CATEGORY_NAMES) == 6
+    assert CATEGORY_NAMES == dict(re.findall(r"^  (\w+): '([^']+)',$", table, re.M)) and len(CATEGORY_NAMES) == 5
     assert category_name(ServiceCategory.GIFT_CARD) == "Gift Card"  # it is not sold any more, and old orders have it
 
 
@@ -175,6 +180,14 @@ def test_the_state_of_a_payout_has_the_name_of_discord_and_of_the_web():
 
     assert PAYOUT_STATES == ast.literal_eval(of_the_bot)
     assert PAYOUT_STATES.keys() == {status.value for status in PaymentStatus} == {status.value for status in AdvertiserPaymentStatus}
+
+
+def test_the_end_of_a_dispute_has_the_name_of_discord_and_of_the_web():
+    """The bell said "No Action", and the page and Discord "No Action Needed". bot/tests/test_looks.py compares the ones of Discord with the web."""
+    of_the_bot = re.search(r"^DISPUTE_END = \{$(.*?)^\}", (REPOSITORY / "bot" / "looks.py").read_text(encoding="utf-8"), re.S | re.M)[1]
+
+    assert DISPUTE_ENDS == dict(re.findall(r'^    "(\w+)": \("([^"]+)", ', of_the_bot, re.M))
+    assert DISPUTE_ENDS.keys() == {end.value for end in DisputeResolution}
 
 
 async def test_discord_names_a_category_as_the_web(clients, catalogue):  # noqa: F811

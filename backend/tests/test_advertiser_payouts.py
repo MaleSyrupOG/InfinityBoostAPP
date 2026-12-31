@@ -10,7 +10,8 @@ Covers:
 - What fails in a batch stops none of the others, and the ones that started are answered and told
 - Each change of a payout waits for the one that is being saved: marking it as sent does not undo a cancellation or a receipt,
   and neither does reading them
-- The ones that are open have a list of their own, however old they are, and one that was sent and whose code ran out gets another code
+- The ones that are open have a list of their own, however old they are, and one that was sent and whose code ran out gets another code. Until
+  then its advertiser, who has the gold, still sees it
 """
 
 from __future__ import annotations
@@ -97,6 +98,29 @@ async def _statuses(db_session, seller: User) -> list[str]:
     return list(await db_session.scalars(
         select(AdvertiserPayment.status).where(AdvertiserPayment.advertiser_id == seller.id).order_by(AdvertiserPayment.created_at)
     ))
+
+
+@pytest.mark.parametrize("status, sent, stays", [
+    (SENT, True, True), (EXPIRED, True, True), (PENDING, False, False), (EXPIRED, False, False), (CANCELLED, True, False),
+], ids=["sent", "sent, and written down as expired", "not sent", "not sent, and written down as expired", "cancelled after it was sent"])
+async def test_a_payout_whose_code_ran_out_stays_with_its_advertiser_if_it_was_sent(
+    status, sent, stays, earned, paid, seller, as_user, admin_client, db_session,  # noqa: F811
+):
+    """They have the gold in the game, and the payout went out of their page: nothing told them what to do."""
+    payout = await paid(status, await earned(), sent_at=_now() - timedelta(hours=30) if sent else None, expires_at=_now() - timedelta(hours=6))
+
+    async def mine() -> list[tuple]:
+        answer = await as_user(seller).get("/advertiser-payments/my-payments")
+        assert answer.status_code == 200, answer.text
+        assert (answer.json()["confirmed"], answer.json()["total_earned"]) == ([], 0)
+        return [(one["id"], one["status"], one["is_expired"], one["amount"]) for one in answer.json()["pending"]]
+
+    assert await mine() == ([(str(payout.id), "expired", True, 15_000)] if stays else [])
+    await db_session.refresh(payout)
+    assert payout.status == status  # it is only read
+    if stays:  # with another code it waits for them again
+        assert (await admin_client.post(f"/advertiser-payments/{payout.id}/renew-code")).status_code == 200
+        assert await mine() == [(str(payout.id), "awaiting_confirmation", False, 15_000)]
 
 
 @pytest.mark.parametrize("bulk", [False, True], ids=["one", "several"])
@@ -353,7 +377,7 @@ async def test_reading_the_payouts_changes_none(session_factory, saved, db_sessi
         shown = await asyncio.wait_for(advertiser_payments.get_my_payments(seller, reading), timeout=10)
         await confirming.commit()
 
-    assert (shown.pending, shown.confirmed) == ([], [])  # it has expired, as it was read
+    assert ([one.status for one in shown.pending], shown.confirmed) == ([EXPIRED], [])  # as it was read
     assert await _status_of(session_factory, saved) == CONFIRMED
 
 

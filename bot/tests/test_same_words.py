@@ -64,7 +64,7 @@ def status_of(fake_bot):
     ("rolling", None, "🎲 Finding Booster", discord.Color.purple()),
     ("in_progress", None, "⏳ Waiting to Start", discord.Color.orange()),
     ("in_progress", "preparing", "⚙️ Preparing", discord.Color.orange()),
-    ("in_progress", "in_progress", "🎮 In Progress", discord.Color.orange()),
+    ("in_progress", "in_progress", "🎮 Boosting", discord.Color.orange()),
     ("completed", "waiting_completion", "🏆 Completed", discord.Color.green()),
     ("cancelled", "preparing", "❌ Cancelled", discord.Color.red()),
 ])
@@ -445,12 +445,12 @@ def open_catalogue(fake_bot, backend, interact):  # noqa: F811
 
 @pytest.mark.parametrize("games", [0, 1, 2])
 async def test_the_catalogue_has_the_categories_of_the_web(open_catalogue, backend, games):  # noqa: F811
-    """Achievements and Gold were not there, and Mythic+ had another name here and another one in /order."""
+    """Achievements were not there, and Mythic+ had another name here and another one in /order."""
     shown, event, edited = await open_catalogue(games=games)
     menu = shown["view"].children[0]
 
     assert [(option.label, option.value, str(option.emoji)) for option in menu.options] == [
-        ("Mythic+", "MYTHIC_PLUS", "🔑"), ("Raids", "RAID", "⚔️"), ("Achievements", "ACHIEVEMENT", "🎖️"), ("Gold", "GOLD", "💰"),
+        ("Mythic+", "MYTHIC_PLUS", "🔑"), ("Raids", "RAID", "⚔️"), ("Achievements", "ACHIEVEMENT", "🎖️"),
         ("Bundles", "BUNDLES", "📦"),
     ]
     assert [{}, {"game_id": "g-0"}, {"game_id": "g-1"}][games] in backend.asked

@@ -344,13 +344,13 @@ async def a_dispute(world):
 
 @written_by("webhook_handlers.py handle_sla_alert")
 async def an_order_that_is_late(world):
-    """Its booster reads it in the text and in the field, and the admins in their channel."""
+    """Its booster reads it once, and the admins in their channel."""
     for breach in ("start", "completion"):
         await ask(
             HOOKS.handle_sla_alert, order_number=NUMBER, service_name=NAMES[0], booster_discord_id="111", breach_type=breach,
-            alert_status="breached", minutes_over=5,
+            alert_status="breached", title=f"Order {NUMBER} Is Late", message="It has taken 2h", for_booster="It has taken 2h",
         )
-    assert_shown(world.booster.dms, times=4)
+    assert_shown(world.booster.dms, times=2)
     return world.channel(60)
 
 

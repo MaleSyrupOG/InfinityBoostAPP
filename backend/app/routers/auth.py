@@ -123,7 +123,7 @@ async def discord_callback(
     if user and user.is_banned and not the_owner:
         raise HTTPException(
             status_code=403,
-            detail="Your account has been banned. Contact support for details."
+            detail="Your account has been banned. Ask an admin why."
         )
 
     # Block login for non-guild members

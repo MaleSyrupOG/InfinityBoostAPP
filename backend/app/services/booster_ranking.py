@@ -5,7 +5,7 @@ a sum and not a model that learnt something: the same data gives always the same
 that they got for each thing, so an admin can see why and choose somebody else. It does not know everything: an average of one
 review counts as much as one of forty.
 
-Assign Booster and the page of Operations & SLA read their list from here. tests/test_booster_ranking.py has examples of who wins.
+Assign Booster and the page of Operations read their list from here. tests/test_booster_ranking.py has examples of who wins.
 """
 from dataclasses import dataclass
 
@@ -29,7 +29,7 @@ MAX_ORDERS = 5
 class Factor:
     name: str
     points: int  # the most that it gives
-    about: str  # for the admins, on the page of Operations & SLA
+    about: str  # for the admins, on the page of Operations
 
 
 # The only place that has them. What a booster does weighs most, but less than the reviews and the workload together: somebody good

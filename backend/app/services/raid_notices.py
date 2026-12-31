@@ -21,6 +21,7 @@ from app.permissions import MANAGE_ORDERS, MANAGE_PAYMENTS
 from app.services.admin_notices import Discord, tell_admins
 from app.services.bot_webhook import TICKET_RETRIES, tell_bot
 from app.services import email_service
+from app.services.collected_orders import HAND_OVERS
 from app.services.dispute_refunds import gold_to_give
 from app.services.notification_service import notify_person, order_page
 from app.services.payment_deadline import waits_for_receiver
@@ -456,7 +457,8 @@ async def tell_seat_ended(db: AsyncSession, order: Order, tasks: BackgroundTasks
 
 async def tell_gold_to_give_back(db: AsyncSession, order_ids: list[UUID], tasks: BackgroundTasks) -> None:
     """The gold of some seats of a run that goes back, all of it or a part: who pays hears it once for all of them. Of an order that is not a
-    seat, what its disputes gave back and nobody has written down as given (dispute_refunds.gold_to_give)."""
+    seat, all of it if it is cancelled, and if not what its disputes gave back and nobody has written down as given
+    (dispute_refunds.gold_to_give)."""
     found = (await db.execute(
         select(Order, User.discord_username).join(User, User.id == Order.customer_id).where(Order.id.in_(order_ids)).order_by(Order.created_at)
     )).all()
@@ -465,22 +467,29 @@ async def tell_gold_to_give_back(db: AsyncSession, order_ids: list[UUID], tasks:
     if not rows:
         return
     first, total = rows[0][0], sum(gold for *_, gold in rows)
-    whose, page = ", ".join(f"{order.order_number} ({name}) {gold:,}g" for order, name, gold in rows), first.order_number
-    if not first.raid_run_id:
+    whose, page = ", ".join(f"{order.order_number} ({name}) {gold:,}g" for order, name, gold in rows), refund_page(first.order_number)
+    if first.id in by_hand:
         message = f"{total:,}g that a dispute gave back is still to be given to its customer: {whose}. Give it in the game, and write it down in " \
             "Transactions on the website."
     else:
-        run, what = await _run_of(db, first), "a seat" if len(rows) == 1 else f"{len(rows)} seats"
+        run = await _run_of(db, first) if first.raid_run_id else None
+        what = "an order" if run is None else "a seat" if len(rows) == 1 else f"{len(rows)} seats"
+        where = "Transactions"
+        if len(rows) == 1 and first.was_collected:  # it is given where the hand-overs are, as the reminder of each day says
+            where, page = "Advertiser Payouts", HAND_OVERS
         how = (
-            f"Give it back with its code: in Transactions on the website, or /admin refund {first.order_number} in Discord." if len(rows) == 1
+            f"Give it back with its code: in {where} on the website, or /admin refund {first.order_number} in Discord." if len(rows) == 1
             else "Give each one back with its code: in Transactions on the website, or /admin refund and its number in Discord."
         )
         if first.status == OrderStatus.CANCELLED:
             what += " that is cancelled" if len(rows) == 1 else " that are cancelled"
-        message = f"{total:,}g of {what} in {_called(run)} goes back to {'its customer' if len(rows) == 1 else 'their customers'}: {whose}. {how}"
-        page = first.order_number if len(rows) == 1 else run.name
+        if run:
+            what += f" in {_called(run)}"
+        message = f"{total:,}g of {what} goes back to {'its customer' if len(rows) == 1 else 'their customers'}: {whose}. {how}"
+        if len(rows) > 1:
+            page = refund_page(run.name)
     await tell_admins(
-        db, MANAGE_PAYMENTS, "Gold to Give Back", message, refund_page(page), tasks=tasks, discord=Discord.CHANNEL, call=True,
+        db, MANAGE_PAYMENTS, "Gold to Give Back", message, page, tasks=tasks, discord=Discord.CHANNEL, call=True,
         until=_utc_now_naive() + WAITS,
     )
 

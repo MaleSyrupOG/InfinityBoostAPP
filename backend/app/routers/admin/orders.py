@@ -448,7 +448,7 @@ def _refuse_collected(order: Order) -> None:
     """The gold of an order that its advertiser collects goes in the ledger with who gave it, and not with one button."""
     if order.advertiser_collects:
         raise HTTPException(
-            409, "Its advertiser collects the gold of this order. An admin of the payments writes down what they hand over, or closes it, in "
+            409, "Its advertiser collects the gold of this order. An admin with Manage Payments records what they hand over, or closes it, in "
                  "Advertiser Payouts.",
         )
 

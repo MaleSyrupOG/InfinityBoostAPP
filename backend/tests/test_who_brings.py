@@ -234,8 +234,7 @@ def test_the_migration_comes_after_the_last_one():
 async def test_the_rule_says_which_orders_count(side, ana, leo, use, read, client):  # noqa: F811
     assert THEIRS == "10% of the first order that they make themselves, for each of you, up to 50,000g"
     assert YOURS == "10% of the first order that you make yourself, for each of you, up to 50,000g"
-    says = ("An order that an advertiser books pays the advertiser for the customer: it gives no reward and does not use the "
-            "code up.")
+    says = "An order that an advertiser books pays the advertiser for the customer: it gives no reward, and the code can still be used."
 
     shown = await read(side, ana)
     assert (shown["reward"], (await client.get("/config")).json()["friend_reward"]) == (THEIRS, THEIRS)

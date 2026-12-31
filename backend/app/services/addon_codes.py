@@ -147,8 +147,8 @@ class ArrivedCode(_Code):
 # What each one is, for whoever pastes another
 WHAT_IT_IS = {
     GOLD: "is the list that goes in the addon: paste it there, with /ib gold-list in the game, and bring back the code that it gives",
-    SENT: "says which mails were sent: paste it in Paste the Code of the Addon, or use /gold-sent in Discord",
-    ARRIVED: "says what arrived in a mailbox: an admin of the payments pastes it in Paste What Arrived in Your Mail",
+    SENT: "says which mails were sent: paste it in Paste the Addon Code, or use /gold-sent in Discord",
+    ARRIVED: "says what arrived in a mailbox: an admin with Manage Payments pastes it in Paste What Arrived in Your Mail",
 }
 AGAIN = "Copy all of it again from the addon."
 Read = TypeVar("Read", bound=_Code)

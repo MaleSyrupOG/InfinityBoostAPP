@@ -1,7 +1,7 @@
 """Tests for the categories endpoint and service browsing (Story 1.1).
 
 Covers:
-- GET /services/categories returns correct category names and service counts
+- GET /services/categories returns correct category names and service counts, and with a region only counts what that region sells
 - GET /services?category=X returns only matching services
 - GET /services without auth returns only active services
 - Disabled services are excluded from public lists
@@ -60,6 +60,26 @@ async def test_categories_filter_by_game_id(client, db_session):
     # No services exist for this fake game, so all counts should be 0
     for cat in data:
         assert cat["service_count"] == 0
+
+
+async def test_categories_count_what_the_region_sells(client, admin_client):
+    """A tab said 2 in KR, and its page had none: a service without a price in a region is not sold there. Each region is kept on its own."""
+    async def counts(**asked) -> dict[str, int]:
+        answer = await client.get("/services/categories", params=asked)
+        assert answer.status_code == 200, answer.text
+        return {one["slug"]: one["service_count"] for one in answer.json()}
+
+    before = {region: await counts(region=region) for region in ("eu", "us", "kr", "tw")}
+    everywhere = await counts()
+    for prices in ({"price_eu": 50_000}, {"price_eu": 40_000, "price_us": 40_000}):
+        made = await admin_client.post("/services", json={
+            "name": f"Sold somewhere {uuid.uuid4().hex[:8]}", "category": "LEVELING", "description": "Up to the last level", **prices})
+        assert made.status_code == 200, made.text
+
+    for region, more in {"eu": 2, "us": 1, "kr": 0, "tw": 0}.items():
+        assert await counts(region=region) == {**before[region], "LEVELING": before[region]["LEVELING"] + more}, region
+    assert await counts() == {**everywhere, "LEVELING": everywhere["LEVELING"] + 2}
+    assert (await client.get("/services/categories", params={"region": "moon"})).status_code == 422
 
 
 async def test_categories_has_expected_fields(client):

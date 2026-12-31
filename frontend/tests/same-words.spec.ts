@@ -15,10 +15,13 @@ test('an icon means one thing', () => {
   const icons = STATES.map((status) => orderStatus(status).icon);
 
   expect(new Set(icons).size).toBe(STATES.length);
-  // A stage with the name of a status has its icon, and the tick is only of what is paid.
+  // The stage where an order is being done and the last one have the icon of its status, and the tick is only of what is paid.
   for (const status of ['in_progress', 'completed']) {
     expect(BOOST_STEPS.find((step) => step.value === status)?.icon).toBe(orderStatus(status).icon);
   }
+  // A stage has another name than every status while the order goes on: "In Progress" said nothing of where it is
+  const names = STATES.map((status) => orderStatus(status).label);
+  expect(BOOST_STEPS.filter(({ value, label }) => value !== 'completed' && names.includes(label))).toEqual([]);
   expect(BOOST_STEPS.map((step) => step.icon)).not.toContain(orderStatus('confirmed').icon);
 });
 
@@ -43,6 +46,21 @@ function said(file: string): string[] {
     .filter((words) => /\s/.test(words) || words !== words.toLowerCase());
 }
 const SOURCES = readdirSync('src', { recursive: true, encoding: 'utf8' }).map((file) => join('src', file)).filter((file) => /\.tsx?$/.test(file));
+
+test('gold is no kind of service', () => {
+  const api = readFileSync(join('src', 'services', 'api', 'services.ts'), 'utf8'), [table] = /export const CATEGORY_DISPLAY[\s\S]*?^}/m.exec(api)!;
+  expect([...table.matchAll(/^ {2}(\w+): '([^']+)',$/gm)].map(([, , name]) => name)).toEqual(['Mythic+', 'Raids', 'PvP', 'Leveling', 'Achievements']);
+  expect(api).toContain('WORK_CATEGORIES = Object.keys(CATEGORY_DISPLAY)');  // the ones that a form offers are the same
+});
+
+test('what is late is late, an admin helps, and an order has no sign before its number', () => {
+  // The pages of the admins that still say SLA take these words with their own change
+  const before = /\bSLA\b|\bBREACHED\b|\b[Oo]rder #|\b(?:[Tt]he|by an?) administrator\b|\b[Cc]ontact (?:an admin|support)\b|[Aa]dmins? of the payments|Paste the Code of the Addon/;
+  const later = /pages.admin.|components.admin.(?!shared)|OrderRefund\.tsx/;
+  const shared = SOURCES.filter((file) => !later.test(file));
+  expect(shared.length).toBeGreaterThan(100);
+  expect(shared.flatMap((file) => said(file).filter((words) => before.test(words)).map((words) => `${file}: ${words}`))).toEqual([]);
+});
 
 test('a payment is what a customer sends, and a payout what the platform sends', () => {
   // The pages of what the platform sends: none of their texts calls it a payment

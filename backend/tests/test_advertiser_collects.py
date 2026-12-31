@@ -1325,10 +1325,10 @@ async def test_an_ordinary_order_has_no_hand_over(side, desk, as_user, us):  # n
 # ----------------------------------------------------------------------------------------------- the doors
 
 
-CONFIRMED_LATER = "The gold of this order is with its advertiser. It is confirmed when an admin of the payments writes it down."
-IN_ITS_PLACE = ("Its advertiser collects the gold of this order. An admin of the payments writes down what they hand over, or closes it, in "
+CONFIRMED_LATER = "The gold of this order is with its advertiser. It is confirmed when an admin with Manage Payments records it."
+IN_ITS_PLACE = ("Its advertiser collects the gold of this order. An admin with Manage Payments records what they hand over, or closes it, in "
                 "Advertiser Payouts.")
-HAS_PAID = ("Ana has paid 100,000g to Bruno already. An admin of the payments writes down the hand-over first, and then the price can "
+HAS_PAID = ("Ana has paid 100,000g to Bruno already. An admin with Manage Payments records the hand-over first, and then the price can "
             "change.")
 STILL_HAS = "Bruno still has 100,000g of this order. Write it down first."
 

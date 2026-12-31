@@ -50,7 +50,7 @@ STEPS = {
 
 WORDS = {
     "title": "Join Our Team",
-    "intro": "Earn gold with us: boost, find customers, or do the two.",
+    "intro": "Earn gold with us: boost, find customers, or do both.",
     "question": "How do you want to earn?",
 
     "booster": "Booster",
@@ -58,7 +58,7 @@ WORDS = {
     "advertiser": "Advertiser",
     "advertiser_does": "You find customers in the game. You do not have to boost.",
     "both": "Both",
-    "both_does": "One form for the two. Each one is answered on its own.",
+    "both_does": "One form for both. Each one is answered on its own.",
 
     "earn": "What You Earn",
     "booster_earns": "{rate} of the price of every order that you complete. A team shares it.",
@@ -121,8 +121,8 @@ WORDS = {
     "next_3": "If it is a yes, you get the role, and the message says how to start.",
 
     "outside": "Join our Discord server first",
-    "outside_text": "The staff answers you there, and your role is of the server.",
-    "outside_link": "Join Discord Server",
+    "outside_text": "An admin answers you there, and gives you your role.",
+    "outside_link": "Join Discord",
     "outside_button": "I have joined it",
     "outside_still": "Discord does not have you in it yet. It can take a minute.",
     "waiting": "Your {kind} application waits for an answer",

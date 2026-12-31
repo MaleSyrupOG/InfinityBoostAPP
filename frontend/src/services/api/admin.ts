@@ -296,6 +296,25 @@ export type BoosterToChoose = Pick<
   User, 'id' | 'discord_id' | 'discord_username' | 'discord_avatar' | 'roles' | 'is_available' | 'is_banned' | 'said_specialties'
 >
 
+/** A line of the Audit Log. What the app did by itself is of "System", and the reason is in its details. */
+export interface AuditLogEntry {
+  id: string
+  user_id: string | null
+  user_name: string | null
+  user_role: string | null
+  action: string
+  /** In words: "Refund Issued". */
+  action_name: string
+  resource_type: string | null
+  /** In words too: "Raid run". `resource_name` says which one. */
+  resource_type_name: string | null
+  resource_id: string | null
+  resource_name: string | null
+  details: Record<string, unknown>
+  ip_address: string | null
+  created_at: string
+}
+
 export const adminApi = {
   createOrder: (data: AdminCreateOrderData) =>
     api.post<AdminOrderResponse>('/admin/orders', data),
@@ -369,14 +388,15 @@ export const adminApi = {
   getAuditLogs: ({ page = 1, page_size = 50, ...params }: {
     action?: string; user_id?: string; resource_type?: string; resource_id?: string; start_date?: string; end_date?: string
   } & AskedOfTheApi) =>
-    api.get('/admin/audit-logs', { params: { ...params, limit: page_size, offset: (page - 1) * page_size } }),
+    api.get<{ logs: AuditLogEntry[]; total: number }>('/admin/audit-logs', { params: { ...params, limit: page_size, offset: (page - 1) * page_size } }),
   /** Everybody who is in it, and not only in the page that comes. */
   getAuditUsers: () =>
     api.get<{ users: { id: string; name: string }[] }>('/admin/audit-logs/users'),
+  /** What the log has, for its filters: `label` is in words, and in the order of the alphabet. */
   getAuditActions: () =>
-    api.get('/admin/audit-logs/actions'),
+    api.get<{ actions: { value: string; label: string }[] }>('/admin/audit-logs/actions'),
   getResourceTypes: () =>
-    api.get('/admin/audit-logs/resource-types'),
+    api.get<{ resource_types: { value: string; label: string }[] }>('/admin/audit-logs/resource-types'),
 
   // Bulk Import
   bulkImportOrders: (file: File) => {

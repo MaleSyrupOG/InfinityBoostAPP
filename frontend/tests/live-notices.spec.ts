@@ -333,17 +333,17 @@ test.describe('Everybody else', () => {
     await expect(popups(page)).toHaveCount(2);
   });
 
-  for (const { alert, copy, title, text } of [
-    { alert: { alert_status: 'breached', minutes_over: 12 }, copy: 'sla_breach', title: 'SLA BREACHED: Order #WOW-5', text: 'completion (12 min over)' },
-    { alert: { alert_status: 'warning', percentage: 80 }, copy: 'sla_warning', title: 'SLA Warning: Order #WOW-5', text: 'completion at 80%' },
+  for (const { status, copy, title, text } of [
+    { status: 'breached', copy: 'sla_breach', title: 'Order WOW-5 Is Late', text: 'It has taken 1h 12m, and it was going to take 1h.' },
+    { status: 'warning', copy: 'sla_warning', title: 'Order WOW-5 Is Almost Late', text: 'Nobody has taken it after 48 min, and the limit is 1h.' },
   ]) {
     test(`an order late for its time shows one alert, not also its ${copy} in the bell`, async ({ page }) => {
       const { send } = await open(page, 'admin', '/admin/orders');
 
-      send({ type: 'sla_alert', data: { order_id: 'order-5', order_number: 'WOW-5', breach_type: 'completion', ...alert } });
+      send({ type: 'sla_alert', data: { order_id: 'order-5', order_number: 'WOW-5', alert_status: status, title, message: text } });
       send({ type: 'notification', data: {
         id: 'notice-sla', notification_type: copy, title: 'The copy for the bell',
-        message: 'Order #WOW-5 (completion)', order_id: 'order-5', order_number: 'WOW-5',
+        message: text, order_id: 'order-5', order_number: 'WOW-5',
       } });
       send(created(1));
 

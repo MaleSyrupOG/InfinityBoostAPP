@@ -238,7 +238,7 @@ test.describe('The progress of an order with a team', () => {
     await panel(page);
 
     await expect(page.getByRole('heading', { name: /Update Progress/ })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Advance to: In Progress' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Advance to: Boosting' })).toBeVisible();
   });
 
   test('is moved by an admin, from the page of the order', async ({ page }) => {
@@ -249,7 +249,7 @@ test.describe('The progress of an order with a team', () => {
       await route.fulfill({ json: {} });
     });
 
-    await page.getByRole('button', { name: 'Advance to: In Progress' }).click();
+    await page.getByRole('button', { name: 'Advance to: Boosting' }).click();
 
     await expect(page.getByText('Stage updated')).toBeVisible();
     expect(moved).toEqual(['PATCH', { step: 'in_progress' }]);

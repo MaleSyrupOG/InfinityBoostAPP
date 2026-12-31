@@ -14,7 +14,7 @@ export const PERMISSIONS: Record<string, string> = {
 export const paysThemselves = (user: { id: string; is_owner?: boolean } | null, payee: string) => !!user && user.id === payee && !user.is_owner
 
 /** What they read where the button would be. */
-export const ANOTHER_ADMIN_PAYS = 'Another admin of the payments has to pay you'
+export const ANOTHER_ADMIN_PAYS = 'Another admin with Manage Payments has to pay you'
 
 /** Nobody writes down the gold of their own order, as its customer or its advertiser, gives it back or changes its price. The owner can. */
 export const leavesItsGold = (

@@ -118,7 +118,7 @@ async def check_status_embed():
         for status, step, expected in (
             ("in_progress", "waiting", "Waiting to Start"),
             ("in_progress", "preparing", "Preparing"),
-            ("in_progress", "in_progress", "In Progress"),
+            ("in_progress", "in_progress", "Boosting"),
             ("in_progress", "final_stage", "Final Stage"),
             ("in_progress", "wrapping_up", "Wrapping Up"),
             ("in_progress", "waiting_completion", "Waiting for Completion"),
@@ -2488,7 +2488,7 @@ async def check_unlock_code():
             assert code(said.kwargs["embed"]) == token, said
             assert before in (None, await written()) and (await written())["verified"], (before, await written())
         said = await verifies("IBV-Another-Draenor-EU-Horde-68c7bd6219")
-        assert said.args and f"You already have {name}-{realm} verified" in said.args[0] and "/admin-link" in said.args[0], said
+        assert said.args and f"You already have {name}-{realm} verified" in said.args[0] and "ask an admin for /admin-link, with /ticket" in said.args[0].lower(), said
         assert await written() == before and before["known_faction"] == "horde"
         done = await invoke("admin-link", "admin", who, "Another", "Draenor", *EU_HORDE)
         assert done.followup.send.call_args.kwargs["embed"].title == "Admin Character Link", done.followup.send.call_args
@@ -2497,7 +2497,7 @@ async def check_unlock_code():
         assert (await written())["known_faction"] is None  # it cannot be told apart from when they could leave it out: nothing goes by it
         assert code((await verifies("IBV-Another-Draenor-US-Alliance-68c7bd6219")).kwargs["embed"]) == "68c7bd6219"
 
-        theirs = "is linked to another account. If it is yours, ask an admin to change it with /admin-link"
+        theirs = "is linked to another account. If it is yours, ask an admin for /admin-link, with /ticket in Discord."
         said = await verifies("IBV-Another-Draenor-EU-Horde-68c7bd6219", other)
         assert said.args == (f"Another-Draenor {theirs}",), said
         said = (await invoke("link-character", None, "another", "Draenor", *EU_HORDE, user_id=other.id)).followup.send.call_args
@@ -3963,7 +3963,7 @@ async def main():
         view = services.followup.send.call_args.kwargs["view"]
         async with web_client() as web, web.get("/services/categories") as response:  # the menu of the web, and the bundles
             names = [category["name"] for category in await response.json()]
-        assert [option.label for option in view.children[0].options] == [*names, "Bundles"] and "Achievements" in names, names
+        assert [option.label for option in view.children[0].options] == [*names, "Bundles"] and "Achievements" in names and "Gold" not in names, names
         services.data = {"values": ["MYTHIC_PLUS"]}
         await view.children[0].callback(services)
         result = services.edit_original_response.call_args.kwargs["embed"]

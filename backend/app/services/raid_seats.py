@@ -453,7 +453,7 @@ async def _follow(db: AsyncSession, order_id: uuid.UUID) -> Followed | None:
         await db.commit()
         return None
     await execute_status_transition(db, order, OrderStatus.CANCELLED, ActorType.SYSTEM, None, reason=why)
-    await _settlement.settle_cancellation(db, order, None, actor_name=run.name)
+    await _settlement.settle_cancellation(db, order, None, because=run.name)
     await db.commit()
     return Followed(order)
 
@@ -484,12 +484,12 @@ async def _close_seat(db: AsyncSession, order: Order) -> tuple["Earned", Parts |
             accepted_at=run.started_at, completed_at=run.ended_at,
         ))
     await execute_status_transition(db, order, OrderStatus.COMPLETED, ActorType.SYSTEM, None, by_its_run=True)
-    parts = await give_back(db, order, back, seat.return_why, None, actor_name=run.name) if back else None
+    parts = await give_back(db, order, back, seat.return_why, None, because=run.name) if back else None
     await say_what_was_balance(db, order, parts or Parts(0, 0, 0))
     return await _settlement.settle_completion(db, order), parts
 
 
-async def give_back(db: AsyncSession, order: Order, amount: int, why: str, admin: User | None, *, actor_name: str | None = None) -> Parts:
+async def give_back(db: AsyncSession, order: Order, amount: int, why: str, admin: User | None, *, because: str | None = None) -> Parts:
     """A part of what a seat cost goes back to its customer: its price goes down, the balance is theirs again at once, and the gold
     waits for the receipt of every refund (Order.refund). The shares of the boosters stay as they were saved. The order is locked, and
     whoever calls this commits."""
@@ -500,7 +500,7 @@ async def give_back(db: AsyncSession, order: Order, amount: int, why: str, admin
     order.total_gold -= parts.gold
     order.loyalty_balance_used = (order.loyalty_balance_used or 0) - parts.loyalty
     order.affiliate_balance_used = (order.affiliate_balance_used or 0) - parts.affiliate
-    await _settlement.give_balance_back(db, order, admin, actor_name, affiliate=parts.affiliate, loyalty=parts.loyalty)
+    await _settlement.give_balance_back(db, order, admin, because, affiliate=parts.affiliate, loyalty=parts.loyalty)
     if seat.returned:
         seat.return_why = f"{seat.return_why}. {why}"
     else:
@@ -508,7 +508,7 @@ async def give_back(db: AsyncSession, order: Order, amount: int, why: str, admin
     seat.returned += amount
     await log_order_event(db, AuditAction.RAID_SEAT_RETURNED, order, admin, details={
         "gold": parts.gold, "loyalty_balance": parts.loyalty, "affiliate_balance": parts.affiliate, "why": why,
-        **({} if admin else {"by": actor_name}),
+        **({} if admin else {"reason": because}),
     })
     return parts
 

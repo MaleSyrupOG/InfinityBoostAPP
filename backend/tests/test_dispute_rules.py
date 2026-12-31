@@ -134,9 +134,9 @@ async def test_they_hear_the_end_as_of_one_of_theirs(paid_with, for_them, bell, 
     await admin_client.post(f"/operations/disputes/{dispute}/resolve", json={"resolution_type": "no_action", "resolution_notes": NOTES})
 
     page = f"/disputes?dispute={dispute}"
-    assert (await bell(leo))[-1] == ("Dispute Resolved: No Action", f"Your dispute for order #{order.order_number} has been resolved.", page)
+    assert (await bell(leo))[-1] == ("Dispute Resolved: No Action Needed", f"Your dispute for order {order.order_number} has been resolved.", page)
     assert (await bell(admin_user))[-1] == (
-        "Dispute Resolved: No Action", f"The dispute that you opened for order #{order.order_number} has been resolved.", page)
+        "Dispute Resolved: No Action Needed", f"The dispute that you opened for order {order.order_number} has been resolved.", page)
     end, = told.of("dispute-resolved")
     assert end["customer_discord_id"] == leo.discord_id and "customer_page" not in end
 

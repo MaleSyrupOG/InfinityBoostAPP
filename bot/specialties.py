@@ -6,7 +6,7 @@ from cogs.base import refused
 from menus import PickMany
 
 # Settings says the same (services/api/services.ts)
-ABOUT = "It counts when an admin looks for a booster for an order, and the public profile of a booster shows it."
+ABOUT = "Admins see this when they choose a booster for an order, and it is on your public profile."
 NONE = "Choose none if you would rather not say it."
 
 

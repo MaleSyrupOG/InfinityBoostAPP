@@ -51,7 +51,7 @@ const link = (where: Page | Locator, name = NUMBER) => where.getByRole('link', {
 for (const [name, path, places, runs] of [
   ['Transactions', '/admin/payments/transactions', 1, 0], ['Booster Payouts', '/admin/payments/booster?tab=orders', 3, 3], ['its history', '/admin/payments/booster?tab=history', 3, 3],
   ['Advertiser Payouts', '/admin/payments/advertiser?tab=history', 1, 0],
-  ['Reviews', '/admin/people/reviews', 1, 0], ['Disputes', '/admin/orders/disputes', 1, 0], ['Operations & SLA', '/admin/analytics/operations', 1, 0],
+  ['Reviews', '/admin/people/reviews', 1, 0], ['Disputes', '/admin/orders/disputes', 1, 0], ['Operations', '/admin/analytics/operations', 1, 0],
 ] as const) {
   test(`the number of an order opens it in ${name}`, async ({ page }) => {
     await open(page, 'admin', path, { answers });
@@ -69,7 +69,7 @@ for (const [name, path, places, runs] of [
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 
-  if (name !== 'Operations & SLA') test(`the panel of a row of ${name} opens the order too`, async ({ page }) => {  // the rows of that one open nothing
+  if (name !== 'Operations') test(`the panel of a row of ${name} opens the order too`, async ({ page }) => {  // the rows of that one open nothing
     await open(page, 'admin', path, { answers });
     const main = page.locator('main');
     await expect(link(main)).toHaveCount(places);  // all of its lists are here: the last row is the one that is pressed

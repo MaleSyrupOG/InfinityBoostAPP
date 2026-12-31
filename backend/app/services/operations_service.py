@@ -115,6 +115,13 @@ def open_dispute():
     )
 
 
+async def open_disputes_of(db: AsyncSession, customer_id: uuid.UUID, *orders: uuid.UUID) -> dict[uuid.UUID, uuid.UUID]:
+    """The dispute that is open about each of these orders, if their customer reads it. There is one at most (create_dispute)."""
+    return dict((await db.execute(
+        select(Dispute.order_id, Dispute.id).where(Dispute.order_id.in_(orders), Dispute.status.not_in(OVER), takes_part(customer_id))
+    )).all()) if orders else {}
+
+
 def team_of(order: Order) -> list[tuple[str, OrderBooster]]:
     """Who took part in the order of a team, the leader first and whoever left it last: "leader", "member" or "former".
 
@@ -164,18 +171,10 @@ class OperationsService:
         Raises ValueError if a non-closed dispute already exists for the
         same order, preventing duplicate disputes.
         """
-        existing = await db.execute(
-            select(Dispute).where(
-                Dispute.order_id == order_id,
-                Dispute.status.not_in(OVER),
-            )
-        )
-        existing_dispute = existing.scalars().first()
-        if existing_dispute is not None:
-            raise ValueError(
-                f"An open dispute already exists for this order (ID: {existing_dispute.id}). "
-                "Please update the existing dispute instead of creating a new one."
-            )
+        if await db.scalar(select(Dispute.id).where(Dispute.order_id == order_id, Dispute.status.not_in(OVER)).limit(1)):
+            if await db.scalar(select(Order.customer_id).where(Order.id == order_id)) != customer_id:  # an admin opens it for a customer
+                raise ValueError("This order has a dispute open already. Add to it in Disputes.")
+            raise ValueError("You have a dispute open about this order already. Add to it in My Disputes.")  # also if an admin opened it
 
         dispute = Dispute(
             order_id=order_id,
@@ -506,7 +505,7 @@ class OperationsService:
             "total": total,
             "open": open_count,
             "resolved": resolved,
-            "resolution_rate": round(resolved / total * 100, 1) if total > 0 else 0,
+            "resolution_rate": round(resolved / total * 100, 1) if total else None,
             "by_category": by_category
         }
 
@@ -562,7 +561,7 @@ class OperationsService:
     ) -> SLAConfig:
         """Create or update SLA configuration."""
         # Two at once would leave two rules of the same thing, and get_sla_config finds neither: the second one waits, and finds the first
-        await db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended("the SLA rules", 0))))
+        await db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended("the rules of the time limits", 0))))
         # The one of exactly this. get_sla_config gives the one that an order goes by, which can be the global one. A service has only one
         # row, also once its rule was deleted
         config = await db.scalar(select(SLAConfig).where(SLAConfig.service_id == service_id) if service_id else select(SLAConfig).where(
@@ -675,6 +674,7 @@ class OperationsService:
                     "type": "assignment",
                     "status": "breached",
                     "expected_by": expected_by.isoformat(),
+                    "percentage": round(percentage, 1),
                     "minutes_over": int(elapsed - config.max_assignment_time),
                     "elapsed_minutes": int(elapsed),
                     "expected_minutes": config.max_assignment_time,
@@ -710,6 +710,7 @@ class OperationsService:
                     "type": "start",
                     "status": "breached",
                     "expected_by": expected_by.isoformat(),
+                    "percentage": round(percentage, 1),
                     "minutes_over": int(elapsed - config.max_start_time),
                     "elapsed_minutes": int(elapsed),
                     "expected_minutes": config.max_start_time,
@@ -735,6 +736,7 @@ class OperationsService:
                     "type": "completion",
                     "status": "breached",
                     "expected_by": expected_by.isoformat(),
+                    "percentage": round(percentage, 1),
                     "minutes_over": int(elapsed - completion_time),
                     "elapsed_minutes": int(elapsed),
                     "expected_minutes": completion_time,

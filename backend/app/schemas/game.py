@@ -2,7 +2,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from uuid import UUID
 from datetime import datetime
 
-from app.validation import SmallTexts
+from app.validation import KindsOfService, SmallTexts
 
 
 class GameCreate(BaseModel):
@@ -13,7 +13,7 @@ class GameCreate(BaseModel):
     image_url: str | None = Field(None, max_length=500)
     is_active: bool = True
     sort_order: int = Field(0, ge=0, le=9999)
-    categories: SmallTexts | None = None
+    categories: KindsOfService | None = None
     currency_name: str = Field("Gold", max_length=50)
     regions: SmallTexts | None = None
 
@@ -35,7 +35,7 @@ class GameUpdate(BaseModel):
     image_url: str | None = Field(None, max_length=500)
     is_active: bool = None
     sort_order: int = Field(None, ge=0, le=9999)
-    categories: SmallTexts | None = None
+    categories: KindsOfService | None = None
     currency_name: str = Field(None, max_length=50)
     regions: SmallTexts | None = None
 

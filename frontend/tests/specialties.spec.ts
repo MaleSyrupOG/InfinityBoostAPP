@@ -47,7 +47,7 @@ test('Settings has what they said already chosen, and saves what they choose', a
   const saved = await asBooster(page, '/settings', ['raid']);
   await expect(section(page).getByRole('checkbox')).toHaveCount(5);
   for (const name of ALL) await expect(section(page).getByRole('checkbox', { name })).toBeChecked({ checked: name === 'Raids' });
-  await expect(section(page)).toContainText('It counts when an admin looks for a booster for an order, and the public profile of a booster shows it.');
+  await expect(section(page)).toContainText('Admins see this when they choose a booster for an order, and it is on your public profile.');
 
   await section(page).getByText('Mythic+').click();
   await page.getByRole('button', { name: 'Save Changes' }).click();

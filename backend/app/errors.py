@@ -90,7 +90,7 @@ def as_answer(exc: HTTPException) -> JSONResponse:
 FOREIGN_KEY_VIOLATION = "23503"  # of PostgreSQL
 _IS_NOT_THERE = re.compile(r'is not present in table "(\w+)"')
 _STILL_USED = re.compile(r'is still referenced from table "(\w+)"')
-_ONE_OF = {"users": "User", "sla_configs": "SLA config", "api_partners": "Partner"}
+_ONE_OF = {"users": "User", "sla_configs": "Time limits", "api_partners": "Partner"}
 
 
 def why_not_saved(error: IntegrityError) -> HTTPException | None:

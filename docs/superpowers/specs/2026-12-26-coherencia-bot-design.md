@@ -97,11 +97,11 @@ Desde el 29 de diciembre, todo lo que un administrador oye en la web se dice tam
 | La lista tiene por fin un personaje que recibe su oro, y el pedido esperaba uno | T, el de pago, y la página abierta | | | | |
 | Cambia la lista de los personajes que reciben el oro | | | | | C y D, quien gestiona pagos, también quien la cambió |
 | Cambia de paso | D, T y la página abierta | T | | | C y A con mención, cuando está listo para completarse |
-| Un pedido va tarde (SLA) | | D, si es suyo | | | C y A con mención, quien gestiona pedidos, cada 4 horas |
+| Un pedido va tarde, o casi: cuánto lleva y cuánto iba a tardar | | D, si es suyo | | | C y A con mención, quien gestiona pedidos, cada 4 horas |
 | El booster escribe cómo va | C, D y T | T | | | |
-| Se cancela, también por el plazo | C y M, y D del bot con el motivo | C, y D del bot con el motivo | | | |
+| Se cancela, también por el plazo | C y M, y D del bot con el motivo | C, y D del bot con el motivo | | | C y A con mención, quien gestiona pagos, si hay oro que dar al cliente: cuánto y de quién. No mientras lo tenga su anunciante |
 | Se completa, también si lo hace su booster en Discord | C y M, y D para dejar su opinión | T | | | C y A, quien gestiona pagos, si hay que pagar a alguien: a quién y cuánto, en un solo aviso |
-| Al completarse da un hito, un nivel o la recompensa por un amigo | C y D, cada cosa una vez, y también el amigo | | | C y D, si sube de nivel | |
+| Al completarse da un hito, un nivel o la recompensa por un amigo | C y D, cada cosa una vez, y también el amigo | | | C y D, si sube de nivel, y también si se lo cambia un administrador | |
 | Se abre una disputa | su canal | su canal | | | su canal |
 | Un administrador abre una disputa por el cliente | C y su canal. D si no hay canal | su canal | | | su canal |
 | Discord no puede abrir el canal de una disputa | lo lee al abrirla | | | | C y A con mención, quien gestiona pedidos |

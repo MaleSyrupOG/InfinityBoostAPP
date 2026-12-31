@@ -9,7 +9,7 @@ import { BALANCE_KEYS } from '../utils/balance'
 import { createLiveRefresh } from '../utils/liveRefresh'
 import { ADVERTISER_KEYS } from '../utils/handOver'
 import { PAYOUT_KEYS } from '../utils/payouts'
-import { counted, formatPercent, showTimes } from '../utils/format'
+import { counted, showTimes } from '../utils/format'
 import { ROUTES } from '../constants/routes'
 
 interface WebSocketMessage {
@@ -57,11 +57,8 @@ interface WebSocketMessage {
     reward_type?: string
     reward_value?: number
     description?: string
-    // SLA alert fields
-    breach_type?: string
+    /** In `sla_alert`: "warning", "critical" or "breached". What it says is in `title` and `message`. */
     alert_status?: string
-    percentage?: number
-    minutes_over?: number
   }
 }
 
@@ -275,17 +272,8 @@ export function useOrderWebSocket() {
 
           case 'sla_alert': {
             live.refresh(['sla-active'])
-            const alertLevel = message.data.alert_status === 'breached' ? 'error' :
-              message.data.alert_status === 'critical' ? 'error' : 'warning'
-            const pct = message.data.percentage ? ` at ${formatPercent(Math.round(message.data.percentage))}` : ''
-            const over = message.data.minutes_over ? ` (${message.data.minutes_over} min over)` : ''
-            if (alertLevel === 'error') {
-              showNotice('error', `SLA ${message.data.alert_status?.toUpperCase()}: Order #${message.data.order_number}`,
-                `${message.data.breach_type}${pct}${over}`, message.data.order_id, 8000)
-            } else {
-              showNotice('warning', `SLA Warning: Order #${message.data.order_number}`,
-                `${message.data.breach_type}${pct}`, message.data.order_id, 6000)
-            }
+            const { title, message: says, alert_status, order_id } = message.data
+            if (title && says) showNotice(alert_status === 'breached' ? 'error' : 'warning', title, says, order_id, 8000)
             break
           }
 

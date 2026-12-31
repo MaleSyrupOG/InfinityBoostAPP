@@ -698,17 +698,23 @@ async def get_my_payments(
             kept_order_number=order and order.order_number,
             kept_order_cancelled=order is not None and order.status == OrderStatus.CANCELLED,
             amount=p.amount,
-            status=p.status,
+            status=AdvertiserPaymentStatus.EXPIRED.value if p.is_expired else p.status,
             admin_name=p.admin.discord_username if p.admin else "Unknown",
             created_at=p.created_at,
             sent_at=p.sent_at,
             confirmed_at=p.confirmed_at,
             expires_at=p.expires_at,
-            is_expired=p.is_expired,
+            is_expired=p.is_expired or p.status == AdvertiserPaymentStatus.EXPIRED.value,
         )
 
-    # Only read: written here, an old code would go over a receipt that is being saved.
-    pending = [_shown(p) for p in payments if p.status in STARTED and not p.is_expired]
+    # Only read: written here, an old code would go over a receipt that is being saved. One that was sent stays when its code runs out
+    # (open_commission_filter): they have the gold, and need another code to confirm it
+    pending = [
+        _shown(p) for p in payments
+        if p.status == AdvertiserPaymentStatus.AWAITING_CONFIRMATION.value
+        or p.status == AdvertiserPaymentStatus.PENDING.value and not p.is_expired
+        or p.status == AdvertiserPaymentStatus.EXPIRED.value and p.sent_at
+    ]
     confirmed = [_shown(p) for p in payments if p.status == AdvertiserPaymentStatus.CONFIRMED.value]
 
     # What an admin gave them. What they kept, or paid back, is in the list

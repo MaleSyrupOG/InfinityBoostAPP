@@ -235,7 +235,7 @@ def send_order_status_update(
         },
         "cancelled": {
             "title": "Order Cancelled",
-            "message": "Your order has been cancelled. If you have any questions, please contact support.",
+            "message": "Your order has been cancelled. If you have any questions, tell us with /ticket in Discord.",
             "color": "#ef4444"
         }
     }

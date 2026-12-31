@@ -15,7 +15,7 @@ from app.services.assembly_service import booster_share
 from app.models.user import User
 from app.schemas.order import (
     OrderResponse, OrderRollCreate, OrderRollResponse, OrderRollResult,
-    RollWinnerResponse,
+    RollingOrderResponse, RollWinnerResponse,
 )
 from app.services.auth import get_booster_or_admin
 from app.permissions import require_permission, MANAGE_ORDERS
@@ -25,6 +25,7 @@ from app.routers.orders._helpers import (
     announce_roll_closed_by_request,
     for_a_booster,
     notify_bot_roll_state,
+    what_it_takes,
 )
 
 logger = logging.getLogger(__name__)
@@ -166,7 +167,7 @@ async def end_roll(
     return response
 
 
-@router.get("/rolling/active", response_model=list[OrderResponse])
+@router.get("/rolling/active", response_model=list[RollingOrderResponse])
 async def get_active_rolls(
     user: User = Depends(get_booster_or_admin),
     db: AsyncSession = Depends(get_db)
@@ -174,7 +175,7 @@ async def get_active_rolls(
     """Get all orders currently open for rolling."""
     result = await db.execute(
         select(Order)
-        .options(selectinload(Order.rolls), selectinload(Order.service))
+        .options(selectinload(Order.rolls), selectinload(Order.service), selectinload(Order.order_boosters))
         .where(Order.status == OrderStatus.ROLLING, Order.takes_a_booster)
         .order_by(Order.roll_ends_at.asc())
         .limit(100)
@@ -184,10 +185,9 @@ async def get_active_rolls(
     # Add roll_count to each order response
     responses = []
     for order in orders:
-        response = OrderResponse.model_validate(order)
+        response = RollingOrderResponse(**OrderResponse.model_validate(order).model_dump() | what_it_takes(order))
         response.roll_count = len(order.rolls)
         response.my_payout = booster_share(order)
-        response.service_name = order.sold_as(order.service)
         responses.append(for_a_booster(response, order, user, taken=False))
 
     return responses

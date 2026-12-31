@@ -63,7 +63,7 @@ class RefundModal(discord.ui.Modal, title="Confirm refund"):
                 400: "Invalid refund code.",
                 403: "Only the customer can confirm.",
                 409: "No refund awaiting confirmation. Check /my-status.",
-                410: "Code expired. Ask the administrator for a replacement.",
+                410: "This code has expired. Ask an admin for a new one with /ticket.",
                 429: "Too many attempts. Please wait a minute.",
             }.get(status, "Check /my-status before trying again.")
         await interaction.followup.send(message, ephemeral=True)

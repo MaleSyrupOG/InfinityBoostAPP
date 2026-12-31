@@ -194,7 +194,7 @@ test.describe('Step Tracking — Progress Timeline & Advance', () => {
     } finally {
       release();
     }
-    await expect(page.getByRole('button', { name: 'Advance to: In Progress' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Advance to: Boosting' })).toBeVisible();
   });
 
   test('does not offer to restart an order if progress is unavailable', async ({ page }) => {
@@ -218,7 +218,7 @@ test.describe('Step Tracking — Progress Timeline & Advance', () => {
     // Timeline should show: WAITING (completed), PREPARING (completed), IN_PROGRESS (current), FINAL_STAGE (future)
     await expect(page.getByText('Update Progress').first()).toBeVisible();
     await expect(page.getByText('CURRENT').first()).toBeVisible();
-    await expect(page.getByText('In Progress').first()).toBeVisible();
+    await expect(page.getByText('Boosting').first()).toBeVisible();
 
     expect(errors).toEqual([]);
   });
@@ -243,7 +243,7 @@ test.describe('Step Tracking — Progress Timeline & Advance', () => {
     await page.getByText('Mythic+ 10 Carry').click();
 
     // When at PREPARING, next step is IN_PROGRESS
-    const advanceBtn = page.getByRole('button', { name: 'Advance to: In Progress' }).first();
+    const advanceBtn = page.getByRole('button', { name: 'Advance to: Boosting' }).first();
     await expect(advanceBtn).toBeVisible();
 
     // Click advance and verify API call
@@ -353,7 +353,7 @@ test.describe('Step Tracking — Progress Timeline & Advance', () => {
     // Should show all 6 steps (BOOST_STEPS.slice(0, -1) excludes 'completed')
     await expect(page.getByText('Waiting to Start').first()).toBeVisible();
     await expect(page.getByText('Preparing').first()).toBeVisible();
-    await expect(page.getByText('In Progress').first()).toBeVisible();
+    await expect(page.getByText('Boosting').first()).toBeVisible();
     await expect(page.getByText('Final Stage').first()).toBeVisible();
     await expect(page.getByText('Wrapping Up').first()).toBeVisible();
     await expect(page.getByText('Waiting for Completion').first()).toBeVisible();

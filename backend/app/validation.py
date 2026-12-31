@@ -17,6 +17,7 @@ from pydantic import AfterValidator, Field
 from starlette.datastructures import UploadFile
 from starlette.requests import HTTPConnection
 
+from app.wording import CATEGORY_NAMES
 from app.wow_classes import class_key
 
 
@@ -207,6 +208,17 @@ def validate_dict_size(value: dict | list | None, max_bytes: int = 10240) -> dic
 # What goes whole in a column of JSON, which has no size of its own. A list has a length too: its size is looked at once all of it is read.
 SmallDict = Annotated[dict, AfterValidator(validate_dict_size)]
 SmallTexts = Annotated[list[str], Field(max_length=500), AfterValidator(validate_dict_size)]
+
+
+def _is_sold(category: str) -> str:
+    if category not in CATEGORY_NAMES:
+        raise ValueError("There is no kind of service with this name")
+    return category
+
+
+# The kind of a service (ServiceCategory) where it is saved as text: in a sale, in a rule of the time limits and in the list of a game
+KindOfService = Annotated[str, Field(max_length=50), AfterValidator(_is_sold)]
+KindsOfService = Annotated[SmallTexts, AfterValidator(lambda kinds: [_is_sold(one) for one in kinds])]
 
 
 # A null character, and half of one that is written with two, such as an emoji that was cut.

@@ -58,14 +58,16 @@ export interface DisputeStats {
   total: number
   open: number
   resolved: number
-  resolution_rate: number
+  /** Null without any dispute: nothing was left to solve. */
+  resolution_rate: number | null
   by_category: Record<string, number>
 }
 
-// SLA types
+// The time limits of the orders. The API and its tables call them SLA
 export interface SLAConfig {
   id: string
   service_id: string | null
+  service_name: string | null
   category: string | null
   is_global: boolean
   max_assignment_time: number
@@ -185,8 +187,9 @@ export const operationsApi = {
   /** `total`: how many there are, also the ones that the limit leaves out. */
   getDisputes: (params?: { status?: string; category?: string; assigned_to?: string; limit?: number }) =>
     api.get<{ disputes: Dispute[]; total: number }>('/operations/disputes', { params }),
-  getMyDisputes: (status?: string) =>
-    api.get<{ disputes: Dispute[] }>('/operations/disputes/my', { params: { status } }),
+  /** 20 in a page, without another size. */
+  getMyDisputes: (params?: { status?: string; page?: number; page_size?: number }) =>
+    api.get<{ disputes: Dispute[]; total: number; page: number; page_size: number }>('/operations/disputes/my', { params }),
   getDispute: (disputeId: string) =>
     api.get(`/operations/disputes/${disputeId}`),
   getDisputeStats: () =>

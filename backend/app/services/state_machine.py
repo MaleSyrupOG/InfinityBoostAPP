@@ -200,7 +200,7 @@ async def execute_status_transition(
         refuse_without_price(order)
         if order.advertiser_collects and (order.gold_paid or 0) < order.total_gold:
             raise HTTPException(
-                409, "The gold of this order is with its advertiser. It is confirmed when an admin of the payments writes it down.",
+                409, "The gold of this order is with its advertiser. It is confirmed when an admin with Manage Payments records it.",
             )
 
     await record_transition(

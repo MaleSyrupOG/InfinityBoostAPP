@@ -607,8 +607,8 @@ async def test_the_customer_gets_their_balance_back(db_session, make_order, cust
     logged = await db_session.scalar(select(AuditLog).where(
         AuditLog.action == AuditAction.REFUND_ISSUED, AuditLog.resource_id == str(order.id),
     ))
-    # Nobody did it from Discord any more.
-    assert logged.user_id is None and logged.user_name == "Payment deadline"
+    # The app did it, and it says why
+    assert (logged.user_id, logged.user_name, logged.details["reason"]) == (None, "System", "Payment deadline")
 
 
 async def test_an_order_that_fails_does_not_stop_the_next(db_session, make_order, monkeypatch):

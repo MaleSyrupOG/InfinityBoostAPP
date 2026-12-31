@@ -63,7 +63,7 @@ async def _points(db_session, who: User, wanted: str) -> float:
 
 async def test_the_list_is_the_one_of_the_web():
     page = (REPOSITORY / "frontend" / "src" / "services" / "api" / "services.ts").read_text(encoding="utf-8")
-    kinds = re.findall(r"'(\w+)'", re.search(r"^export const WORK_CATEGORIES = \[(.+)\]$", page, re.M)[1])
+    kinds = re.findall(r"^  (\w+): '", re.search(r"^export const CATEGORY_DISPLAY.*?^\}", page, re.S | re.M)[0], re.M)
 
     assert [one.lower() for one in kinds] == list(BOOSTER_SPECIALTIES) and len(kinds) == 5
 

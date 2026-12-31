@@ -270,7 +270,7 @@ async def test_whoever_is_suspended_reads_why_when_they_sign_in(is_member, eva, 
 
     refused = await sign_in(eva.discord_id)
 
-    assert (refused.status_code, refused.json()["detail"]) == (403, "Your account has been banned. Contact support for details.")
+    assert (refused.status_code, refused.json()["detail"]) == (403, "Your account has been banned. Ask an admin why.")
 
 
 # --------------------------------------------------------------------------------------------- how long it lasts

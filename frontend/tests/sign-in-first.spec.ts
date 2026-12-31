@@ -139,7 +139,7 @@ test('a sign-in is used once', async ({ page }) => {
 });
 
 for (const [status, detail, says] of [
-  [403, 'Your account has been banned. Contact support for details.', 'Your account has been banned. Contact support for details.'],
+  [403, 'Your account has been banned. Ask an admin why.', 'Your account has been banned. Ask an admin why.'],
   [400, 'Invalid or expired OAuth state', 'Failed to authenticate with Discord. Please try again.'],
 ] as const) {
   test(`whoever cannot sign in reads ${status === 403 ? 'why' : 'what helps'}, after a ${status}`, async ({ page }) => {

@@ -96,7 +96,7 @@ class BoostStep(str, enum.Enum):
 STEP_INFO = {
     "waiting": {"name": "Waiting to Start", "description": "Order received, preparing to begin", "order": 1},
     "preparing": {"name": "Preparing", "description": "Getting character/account ready", "order": 2},
-    "in_progress": {"name": "In Progress", "description": "Actively working on the boost", "order": 3},
+    "in_progress": {"name": "Boosting", "description": "Actively working on the boost", "order": 3},
     "final_stage": {"name": "Final Stage", "description": "Almost done, finishing up objectives", "order": 4},
     "wrapping_up": {"name": "Wrapping Up", "description": "Final checks and cleanup", "order": 5},
     "waiting_completion": {"name": "Waiting for Completion", "description": "Ready to be marked complete", "order": 6},

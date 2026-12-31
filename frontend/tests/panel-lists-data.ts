@@ -110,12 +110,15 @@ export function manyOfEach() {
       action: (row, value) => row.action === value, user_id: (row, value) => row.user_id === value,
     }),
     reviews: pages(() => reviews, [], 'reviews'),
-    late: pages(() => orders.filter(({ id }) => late.has(id)).map((one) => ({ ...one, order_id: one.id, sla_status: late.get(one.id), breaches: [], booster_name: null, config: null })), [], 'orders'),
+    late: pages(() => orders.filter(({ id }) => late.has(id)).map((one) => ({
+      ...one, order_id: one.id, sla_status: late.get(one.id), booster_name: null, config: null,
+      breaches: [{ type: 'assignment', status: late.get(one.id), expected_by: at(0), ...(late.get(one.id) === 'breached' ? { minutes_over: 90, percentage: 250 } : { percentage: 93 }) }],
+    })), [], 'orders'),
   };
   const started = payout(2, { status: 'pending', sent_at: null, confirmed_at: null });
   const answers = {
     'GET /orders/': lists.orders.answer, '/transactions': lists.transactions.answer, '/admin/audit-logs': lists.logs.answer, '/admin/audit-logs/actions': { actions: [] },
-    '/admin/audit-logs/resource-types': { resource_types: ['order'] }, '/admin/audit-logs/users': { users: [{ id: 'admin-2', name: LONG }, { id: ADMIN.id, name: 'Boss' }] },
+    '/admin/audit-logs/resource-types': { resource_types: [{ value: 'order', label: 'Order' }] }, '/admin/audit-logs/users': { users: [{ id: 'admin-2', name: LONG }, { id: ADMIN.id, name: 'Boss' }] },
     '/admin/reviews': (body: any, query: URLSearchParams) => ({ json: { ...lists.reviews.answer(body, query).json, stats: REVIEW_STATS } }),
     '/transactions/stats/summary': {
       total_payments_received: 1_000_000, total_refunds: 0, pending_refunds: 0, total_payouts: 0, total_advertiser_payouts: 0, net_gold: 0, top_receiving_characters: [],
@@ -157,6 +160,6 @@ export const nothingYet = () => ({
     total_reviews: 0, average_rating: null, average_communication: null, average_speed: null, average_skill: null, recommend_rate: null, rating_distribution: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 },
   } },
   '/booster-payments/queue': { queue: [], active_payments: [] }, '/booster-payments': { payments: [], total: 0 }, '/admin/advertiser-earnings': { orders: [], advertisers: [] },
-  '/advertiser-payments': { payments: [], total: 0 }, '/advertiser-payments/open': { payments: [], total: 0 }, '/operations/disputes': { disputes: [], total: 0 }, '/operations/disputes/stats': { total: 0, open: 0, resolved: 0, resolution_rate: 0, by_category: {} },
+  '/advertiser-payments': { payments: [], total: 0 }, '/advertiser-payments/open': { payments: [], total: 0 }, '/operations/disputes': { disputes: [], total: 0 }, '/operations/disputes/stats': { total: 0, open: 0, resolved: 0, resolution_rate: null, by_category: {} },
   '/admin/booster-applications/stats': { pending: 0 }, '/admin/advertiser-applications/stats': { pending: 0 }, '/admin/booster-applications': [], '/admin/advertiser-applications': [],
 });

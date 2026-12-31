@@ -24,7 +24,7 @@ from app.services.raid_prices import refuse_raids
 from app.services.referral_service import track_code
 from app.models.user import User
 from app.models.marketing import AFFILIATE_TIERS
-from app.validation import MAX_NUMBER, SmallDict, SmallTexts, UtcDateTime
+from app.validation import MAX_NUMBER, KindOfService, SmallDict, SmallTexts, UtcDateTime
 
 logger = logging.getLogger(__name__)
 
@@ -134,7 +134,7 @@ class FlashSaleCreate(BaseModel):
     discount_type: str = Field(..., pattern="^(percentage|flat)$")
     discount_value: int = Field(..., ge=1, le=MAX_NUMBER)
     applies_to: str = Field(default="all", pattern="^(all|category|services)$")
-    category: Optional[str] = Field(None, max_length=50)
+    category: Optional[KindOfService] = None
     service_ids: Optional[SmallTexts] = None
     starts_at: UtcDateTime
     ends_at: UtcDateTime
@@ -177,7 +177,7 @@ class FlashSaleUpdate(BaseModel):
     discount_type: Optional[str] = Field(None, pattern="^(percentage|flat)$")
     discount_value: Optional[int] = Field(None, ge=1, le=MAX_NUMBER)
     applies_to: Optional[str] = Field(None, pattern="^(all|category|services)$")
-    category: Optional[str] = Field(None, max_length=50)
+    category: Optional[KindOfService] = None
     service_ids: Optional[SmallTexts] = None
     starts_at: Optional[UtcDateTime] = None
     ends_at: Optional[UtcDateTime] = None

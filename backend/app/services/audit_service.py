@@ -4,13 +4,49 @@ from datetime import datetime
 from typing import Optional
 from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 
 from app.list_pages import has_text, in_order
 from app.models.audit import AuditLog, AuditAction
 from app.models.order import Order
 from app.models.transaction import Transaction, TransactionType
 from app.models.user import User
+
+
+# What a line says that was done, where the words of its action are of the program. The rest are read as they are: "Refund Issued"
+ACTION_NAMES = {action.value: name for action, name in {
+    AuditAction.ADMIN_SETTING_CHANGED: "Setting Changed", AuditAction.BULK_IMPORT: "Orders Imported",
+    AuditAction.EXTEND_TIMEOUT: "Time to Build a Team Extended",
+    AuditAction.GOLD_OUT_OF_PLACE: "Gold Without a Payout", AuditAction.HAND_OVER: "Gold of an Advertiser", AuditAction.ORDER_FLAGGED_STUCK: "Order Stuck",
+    AuditAction.ORDER_RECOVERY_FLAGGED: "Order Found After a Restart", AuditAction.OVERRIDE_STATUS: "Status Changed by Hand",
+    AuditAction.PARTIAL_APPROVE: "Started With a Part of the Team", AuditAction.PAYOUT_STALE_ALERT: "Late Payout Alert",
+    AuditAction.SLA_ALERT_SENT: "Late Order Alert",
+    AuditAction.USER_ROLE_CHANGE: "Role Changed",
+}.items()}
+# And to what: each kind of row that the app writes a line about
+RESOURCE_NAMES = {
+    "admin_permissions": "Permissions", "advertiser_payment": "Advertiser payout", "api_partner": "Partner", "booster_payment": "Booster payout",
+    "bundle": "Bundle", "character": "Character", "customer_loyalty_tier_config": "Loyalty tier", "customer_milestone_config": "Milestone",
+    "dispute": "Dispute", "flash_sale": "Flash sale", "gold_receiver": "Gold receiver", "order": "Order", "orders": "Orders",
+    "payout_reminder": "Payout reminder", "raid_run": "Raid run", "referral_reward_config": "Reward for a friend", "review": "Review", "service": "Service",
+    "tier_config": "Advertiser tier", "transaction": "Transaction", "user": "User",
+}
+
+
+def action_name(action: str) -> str:
+    """Also of one that nothing writes any more, and of the oldest ones, which are saved in capitals."""
+    return ACTION_NAMES.get(action.lower()) or action.replace("_", " ").title()
+
+
+def resource_type_name(resource_type: str | None) -> str | None:
+    return resource_type and (RESOURCE_NAMES.get(resource_type) or resource_type.replace("_", " ").capitalize())
+
+
+# The same in a query, so that a line is found and put in order by what the list writes of it
+_ACTION_IN_WORDS = case(ACTION_NAMES, value=func.lower(AuditLog.action), else_=func.replace(AuditLog.action, "_", " "))
+_RESOURCE_IN_WORDS = case(RESOURCE_NAMES, value=AuditLog.resource_type, else_=func.replace(AuditLog.resource_type, "_", " "))
+
+SYSTEM = "System"  # who does what the app does by itself. The details of the line say why
 
 
 async def log_audit_event(
@@ -52,6 +88,8 @@ async def log_audit_event(
         user_id = str(user.id)
         user_name = user.discord_username
         user_role = user.role.value if user.role else None
+    elif user_id is None:
+        user_name = user_name or SYSTEM
 
     audit_entry = AuditLog(
         user_id=user_id,
@@ -74,14 +112,14 @@ async def log_audit_event(
 
 # The columns that put the list in order, by the name that each one has in it
 ORDER_OF = {
-    "created_at": AuditLog.created_at, "user_name": func.lower(func.coalesce(AuditLog.user_name, "System")), "action": AuditLog.action,
+    "created_at": AuditLog.created_at, "user_name": func.lower(func.coalesce(AuditLog.user_name, SYSTEM)), "action": func.lower(_ACTION_IN_WORDS),
     "resource_name": func.lower(func.coalesce(AuditLog.resource_name, "")),
 }
 
 
 async def get_audit_logs(
     db: AsyncSession,
-    action = None,  # AuditAction or str
+    action: Optional[str] = None,
     user_id: Optional[str] = None,
     resource_type: Optional[str] = None,
     resource_id: Optional[str] = None,
@@ -104,8 +142,9 @@ async def get_audit_logs(
 
     # Apply filters
     if action:
-        query = query.where(AuditLog.action == action)
-        count_query = count_query.where(AuditLog.action == action)
+        is_it = func.lower(AuditLog.action) == action.lower()  # the oldest ones are saved in capitals
+        query = query.where(is_it)
+        count_query = count_query.where(is_it)
 
     if user_id:
         query = query.where(AuditLog.user_id == user_id)
@@ -128,8 +167,11 @@ async def get_audit_logs(
         count_query = count_query.where(AuditLog.created_at < end_date)
 
     if search:
-        # The list writes "order cancelled" of an order_cancelled: it is found in both ways
-        found = has_text(search, AuditLog.user_name, AuditLog.action, func.replace(AuditLog.action, "_", " "), AuditLog.resource_name, AuditLog.resource_type)
+        # The list writes "Order Cancelled" of an order_cancelled: it is found in both ways
+        found = has_text(
+            search, func.coalesce(AuditLog.user_name, SYSTEM), AuditLog.action, func.replace(AuditLog.action, "_", " "), _ACTION_IN_WORDS,
+            AuditLog.resource_name, AuditLog.resource_type, _RESOURCE_IN_WORDS,
+        )
         query = query.where(found)
         count_query = count_query.where(found)
 
@@ -152,6 +194,20 @@ async def get_audit_users(db: AsyncSession) -> list[tuple[UUID, str]]:
         .where(AuditLog.user_id.is_not(None), AuditLog.user_name.is_not(None)).order_by(AuditLog.user_id, AuditLog.created_at.desc())
     )
     return sorted(((user_id, name) for user_id, name in people), key=lambda one: one[1].lower())
+
+
+async def _in_the_log(db: AsyncSession, column, name) -> list[dict[str, str]]:
+    """What the log has of a column, in words and in the order of the alphabet."""
+    there = await db.scalars(select(column).where(column.is_not(None)).distinct())
+    return sorted(({"value": value, "label": name(value)} for value in there), key=lambda one: one["label"].lower())
+
+
+async def get_audit_actions(db: AsyncSession) -> list[dict[str, str]]:
+    return await _in_the_log(db, func.lower(AuditLog.action), action_name)
+
+
+async def get_audit_resource_types(db: AsyncSession) -> list[dict[str, str]]:
+    return await _in_the_log(db, AuditLog.resource_type, resource_type_name)
 
 
 # Helper functions to log specific events

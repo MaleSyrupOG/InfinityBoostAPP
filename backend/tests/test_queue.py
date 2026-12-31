@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 import pytest
 
 from app.config import get_settings
-from app.models.order import Order, OrderStatus, Faction, Region
+from app.models.order import BoosterRole, Faction, Order, OrderBooster, OrderBoosterStatus, OrderStatus, Region
 from app.models.user import User
 from app.services.assembly_service import estimate_payout_per_booster
 from app.utils.code_generation import generate_payment_code
@@ -203,3 +203,27 @@ class TestQueueEndpoint:
         older_idx = ids.index(str(older.id))
         newer_idx = ids.index(str(newer.id))
         assert older_idx < newer_idx
+
+    async def test_an_order_that_is_open_for_a_roll_says_what_it_said_in_the_queue(
+        self, booster_client, db_session, customer_user, booster_user, test_service
+    ):
+        """How long it lasts, its kind and the roles that are left: they went away just when the booster decides."""
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id, status=OrderStatus.CONFIRMED, total_gold=100000, required_boosters=3,
+        )
+        order.role_template_override = {"tank": 1, "healer": 1, "mdps": 1}
+        db_session.add(OrderBooster(
+            order_id=order.id, booster_id=booster_user.id, role=BoosterRole.HEALER, game_role="healer", status=OrderBoosterStatus.ACCEPTED,
+        ))
+        await db_session.commit()
+        facts = ("service_name", "service_category", "estimated_minutes", "required_roles", "filled_roles", "required_boosters")
+
+        waiting, = [one for one in (await booster_client.get("/orders/queue")).json() if one["id"] == str(order.id)]
+        order.status = OrderStatus.ROLLING
+        await db_session.commit()
+        rolling, = [one for one in (await booster_client.get("/orders/rolling/active")).json() if one["id"] == str(order.id)]
+
+        assert {name: rolling[name] for name in facts} == {name: waiting[name] for name in facts} == {
+            "service_name": test_service.name, "service_category": test_service.category.value, "estimated_minutes": test_service.estimated_minutes,
+            "required_roles": {"tank": 1, "healer": 1, "mdps": 1}, "filled_roles": {"healer": 1}, "required_boosters": 3,
+        }

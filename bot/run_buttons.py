@@ -338,8 +338,8 @@ def _is_it_right(page: dict) -> str:
     if page["me"]["status"] == "applied":
         return f"You will not wait for a spot in **{name}** any more. Is it right?"
     if page["is_leader"]:
-        return f"**{name}** will have no leader, and the admins hear it. Is it right?"
-    return f"Your spot in **{name}** goes to somebody else, and {'its leader hears' if page['leader'] else 'the admins hear'} it. Is it right?"
+        return f"**{name}** will have no leader, and the admins are told. Is it right?"
+    return f"Your spot in **{name}** goes to somebody else, and {'its leader is' if page['leader'] else 'the admins are'} told. Is it right?"
 
 
 async def _leave(interaction: discord.Interaction, page: dict, _: list[dict]) -> None:
@@ -517,7 +517,7 @@ class TableView(PagedMenu):
         number, version, going = self.page["run"]["number"], self.page["version"], sum(not one["to_give_back"] for one in self.page["seats"])
         back = f"Its {counted(going, 'customer gets', 'customers get')} everything back. " if going else ""
         await interaction.response.edit_message(
-            content=f"**{_name(self.page)}** is cancelled for good. {back}Everybody who is in it hears it. Is it right?", embed=None,
+            content=f"**{_name(self.page)}** is cancelled for good. {back}Everybody in it is told. Is it right?", embed=None,
             view=SureView("Yes, cancel it", lambda event: event.client.shared_api.cancel_run(number, event.user.id, version), self.page, self.classes),
         )
 
@@ -593,7 +593,7 @@ class MoveModal(discord.ui.Modal):
         )
         await interaction.response.edit_message(
             content=f"**{_name(self.page)}** starts {local_time(changes['start_at'], 'F')}, and not {local_time(run['start_at'], 'F')}. Everybody "
-            f"who is in it hears it. {what_it_gives} Is it right?",
+            f"in it is told. {what_it_gives} Is it right?",
             embed=None,
             view=SureView("Yes, move it", lambda event: event.client.shared_api.move_run(run["number"], event.user.id, changes), self.page, self.classes),
         )

@@ -381,7 +381,9 @@ NAMED = {
     "a payout that arrived": _hook(HOOKS.handle_payout_confirmed_admin, **BOSS),
     "a payout that is wrong": _hook(HOOKS.handle_payment_flagged, **BOSS),
     "a payout that waits": _hook(HOOKS.handle_payment_stale, **BOSS, hours_stale=30),
-    "an order that begins late": _hook(HOOKS.handle_sla_alert, 60, **LATE, breach_type="start", alert_status="breached", minutes_over=5),
+    "an order that begins late": _hook(
+        HOOKS.handle_sla_alert, 60, **LATE, breach_type="start", alert_status="breached", title="Order Is Late", message=f"{NAME} has not started it",
+    ),
     "an order that does not move": _hook(HOOKS.handle_stuck_order, 60, **LATE, status="in_progress", hours_stuck=9),
     "whoever rolls": _roll(rolls=[WON]),
     "whoever won": _roll(closed=True, winner={**WON, "discord_id": None}, rolls=[WON], pending_acceptance=True),

@@ -143,10 +143,12 @@ see it there, and who takes care of it. Each one links to the page that the bell
 | The ticket of an order, of its payment or of a dispute could not be opened, or Discord did not answer | The channel | Yes |
 | An order is at Waiting for Completion | The channel | Yes |
 | The hour of a scheduled order came, and no character receives the gold of its region and faction. It goes on waiting | The channel, once for each hour | Yes |
-| An order is late, or stuck | The channel | Yes for a late one |
+| An order is late, or almost: how long it has taken, and how long it was going to take. Its booster reads it in private too, with the link to My Orders | The channel | Yes |
+| An order is stuck | The channel | No |
 | The time to complete a team ran out | The ticket of the team, or the channel | Yes |
 | Somebody asks for help with `/ticket` and it cannot be opened | The channel | Yes |
 | An order was completed and somebody has to be paid for it: who, and how much | The channel, one message for each order | No |
+| An order that was paid is cancelled: how much gold goes back, and to whom. Not while an advertiser has it. It opens Refunds to Send, in Transactions, or Gold With Advertisers, in Advertiser Payouts, if its advertiser collected it | The channel | Yes |
 | A dispute gave back gold that nobody has given yet: how much, and to whom. It opens Refunds to Send, in Transactions | The channel | Yes |
 | Somebody has waited for their gold for more than 24 hours: who, how much and since when. And the advertisers who have not handed over the gold of a customer in that time | The channel, once a day | Yes |
 | An advertiser says that they handed over the gold of a customer: how much, of which order and to which character. Of several orders at once with the code of the addon, in one message | The channel. Never the ticket: the customer reads it | Yes |

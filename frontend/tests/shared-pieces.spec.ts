@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { show } from './pieces';
 import { ADMIN, manyOfEach, nothingYet, order } from './panel-lists-data';
 import { BUYER, ORDER, fitsTheScreen, isOnTheScreen, open } from './shop';
+import { stateOf } from '../src/utils/status';
 
 /** The pieces that every page uses: the windows, the boxes of a form, the figures, the tables of the admins, the notices and the error screens.
  *  What each page does with them is in its own tests. The API is mocked. */
@@ -243,6 +244,34 @@ test('the infinity of the brand closes on both sides', async ({ page }) => {
     expect(middle).toBeLessThan(0.5);  // and crosses itself in the middle, between two sides that are the same
     expect(Math.abs(sides)).toBeLessThan(0.5);
   }
+});
+
+test('an order that is late says it with the badge of every state, and how much of its time has passed under it', async ({ page }) => {
+  await show(page, `
+    import { SLABadge } from '~/components/admin/shared'
+    show(<ul>
+      <li><SLABadge status="warning" percentage={78.4} /></li><li><SLABadge status="critical" percentage={93} /></li>
+      <li><SLABadge status="breached" percentage={1250.4} /></li><li><SLABadge status="ok" percentage={10} /></li>
+    </ul>)`);
+  const rows = main(page).getByRole('listitem');
+
+  await expect(rows).toHaveText(['At Risk78% of its time', 'Almost Late93% of its time', 'Late1,250% of its time', '']);
+  for (const [n, state] of ['warning', 'critical', 'breached'].entries()) {
+    // Under it in every row: next to it, the longest of them broke the line and the column was not straight
+    const [badge, time] = [await box(rows.nth(n).getByText(stateOf('sla', state).label, { exact: true })), await box(rows.nth(n).getByText('of its time'))];
+    expect(time.y).toBeGreaterThanOrEqual(badge.y + badge.height);
+    expect([time.x, time.height < 20, time.width > 60]).toEqual([badge.x, true, true]);  // everybody reads it, and in one line
+    await expect(rows.nth(n).getByText(stateOf('sla', state).label, { exact: true })).toHaveClass(new RegExp(stateOf('sla', state).className.replace(/[/]/g, '.')));
+  }
+  for (const text of await rows.locator('span').all()) {
+    expect(await text.evaluate((one) => getComputedStyle(one).animationName)).toBe('none');  // it was red and blinked
+    expect(await text.evaluate((one) => parseFloat(getComputedStyle(one).fontSize))).toBeGreaterThanOrEqual(12);
+  }
+  await expect(main(page).getByRole('status')).toHaveCount(0);  // it is no news for a screen reader: there is one in each row of a list
+
+  await page.setViewportSize(PHONE);  // in a card every value is at the right
+  const [late, time] = [await box(rows.nth(2).getByText('Late', { exact: true })), await box(rows.nth(2).getByText('of its time'))];
+  expect(late.x + late.width).toBeCloseTo(time.x + time.width, 0);
 });
 
 test('Previous and Next have room for a finger on a phone', async ({ page }) => {

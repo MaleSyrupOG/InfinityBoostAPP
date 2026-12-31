@@ -633,7 +633,7 @@ async def test_before_it_moves_they_read_what_they_can_do(why, says, runs_it, ev
     await form.on_submit(sends)
 
     asks = sends.response.edit_message.call_args.kwargs["content"]
-    assert asks.endswith(f"Everybody who is in it hears it. {says} Is it right?") and asks.count("3 hours") == 1
+    assert asks.endswith(f"Everybody in it is told. {says} Is it right?") and asks.count("3 hours") == 1
 
 
 def gold(**more) -> dict:

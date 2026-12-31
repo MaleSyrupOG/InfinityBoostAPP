@@ -15,7 +15,7 @@ from config import Config
 from ticket_access import kind_of_ticket, order_ticket, saved_channel, take_out
 from validation import as_text
 from views import FeedbackView, PayoutConfirmView, PayoutShowView, payout_embed, receipt_embed
-from wording import counted, percent
+from wording import counted
 
 logger = logging.getLogger(__name__)
 
@@ -1031,7 +1031,7 @@ async def handle_dispute_resolved(request):
                     task = asyncio.create_task(delete_channel_after_delay())
                     _closing.add(task)
                     task.add_done_callback(_closing.discard)
-                    resolve_embed = told("Dispute Resolved", "This dispute has been resolved by an administrator.")
+                    resolve_embed = told("Dispute Resolved", "This dispute has been resolved by an admin.")
                     resolve_embed.set_footer(text="This channel will be deleted in 60 seconds.")
                     try:
                         await channel.send(embed=resolve_embed)
@@ -1470,7 +1470,8 @@ async def handle_assignment_update(request):
 
 
 async def handle_sla_alert(request):
-    """Handle SLA alert webhook - DM booster and post to admin channel."""
+    """An order is late, or almost: its booster reads it in private, and the admins in their channel. The backend writes what both say
+    (how_late in order_notices.py), which is what the bell of the web says."""
     try:
         # Verify API key
         api_key = request.headers.get("X-Bot-Key")
@@ -1478,17 +1479,9 @@ async def handle_sla_alert(request):
             return web.json_response({"error": "Unauthorized"}, status=401)
 
         data = await request.json()
-        order_number = data.get("order_number")
-        booster_discord_id = data.get("booster_discord_id")
-        booster_name = data.get("booster_name") or "Unknown"
-        service = as_text(data.get("service_name") or looks.CUSTOM_ORDER)
-        breach_type = data.get("breach_type")  # assignment, start, completion
-        alert_status = data.get("alert_status")  # warning, critical, breached
-        percentage = data.get("percentage")
-        minutes_over = data.get("minutes_over")
-        elapsed_minutes = data.get("elapsed_minutes")
-        expected_minutes = data.get("expected_minutes")
-        frontend_url = data.get("frontend_url")  # deep link to admin order page
+        order_number, breach_type, alert_status = data["order_number"], data["breach_type"], data["alert_status"]
+        title, for_admins, for_booster = data["title"], data["message"], data.get("for_booster")
+        booster_discord_id, booster_name = data.get("booster_discord_id"), data.get("booster_name")
         idempotency_key = data.get("idempotency_key")
 
         # Dedup retried alerts by idempotency key
@@ -1509,109 +1502,38 @@ async def handle_sla_alert(request):
         logger.info("[SLA] Alert for %s: %s - %s", order_number, breach_type, alert_status)
 
         look = looks.TIME_LIMIT.get(alert_status, looks.TIME_LIMIT["warning"])
-        color, emoji = look.color, look.icon
-        title = {"breached": "SLA BREACHED", "critical": "SLA Critical Warning"}.get(alert_status, "SLA Warning")
+        heading, service = f"{look.icon} {as_text(title)}", as_text(data.get("service_name") or looks.CUSTOM_ORDER)
 
-        # Create message based on breach type
-        breach_messages = {
-            "assignment": {
-                "booster": None,  # No booster assigned yet
-                "admin": f"Order **{order_number}** needs a booster assigned!"
-            },
-            "start": {
-                "booster": f"Please start working on order **{order_number}** ({service}) soon!",
-                "admin": f"Booster **{as_text(booster_name)}** hasn't started order **{order_number}** yet."
-            },
-            "completion": {
-                "booster": f"Order **{order_number}** ({service}) is taking longer than expected. Please complete it soon!",
-                "admin": f"Order **{order_number}** completion is delayed."
-            }
-        }
-
-        # DM the booster (if assigned and not assignment breach)
+        # Without a booster there is nobody to hurry
         delivered = True
-        if booster_discord_id and breach_type != "assignment":
+        if booster_discord_id and for_booster:
             if not _validate_discord_id(booster_discord_id):
                 logger.warning("[Webhook] Invalid booster_discord_id: %s", booster_discord_id)
             else:
-                embed = discord.Embed(
-                    title=f"{emoji} {title}",
-                    description=breach_messages.get(breach_type, {}).get("booster", "Please check your order."),
-                    color=color
-                )
-                embed.add_field(name="Order", value=order_number, inline=True)
+                embed = discord.Embed(title=heading, description=as_text(for_booster), color=look.color)
                 embed.add_field(name="Service", value=service, inline=True)
-
-                if alert_status == "breached" and minutes_over is not None:
-                    embed.add_field(name="Time Over", value=counted(minutes_over, "minute"), inline=True)
-                elif percentage is not None:
-                    embed.add_field(name="SLA Usage", value=percent(round(percentage)), inline=True)
-
-                if elapsed_minutes is not None and expected_minutes is not None:
-                    elapsed_h, elapsed_m = divmod(int(elapsed_minutes), 60)
-                    expected_h, expected_m = divmod(int(expected_minutes), 60)
-                    embed.add_field(
-                        name="Time",
-                        value=f"{elapsed_h}h {elapsed_m:02d}m / {expected_h}h {expected_m:02d}m",
-                        inline=True,
-                    )
-
-                embed.set_footer(text="Please complete the order to maintain your rating")
+                embed.add_field(name="On the Website", value=f"[My Orders]({Config.FRONTEND_URL}/booster/orders)", inline=False)
                 delivered = await _send_private(booster_discord_id, embed=embed)
 
-        # Post to admin SLA alert channel
-        sla_channel_id = Config.alerts_channel_id()
-        if not sla_channel_id:
+        # The channel of the alerts of the admins
+        alerts_id = Config.alerts_channel_id()
+        if not alerts_id:
             logger.warning("[SLA] No channel for the alerts of the admins, skipping channel post")
         else:
             try:
-                channel = _bot.get_channel(sla_channel_id)
+                channel = _bot.get_channel(alerts_id)
                 if not channel:
-                    logger.error("[SLA] Channel <#%s> not found in cache", sla_channel_id)
+                    logger.error("[SLA] Channel <#%s> not found in cache", alerts_id)
                 else:
-                    embed = discord.Embed(
-                        title=f"{emoji} {title}: {breach_type.capitalize() if breach_type else 'Unknown'}",
-                        description=breach_messages.get(breach_type, {}).get("admin", f"SLA issue with order {order_number}"),
-                        color=color
-                    )
-                    embed.add_field(name="Order", value=order_number, inline=True)
+                    embed = discord.Embed(title=heading, description=as_text(for_admins), color=look.color)
                     embed.add_field(name="Service", value=service, inline=True)
-
-                    if booster_name and booster_name != "Unknown":
+                    if booster_name:
                         embed.add_field(name="Booster", value=as_text(booster_name), inline=True)
-                    else:
-                        embed.add_field(name="Booster", value="Not assigned", inline=True)
-
-                    if alert_status == "breached" and minutes_over is not None:
-                        embed.add_field(name="Time Over", value=counted(minutes_over, "minute"), inline=True)
-                    elif percentage is not None:
-                        embed.add_field(name="SLA Usage", value=percent(round(percentage)), inline=True)
-
-                    if elapsed_minutes is not None and expected_minutes is not None:
-                        elapsed_h, elapsed_m = divmod(int(elapsed_minutes), 60)
-                        expected_h, expected_m = divmod(int(expected_minutes), 60)
-                        embed.add_field(
-                            name="Time",
-                            value=f"{elapsed_h}h {elapsed_m:02d}m / {expected_h}h {expected_m:02d}m",
-                            inline=True,
-                        )
-
-                    if frontend_url:
-                        embed.add_field(
-                            name="Dashboard",
-                            value=f"[View Order]({frontend_url})",
-                            inline=False,
-                        )
+                    if data.get("frontend_url"):
+                        embed.add_field(name="On the Website", value=f"[The page of the order]({data['frontend_url']})", inline=False)
 
                     # Mention admin role for visibility
-                    admin_mention = ""
-                    if Config.ADMIN_ROLE_ID:
-                        admin_mention = f"<@&{Config.ADMIN_ROLE_ID}>"
-
-                    await channel.send(
-                        content=admin_mention or None,
-                        embed=embed,
-                    )
+                    await channel.send(content=f"<@&{Config.ADMIN_ROLE_ID}>" if Config.ADMIN_ROLE_ID else None, embed=embed)
                     logger.info("[SLA] Alert posted to channel")
             except discord.HTTPException as e:
                 logger.error("[SLA] Failed to post to channel: %s", e)

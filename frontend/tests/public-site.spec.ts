@@ -8,7 +8,7 @@ import { BUNDLE, BUYER, fitsTheScreen, open, sayWhere, SERVICE } from './shop';
 const GAME = { id: 'game-1', name: 'Retail', slug: 'retail', subtitle: 'Midnight', is_active: true, sort_order: 1, service_count: 1, image_url: null };
 const OTHER = { ...GAME, id: 'game-2', name: 'Classic', slug: 'classic', subtitle: null };
 const TWO = { '/games': [GAME, OTHER] };
-const CATEGORIES = [['MYTHIC_PLUS', 'Mythic+', '🔑'], ['RAID', 'Raids', '⚔️'], ['PVP', 'PvP', '🏆'], ['LEVELING', 'Leveling', '📈'], ['ACHIEVEMENT', 'Achievements', '🏅'], ['GOLD', 'Gold', '💰']]
+const CATEGORIES = [['MYTHIC_PLUS', 'Mythic+', '🔑'], ['RAID', 'Raids', '⚔️'], ['PVP', 'PvP', '🏆'], ['LEVELING', 'Leveling', '📈'], ['ACHIEVEMENT', 'Achievements', '🏅']]
   .map(([slug, name, icon]) => ({ slug, name, icon, service_count: 12 }));
 const SIZES = [390, 768, 1366];
 const choice = (page: Page) => page.getByRole('heading', { name: 'Select Your Game' });

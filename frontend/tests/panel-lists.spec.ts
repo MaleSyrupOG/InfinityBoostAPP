@@ -284,6 +284,26 @@ for (const [name, path, total, found, looked] of [
   });
 }
 
+test('the filters of the Audit Log say in words what the log has', async ({ page }) => {
+  const { lists } = await go(page, '/admin/system/audit', {
+    '/admin/audit-logs/actions': { actions: [{ value: 'sla_alert_sent', label: 'Late Order Alert' }, { value: 'refund_issued', label: 'Refund Issued' }] },
+    '/admin/audit-logs/resource-types': { resource_types: [{ value: 'booster_payment', label: 'Booster payout' }, { value: 'raid_run', label: 'Raid run' }] },
+  });
+  const menus = page.getByRole('main').getByRole('combobox');
+
+  await expect(menus.nth(0).getByRole('option')).toHaveText(['All Actions', 'Late Order Alert', 'Refund Issued']);
+  await expect(menus.nth(1).getByRole('option')).toHaveText(['All Resources', 'Booster payout', 'Raid run']);
+  await menus.nth(1).selectOption({ label: 'Raid run' });
+
+  await expect.poll(() => lists.logs.asked.slice(-1)[0]?.resource_type).toBe('raid_run');
+});
+
+test('without any dispute nothing says how many of them were solved', async ({ page }) => {
+  await open(page, '/admin/orders/disputes', { user: ADMIN, answers: nothingYet() });
+
+  await expect(page.getByRole('main').getByText('Resolution Rate').locator('..')).toHaveText('—Resolution Rate');  // it was 0%
+});
+
 test('the Audit Log can be filtered by somebody who is not in the page', async ({ page }) => {
   await go(page, '/admin/system/audit');
   await expect(page.getByText('Showing 1-25 of 260 results')).toBeVisible();
@@ -504,6 +524,17 @@ for (const [size, viewport] of Object.entries({ ...SCREENS, 'a tablet': { width:
     });
   }
 }
+
+test('what is late does not make the page of a tablet wider than its screen', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 1024 });
+  const late = manyOfEach().orders.slice(31, 35).map(({ id, order_number }) => ({
+    order_id: id, order_number, sla_status: 'critical', booster_name: null, config: null, breaches: [{ type: 'completion', status: 'critical', expected_by: '2026-12-01T10:00:00', percentage: 1250 }],
+  }));
+  await go(page, '/admin/orders?sla=late', { '/operations/sla/active': { orders: late, total: 4, by_status: { critical: 4 }, limit: 200, offset: 0 } });
+
+  await expect(page.getByRole('main').getByText('1,250% of its time').first()).toBeVisible();
+  expect(await fitsTheScreen(page)).toBe(true);
+});
 
 test('with the keyboard: the next page is on the screen, and it is there when it comes', async ({ page }) => {
   await go(page, '/admin/people/reviews');

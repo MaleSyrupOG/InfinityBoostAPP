@@ -22,7 +22,7 @@ from app.models.service import Service
 from app.models.user import User
 from app.models.marketing import (
     AdvertiserTier, TierChangeTrigger, TIER_ORDER,
-    CUSTOMER_TIER_ORDER, CustomerMilestoneAchievement, CustomerMilestoneConfig, normalize_customer_tier, normalize_milestone,
+    CUSTOMER_TIER_ORDER, CustomerMilestoneAchievement, CustomerMilestoneConfig, TierConfig, normalize_customer_tier, normalize_milestone,
 )
 from app.models.notification import NotificationType
 from app.permissions import MANAGE_ORDERS, has_permission, refuse_unless_can
@@ -109,7 +109,7 @@ def refuse_unless_opens(order: Order, user: User) -> None:
 @dataclass
 class Earned:
     """What an order gives when it ends, besides its gold, for announce_end to tell once it is saved."""
-    tiers: list[tuple[User, str, str | None, str]] = field(default_factory=list)  # who, the tier, what it gives and its page
+    tiers: list[tuple[User, str, str | None, str]] = field(default_factory=list)  # as tell_new_tier takes them
     milestones: list[CustomerMilestoneAchievement] = field(default_factory=list)
 
 
@@ -159,11 +159,7 @@ async def _process_advertiser_tier(
                 advertiser.id, old_tier.value, evaluated_tier.value, order.order_number,
             )
             new_tier = next(c for c in await get_active_configs(db) if c.tier_level == evaluated_tier)
-            earned.tiers.append((
-                advertiser, new_tier.display_name,
-                f"so you earn {format_rate_display(new_tier.commission_rate_bp)} of the orders that you book from now on",
-                "/advertiser",
-            ))
+            earned.tiers.append(news_of_a_tier(advertiser, new_tier))
     except Exception:
         logger.exception("Tier processing failed for advertiser_id=%s", order.advertiser_id)
 
@@ -255,13 +251,30 @@ async def _process_customer_milestones(
         logger.exception("Customer milestone processing failed for customer_id=%s", order.customer_id)
 
 
+TIER_PROGRESS = "/advertiser/tier/history"
+
+
+def news_of_a_tier(advertiser: User, tier: TierConfig) -> tuple[User, str, str | None, str]:
+    """For tell_new_tier: an advertiser has this one now, whoever gave it to them."""
+    return advertiser, tier.display_name, f"so you earn {format_rate_display(tier.commission_rate_bp)} of the orders that you book from now on", \
+        TIER_PROGRESS
+
+
+async def tell_new_tier(
+    db: AsyncSession, person: User, tier: str, gives: str | None, url: str, tasks: BackgroundTasks, order: Order | None = None,
+) -> None:
+    """After the commit. `url` is the page of their tier, and it is what the bell of an advertiser opens: the page of the order says nothing of
+    it."""
+    await notify_person(
+        db, person, NotificationType.MILESTONE_ACHIEVED, f"You Are {tier} Now", f"You are {tier} now{f', {gives}' if gives else ''}.", tasks,
+        order=order, url=url, bell_opens_url=url == TIER_PROGRESS,
+    )
+
+
 async def announce_earned(db: AsyncSession, order: Order, earned: Earned, tasks: BackgroundTasks) -> None:
     """After the commit: what an order gave when it ended is told, once each, to whoever got it."""
-    for person, tier, now, url in earned.tiers:
-        await notify_person(
-            db, person, NotificationType.MILESTONE_ACHIEVED, f"You Are {tier} Now",
-            f"You are {tier} now{f', {now}' if now else ''}.", tasks, order=order, url=url,
-        )
+    for news in earned.tiers:
+        await tell_new_tier(db, *news, tasks, order)
     if not earned.milestones:
         return
     # What each one says is in its settings, next to the reward: an admin changes both. One that has just been turned
@@ -489,19 +502,23 @@ def my_share(order: Order, user_id: UUID) -> int | None:
     return booster_share(order, slot.payout_amount if slot else None)
 
 
+def what_it_takes(order: Order) -> dict:
+    """What a booster looks at before they take an order, the same while it waits and while it is open for a roll. The order comes with its
+    service and with its places."""
+    # The roles of the order, not the ones that its service has today: whoever invites only looks at the order
+    required_roles = order.role_template_override
+    return {
+        "service_name": order.sold_as(order.service),
+        "service_category": order.service.category.value if order.service else None,
+        "estimated_minutes": order.service.estimated_minutes if order.service else None,
+        "required_roles": required_roles,
+        "filled_roles": _compute_filled_roles(order.order_boosters or []) if required_roles else None,
+    }
+
+
 def _build_queue_fields(order: Order) -> dict:
     """Build the common field dict shared by QueueOrderResponse and
     RecommendedOrderResponse.  Caller can merge additional fields."""
-    svc = order.service
-    payout = booster_share(order)
-
-    # The roles of the order, not the ones that its service has today: whoever invites only looks at the order
-    required_roles = order.role_template_override
-
-    # Compute filled roles from eagerly loaded order_boosters
-    obs = order.order_boosters or []
-    filled_roles = _compute_filled_roles(obs) if required_roles else None
-
     return {
         "id": order.id,
         "order_number": order.order_number,
@@ -518,12 +535,8 @@ def _build_queue_fields(order: Order) -> dict:
         "assembly_status": order.assembly_status,
         "roll_ends_at": order.roll_ends_at,
         "selected_options": order.selected_options,
-        "service_name": order.sold_as(svc),
-        "service_category": svc.category.value if svc else None,
-        "estimated_minutes": svc.estimated_minutes if svc else None,
-        "payout_gold": payout,
-        "required_roles": required_roles,
-        "filled_roles": filled_roles,
+        "payout_gold": booster_share(order),
+        **what_it_takes(order),
     }
 
 

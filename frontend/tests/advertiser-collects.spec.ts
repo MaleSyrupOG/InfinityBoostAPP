@@ -884,7 +884,7 @@ test('whoever cancels it reads who has the gold, or what was kept', async ({ pag
   await ofAdmin(page, STATES['the advertiser has the gold'].what);
   await page.getByRole('button', { name: 'Cancel Order' }).click();
   await expect(page.getByRole('alertdialog')).toContainText(
-    `${BRUNO} has the 100,000g of the customer. An admin of the payments writes it down when they hand it over, and then gives it back.`);
+    `${BRUNO} has the 100,000g of the customer. An admin with Manage Payments records it once it is handed over, and then gives it back to the customer.`);
 
   await page.unrouteAll();
   await ofAdmin(page, STATES['an admin has it'].what);

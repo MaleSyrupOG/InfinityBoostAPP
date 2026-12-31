@@ -130,6 +130,12 @@ async def gold_to_give(db: AsyncSession, *orders: Order) -> dict[UUID, int]:
     return {order_id: gold for order_id, (gold, _) in (await gold_that_waits(db, *orders)).items()}
 
 
+async def told_by_its_disputes(db: AsyncSession, order: Order) -> int:
+    """The gold that the disputes of an order gave back and that nobody has given: who pays heard of it when each one was solved, also if the
+    order is cancelled now."""
+    return (await _back_of(db, [order.id]))[order.id].waits()[0]
+
+
 async def given_back(db: AsyncSession, *orders: Order) -> dict[UUID, int]:
     """The gold of each of these orders that its customer has again, as the ledger says it: of a cancelled one, of a seat or by a dispute. Not
     what they paid again after that. The gold that arrives for an order that is over is no payment of it: it goes back too."""

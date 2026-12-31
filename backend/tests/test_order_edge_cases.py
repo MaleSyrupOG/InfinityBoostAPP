@@ -360,7 +360,7 @@ class TestStuckOrderDetection:
             )
         )
         logs = result.scalars().all()
-        assert len(logs) >= 1
+        assert [one.user_name for one in logs] == ["System"]
 
 
 # ============================================================================

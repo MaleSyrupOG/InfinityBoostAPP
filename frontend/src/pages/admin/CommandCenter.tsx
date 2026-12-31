@@ -259,7 +259,7 @@ export default function CommandCenter() {
           </div>
           {disputeStats.total > 0 && (
             <div className="mt-3 text-xs text-gray-500">
-              {disputeStats.resolved} resolved ({formatPercent(disputeStats.resolution_rate)} rate)
+              {disputeStats.resolved} resolved ({formatPercent(disputeStats.resolution_rate ?? 0)} rate)
             </div>
           )}
           <Clear loading={disputesLoading} failed={disputesFailed} value={disputeStats.open} />

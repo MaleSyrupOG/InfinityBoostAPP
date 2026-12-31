@@ -73,6 +73,10 @@ test('the menu has one page for the orders that they can take and one for theirs
   await expect(page.locator('aside').getByRole('link').filter({ visible: true })).toHaveText([
     /^Available Orders3$/, /^My Orders2$/, 'Raid Runs', 'Earnings', 'Performance',
   ]);  // WOW-0001 is open for a roll already, and the other list has not heard it: it is one order
+  // Two parts, and what they earn is in the one of the figures: it had one of its own, with its name again under it
+  const aside = page.locator('aside').filter({ visible: true });
+  await expect(aside.getByText('Earnings', { exact: true })).toHaveCount(1);
+  await expect(aside).toHaveText(/Orders.*Raid Runs\s*Stats\s*Earnings\s*Performance/s);
 });
 
 for (const [before, now, name] of [['/booster/rolling', '/booster/queue', 'Available Orders'], ['/booster/assigned', '/booster/orders', 'My Orders']]) {

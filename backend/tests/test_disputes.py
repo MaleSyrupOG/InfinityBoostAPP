@@ -124,7 +124,20 @@ class TestDisputeCreation:
             "description": "Booster ghosted me.",
         })
         assert resp2.status_code == 409
-        assert "already exists" in resp2.json()["detail"].lower()
+        assert resp2.json()["detail"] == "You have a dispute open about this order already. Add to it in My Disputes."
+
+    async def test_an_admin_who_opens_another_one_reads_where_it_is(
+        self, admin_client, customer_client, db_session, customer_user, test_service
+    ):
+        """My Disputes is the page of the customer."""
+        order = await _create_order_in_db(db_session, customer_user.id, test_service.id)
+        await db_session.commit()
+        sent = {"order_id": str(order.id), "category": "timing", "subject": "Too slow", "description": "Took way too long."}
+        assert (await customer_client.post("/operations/disputes", json=sent)).status_code == 200
+
+        refused = await admin_client.post("/operations/disputes", json=sent)
+
+        assert (refused.status_code, refused.json()["detail"]) == (409, "This order has a dispute open already. Add to it in Disputes.")
 
     async def test_dispute_on_nonexistent_order_returns_404(
         self, customer_client,
@@ -296,7 +309,7 @@ class TestDuplicatePreventionService:
         )
         await db_session.flush()
 
-        with pytest.raises(ValueError, match="already exists"):
+        with pytest.raises(ValueError, match="dispute open"):
             await svc.create_dispute(
                 db_session,
                 order_id=order.id,
@@ -563,6 +576,12 @@ class TestDisputeResolution:
         assert "resolution_rate" in body
         assert "by_category" in body
         assert body["total"] >= 1
+
+    async def test_the_rate_of_the_solved_ones_is_none_without_any(self, admin_client):
+        """It said 0%, as if none had been solved."""
+        body = (await admin_client.get("/operations/disputes/stats")).json()
+
+        assert (body["total"], body["resolved"], body["resolution_rate"]) == (0, 0, None)
 
     async def _one_of_each(self, db_session, customer_user, test_service) -> dict:
         """A dispute in each state."""

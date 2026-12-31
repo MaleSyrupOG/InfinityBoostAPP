@@ -28,7 +28,7 @@ from app.models.service import MAX_BOOSTERS, MAX_RAID_PLAYERS, MIN_RAID_PLAYERS,
 from app.models.audit import AuditLog, AuditAction
 from app.models.game import Game
 from app.models.marketing import Bundle, BundleItem
-from app.models.order import Order
+from app.models.order import Order, Region
 from app.services.marketing_service import marketing_service
 from app.services.order_service import calculate_order_total
 from app.services.raid_prices import (
@@ -168,17 +168,17 @@ CATEGORY_ICONS = {
     ServiceCategory.PVP: "\U0001f3c6",
     ServiceCategory.LEVELING: "\U0001f4c8",
     ServiceCategory.ACHIEVEMENT: "\U0001f396\ufe0f",
-    ServiceCategory.GOLD: "\U0001f4b0",
 }
 
 
 @router.get("/categories", response_model=list[CategoryResponse])
 async def list_categories(
     game_id: UUID | None = None,
+    region: Region | None = None,
     db: AsyncSession = Depends(get_db),
 ):
-    """List all service categories with active service counts."""
-    cache_key = f"categories:{game_id or 'all'}"
+    """List all service categories with how many active services each one has: with a region, only the ones that it sells."""
+    cache_key = f"categories:{game_id or 'all'}" + (f":{region.value}" if region else "")
 
     try:
         cached = await redis_client.get(cache_key)
@@ -194,6 +194,8 @@ async def list_categories(
     )
     if game_id:
         count_query = count_query.where(Service.game_id == game_id)
+    if region:  # without a price there it is not sold there
+        count_query = count_query.where(getattr(Service, f"price_{region.value}") > 0)
 
     result = await db.execute(count_query)
     counts = dict(result.all())

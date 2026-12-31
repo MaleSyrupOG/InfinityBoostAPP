@@ -29,7 +29,7 @@ from app.services.notification_service import (
 from app.services.payment_deadline import waits_for_receiver
 from app.services.team_sync import MY_ORDERS, announce_status, tell, tell_customer
 from app.websocket import manager
-from app.wording import percent, time_mark
+from app.wording import lasted, percent, time_mark
 
 logger = logging.getLogger(__name__)
 
@@ -309,6 +309,20 @@ async def announce_ready(db: AsyncSession, order: Order, tasks: BackgroundTasks)
         f"/admin/orders/{order.id}", kind=NotificationType.ORDER_READY_FOR_COMPLETION, order=order, tasks=tasks, discord=Discord.CHANNEL,
         call=True,
     )
+
+
+def how_late(order: Order, late: dict) -> tuple[str, str, str | None]:
+    """What is said of an order that is late, or almost: its title, what the admins read and what its booster does. The bell, the pop-up of the
+    admins and Discord write this. `late` is one of the breaches of check_order_sla. None: nobody has the order."""
+    title = f"Order {order.order_number} Is {'Late' if late['status'] == 'breached' else 'Almost Late'}"
+    took, limit = lasted(late["elapsed_minutes"]), lasted(late["expected_minutes"])
+    if late["type"] == "assignment":
+        return title, f"Nobody has taken it after {took}, and the limit is {limit}.", None
+    if late["type"] == "start":
+        says = f"has not started it after {took}, and the limit is {limit}."
+        return title, f"{order.booster.discord_username if order.booster else 'Its booster'} {says}", f"You {says.replace('has', 'have', 1)}"
+    says = f"It has taken {took}, and it was going to take {limit}."
+    return title, says, says
 
 
 async def announce_progress(db: AsyncSession, order: Order, message: str, done: int | None, tasks: BackgroundTasks) -> None:

@@ -374,7 +374,7 @@ FOR_THEIR_ORDER = (
     "the order"
 )
 TO_APPLY = (
-    "You must be a member of our Discord server to apply: the staff answers you there. Join it, and then send your application"
+    "You must be a member of our Discord server to apply: an admin answers you there. Join it, and then send your application"
 )
 
 

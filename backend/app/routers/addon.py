@@ -261,7 +261,7 @@ async def _out_of_place(
     db: AsyncSession, of: RowOf, mail: SentMail, who_id: UUID | None, admin: User, tasks: BackgroundTasks, why: str,
 ) -> Said:
     """Its gold went out, and no payout waits for it. The admins of the payments hear it once."""
-    payout, says = str(of.payout), f"Its gold was sent, and {why}. The admins of the payments know it."
+    payout, says = str(of.payout), f"Its gold was sent, and {why}. The admins with Manage Payments know it."
     name = who.discord_username if (who := await db.get(User, who_id) if who_id else None) else "Somebody"
     # Whoever pastes it at the same moment waits here, and finds it said
     await db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(f"gold out of place {payout}", 0))))

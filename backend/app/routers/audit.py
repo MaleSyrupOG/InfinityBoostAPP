@@ -11,11 +11,12 @@ from datetime import datetime
 from app.database import get_db
 from app.list_pages import Direction, Search
 from app.models.user import User
-from app.models.audit import AuditAction, AuditLog
+from app.models.audit import AuditAction
 from app.own_days import FirstDay, LastDay
 from app.permissions import require_permission, MANAGE_ORDERS, VIEW_AUDIT_LOGS
 from app.routers.orders._helpers import announce_imported_orders
-from app.services.audit_service import ORDER_OF, get_audit_logs, get_audit_users, log_audit_event
+from app.services import audit_service
+from app.services.audit_service import ORDER_OF, action_name, get_audit_logs, get_audit_users, log_audit_event, resource_type_name
 from app.services import order_import
 
 logger = logging.getLogger(__name__)
@@ -36,7 +37,9 @@ class AuditLogResponse(BaseModel):
     user_name: Optional[str]
     user_role: Optional[str]
     action: str
+    action_name: str  # in words
     resource_type: Optional[str]
+    resource_type_name: Optional[str]  # the same. resource_name says which one it is
     resource_id: Optional[str]
     resource_name: Optional[str]
     details: dict
@@ -84,17 +87,9 @@ async def list_audit_logs(
     - resource_id: Filter by specific resource ID
     - start_date/end_date: the first day and the last one, or when they begin and end
     """
-    # Pass action as string — column is now varchar, not enum
-    action_filter = None
-    if action:
-        try:
-            action_filter = AuditAction(action)
-        except ValueError:
-            action_filter = action  # Accept raw string for legacy UPPERCASE values
-
     logs, total = await get_audit_logs(
         db=db,
-        action=action_filter,
+        action=action,
         user_id=user_id,
         resource_type=resource_type,
         resource_id=resource_id,
@@ -114,8 +109,10 @@ async def list_audit_logs(
                 user_id=str(log.user_id) if log.user_id else None,
                 user_name=log.user_name,
                 user_role=log.user_role,
-                action=log.action.value if hasattr(log.action, 'value') else str(log.action),
+                action=log.action,
+                action_name=action_name(log.action),
                 resource_type=log.resource_type,
+                resource_type_name=resource_type_name(log.resource_type),
                 resource_id=log.resource_id,
                 resource_name=log.resource_name,
                 details=log.details or {},
@@ -132,15 +129,11 @@ async def list_audit_logs(
 
 @router.get("/audit-logs/actions")
 async def get_audit_actions(
-    admin: User = require_permission(VIEW_AUDIT_LOGS)
+    admin: User = require_permission(VIEW_AUDIT_LOGS),
+    db: AsyncSession = Depends(get_db)
 ):
-    """Get all available audit action types."""
-    return {
-        "actions": [
-            {"value": action.value, "label": action.value.replace("_", " ").title()}
-            for action in AuditAction
-        ]
-    }
+    """The actions that the log has, for its filter."""
+    return {"actions": await audit_service.get_audit_actions(db)}
 
 
 @router.get("/audit-logs/users")
@@ -157,15 +150,8 @@ async def get_resource_types(
     admin: User = require_permission(VIEW_AUDIT_LOGS),
     db: AsyncSession = Depends(get_db)
 ):
-    """Get all resource types that have audit entries."""
-    from sqlalchemy import select, distinct
-
-    result = await db.execute(
-        select(distinct(AuditLog.resource_type)).where(AuditLog.resource_type.isnot(None))
-    )
-    types = [row[0] for row in result.fetchall()]
-
-    return {"resource_types": types}
+    """What the lines of the log are about, for its filter."""
+    return {"resource_types": await audit_service.get_audit_resource_types(db)}
 
 
 # ==================== Bulk Import Endpoint ====================

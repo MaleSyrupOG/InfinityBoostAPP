@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { ADMIN, LONG, manyOfEach, nothingYet, person } from './panel-lists-data';
 import { BUNDLE, SERVICE, isOnTheScreen, open } from './shop';
 
-/** The numbers of the admins say what they count, and each thing has one page: Revenue & Trends, Operations & SLA, Bundles & Sales and
+/** The numbers of the admins say what they count, and each thing has one page: Revenue & Trends, Operations, Bundles & Sales and
  *  Applications. */
 
 const ZONE = 'Asia/Tokyo';
@@ -145,7 +145,7 @@ test('without customers it says so, and without new ones too', async ({ page }) 
   await expect(block(page, 'Customers')).not.toContainText('the first 2 of');
 });
 
-// ---------------------------------------------------------------------------------------------- Operations & SLA
+// ---------------------------------------------------------------------------------------------- Operations
 
 const RULE = { id: 'rule-1', service_id: null, category: null, is_global: true, max_assignment_time: 60, max_start_time: 120, max_completion_time: null, warning_threshold: 75, critical_threshold: 90 };
 const operations = (configs: object[]) => ({

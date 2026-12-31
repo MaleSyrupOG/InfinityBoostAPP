@@ -112,7 +112,7 @@ export default function GoldByMail({ load, onSaid, canCopy = true }: GoldByMailP
           </button>
         )}
         <button type="button" aria-expanded={open === 'paste'} onClick={() => setOpen(open === 'paste' ? null : 'paste')} className={QUIET}>
-          Paste the Code of the Addon
+          Paste the Addon Code
         </button>
       </div>
       {read.isError && <p role="alert" className="mt-2 text-sm text-red-400">{apiReason(read.error, 'The list could not be read. Try again.')}</p>}

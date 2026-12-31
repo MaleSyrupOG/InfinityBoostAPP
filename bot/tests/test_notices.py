@@ -199,6 +199,7 @@ async def test_the_backend_knows_what_discord_did_not_deliver(  # noqa: F811
     customer_member.add_roles = AsyncMock()
     customer_member.dm_error = booster_member.dm_error = None if arrives else forbidden()
     late = {"order_number": NUMBER, "booster_discord_id": "111", "booster_name": "Ana", "service_name": "M+"}
+    says = {"title": f"Order {NUMBER} Is Almost Late", "message": "Ana has not started it after 1h", "for_booster": "You have not started it"}
 
     answers = [
         await notify("confirmed"),
@@ -212,7 +213,7 @@ async def test_the_backend_knows_what_discord_did_not_deliver(  # noqa: F811
         await ask(webhook_handlers.handle_payment_flagged, admin_discord_id="222", amount=5, payment_code=CODE, reason="Less"),
         await ask(webhook_handlers.handle_new_review, booster_discord_id="111", order_number=NUMBER, rating=4),
         await ask(webhook_handlers.handle_payment_stale, booster_discord_id="111", amount=5, payment_code=CODE, hours_stale=30),
-        await ask(webhook_handlers.handle_sla_alert, **late, breach_type="start", alert_status="warning", percentage=80),
+        await ask(webhook_handlers.handle_sla_alert, **late, **says, breach_type="start", alert_status="warning"),
         await ask(webhook_handlers.handle_stuck_order, **late, status="in_progress", hours_stuck=30),
         await ask(webhook_handlers.handle_review_reminder, customer_discord_id="222", order_number=NUMBER, service_name="M+"),
         *[await ask(result, discord_id="222", approved=approved) for approved in (True, False) for result in (
@@ -420,24 +421,50 @@ async def test_every_alert_is_in_the_channel_of_the_audit_log_without_one_of_its
     late = {"order_number": NUMBER, "booster_name": "Ana", "service_name": "M+"}
 
     await tell_admins()
-    await ask(webhook_handlers.handle_sla_alert, **late, breach_type="assignment", alert_status="warning", percentage=80)
+    await ask(webhook_handlers.handle_sla_alert, **late, title="Order Is Late", message="Nobody has taken it", breach_type="assignment", alert_status="warning")
     await ask(webhook_handlers.handle_stuck_order, **late, status="in_progress", hours_stuck=30)
     await ask(webhook_handlers.handle_recovery_scan, flagged_count=3, breakdown={"in_progress": 3})
 
     assert len(audit.sent) == 4
 
 
-@pytest.mark.parametrize("minutes_over, said", [(1, "1 minute"), (0, "0 minutes"), (125, "125 minutes")])
-async def test_an_order_that_is_late_says_by_how_long(minutes_over, said, api, fake_guild, booster_member, monkeypatch):  # noqa: F811
-    """The first alert of an order can come one minute after its limit."""
+LATE = {"title": f"Order {NUMBER} Is Late", "service_name": "[BUNDLE] A pack", "breach_type": "start", "alert_status": "breached",
+        "frontend_url": "https://boost.test/admin/orders/o-1"}
+
+
+@pytest.mark.parametrize("status, icon, color", [("warning", "⏰", discord.Color.yellow()), ("critical", "⚠️", discord.Color.orange()), ("breached", "🚨", discord.Color.red())])
+async def test_an_order_that_is_late_is_told_in_the_words_of_the_bell(status, icon, color, api, fake_guild, booster_member, monkeypatch):  # noqa: F811
+    """It was "SLA BREACHED", said the order and the time twice, and asked the booster to maintain their rating, which it does not change."""
     monkeypatch.setattr(webhook_handlers.Config, "SLA_ALERT_CHANNEL_ID", 60)
     alerts = fake_guild.add_channel(FakeChannel(60, "alerts"))
 
-    await ask(webhook_handlers.handle_sla_alert, order_number=NUMBER, booster_discord_id="111", booster_name="Ana", service_name="M+",
-              breach_type="start", alert_status="breached", minutes_over=minutes_over)
+    answered = await ask(
+        webhook_handlers.handle_sla_alert, **{**LATE, "alert_status": status}, order_number=NUMBER, booster_discord_id="111", booster_name="Ana",
+        message="Ana has not started it after 2h 5m, and the limit is 2h.", for_booster="You have not started it after 2h 5m, and the limit is 2h.",
+    )
 
     (private,), (public,) = booster_member.dms, alerts.sent
-    assert [embed_fields(one)["Time Over"] for one in (private["embed"], public.embed)] == [said] * 2
+    assert answered == (200, {"success": True, "delivered": True})
+    assert [(one.title, one.color) for one in (private["embed"], public.embed)] == [(f"{icon} Order {NUMBER} Is Late", color)] * 2
+    assert private["embed"].description == "You have not started it after 2h 5m, and the limit is 2h."
+    assert public.embed.description == "Ana has not started it after 2h 5m, and the limit is 2h."
+    assert embed_fields(private["embed"]) == {
+        "Service": "[BUNDLE] A pack", "On the Website": f"[My Orders]({webhook_handlers.Config.FRONTEND_URL}/booster/orders)"}
+    assert embed_fields(public.embed) == {
+        "Service": "[BUNDLE] A pack", "Booster": "Ana", "On the Website": "[The page of the order](https://boost.test/admin/orders/o-1)"}
+    for embed in (private["embed"], public.embed):
+        assert embed.footer.text is None and "SLA" not in str(embed.to_dict())
+
+
+async def test_an_order_that_nobody_has_is_only_told_to_the_admins(api, fake_guild, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(webhook_handlers.Config, "SLA_ALERT_CHANNEL_ID", 60)
+    alerts = fake_guild.add_channel(FakeChannel(60, "alerts"))
+
+    await ask(webhook_handlers.handle_sla_alert, **{**LATE, "breach_type": "assignment"}, order_number=NUMBER, booster_discord_id=None, booster_name=None,
+              message="Nobody has taken it after 2h, and the limit is 1h.", for_booster=None)
+
+    (public,) = alerts.sent
+    assert "Booster" not in embed_fields(public.embed) and public.embed.description == "Nobody has taken it after 2h, and the limit is 1h."
 
 
 async def test_the_ticket_says_that_it_will_be_deleted(api, tickets, fake_bot, fake_guild):  # noqa: F811
@@ -655,6 +682,7 @@ async def test_the_end_of_a_dispute_opens_it_on_the_web(api, tickets, customer_m
     for embed in (customer_member.dms[0]["embed"], booster_member.dms[0]["embed"], tickets[0].sent[0].embed):
         assert embed.url == "https://app.test/disputes?dispute=d-1"
         assert "They talked about it" in embed.description and "Read the rest" not in embed.description
+    assert tickets[0].sent[-1].embed.description == "This dispute has been resolved by an admin.\n\nThey talked about it"
 
 
 async def test_a_long_dispute_opens_its_channel_with_its_message(dispute, fake_guild):  # noqa: F811

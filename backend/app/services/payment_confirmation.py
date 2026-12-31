@@ -174,7 +174,7 @@ async def confirm_payment(
             order_id=order.id, type=TransactionType.PAYMENT, gold_amount=outstanding,
             character_received="Admin confirmation", realm_received="N/A",
             confirmed_by=admin.id if admin else None, confirmed_at=_utc_now_naive(),
-            notes=with_mark("Customer payment verified by administrator", without_code),
+            notes=with_mark("The payment of the customer was checked by an admin", without_code),
         ))
         order.gold_paid = order.total_gold
     if said.give_back:

@@ -109,7 +109,7 @@ for (const width of PHONE_AND_DESK) {
 
     server.replies['/addon/sent'] = SENT;
     server.answers[LOOKUP] = { ...ORDER, hand_over: { ...GOLD, state: 'handed_over' } };
-    await section.getByRole('button', { name: 'Paste the Code of the Addon' }).click();
+    await section.getByRole('button', { name: 'Paste the Addon Code' }).click();
     await expect(paste(page).getByRole('button', { name: 'Save It' })).toBeDisabled();
     await paste(page).getByLabel('Code that the addon gave you').fill('[IBSent:1]abcd');
     await paste(page).getByRole('button', { name: 'Save It' }).click();
@@ -140,7 +140,7 @@ for (const width of PHONE_AND_DESK) {
 
     server.replies['/addon/sent'] = SENT;
     server.answers = { [MINE]: mine({ ...LISTED, hand_over: { ...LISTED.hand_over, state: 'handed_over' } }), ...has(0) };
-    await page.getByRole('button', { name: 'Paste the Code of the Addon' }).click();
+    await page.getByRole('button', { name: 'Paste the Addon Code' }).click();
     await paste(page).getByLabel('Code that the addon gave you').fill('[IBSent:1]abcd');
     await paste(page).getByRole('button', { name: 'Save It' }).click();
 
@@ -165,7 +165,7 @@ test('the gold of all their orders does not go away with a filter', async ({ pag
   // Nor what was said of it: these orders are not in the first ones of the list
   server.replies['/addon/sent'] = SENT;
   server.answers = { [MINE]: mine(), ...has(0) };
-  await page.getByRole('button', { name: 'Paste the Code of the Addon' }).click();
+  await page.getByRole('button', { name: 'Paste the Addon Code' }).click();
   await paste(page).getByLabel('Code that the addon gave you').fill('[IBSent:1]abcd');
   await paste(page).getByRole('button', { name: 'Save It' }).click();
   await expect(page.getByRole('button', { name: 'Copy for the Addon' })).toHaveCount(0);
@@ -190,7 +190,7 @@ test('a list with nothing to send says why, and a code that is not one says it t
   await expect(list(page).getByLabel('Code for the addon')).toHaveCount(0);
 
   server.refuse = { status: 400, detail: 'A part of this code is missing or changed. Copy all of it again from the addon.' };
-  await page.getByRole('button', { name: 'Paste the Code of the Addon' }).click();
+  await page.getByRole('button', { name: 'Paste the Addon Code' }).click();
   await paste(page).getByLabel('Code that the addon gave you').fill('[IBSent:1]ab');
   await paste(page).getByRole('button', { name: 'Save It' }).click();
   await expect(paste(page).getByRole('alert')).toHaveText('A part of this code is missing or changed. Copy all of it again from the addon.');
@@ -248,7 +248,7 @@ for (const width of PHONE_AND_DESK) {
       server.replies['/addon/sent'] = { says: '1 written down.', left: 'No payout that you opened is left to send.', rows: [{ what: 'Boris', gold: 65000, outcome: 'done', says: 'Its 65,000g is marked as sent.' }] };
       if (kind === 'booster') server.answers['/booster-payments/queue'] = { queue: [], active_payments: [{ ...PAYOUT, ...SENT_NOW }] };
       else server.answers['/admin/owed'] = owes([{ ...AD_PAYOUT, ...SENT_NOW }]);
-      await active.getByRole('button', { name: 'Paste the Code of the Addon' }).click();
+      await active.getByRole('button', { name: 'Paste the Addon Code' }).click();
       await paste(page).getByLabel('Code that the addon gave you').fill('[IBSent:1]abcd');
       await paste(page).getByRole('button', { name: 'Save It' }).click();
       await expect(paste(page)).toContainText('Boris 65,000g Its 65,000g is marked as sent.');
@@ -273,7 +273,7 @@ test('a payout of an advertiser that another admin takes the place of is not lef
 test('a code can be pasted when nothing is open: the one of its payout can have run out', async ({ page }) => {
   await boosters(page, 'clerk', [], []);
 
-  await expect(page.getByRole('button', { name: 'Paste the Code of the Addon' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Paste the Addon Code' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Copy for the Addon' })).toHaveCount(0);
 });
 
@@ -304,7 +304,7 @@ test('and so do the ones of the advertisers', async ({ page }) => {
 
 // ------------------------------------------------------------------------------------------------ nobody pays themselves
 
-const ONESELF = 'Another admin of the payments has to pay you';
+const ONESELF = 'Another admin with Manage Payments has to pay you';
 
 test('a booster who manages the payments reads that another admin pays them', async ({ page }) => {
   const hers = { ...QUEUED, booster_id: 'clerk', booster_name: 'Clerk' };

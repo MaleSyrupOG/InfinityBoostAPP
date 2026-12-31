@@ -30,7 +30,7 @@ Kind = Literal["booster", "advertiser"]
 HOW_TO_SEND = [
     "In the game, with a character in {region}, open a mailbox, type /ib gold-list and paste this code.",
     "The addon says how much it sends and to whom, and asks once before it sends anything.",
-    "Then bring back the code that it gives: press Paste the Code of the Addon on the website, or use /gold-sent in Discord. A mail can take "
+    "Then bring back the code that it gives: press Paste the Addon Code on the website, or use /gold-sent in Discord. A mail can take "
     "an hour to arrive.",
 ]
 TOO_MUCH = f"It is more than a mail takes, which is {MOST_IN_A_MAIL:,}g: trade it"

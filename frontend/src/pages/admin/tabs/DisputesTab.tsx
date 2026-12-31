@@ -182,7 +182,7 @@ export default function DisputesTab() {
               <div className="text-xs text-gray-400">Resolved</div>
             </div>
             <div className="bg-midnight-deep rounded-lg p-4 text-center">
-              <div className="text-2xl font-bold text-wow-gold">{formatPercent(disputeStatsData.data.resolution_rate)}</div>
+              <div className="text-2xl font-bold text-wow-gold">{disputeStatsData.data.resolution_rate === null ? '—' : formatPercent(disputeStatsData.data.resolution_rate)}</div>
               <div className="text-xs text-gray-400">Resolution Rate</div>
             </div>
           </div>

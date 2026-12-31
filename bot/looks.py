@@ -127,7 +127,7 @@ SALES_ARE_CLOSED = "The sales are closed, so do not send the gold now. If you se
 STAGES = {
     "waiting": ("Waiting to Start", "⏳"),
     "preparing": ("Preparing", "⚙️"),
-    "in_progress": ("In Progress", "🎮"),
+    "in_progress": ("Boosting", "🎮"),  # In Progress is the order
     "final_stage": ("Final Stage", "🏁"),
     "wrapping_up": ("Wrapping Up", "✨"),
     "waiting_completion": ("Waiting for Completion", "🛎️"),

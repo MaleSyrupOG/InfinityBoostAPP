@@ -855,7 +855,7 @@ async def test_the_payments_say_which_gold_nobody_received(window, fake_api):  #
 
 @pytest.mark.parametrize("answer, says", [
     ({"collected_by": HAS_IT, "kept": 0},
-     "Bruno has the 100,000g of the customer. An admin of the payments writes it down when they hand it over, and then gives it back."),
+     "Bruno has the 100,000g of the customer. An admin with Manage Payments records it once it is handed over, and then gives it back to the customer."),
     ({"collected_by": COLLECTS, "kept": 20_000}, "Bruno kept 20,000g of it. The customer gets all of the 100,000g back."),
     ({"collected_by": COLLECTS, "kept": 0}, None), ({}, None),
 ], ids=["they have it", "they kept a part", "nobody paid", "an ordinary order"])

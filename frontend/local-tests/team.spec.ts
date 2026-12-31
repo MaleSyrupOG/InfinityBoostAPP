@@ -101,7 +101,7 @@ test('Active Orders elects a leader who recruits three boosters', { tag: '@team'
   const starting = lead.page.waitForResponse(r => r.url().endsWith('/team/start'));
   await team.getByRole('button', { name: 'Start Team' }).click();
   expect((await starting).status()).toBe(200);
-  for (const stage of ['Preparing', 'In Progress', 'Final Stage', 'Wrapping Up', 'Waiting for Completion']) {
+  for (const stage of ['Preparing', 'Boosting', 'Final Stage', 'Wrapping Up', 'Waiting for Completion']) {
     await lead.page.getByRole('button', { name: 'Advance to: ' + stage }).click();
   }
   await lead.page.getByRole('dialog').getByRole('button', { name: 'Confirm', exact: true }).click();

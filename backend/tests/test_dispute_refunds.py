@@ -294,7 +294,7 @@ async def test_the_customer_reads_what_comes_back_and_how(answer, says, paid_wit
     await solve(order, answer)
 
     bell = (await db_session.scalars(select(Notification).where(Notification.user_id == leo.id))).all()
-    assert [one.message for one in bell] == [f"Your dispute for order #{order.order_number} has been resolved. {says}"]
+    assert [one.message for one in bell] == [f"Your dispute for order {order.order_number} has been resolved. {says}"]
     end, = told.of("dispute-resolved")
     # The boosters of the order are in the channel, and read how much. How it was paid is in the private message of the customer
     total = 100_000 if answer is FULL else 5_000

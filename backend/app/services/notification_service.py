@@ -119,9 +119,11 @@ async def in_the_bell(
 async def notify_person(
     db: AsyncSession, user: User, notification_type: NotificationType, title: str, message: str, tasks: BackgroundTasks, *,
     order: Order | None = None, live: dict | None = None, status: str | None = None, url: str | None = None,
-    until: datetime | None = None,
+    until: datetime | None = None, bell_opens_url: bool = False,
 ) -> None:
     """Tell one person something: in the bell, in their open pages and in Discord.
+
+    `url` is the page that Discord opens. The bell opens the one of its order, or with `bell_opens_url` the same.
 
     Call it after the commit of what it tells. Discord hears it after the answer, which does not wait for it. `live` is the message
     of a pop-up of its own, and `status` the look of the message of Discord.
@@ -132,7 +134,7 @@ async def notify_person(
     number, discord_id, look = order.order_number if order else None, user.discord_id, status or notification_type.value
     kept = await in_the_bell(
         db, user, notification_type, title, message, order=order, live=live,
-        **({"url": url, "discord_until": until, "look": look} if until else {}),
+        **({"url": url, "discord_until": until, "look": look} if until else {"url": url} if bell_opens_url else {}),
     )
     tasks.add_task(
         send_discord_notification, discord_id=discord_id, title=title, message=message, order_number=number,

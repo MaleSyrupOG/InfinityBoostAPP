@@ -1,5 +1,6 @@
 import { api } from './client'
 import type { RaidPrice, RaidPriceData } from './raids'
+import type { Region } from '../../types/region'
 
 export interface Service {
   id: string
@@ -59,6 +60,7 @@ export interface Category {
   name: string
   slug: string
   icon: string
+  /** Of the services that are on. */
   service_count: number
 }
 
@@ -96,7 +98,6 @@ export const CATEGORY_DISPLAY: Record<string, string> = {
   PVP: 'PvP',
   LEVELING: 'Leveling',
   ACHIEVEMENT: 'Achievements',
-  GOLD: 'Gold',
 }
 /** The name of a kind of service, and of what a booster says that they do, which has the word of the program in small letters. One that is
  *  not sold any more is not in the table: "Gift Card", as in Discord. */
@@ -104,7 +105,7 @@ export const categoryName = (category: string) => CATEGORY_DISPLAY[category.toUp
   ?? category.toLowerCase().replace(/_/g, ' ').replace(/\b[a-z]/g, (letter) => letter.toUpperCase())
 
 /** The kinds of work for a booster, to choose one. A game can have only some of them. */
-export const WORK_CATEGORIES = ['MYTHIC_PLUS', 'RAID', 'PVP', 'LEVELING', 'ACHIEVEMENT']
+export const WORK_CATEGORIES = Object.keys(CATEGORY_DISPLAY)
 export function categoryOptions(game?: { categories: string[] | null }): { value: string; label: string }[] {
   return (game?.categories?.length ? game.categories : WORK_CATEGORIES).map((value) => ({ value, label: categoryName(value) }))
 }
@@ -112,12 +113,13 @@ export function categoryOptions(game?: { categories: string[] | null }): { value
 /** What somebody can say that they boost: the kinds of service, with the word of their profile. */
 export const SPECIALTIES = categoryOptions().map(({ value, label }) => ({ value: value.toLowerCase(), label }))
 /** `/booster specialties` says the same in Discord (bot/specialties.py). */
-export const ABOUT_SPECIALTIES = 'It counts when an admin looks for a booster for an order, and the public profile of a booster shows it.'
+export const ABOUT_SPECIALTIES = 'Admins see this when they choose a booster for an order, and it is on your public profile.'
 export const NO_SPECIALTIES = 'Choose none if you would rather not say it.'
 
 export const categoriesApi = {
-  list: (game_id?: string) =>
-    api.get<Category[]>('/services/categories', { params: { game_id } }),
+  /** With a region, each one counts only what it sells there. */
+  list: (game_id?: string, region?: Region) =>
+    api.get<Category[]>('/services/categories', { params: { game_id, region } }),
 }
 
 export const servicesApi = {

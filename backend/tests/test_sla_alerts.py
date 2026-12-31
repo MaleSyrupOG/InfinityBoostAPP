@@ -9,6 +9,7 @@ Covers:
 - One alert for each order, type and level in four hours
 - An alert that did not reach the bot is sent again, once, while it is true
 - An order that fails, a slow bot or a restart in the middle of a round
+- The bell, the pop-up and Discord say it with the same words: that it is late, or almost, what it has taken and what it was going to take
 - The task and the admin panel say the same
 - Every admin who manages the orders hears it on the web, whatever else they are, and no other one
 """
@@ -187,7 +188,7 @@ class _Bot:
 
     def __init__(self):
         self.alerts: list[tuple] = []
-        self.minutes_over: list[int | None] = []
+        self.said: list[dict] = []
         self.sold: list[str] = []
         self.seen: set[str] = set()
         self.state = "up"
@@ -216,7 +217,7 @@ class _Bot:
         if self.state == "failing":
             return SimpleNamespace(status=500)
         self.alerts.append((json["order_number"], json["breach_type"], json["alert_status"]))
-        self.minutes_over.append(json["minutes_over"])
+        self.said.append(json)
         self.sold.append(json["service_name"])
         if self.state == "slow":
             raise TimeoutError
@@ -325,6 +326,41 @@ async def test_the_admins_who_manage_the_orders_hear_it(  # noqa: F811
     assert {name: [message["type"] for message in page.sent] for name, page in pages.items()} == {
         "Boss": both, "Seller": both, "Clerk": [], "Suspended": [],
     }
+
+
+NOBODY = "Nobody has taken it after {}, and the limit is 1h."
+
+
+@pytest.mark.parametrize("paid, title, says", [
+    (48, "Is Almost Late", NOBODY.format("48 min")), (57, "Is Almost Late", NOBODY.format("57 min")), (60, "Is Late", NOBODY.format("1h")),
+    (155, "Is Late", NOBODY.format("2h 35m")),
+], ids=["a warning", "critical", "from its limit", "long after it"])
+async def test_an_order_without_a_booster_is_late_with_the_same_words_everywhere(paid, title, says, run, bot, admin_page, db_session, make_order):
+    """The bell said "SLA Critical: Order #WOW-0001", and Discord something else."""
+    order = await make_order(*_paid(paid), status=CONFIRMED)
+
+    await run(main.sla_monitoring_task)
+
+    told = await db_session.scalar(select(Notification).where(Notification.order_id == order.id))
+    popup, (sent,) = admin_page.sent[0]["data"], bot.said
+    assert {(one["title"], one["message"]) for one in (popup, sent, {"title": told.title, "message": told.message})} == {
+        (f"Order {order.order_number} {title}", says)}
+    assert sent["for_booster"] is None
+
+
+@pytest.mark.parametrize("status, since, for_admins, for_booster", [
+    (CONFIRMED, {"updated_at": 125}, "TestBooster has not started it after 2h 5m, and the limit is 2h.",
+     "You have not started it after 2h 5m, and the limit is 2h."),
+    (OrderStatus.IN_PROGRESS, {"started_at": 230}, "It has taken 3h 50m, and it was going to take 3h.", None),
+], ids=["it does not start", "it does not end"])
+async def test_its_booster_reads_what_they_have_to_do(status, since, for_admins, for_booster, run, bot, make_order, booster_user):
+    order = await make_order(*_paid(500), status=status, booster_id=booster_user.id, **{name: _ago(minutes) for name, minutes in since.items()})
+
+    await run(main.sla_monitoring_task)
+
+    sent, = bot.said
+    assert (sent["title"], sent["message"], sent["for_booster"]) == (
+        f"Order {order.order_number} Is Late", for_admins, for_booster or for_admins)
 
 
 async def test_an_alert_is_sent_once_in_four_hours(run, bot, admin_page, db_session, make_order):
@@ -514,7 +550,7 @@ async def test_an_alert_the_bot_did_not_get_is_sent_again_once(run, bot, admin_p
     await run(main.sla_monitoring_task)
 
     assert bot.alerts == [(order.order_number, "assignment", "breached")]
-    assert bot.minutes_over == [90]  # what is true now, not when it was saved
+    assert [said["message"] for said in bot.said] == ["Nobody has taken it after 2h 30m, and the limit is 1h."]  # what is true now, not when it was saved
     alert, = await _alerts(db_session)
     assert alert.details["delivery_status"] == "delivered"
     assert [message["type"] for message in admin_page.sent] == ["sla_alert", "notification"]

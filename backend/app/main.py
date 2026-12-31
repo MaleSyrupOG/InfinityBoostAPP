@@ -97,7 +97,7 @@ from app.services.bot_webhook import tell_bot
 from app.models.audit import asked_from
 from app.models.user import User
 from app.owner import say_if_there_is_none
-from app.wording import counted, percent
+from app.wording import counted
 
 
 # Security headers middleware
@@ -317,7 +317,9 @@ async def _send_sla_alert_to_bot(db, alert_id, details: dict, order, breach: dic
     """Send a saved SLA alert to the bot and save its answer. `details` are those of the saved alert."""
     import aiohttp
     from app.models.audit import AuditLog
+    from app.services.order_notices import how_late
 
+    title, for_admins, for_booster = how_late(order, breach)
     # Without an answer the bot may have shown it, and the same key lets it drop the copy. After an
     # error the key has to be another: the bot also remembers the key of what it could not show.
     bot_errors = details.get("bot_errors", 0)
@@ -333,10 +335,9 @@ async def _send_sla_alert_to_bot(db, alert_id, details: dict, order, breach: dic
                     "service_name": order.sold_as(order.service),
                     "breach_type": breach["type"],
                     "alert_status": breach["status"],
-                    "percentage": breach.get("percentage"),
-                    "minutes_over": breach.get("minutes_over"),
-                    "elapsed_minutes": breach.get("elapsed_minutes"),
-                    "expected_minutes": breach.get("expected_minutes"),
+                    "title": title,
+                    "message": for_admins,
+                    "for_booster": for_booster,
                     "frontend_url": f"{settings.frontend_url.rstrip('/')}/admin/orders/{order.id}",
                     "idempotency_key": f"{alert_id}:{bot_errors}",
                 },
@@ -368,6 +369,7 @@ async def sla_monitoring_task():
     from app.services.operations_service import operations_service, _utc_now_naive
     from app.services.admin_notices import Discord, tell_admins
     from app.services.audit_service import log_audit_event
+    from app.services.order_notices import how_late
     from app.models.notification import NotificationType
     from app.models.operations import SLABreachStatus
     from app.models.audit import AuditLog, AuditAction
@@ -397,7 +399,6 @@ async def sla_monitoring_task():
         """
         order_id_str = str(order.id)
         breach_type, alert_status = breach["type"], breach["status"]
-        percentage, minutes_over = breach.get("percentage"), breach.get("minutes_over")
 
         if await _already_notified(db, order_id_str, breach_type, alert_status):
             return
@@ -407,8 +408,8 @@ async def sla_monitoring_task():
         details = {
             "breach_type": breach_type,
             "alert_status": alert_status,
-            "percentage": percentage,
-            "minutes_over": minutes_over,
+            "percentage": breach.get("percentage"),
+            "minutes_over": breach.get("minutes_over"),
             "elapsed_minutes": breach.get("elapsed_minutes"),
             "expected_minutes": breach.get("expected_minutes"),
             "delivery_status": "pending_retry",
@@ -428,12 +429,9 @@ async def sla_monitoring_task():
         await db.commit()
 
         try:
-            pct_str = percent(round(percentage)) if percentage is not None else ""
-            over_str = f"{minutes_over} min over" if minutes_over is not None else ""
-            detail = pct_str or over_str
+            title, message, _ = how_late(order, breach)
             await tell_admins(  # Discord: the alert below, which is sent again until the bot has it
-                db, MANAGE_ORDERS, f"SLA {alert_status.title()}: Order #{order.order_number}",
-                f"Order #{order.order_number} ({breach_type}): {detail}", f"/admin/orders/{order.id}", discord=Discord.ELSEWHERE,
+                db, MANAGE_ORDERS, title, message, f"/admin/orders/{order.id}", discord=Discord.ELSEWHERE,
                 kind=NotificationType.SLA_WARNING if alert_status == "warning" else NotificationType.SLA_BREACH, order=order, push=False,
                 # Their pages show this one. The one for the bell comes after.
                 first={"type": "sla_alert", "data": {
@@ -443,8 +441,8 @@ async def sla_monitoring_task():
                     "booster_name": booster_name,
                     "breach_type": breach_type,
                     "alert_status": alert_status,
-                    "percentage": percentage,
-                    "minutes_over": minutes_over,
+                    "title": title,
+                    "message": message,
                 }},
             )
         except Exception as e:
@@ -814,7 +812,7 @@ async def cancel_unpaid_orders(db) -> list[dict]:
                 db=db, order=order, new_status=OrderStatus.CANCELLED, actor_type=ActorType.SYSTEM, actor_id=None,
                 reason=UNPAID_REASON,
             )
-            await settle_cancellation(db, order, None, actor_name="Payment deadline")
+            await settle_cancellation(db, order, None, because="Payment deadline")
             notice = {
                 "id": order.id, "order_number": order.order_number, "customer_id": str(order.customer_id),
                 "booster_id": str(order.booster_id) if order.booster_id else None,
@@ -972,11 +970,11 @@ async def stale_payment_monitoring_task():
                         await log_audit_event(
                             db=db,
                             action=AuditAction.PAYOUT_STALE_ALERT,
-                            user=payment.admin,
                             resource_type="booster_payment",
                             resource_id=str(payment.id),
                             details={
                                 "amount": payment.amount,
+                                "admin_name": payment.admin.discord_username if payment.admin else "Unknown",
                                 "hours_stale": round(hours_stale, 1),
                                 "booster_name": payment.booster.discord_username if payment.booster else "Unknown",
                             },

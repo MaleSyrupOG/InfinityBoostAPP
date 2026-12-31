@@ -209,7 +209,9 @@ def test_each_stage_has_the_name_and_the_icon_of_the_web():
     assert completed == (looks.ORDER["completed"].name, looks.ORDER["completed"].icon)
     # The tick is of the payment alone: it was the last stage too, and an order that had ended
     assert [name for name, icon in [*web.values(), completed] if icon == looks.ORDER["confirmed"].icon] == []
-    assert looks.STAGES["in_progress"] == (looks.ORDER["in_progress"].name, looks.ORDER["in_progress"].icon)
+    # Where an order is being done it has its icon, and not its name: "In Progress" said nothing of where it is
+    assert looks.STAGES["in_progress"] == ("Boosting", looks.ORDER["in_progress"].icon)
+    assert not {name for name, _ in web.values()} & {look.name for look in looks.ORDER.values()}
 
 
 def test_a_status_that_the_bot_does_not_know_stays_readable():

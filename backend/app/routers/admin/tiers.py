@@ -4,7 +4,7 @@ import logging
 from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from uuid import UUID
@@ -20,6 +20,7 @@ from app.models.marketing import (
 from app.config import get_settings
 from app.owner import refuse_to_touch
 from app.routers.admin._helpers import refuse_if_changed, save_settings
+from app.routers.orders._helpers import news_of_a_tier, tell_new_tier
 from app.services.auth import has_role
 from app.services import tier_service
 from app.services import customer_tier_service
@@ -239,9 +240,18 @@ async def update_tier_config(
     return _tier_response(config)
 
 
+async def _tell_their_tier(db: AsyncSession, advertiser: User, tasks: BackgroundTasks) -> None:
+    """After the commit: an admin changed it. They hear it as when an order takes them up."""
+    config = next((one for one in await tier_service.get_active_configs(db) if one.tier_level == advertiser.advertiser_tier), None)
+    if config:
+        await tell_new_tier(db, *news_of_a_tier(advertiser, config), tasks)
+    await db.commit()
+
+
 @router.post("/tiers/evaluate/{user_id}")
 async def evaluate_advertiser_tier(
     user_id: UUID,
+    tasks: BackgroundTasks,
     admin: User = require_permission(MANAGE_TIERS),
     db: AsyncSession = Depends(get_db),
 ):
@@ -268,6 +278,7 @@ async def evaluate_advertiser_tier(
             reason="Manual tier evaluation by admin",
         )
         await db.commit()
+        await _tell_their_tier(db, user, tasks)
         changed = True
 
     return {
@@ -282,6 +293,7 @@ async def evaluate_advertiser_tier(
 async def override_advertiser_tier(
     user_id: UUID,
     data: TierOverrideRequest,
+    tasks: BackgroundTasks,
     admin: User = require_permission(MANAGE_TIERS),
     db: AsyncSession = Depends(get_db),
 ):
@@ -314,6 +326,7 @@ async def override_advertiser_tier(
         reason=data.reason,
     )
     await db.commit()
+    await _tell_their_tier(db, user, tasks)
 
     return {
         "user_id": str(user_id),

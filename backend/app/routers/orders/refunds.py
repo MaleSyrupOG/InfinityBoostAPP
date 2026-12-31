@@ -130,7 +130,7 @@ async def _confirm(db, order, user, code, channel):
         raise HTTPException(409, "No refund is awaiting confirmation.")
     now = _utc_now_naive()
     if order.refund_expires_at <= now:
-        raise HTTPException(410, "Code expired. Ask the administrator for a replacement.")
+        raise HTTPException(410, "This code has expired. Ask an admin for a new one with /ticket in Discord.")
     if not hmac.compare_digest(order.refund_code_digest, _digest(order, code)):
         raise HTTPException(400, "Invalid refund code.")
     db.add(Transaction(

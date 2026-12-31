@@ -55,7 +55,7 @@ class TestLinkCharacter:
 
         resp2 = await bot_client.post("/bot/characters/link", json=payload)
         assert resp2.status_code == 409
-        assert "already have" in resp2.json()["detail"]
+        assert resp2.json()["detail"] == "You already have Duper-Silvermoon linked. Ask an admin to change it, with /ticket in Discord."
 
     async def test_link_character_invalid_region(self, bot_client):
         discord_id = f"bad_region_{__import__('uuid').uuid4().hex[:8]}"
@@ -208,7 +208,9 @@ class TestVerifyAgain:
         resp = await bot_client.post("/bot/characters/verify", json={"discord_id": before["discord_id"], **token})
 
         assert resp.status_code == 409
-        assert "You already have Zânkor-Ragnaros verified" in resp.json()["detail"] and "/admin-link" in resp.json()["detail"]
+        assert resp.json()["detail"] == (
+            "You already have Zânkor-Ragnaros verified, and this token is of another character. Ask an admin for /admin-link, with /ticket in "
+            "Discord: you get the code of the new one then.")
         assert (await bot_client.get(f"/bot/characters/{before['discord_id']}")).json() == before
 
     async def test_the_character_of_somebody_else_is_refused(self, bot_client, db_session):
@@ -356,7 +358,7 @@ class TestAuthRequired:
 
 
 ANA, EVA, OWNER = "300000000000000001", "300000000000000002", "300000000000000003"
-OF_ANOTHER = "{} is linked to another account. If it is yours, ask an admin to change it with /admin-link"
+OF_ANOTHER = "{} is linked to another account. If it is yours, ask an admin for /admin-link, with /ticket in Discord."
 
 
 @pytest.fixture

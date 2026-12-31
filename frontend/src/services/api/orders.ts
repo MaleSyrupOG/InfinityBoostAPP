@@ -98,6 +98,8 @@ export interface Order {
   bundle_on_sale?: boolean
   /** Only the list of the orders of a customer says it. */
   screenshot_count?: number
+  /** The dispute that is open about it, for its customer: in their list and on its page. They add to it, and do not open another. */
+  open_dispute_id?: string | null
   status: 'pending' | 'confirmed' | 'rolling' | 'in_progress' | 'completed' | 'cancelled'
   total_gold: number
   needs_price: boolean
@@ -166,6 +168,9 @@ export interface Order {
   /** What it bought in the run of a raid. Null: it is any other order. */
   seat?: SeatOfOrder | null
 }
+
+/** An order that is open for a roll, with what the one of the queue says: who is about to roll reads the same. */
+export interface RollingOrder extends Order, Pick<QueueOrder, 'service_category' | 'estimated_minutes' | 'required_roles' | 'filled_roles'> {}
 
 export type TransitionType = 'status' | 'step'
 export type ActorType = 'customer' | 'booster' | 'advertiser' | 'partner' | 'admin' | 'system'
@@ -397,7 +402,7 @@ export const ordersApi = {
   getRecommended: (limit?: number) =>
     api.get<RecommendedOrder[]>('/orders/recommended', { params: limit ? { limit } : undefined }),
   // Roll system
-  getActiveRolls: () => api.get('/orders/rolling/active'),
+  getActiveRolls: () => api.get<RollingOrder[]>('/orders/rolling/active'),
   roll: (id: string, role: GameRole) => api.post<RollResult>(`/orders/${id}/roll`, { role }),
   getRolls: (id: string) => api.get<OrderRoll[]>(`/orders/${id}/rolls`),
   endRoll: (id: string) => api.post(`/orders/${id}/end-roll`),

@@ -190,17 +190,17 @@ test('who has a spot sees who goes, and says that they cannot come', async ({ pa
   await expect(page.getByRole('region', { name: 'Waiting' })).toHaveCount(0);
 
   await page.getByRole('button', { name: "I can't come" }).click();
-  await expect(dialog(page)).toContainText('Your spot goes to somebody else, and the leader hears it.');
+  await expect(dialog(page)).toContainText('Your spot goes to somebody else, and the leader is told.');
   expect(server.sent).toEqual([]);
   await dialog(page).getByRole('button', { name: "I can't come" }).click();
   await expect(page.getByText('You withdrew.')).toBeVisible();
 });
 
-test('who cannot come to a run without a leader reads that the admins hear it', async ({ page }) => {
+test('who cannot come to a run without a leader reads that the admins are told', async ({ page }) => {
   await open(page, PAGE, { crew: { ...CREW, leader: null, me: { ...MY_SIGNUP, status: 'accepted' }, cannot_sign_up: 'You have a spot already' } });
   await page.getByRole('button', { name: "I can't come" }).click();
 
-  await expect(dialog(page)).toContainText('Your spot goes to somebody else, and the admins hear it.');
+  await expect(dialog(page)).toContainText('Your spot goes to somebody else, and the admins are told.');
 });
 
 for (const [status, says] of [

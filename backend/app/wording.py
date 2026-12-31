@@ -7,12 +7,18 @@ from datetime import datetime, timezone
 
 # The kinds of service, as the web calls them (CATEGORY_DISPLAY in services/api/services.ts)
 CATEGORY_NAMES = {
-    "MYTHIC_PLUS": "Mythic+", "RAID": "Raids", "PVP": "PvP", "LEVELING": "Leveling", "ACHIEVEMENT": "Achievements", "GOLD": "Gold",
+    "MYTHIC_PLUS": "Mythic+", "RAID": "Raids", "PVP": "PvP", "LEVELING": "Leveling", "ACHIEVEMENT": "Achievements",
 }
 
 # The states of a payout, for whoever sends it and whoever gets it, as the web (status.ts) and Discord (looks.py) call them
 PAYOUT_STATES = {
     "pending": "Code Ready", "awaiting_confirmation": "Awaiting Confirmation", "confirmed": "Confirmed", "expired": "Expired", "cancelled": "Cancelled",
+}
+
+# How a dispute ended, as its page (`resolution` in status.ts) and Discord (looks.py) call it
+DISPUTE_ENDS = {
+    "full_refund": "Full Refund", "partial_refund": "Partial Refund", "redo_service": "Redo Service", "booster_warning": "Booster Warning",
+    "booster_suspended": "Booster Suspended", "no_action": "No Action Needed", "customer_banned": "Customer Banned",
 }
 
 
@@ -30,6 +36,14 @@ def counted(number: int, one: str, many: str | None = None) -> str:
 def percent(value: float) -> str:
     """"15%" and "87.5%"."""
     return f"{round(value, 2):g}%"
+
+
+def lasted(minutes: float) -> str:
+    """How long something took: "45 min", "2h 30m" and "under 1 min". The web has the same for what is only expected, with a "~" (formatDuration)."""
+    hours, rest = divmod(int(minutes), 60)
+    if not hours:
+        return f"{rest} min" if rest else "under 1 min"
+    return f"{hours}h {rest}m" if rest else f"{hours}h"
 
 
 def time_mark(at: datetime) -> str:

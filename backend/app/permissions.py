@@ -85,7 +85,7 @@ def refuse_unless_can(user: User, permission: str, otherwise: str | None = None)
         raise HTTPException(403, otherwise if otherwise and not has_role(user, "admin") else why_not(user, permission))
 
 
-NOBODY_PAYS_THEMSELVES = "Nobody pays themselves: another admin of the payments has to do it."
+NOBODY_PAYS_THEMSELVES = "Nobody pays themselves: another admin with Manage Payments has to do it."
 
 
 def pays_themselves(admin: User, who: UUID | None) -> bool:

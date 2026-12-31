@@ -4,22 +4,9 @@ import { useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useAsked, useWritten } from '../../../hooks/useAsked'
 import { everyPage } from '../../../utils/everyPage'
-import { adminApi } from '../../../services/api'
+import { adminApi, type AuditLogEntry } from '../../../services/api'
 import { DataTable, type Column, SlidePanel } from '../../../components/admin/shared'
 import QueryError from '../../../components/ui/QueryError'
-interface AuditLogEntry {
-  id: string
-  user_id: string | null
-  user_name: string | null
-  user_role: string | null
-  action: string
-  resource_type: string | null
-  resource_id: string | null
-  resource_name: string | null
-  details: Record<string, unknown>
-  ip_address: string | null
-  created_at: string
-}
 
 function getActionColor(action: string): string {
   if (action.includes('created') || action.includes('approved')) return 'text-green-400'
@@ -138,9 +125,9 @@ export default function AuditLogTab() {
     queryFn: () => adminApi.getResourceTypes(),
   })
 
-  const logs: AuditLogEntry[] = auditData?.data?.logs ?? []
-  const actions: Array<{ value: string; label: string }> = actionsData?.data?.actions ?? []
-  const resourceTypes: string[] = resourceTypesData?.data?.resource_types ?? []
+  const logs = auditData?.data?.logs ?? []
+  const actions = actionsData?.data?.actions ?? []
+  const resourceTypes = resourceTypesData?.data?.resource_types ?? []
 
   const hasActiveFilters = Object.values(filters).some(Boolean)
 
@@ -180,7 +167,7 @@ export default function AuditLogTab() {
           >
             <option value="">All Resources</option>
             {resourceTypes.map((t) => (
-              <option key={t} value={t}>{t.charAt(0).toUpperCase() + t.slice(1)}</option>
+              <option key={t.value} value={t.value}>{t.label}</option>
             ))}
           </select>
 

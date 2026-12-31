@@ -570,7 +570,7 @@ async def test_a_gift_card_that_is_off_stays_off(admin_client, db_session):
     assert _refusal(await admin_client.put(f"/services/{old.id}", json={"is_active": True})) == (409, why)
     assert (await _ok(admin_client.put(f"/services/{old.id}", json={"name": "A very old card"})))["is_active"] is False
     # In another category it is another thing.
-    assert (await _ok(admin_client.put(f"/services/{old.id}", json={"category": "GOLD", "is_active": True})))["is_active"] is True
+    assert (await _ok(admin_client.put(f"/services/{old.id}", json={"category": "ACHIEVEMENT", "is_active": True})))["is_active"] is True
 
 
 async def test_the_gift_cards_that_were_on_sale_are_turned_off(db_session, test_service):

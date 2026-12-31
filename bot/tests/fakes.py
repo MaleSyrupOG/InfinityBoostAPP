@@ -43,7 +43,7 @@ def iso_in(seconds: float) -> str:
 # GET /services/categories, as the web reads it too
 CATEGORIES = [
     {"name": name, "slug": slug, "icon": icon, "service_count": count} for name, slug, icon, count in (
-        ("Mythic+", "MYTHIC_PLUS", "🔑", 3), ("Raids", "RAID", "⚔️", 1), ("Achievements", "ACHIEVEMENT", "🎖️", 1), ("Gold", "GOLD", "💰", 0),
+        ("Mythic+", "MYTHIC_PLUS", "🔑", 3), ("Raids", "RAID", "⚔️", 1), ("Achievements", "ACHIEVEMENT", "🎖️", 0),
     )
 ]
 

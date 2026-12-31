@@ -76,7 +76,7 @@ def _refuse_the_one_of_another(others: list[BoosterCharacter], character_name: s
             status_code=409,
             detail=(
                 f"{character_name}-{character_realm} is linked to another account. "
-                "If it is yours, ask an admin to change it with /admin-link"
+                "If it is yours, ask an admin for /admin-link, with /ticket in Discord."
             ),
         )
 
@@ -109,7 +109,7 @@ async def link_character(
             status_code=409,
             detail=(
                 f"You already have {existing.character_name}-{existing.character_realm} linked. "
-                "Contact an admin to change it."
+                "Ask an admin to change it, with /ticket in Discord."
             ),
         )
 
@@ -163,7 +163,7 @@ async def verify_character(
             status_code=409,
             detail=(
                 f"You already have {theirs} verified, and this token is of another character. "
-                "Contact an admin to change it with /admin-link: you get the code of the new one then."
+                "Ask an admin for /admin-link, with /ticket in Discord: you get the code of the new one then."
             ),
         )
 

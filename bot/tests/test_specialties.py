@@ -61,7 +61,7 @@ def choose(ask, booster_member):
 def test_the_list_and_the_words_are_the_ones_of_the_web():
     from specialties import ABOUT, NONE
 
-    kinds = re.findall(r"'(\w+)'", re.search(r"^export const WORK_CATEGORIES = \[(.+)\]$", CATEGORIES, re.M)[1])
+    kinds = re.findall(r"^  (\w+): '", re.search(r"^export const CATEGORY_DISPLAY.*?^\}", CATEGORIES, re.S | re.M)[0], re.M)
     assert list(SPECIALTIES) == [one.lower() for one in kinds]
     for name, text in (("ABOUT_SPECIALTIES", ABOUT), ("NO_SPECIALTIES", NONE)):
         assert re.search(rf"^export const {name} = '(.+)'$", CATEGORIES, re.M)[1] == text, name

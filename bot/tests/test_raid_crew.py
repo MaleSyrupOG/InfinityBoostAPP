@@ -357,7 +357,7 @@ async def test_who_cannot_come_is_asked_first(from_the_reminder, press, asked, e
         await button(sent["view"], "I can't come").callback(click)
         shown = click.response.edit_message.call_args.kwargs
         asks, view = shown["content"], shown["view"]
-    assert asks == "Your spot in **RUN-12** goes to somebody else, and its leader hears it. Is it right?"
+    assert asks == "Your spot in **RUN-12** goes to somebody else, and its leader is told. Is it right?"
     assert fake_api.called("withdraw_from_run") == []
 
     asked.page = crew(me={**ME, "status": "withdrawn"})
@@ -371,7 +371,7 @@ async def test_who_cannot_come_is_asked_first(from_the_reminder, press, asked, e
 async def test_who_cannot_come_to_a_run_without_a_leader(press, asked, event):
     asked.page = crew(me={**ME, "status": "accepted"}, leader=None)
     _, sent = said(await press("leave"))
-    assert sent["content"] == "Your spot in **RUN-12** goes to somebody else, and the admins hear it. Is it right?"
+    assert sent["content"] == "Your spot in **RUN-12** goes to somebody else, and the admins are told. Is it right?"
     sure = event()
     await button(sent["view"], "Yes, I can't come").callback(sure)
 

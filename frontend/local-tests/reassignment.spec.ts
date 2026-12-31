@@ -61,7 +61,7 @@ test('Reassign an active order across open sessions and queue one payout', { tag
   await first.page.reload();
   await first.page.getByText(order.order_number, { exact: true }).first().click();
   await first.page.getByRole('button', { name: /Advance to: Preparing/ }).click();
-  await expect(first.page.getByRole('button', { name: /Advance to: In Progress/ })).toBeVisible();
+  await expect(first.page.getByRole('button', { name: /Advance to: Boosting/ })).toBeVisible();
 
   await admin.page.goto('/admin/orders');
   await admin.page.getByText(order.order_number, { exact: true }).first().click();
@@ -77,7 +77,7 @@ test('Reassign an active order across open sessions and queue one payout', { tag
   await second.page.getByText(order.order_number, { exact: true }).first().click();
   // The order goes on with its new booster: there is nothing to start again.
   await expect(second.page.getByRole('button', { name: 'Start Order', exact: true })).toHaveCount(0);
-  for (const stage of ['Preparing', 'In Progress', 'Final Stage', 'Wrapping Up', 'Waiting for Completion']) {
+  for (const stage of ['Preparing', 'Boosting', 'Final Stage', 'Wrapping Up', 'Waiting for Completion']) {
     await second.page.getByRole('button', { name: 'Advance to: ' + stage }).click();
   }
   await second.page.getByRole('dialog').getByRole('button', { name: 'Confirm', exact: true }).click();

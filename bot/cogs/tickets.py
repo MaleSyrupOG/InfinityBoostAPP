@@ -1346,7 +1346,7 @@ class BoosterCog(BaseCog):
                     value=f"[Order again]({Config.FRONTEND_URL}/services)",
                     inline=False,
                 )
-                customer_embed.set_footer(text="If you have any questions, please contact support.")
+                customer_embed.set_footer(text="If you have any questions, tell us with /ticket.")
                 await customer.send(
                     embed=customer_embed, **({"view": AlreadyPaidView(order_number, order["customer_discord_id"])} if can_say_it else {}),
                 )

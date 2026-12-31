@@ -877,9 +877,9 @@ async def test_gold_that_nobody_waits_for_is_told_to_the_admins(what, kind, to_s
 
     (outcome, text), = await says(us.goldie, sent((row, 10_000)))
 
-    assert outcome == "refused" and text.startswith("Its gold was sent, and ") and text.endswith(" The admins of the payments know it.")
+    assert outcome == "refused" and text.startswith("Its gold was sent, and ") and text.endswith(" The admins with Manage Payments know it.")
     if why:
-        assert text == f"Its gold was sent, and {why}. The admins of the payments know it."
+        assert text == f"Its gold was sent, and {why}. The admins with Manage Payments know it."
     notice, = told.of("admin-notice")
     assert (notice["title"], notice["call_admins"], notice["url"]) == ("Gold Out of Place", True, f"/admin/payments/{kind}")
     assert notice["message"].startswith(f"Goldie sent 10,000g to {name}, and ")

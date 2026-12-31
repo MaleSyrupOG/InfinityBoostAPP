@@ -137,7 +137,7 @@ class TestSLAConfigCRUD:
         )
         assert resp.status_code == 200, resp.text
         body = resp.json()
-        assert body["message"] == "SLA config saved"
+        assert body["message"] == "Time limits saved"
         assert "id" in body
 
     async def test_list_sla_configs(self, admin_client):
@@ -200,10 +200,26 @@ class TestSLAConfigCRUD:
 
         assert len((await admin_client.get("/operations/sla/config")).json()["configs"]) == 3
         for asked, of in (
-            ((test_service.id, test_service.category.value), "service_id"), ((None, test_service.category.value), "category"), ((None, "GOLD"), None),
+            ((test_service.id, test_service.category.value), "service_id"), ((None, test_service.category.value), "category"), ((None, "LEVELING"), None),
         ):
             found = await OperationsService().get_sla_config(db_session, *asked)
             assert [name for name in ("service_id", "category") if getattr(found, name)] == ([of] if of else [])
+
+    async def test_a_rule_says_the_name_of_its_service(self, admin_client, db_session, test_service):
+        """The page only had its id, and said nothing of what the rule was about."""
+        await _ensure_single_global_sla_config(db_session)
+        for rule in ({"category": "RAID"}, {"service_id": str(test_service.id)}):
+            assert (await admin_client.post("/operations/sla/config", json={"max_assignment_time": 15, "max_start_time": 90, **rule})).status_code == 200
+
+        rules = (await admin_client.get("/operations/sla/config")).json()["configs"]
+
+        assert {(one["service_id"], one["category"]): one["service_name"] for one in rules} == {
+            (None, None): None, (None, "RAID"): None, (str(test_service.id), None): test_service.name}
+
+    async def test_a_rule_that_is_gone_is_a_time_limit_and_no_config(self, admin_client):
+        gone = f"/operations/sla/config/{uuid.uuid4()}"
+        for answer in (await admin_client.put(gone, json={"max_start_time": 90}), await admin_client.delete(gone)):
+            assert (answer.status_code, answer.json()["detail"]) == (404, "Time limits not found")
 
     async def test_a_service_has_one_rule_also_after_it_was_deleted(self, admin_client, db_session, test_service):
         """The table keeps the one that was deleted, and takes no other of the same service."""
@@ -305,6 +321,11 @@ class TestSLABreachDetection:
         assert breach["type"] == "assignment"
         assert breach["status"] == "breached"
         assert breach["minutes_over"] >= 49  # 60 - 10 = 50, allowing small timing variance
+        assert breach["percentage"] == pytest.approx(600, abs=10)  # the list of the admins says it of a late one too
+
+        listed = (await admin_client.get("/operations/sla/active", params={"status_filter": "breached"})).json()["orders"]
+        shown, = [one["breaches"][0] for one in listed if one["order_id"] == str(order.id)]
+        assert shown["percentage"] == pytest.approx(600, abs=10)
 
         # Clean up the tight config so it does not affect other tests
         config.is_active = False
@@ -371,6 +392,7 @@ class TestSLABreachDetection:
         assert start_breach is not None
         assert start_breach["status"] == "breached"
         assert start_breach["minutes_over"] >= 49
+        assert start_breach["percentage"] == pytest.approx(600, abs=10)
 
         config.is_active = False
         await db_session.flush()
@@ -407,6 +429,7 @@ class TestSLABreachDetection:
         assert comp_breach is not None
         assert comp_breach["status"] == "breached"
         assert comp_breach["minutes_over"] >= 89
+        assert comp_breach["percentage"] == pytest.approx(400, abs=10)
 
         config.is_active = False
         await db_session.flush()

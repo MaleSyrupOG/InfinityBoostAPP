@@ -20,7 +20,7 @@ from app.services.booster_stats import refresh_completed_counts
 from app.services.collected_notices import announce_cancelled, announce_lower_commission, what_the_customer_gets_back
 from app.services.collected_orders import collected_by
 from app.services.customer_tier_service import orders_that_count
-from app.services.dispute_refunds import all_went_back, balance_left
+from app.services.dispute_refunds import all_went_back, balance_left, told_by_its_disputes
 from app.services.marketing_service import marketing_service
 from app.services.notification_service import notify_order_status_change
 from app.services import raid_notices, raid_seats
@@ -62,7 +62,7 @@ async def announce_end(
     ticket for them, and then what the order gave them and the others: `earned`, from finish_order, and the reward for a
     friend. A cancelled order gives back its balance, and its pages read it again. The bot writes in Discord that it is
     cancelled, to the customer and to the boosters, because it closes the ticket with the reason. And the admins of the payments
-    read who has to be paid for it, and its advertiser if they kept more than they earned.
+    read who has to be paid for it, or that the gold of a cancelled one goes back, and its advertiser if they kept more than they earned.
     The order is saved, so a notice that fails is only logged.
 
     A seat of a raid run has its own words, and the others of its run follow. `by_its_run`: it is the run that ended it, and it
@@ -97,6 +97,9 @@ async def announce_end(
         await announce_balance(order)
         if order.was_collected:
             await announce_cancelled(db, order, tasks)
+        # All of it goes back at once, so not while an advertiser has a part: announce_cancelled asks for it. Nor if a dispute said all of it
+        if not order.gold_with_advertiser and order.gold_to_give_back > await told_by_its_disputes(db, order):
+            await raid_notices.tell_gold_to_give_back(db, [order.id], tasks)
         if order.required_boosters == 1 and order.booster_id:
             await tell(
                 db, order, await db.get(User, order.booster_id), "Order Cancelled", f"Order {order.order_number} was cancelled.",
@@ -218,8 +221,9 @@ async def settle_completion(db: AsyncSession, order: Order) -> Earned:
 
 
 async def settle_cancellation(
-    db: AsyncSession, order: Order, actor: User | None, actor_name: str = "Discord bot"
+    db: AsyncSession, order: Order, actor: User | None, because: str | None = None
 ) -> None:
+    """`because`: why the app does it by itself, for the Audit Log."""
     if order.raid_run_id:
         order.cancellation_dm_sent = True  # raid_notices.tell_seat_ended says it in Discord too, so the bot does not say it by itself
     if order.was_collected:
@@ -233,12 +237,12 @@ async def settle_cancellation(
     if order.bundle_id:
         await marketing_service.give_back_bundle(db, order.bundle_id)
     loyalty, affiliate = await balance_left(db, order)
-    await give_balance_back(db, order, actor, actor_name, affiliate=affiliate, loyalty=loyalty)
+    await give_balance_back(db, order, actor, because, affiliate=affiliate, loyalty=loyalty)
     await marketing_service.reverse_affiliate_commission(db, order.id)
 
 
 async def give_balance_back(
-    db: AsyncSession, order: Order, actor: User | None, actor_name: str | None, *, affiliate: int, loyalty: int,
+    db: AsyncSession, order: Order, actor: User | None, because: str | None, *, affiliate: int, loyalty: int,
 ) -> None:
     """The balance that paid an order, or a part of it, is of its customer again. The one of an affiliate pays what they owe first."""
     for source, amount, model, key, attr in (
@@ -257,8 +261,8 @@ async def give_balance_back(
             account.loyalty_balance += amount
         await log_audit_event(
             db, action=AuditAction.REFUND_ISSUED, user=actor,
-            user_name=None if actor else actor_name,
             resource_type="order", resource_id=str(order.id), resource_name=order.order_number,
             details={"type": f"{source}_balance_refund", "refunded_gold": amount,
-                     f"new_{source}_balance": getattr(account, attr), **({"paid_what_they_owed": paid} if paid else {})},
+                     f"new_{source}_balance": getattr(account, attr), **({"paid_what_they_owed": paid} if paid else {}),
+                     **({} if actor else {"reason": because})},
         )

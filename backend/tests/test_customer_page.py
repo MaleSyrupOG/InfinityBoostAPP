@@ -6,20 +6,21 @@ Covers:
   and also in the answer when they pay or cancel it, which their page shows. Not the gold that they paid again. Who does it or booked it does
   not read it
 - The search of My Orders is of the number and of what was bought, and not of their own name
-- A dispute names its order with what was bought, and the records of the time limits are only for the admins
+- A dispute names its order with what was bought, and the records of the time limits are only for the admins. An order says which dispute it has
+  open, and all of the ones of somebody come in pages
 - The bell can show all of the notices that somebody has, in one answer
 - Nobody is asked if they want marketing emails: none is sent. What was saved of it stays in the database
 """
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pytest
 from sqlalchemy import select
 
 from app.models.notification import Notification, NotificationType
-from app.models.operations import Dispute, DisputeCategory
+from app.models.operations import Dispute, DisputeCategory, DisputeStatus
 from app.models.order import CUSTOM_REQUEST, OrderStatus
 from app.models.user import User
 from tests.test_dispute_refunds import paid_with, part, solve  # noqa: F401  fixtures
@@ -207,6 +208,74 @@ async def test_a_dispute_names_its_order_and_keeps_the_time_limits_for_the_admin
 
     assert listed["service_name"] == theirs["service_name"] == of_admins["service_name"] == order.sold_as(test_service)
     assert "sla_breaches" not in theirs["context"] and of_admins["context"]["sla_breaches"] == [breach]
+
+
+async def test_an_order_says_which_dispute_it_has_open(account, bought, web, admin_client, db_session):  # noqa: F811
+    """My Orders offered to open another one. Nobody else reads it there, and one that is over opens nothing."""
+    eva, bruno = await account("Eva"), await account("Bruno")
+    order, other = await bought(eva, status=OrderStatus.COMPLETED), await bought(eva, status=OrderStatus.COMPLETED)
+    of_somebody_else = await bought(bruno, status=OrderStatus.COMPLETED)
+
+    async def read(who) -> dict[str, list]:
+        listed = (await web(who, "GET", "/orders/", params={"my_orders": True})).json()["orders"]
+        pages = {one["order_number"]: (await web(who, "GET", f"/orders/lookup/{one['order_number']}")).json() for one in listed}
+        return {one["order_number"]: [one["open_dispute_id"], pages[one["order_number"]].get("open_dispute_id")] for one in listed}
+
+    assert await read(eva) == {order.order_number: [None, None], other.order_number: [None, None]}
+    opened = await web(eva, "POST", "/operations/disputes", json={
+        "order_id": str(order.id), "category": "timing", "subject": "Late", "description": "It took two days"})
+    assert opened.status_code == 200, opened.text
+    dispute = opened.json()["id"]
+
+    assert await read(eva) == {order.order_number: [dispute, dispute], other.order_number: [None, None]}
+    assert await read(bruno) == {of_somebody_else.order_number: [None, None]}
+    every = (await admin_client.get("/orders/", params={"page_size": 100})).json()["orders"]
+    assert {one["open_dispute_id"] for one in every} == {None}  # the admins have their own page of them
+
+    assert (await admin_client.post(f"/operations/disputes/{dispute}/resolve", json={
+        "resolution_type": "no_action", "resolution_notes": "They have what they bought"})).status_code == 200
+    assert await read(eva) == {order.order_number: [None, None], other.order_number: [None, None]}
+
+
+async def test_a_dispute_that_an_admin_opened_for_them_is_offered_too(account, bought, web, admin_client):  # noqa: F811
+    """They read it and add to it in My Disputes, as if they had opened it."""
+    eva = await account("Eva")
+    order = await bought(eva, status=OrderStatus.COMPLETED)
+    opened = await admin_client.post("/operations/disputes", json={
+        "order_id": str(order.id), "category": "timing", "subject": "Late", "description": "It took two days"})
+    assert (await web(eva, "GET", f"/operations/disputes/{opened.json()['id']}")).status_code == 200
+
+    listed, = (await web(eva, "GET", "/orders/", params={"my_orders": True})).json()["orders"]
+
+    assert listed["open_dispute_id"] == opened.json()["id"]
+    again = await web(eva, "POST", "/operations/disputes", json={
+        "order_id": str(order.id), "category": "timing", "subject": "Late", "description": "It took two days"})
+    assert (again.status_code, again.json()["detail"]) == (409, "You have a dispute open about this order already. Add to it in My Disputes.")
+
+
+async def test_their_disputes_come_in_pages(account, bought, web, db_session):  # noqa: F811
+    """It gave the last twenty, and did not say that there were more."""
+    eva, at = await account("Eva"), datetime(2026, 12, 30, 10)
+    order = await bought(eva, status=OrderStatus.COMPLETED)
+    made = [Dispute(
+        order_id=order.id, customer_id=eva.id, category=DisputeCategory.TIMING, subject=f"Number {n}", description="It took two days",
+        status=DisputeStatus.CLOSED, created_at=at + timedelta(minutes=n // 2),
+    ) for n in range(23)]
+    db_session.add_all(made)
+    await db_session.commit()
+
+    async def page(**asked) -> dict:
+        answer = await web(eva, "GET", "/operations/disputes/my", params=asked)
+        assert answer.status_code == 200, answer.text
+        return answer.json()
+
+    first, second = await page(), await page(page=2)
+    assert [(one["total"], one["page"], one["page_size"], len(one["disputes"])) for one in (first, second)] == [(23, 1, 20, 20), (23, 2, 20, 3)]
+    assert first["disputes"][0]["subject"] == "Number 22" and second["disputes"][-1]["subject"] in ("Number 0", "Number 1")
+    assert {one["id"] for one in first["disputes"] + second["disputes"]} == {str(one.id) for one in made}  # each one in one page
+    assert (await page(status="open"))["total"] == 0
+    for wrong in ({"page": 0}, {"page_size": 101}):
+        assert (await web(eva, "GET", "/operations/disputes/my", params=wrong)).status_code == 422
 
 
 # --------------------------------------------------------------------------------------- the bell and Settings

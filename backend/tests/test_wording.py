@@ -3,6 +3,7 @@
 Covers:
 - "1 order" and "2 orders", "15%" and "87.5%": one function each, and nobody writes them by hand
 - An hour goes as Discord writes it, so each one reads it on their clock. A phone and an email get it in UTC, and they say so
+- How long something took is written as on the web
 - What only looks like one stays as it was written, and nobody misses their notice
 """
 import asyncio
@@ -20,7 +21,7 @@ from app.models.user import UserRole
 from app.permissions import MANAGE_ORDERS
 from app.services import email_service, push_service
 from app.services.admin_notices import Discord, tell_admins
-from app.wording import counted, in_utc, percent, time_mark
+from app.wording import counted, in_utc, lasted, percent, time_mark
 from tests.test_friend_reward import account  # noqa: F401  a fixture
 
 APP = Path(app.__file__).resolve().parent
@@ -66,6 +67,11 @@ def test_an_hour_is_written_once_for_everybody():
     assert in_utc(f"It starts {MARK}, and it ends {time_mark(AT.replace(hour=22))}.") == "It starts Jan 2, 2099, 20:00 UTC, and it ends Jan 2, 2099, 22:00 UTC."
 
     assert _by_hand(r""":%d |:%H|\} UTC""") == []
+
+
+def test_a_time_that_has_passed_is_written_as_on_the_web():
+    """formatDuration, of utils/format.ts, without the "~" of what is only expected."""
+    assert [lasted(minutes) for minutes in (0, 1, 45, 60, 95, 1570)] == ["under 1 min", "1 min", "45 min", "1h", "1h 35m", "26h 10m"]
 
 
 async def test_a_phone_and_an_email_say_the_hour_in_utc(monkeypatch):

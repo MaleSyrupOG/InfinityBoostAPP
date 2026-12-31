@@ -1,12 +1,13 @@
 """Operations API endpoints for disputes and SLA."""
 import logging
+import textwrap
 import uuid
 from collections import Counter
 import os
 import aiofiles
 from typing import Literal, Optional
 from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, Query, UploadFile, File
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -36,7 +37,8 @@ from app.services.order_notices import announce_dispute_for_them, announce_no_di
 from app.services.raid_notices import refresh_pages, tell_gold_to_give_back, what_comes_back
 from app.services.raid_seats import BY_A_DISPUTE, decide_return
 from app.services.private_files import signed
-from app.validation import MAX_NUMBER
+from app.validation import MAX_NUMBER, KindOfService
+from app.wording import DISPUTE_ENDS
 
 router = APIRouter(prefix="/operations", tags=["Operations"])
 
@@ -70,7 +72,7 @@ class DisputeResolve(BaseModel):
 
 class SLAConfigCreate(BaseModel):
     service_id: Optional[uuid.UUID] = None
-    category: Optional[str] = Field(None, max_length=50)
+    category: Optional[KindOfService] = None
     max_assignment_time: int = Field(60, ge=5, le=MAX_NUMBER)
     max_start_time: int = Field(120, ge=5, le=MAX_NUMBER)
     max_completion_time: Optional[int] = Field(None, ge=30, le=MAX_NUMBER)
@@ -273,20 +275,20 @@ async def list_disputes(
 @router.get("/disputes/my")
 async def get_my_disputes(
     status: Optional[DisputeStatus] = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
     """Get current user's disputes (as customer, as booster or as a member of the team)."""
     from sqlalchemy.orm import selectinload
 
-    query = select(Dispute).options(
-        selectinload(Dispute.order).selectinload(Order.order_boosters), selectinload(Dispute.order).selectinload(Order.service),
+    wanted = [takes_part(current_user.id), *([Dispute.status == status] if status else [])]
+    result = await db.execute(
+        select(Dispute).options(
+            selectinload(Dispute.order).selectinload(Order.order_boosters), selectinload(Dispute.order).selectinload(Order.service),
+        ).where(*wanted).order_by(Dispute.created_at.desc(), Dispute.id).offset((page - 1) * page_size).limit(page_size)
     )
-    query = query.where(takes_part(current_user.id))
-    if status:
-        query = query.where(Dispute.status == status)
-    query = query.order_by(Dispute.created_at.desc()).limit(20)
-    result = await db.execute(query)
     disputes = result.scalars().all()
 
     return {
@@ -311,7 +313,10 @@ async def get_my_disputes(
                 "resolved_at": d.resolved_at.isoformat() if d.resolved_at else None
             }
             for d in disputes
-        ]
+        ],
+        "total": await db.scalar(select(func.count(Dispute.id)).where(*wanted)),
+        "page": page,
+        "page_size": page_size,
     }
 
 
@@ -599,6 +604,10 @@ async def update_dispute_status(
     return {"message": "Status updated", "status": dispute.status.value}
 
 
+# The ends of a dispute that are against its booster, and what they are called in the bell
+PENALTIES = {DisputeResolution.BOOSTER_WARNING: "You Have a Warning"}
+
+
 @router.post("/disputes/{dispute_id}/resolve")
 async def resolve_dispute(
     dispute_id: uuid.UUID,
@@ -682,6 +691,7 @@ async def resolve_dispute(
     from app.services.notification_service import create_notification
     from app.models.notification import NotificationType
 
+    ended = DISPUTE_ENDS[data.resolution_type.value]
     # Customer notification
     their_page = f"/disputes?dispute={dispute.id}"
     refund_text = f" Refund: {dispute.refund_amount:,}g." if dispute.refund_amount is not None and dispute.refund_amount > 0 else ""
@@ -696,14 +706,14 @@ async def resolve_dispute(
     elif is_seat and refund_text:
         refund_text = f" {dispute.refund_amount:,}g goes back to you when {order.raid_run.name} is closed."
     # An admin can have opened it for them: that one hears that it is over, and what goes back is only for the customer
-    hears = {dispute.customer_id: f"The dispute that you opened for order #{cached_order_number} has been resolved."}
-    hears[order.customer_id] = f"Your dispute for order #{cached_order_number} has been resolved.{refund_text}"
+    hears = {dispute.customer_id: f"The dispute that you opened for order {cached_order_number} has been resolved."}
+    hears[order.customer_id] = f"Your dispute for order {cached_order_number} has been resolved.{refund_text}"
     for user_id, message in hears.items():
         await create_notification(
             db,
             user_id=user_id,
             notification_type=NotificationType.DISPUTE_RESOLVED,
-            title=f"Dispute Resolved: {data.resolution_type.value.replace('_', ' ').title()}",
+            title=f"Dispute Resolved: {ended}",
             message=message,
             order_id=dispute.order_id,
             url=their_page,
@@ -711,21 +721,24 @@ async def resolve_dispute(
 
     # Booster notification (if booster is assigned)
     if dispute.booster_id:
-        is_penalty = data.resolution_type == DisputeResolution.BOOSTER_WARNING
-        booster_title = "Warning Issued" if is_penalty else "Dispute Resolved"
+        penalty = PENALTIES.get(data.resolution_type)
+        why = textwrap.shorten(data.resolution_notes, 300, placeholder="…").rstrip(".")  # all of it is in its page
         await create_notification(
             db,
             user_id=dispute.booster_id,
-            notification_type=NotificationType.BOOSTER_WARNING_ISSUED if is_penalty else NotificationType.DISPUTE_RESOLVED,
-            title=booster_title,
-            message=f"Dispute for order #{cached_order_number} resolved: {data.resolution_type.value.replace('_', ' ')}.",
+            notification_type=NotificationType.BOOSTER_WARNING_ISSUED if penalty else NotificationType.DISPUTE_RESOLVED,
+            title=penalty or "Dispute Resolved",
+            message=(
+                f"It comes from the dispute about order {cached_order_number}: “{why}”. If you do not agree, tell us with /ticket in Discord."
+                if penalty else f"The dispute about order {cached_order_number} is resolved: {ended}."
+            ),
             order_id=dispute.order_id,
             url=their_page,
         )
 
     # --- Booster warning tracking ---
     WARNING_THRESHOLD, warned = 3, None
-    if data.resolution_type == DisputeResolution.BOOSTER_WARNING and dispute.booster_id:
+    if data.resolution_type in PENALTIES and dispute.booster_id:
         # Atomic SQL increment to prevent lost updates under concurrency
         from sqlalchemy import update as sa_update
         await db.execute(
@@ -855,16 +868,19 @@ async def list_sla_configs(
 ):
     """List all SLA configurations."""
     from app.models.operations import SLAConfig
+    from app.models.service import Service
     from sqlalchemy import select
 
-    result = await db.execute(select(SLAConfig).where(SLAConfig.is_active == True))
-    configs = result.scalars().all()
+    configs = (await db.execute(
+        select(SLAConfig, Service.name).outerjoin(Service, Service.id == SLAConfig.service_id).where(SLAConfig.is_active.is_(True))
+    )).all()
 
     return {
         "configs": [
             {
                 "id": str(c.id),
                 "service_id": str(c.service_id) if c.service_id else None,
+                "service_name": service_name,
                 "category": c.category,
                 "is_global": c.service_id is None and c.category is None,
                 "max_assignment_time": c.max_assignment_time,
@@ -876,7 +892,7 @@ async def list_sla_configs(
                 "notify_admin_on_warning": c.notify_admin_on_warning,
                 "notify_admin_on_breach": c.notify_admin_on_breach
             }
-            for c in configs
+            for c, service_name in configs
         ]
     }
 
@@ -904,7 +920,7 @@ async def create_sla_config(
     )
     await db.commit()
 
-    return {"message": "SLA config saved", "id": str(config.id)}
+    return {"message": "Time limits saved", "id": str(config.id)}
 
 
 @router.put("/sla/config/{config_id}")
@@ -923,7 +939,7 @@ async def update_sla_config(
     config = result.scalar_one_or_none()
 
     if not config:
-        raise HTTPException(status_code=404, detail="SLA config not found")
+        raise HTTPException(status_code=404, detail="Time limits not found")
 
     # Cross-validate thresholds against existing values when only one is provided
     new_warning = data.warning_threshold if data.warning_threshold is not None else config.warning_threshold
@@ -950,7 +966,7 @@ async def update_sla_config(
         config.notify_admin_on_breach = data.notify_admin_on_breach
 
     await db.commit()
-    return {"message": "SLA config updated", "id": str(config.id)}
+    return {"message": "Time limits saved", "id": str(config.id)}
 
 
 @router.delete("/sla/config/{config_id}")
@@ -968,11 +984,11 @@ async def delete_sla_config(
     config = result.scalar_one_or_none()
 
     if not config:
-        raise HTTPException(status_code=404, detail="SLA config not found")
+        raise HTTPException(status_code=404, detail="Time limits not found")
 
     config.is_active = False
     await db.commit()
-    return {"message": "SLA config deleted"}
+    return {"message": "Time limits deleted"}
 
 
 @router.get("/sla/breaches")
@@ -1017,7 +1033,7 @@ async def get_sla_stats(
 
 @router.get("/sla/active", response_model=SLAActiveResponse)
 async def get_active_sla_status(
-    status_filter: Optional[str] = Query(None, description="Comma-separated SLA statuses: warning,critical,breached"),
+    status_filter: Optional[str] = Query(None, description="Which states of the time limits, with commas: warning,critical,breached"),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     db: AsyncSession = Depends(get_db),

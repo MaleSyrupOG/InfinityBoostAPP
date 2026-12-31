@@ -19,8 +19,8 @@ export function cancellationMessage(order: Cancelled | null): string {
   const prompt = `Cancel order ${order.order_number}? This action cannot be undone.`
   const who = order.collected_by
   if (who?.has) {
-    return `${prompt} ${who.name} has the ${formatGold(who.has)} of the customer. An admin of the payments writes it down when they hand it `
-      + 'over, and then gives it back.'
+    return `${prompt} ${who.name} has the ${formatGold(who.has)} of the customer. An admin with Manage Payments records it once it `
+      + 'is handed over, and then gives it back to the customer.'
   }
   if (who && order.hand_over?.kept) {
     return `${prompt} ${who.name} kept ${formatGold(order.hand_over.kept)} of it. The customer gets all of the ${formatGold(order.gold_paid)} back.`

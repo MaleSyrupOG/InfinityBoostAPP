@@ -62,10 +62,10 @@ export const ADMIN_PAGES: NavSection[] = [
   },
   {
     title: 'Analytics',
-    helpText: 'Revenue trends, SLA monitoring, and operational metrics.',
+    helpText: 'What the orders brought in, which ones are late, the time limits, and how the boosters are ranked.',
     items: [
       { label: 'Revenue & Trends', to: ROUTES.adminAnalyticsRevenue, icon: TrendingUp },
-      { label: 'Operations & SLA', to: ROUTES.adminAnalyticsOperations, icon: Activity },
+      { label: 'Operations', to: ROUTES.adminAnalyticsOperations, icon: Activity },
     ],
   },
   {
@@ -97,14 +97,9 @@ export const BOOSTER_PAGES: NavSection[] = [
     ],
   },
   {
-    title: 'Earnings',
-    items: [
-      { label: 'Earnings', to: ROUTES.boosterEarnings, icon: Wallet },
-    ],
-  },
-  {
     title: 'Stats',
     items: [
+      { label: 'Earnings', to: ROUTES.boosterEarnings, icon: Wallet },
       { label: 'Performance', to: ROUTES.boosterPerformance, icon: BarChart3 },
     ],
   },

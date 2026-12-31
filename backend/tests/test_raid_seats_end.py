@@ -20,7 +20,7 @@ from datetime import datetime, timedelta
 import pytest
 from sqlalchemy import func, select, update
 
-from app.models.audit import AuditLog
+from app.models.audit import AuditAction, AuditLog
 from app.models.marketing import Affiliate
 from app.models.notification import AdminNotice, Notification
 from app.models.order import Order, OrderStatus
@@ -383,6 +383,9 @@ async def test_a_run_that_is_cancelled_gives_everything_back(schedule, ana, pays
     said = await db_session.scalar(select(Notification.message).where(
         Notification.user_id == paid[1][0].id, Notification.title == f"{run['name']} Is Cancelled"))
     assert "An admin gives you your 300,000g back in the game" in said and "100,000g of balance is in your account again" in said
+    # The Audit Log said that the run did it: it is the reason, and not who
+    lines = (await db_session.scalars(select(AuditLog).where(AuditLog.action == AuditAction.REFUND_ISSUED))).all()
+    assert [(one.user_id, one.user_name, one.details["reason"]) for one in lines] == [(None, "System", run["name"])] * 2
     # Who gives it back hears it once, with whose it is
     gold = [notice for notice in in_the_channel(told) if notice[0] == "Gold to Give Back"]
     assert len(gold) == 1

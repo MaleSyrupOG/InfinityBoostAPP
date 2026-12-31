@@ -28,7 +28,7 @@ export async function loginAndGoTo(page?: string): Promise<void> {
     return
   }
   if (!isLoginConfigured) {
-    toast.error('Login is not configured for this build. Please contact an admin.')
+    toast.error('Sign in is not set up here yet. Tell an admin.')
     return
   }
   try {

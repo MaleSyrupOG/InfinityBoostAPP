@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.audit import AuditAction, AuditLog
 from app.models.order import Order, OrderStatus, _utc_now_naive
+from app.services.audit_service import log_audit_event
 
 logger = logging.getLogger("app")
 
@@ -128,7 +129,8 @@ async def scan_transitional_orders(db: AsyncSession) -> list[dict]:
     for info in flagged:
         if info["order_id"] in already_flagged:
             continue
-        audit = AuditLog(
+        await log_audit_event(
+            db,
             action=AuditAction.ORDER_RECOVERY_FLAGGED,
             resource_type="order",
             resource_id=info["order_id"],
@@ -139,7 +141,6 @@ async def scan_transitional_orders(db: AsyncSession) -> list[dict]:
                 "last_update": info["last_update"],
             },
         )
-        db.add(audit)
         new_flagged.append(info)
 
     if new_flagged:

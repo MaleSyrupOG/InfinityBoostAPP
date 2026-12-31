@@ -53,7 +53,8 @@ from app.services.addon_codes import SENT
 from app.services.notification_service import order_page
 from app.services.payment_deadline import overdue
 from app.services.referral_service import use_friend_code
-from app.wording import time_mark
+from app.services.refunds_to_give import refund_page
+from app.wording import DISPUTE_ENDS, time_mark
 from tests.test_addon_codes import NOW, made as coded
 from tests.test_booster_payments import _create_completed_order_with_booster
 from tests.test_disputes import VALID_PNG
@@ -543,6 +544,15 @@ TABLE = {
         ways={"Cancel": _status("cancelled"), "Override": _override("cancelled"),
               "/admin cancel": _in_discord(status="cancelled")},
     ),
+    "an order that was paid is cancelled": Row(  # whoever pays hears it then, and not in the reminder of the next day
+        order=CONFIRMED, customer=CANCELLED, admin=hears("Gold to Give Back", discord=False), channel=(("Gold to Give Back", "channel", True),),
+        ways={"Cancel": _status("cancelled"), "Override": _override("cancelled"), "/admin cancel": _in_discord(status="cancelled")},
+    ),
+    "a part of an order was paid, and its customer cancels it": Row(
+        order={**PENDING, "gold_paid": 30_000}, customer=CANCELLED,
+        admin=hears("Gold to Give Back", discord=False), channel=(("Gold to Give Back", "channel", True),),
+        ways={"the customer": lambda w: w.as_user(w.people.customer).post(f"/orders/{w.id}/cancel")},
+    ),
     "the order moves to another stage": Row(
         order={**PLAYING, "has": "booster"}, customer=hears("", discord="tracking-update", bell=False),
         ways={side: _move(side) for side in SIDES},
@@ -645,6 +655,13 @@ TABLE = {
     "a collected order is cancelled with its gold": Row(
         order=WITH_THEM, customer=CANCELLED, advertiser=hears("Order Cancelled"),
         ways={"the customer": lambda w: w.as_user(w.people.customer).post(f"/orders/{w.id}/cancel"), "Override": _override("cancelled")},
+    ),
+    "a collected order is cancelled with a part of its gold here": Row(  # the rest is with its advertiser, and all of it goes back at once
+        order={**HANDED_OVER, "gold_paid": 30_000}, customer=CANCELLED, advertiser=hears("Order Cancelled"), ways={"Override": _override("cancelled")},
+    ),
+    "a collected order is cancelled after its hand-over": Row(
+        order=ARRIVED, customer=CANCELLED, advertiser=hears("Order Cancelled"),
+        admin=hears("Gold to Give Back", discord=False), channel=(("Gold to Give Back", "channel", True),), ways={"Override": _override("cancelled")},
     ),
     "a part of the gold of a cancelled order arrives": Row(  # its customer hears it once, when all of it is there
         order={**HANDED_OVER, **ENDED}, advertiser=hears("Hand-over Received"),
@@ -1232,6 +1249,52 @@ async def test_an_advertiser_hears_that_they_went_up(way, rich, people, admin_cl
     assert await _messages_of(db_session, people.advertiser) == [
         "You are Steel now, so you earn 17.17% of the orders that you book from now on.",
     ]
+    assert await _pages_of(db_session, people.advertiser) == [TIER_PROGRESS]  # and not the order, where nothing speaks of it
+
+
+@pytest.mark.parametrize("order, where", [(CONFIRMED, "Transactions"), (ARRIVED, "Advertiser Payouts")], ids=["paid here", "collected"])
+async def test_the_gold_of_a_cancelled_order_opens_the_page_that_gives_it_back(order, where, world, people, told, db_session):
+    """The one of an advertiser said Advertiser Payouts and opened Transactions, where that order has no button."""
+    w = await world(**order)
+
+    await _do(_override("cancelled"), w)
+
+    message, = await _messages_of(db_session, people.admin)
+    assert message == (
+        f"100,000g of an order that is cancelled goes back to its customer: {w.number} (Carla) 100,000g. Give it back with its code: in {where} "
+        f"on the website, or /admin refund {w.number} in Discord."
+    )
+    page = collected_orders.HAND_OVERS if where == "Advertiser Payouts" else refund_page(w.number)
+    assert await _pages_of(db_session, people.admin) == [page] == [body["url"] for route, body in told if route == "admin-notice"]
+
+
+TIER_PROGRESS = "/advertiser/tier/history"
+
+
+@pytest.mark.parametrize("path, body, had, says", [
+    ("override", {"new_tier": "silver", "reason": "They sell a lot"}, AdvertiserTier.BRONZE, "You are Steel now, so you earn 17.17% of"),
+    ("evaluate", None, AdvertiserTier.BRONZE, "You are Steel now, so you earn 17.17% of"),
+], ids=["one that they choose", "the one of the rules"])
+async def test_an_advertiser_hears_the_tier_that_an_admin_gives_them(  # noqa: F811
+    path, body, had, says, people, saved, admin_client, heard, told, pages, db_session,
+):
+    """Nothing said it, but for a pop-up if they had their panel open."""
+    await db_session.execute(update(TierConfig).where(TierConfig.tier_level == AdvertiserTier.SILVER).values(
+        commission_rate_bp=1717, display_name="Steel", **({"min_orders_30d": 0, "min_completion_rate": 0} if path == "evaluate" else {})))
+    people.advertiser.advertiser_tier = had
+    await db_session.commit()
+    page, title = await pages(people.advertiser), f"{' '.join(says.split()[:3]).title()} Now"
+
+    await _ok(admin_client.post(f"/admin/tiers/{path}/{people.advertiser.id}", json=body))
+
+    assert await heard(people.advertiser) == hears(title)
+    assert await _messages_of(db_session, people.advertiser) == [f"{says} the orders that you book from now on."]
+    assert await _pages_of(db_session, people.advertiser) == [TIER_PROGRESS] == [body["url"] for body in told.of("notification")]
+    assert [notice["title"] for notice in _messages(page, "notification")] == [title] and told.early == []
+
+    # The one that they have already is no news
+    await _ok(admin_client.post(f"/admin/tiers/{path}/{people.advertiser.id}", json=body))
+    assert await heard(people.advertiser) == hears(title)
 
 
 @pytest.mark.parametrize("way", ENDS)
@@ -1393,7 +1456,7 @@ async def test_the_end_of_a_dispute_says_the_gold_that_was_decided(world, told, 
 
 
 @pytest.mark.parametrize("how, booster_reads", [
-    ("no_action", "Dispute Resolved"), ("partial_refund", "Dispute Resolved"), ("booster_warning", "Warning Issued"),
+    ("no_action", "Dispute Resolved"), ("partial_refund", "Dispute Resolved"), ("booster_warning", "You Have a Warning"),
 ])
 async def test_both_sides_hear_the_end_of_a_dispute(how, booster_reads, world, told, people, heard, emails, db_session):
     """One message for the bot, with the two of them: it writes to the booster only if there is a penalty."""
@@ -1402,9 +1465,9 @@ async def test_both_sides_hear_the_end_of_a_dispute(how, booster_reads, world, t
     assert [await heard(who) for who in vars(people).values()] == [{}] * 5  # opening it only opens its channel
     told.clear()
 
-    await _do(_resolve(dispute, how, **({"refund_amount": 5_000} if how == "partial_refund" else {})), w)
+    await _do(_resolve(dispute, how, "They talked about it.", **({"refund_amount": 5_000} if how == "partial_refund" else {})), w)
 
-    assert await heard(people.customer) == {"bell": [f"Dispute Resolved: {how.replace('_', ' ').title()}"]}
+    assert await heard(people.customer) == {"bell": [f"Dispute Resolved: {DISPUTE_ENDS[how]}"]}
     assert await heard(people.booster) == {"bell": [booster_reads]}
     for who in (people.customer, people.booster):  # it opens the dispute, and not the order
         assert await _pages_of(db_session, who) == [f"/disputes?dispute={dispute}"]
@@ -1412,6 +1475,11 @@ async def test_both_sides_hear_the_end_of_a_dispute(how, booster_reads, world, t
     assert [(body["customer_discord_id"], body["booster_discord_id"]) for body in told.of("dispute-resolved")] == [
         (people.customer.discord_id, people.booster.discord_id),
     ]
+    said, = await _messages_of(db_session, people.booster)
+    if booster_reads == "Dispute Resolved":
+        assert said == f"The dispute about order {w.number} is resolved: {DISPUTE_ENDS[how]}."
+    else:  # with why, and what they can do. The full stop of what an admin wrote is not said twice
+        assert said == f"It comes from the dispute about order {w.number}: “They talked about it”. If you do not agree, tell us with /ticket in Discord."
     # Whoever pays hears that there is gold to give, once and in one place of Discord
     gives = how == "partial_refund"
     assert channel(told) == ([("Gold to Give Back", "channel", True)] if gives else []) and len(told) == 1 + gives
