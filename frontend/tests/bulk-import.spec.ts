@@ -159,7 +159,7 @@ test('the reason of a refused file stays, whole, until another one is chosen', a
   await choose(page);
   await expect(refusal(page, 'The valid ones are')).toHaveText(new RegExp(reason.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
 
-  await page.clock.runFor(60_000);
+  await page.clock.fastForward(60_000);
 
   const shown = refusal(page, reason);
   await expect(shown).toBeVisible();

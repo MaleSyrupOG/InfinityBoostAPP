@@ -401,7 +401,7 @@ test('a run is read again every 30 seconds', async ({ page }) => {
   await expect(page.getByRole('region', { name: 'The run' })).toBeVisible();
   const before = server.asked.filter((path) => path.endsWith('/crew')).length;
 
-  await page.clock.runFor(31_000);
+  await page.clock.fastForward(31_000);
 
   await expect.poll(() => server.asked.filter((path) => path.endsWith('/crew')).length).toBeGreaterThan(before);
 });

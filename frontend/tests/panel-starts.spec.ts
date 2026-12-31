@@ -104,7 +104,7 @@ test('a tier that changes has one notice, the one of the bell: the bar only says
   await expect(bar).toContainText(TIERS[1][1]);
 
   now = 2;
-  await page.clock.runFor(31_000);
+  await page.clock.fastForward(31_000);
 
   await expect(bar).toContainText(TIERS[2][1]);
   await page.clock.runFor(500);  // what pops up comes a moment later

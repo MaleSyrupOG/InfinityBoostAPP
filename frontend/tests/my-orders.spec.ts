@@ -156,7 +156,7 @@ for (const [before, after, says] of [
     await expect(said).toHaveCount(0);  // the first time that it is read is not a change
 
     now = after;
-    await page.clock.runFor(31_000);
+    await page.clock.fastForward(31_000);
 
     await expect(rewards(page)).toContainText(TIERS[after][3] ? '3% discount' : 'No discount yet');
     if (says) await expect(page.getByText(says)).toBeVisible();

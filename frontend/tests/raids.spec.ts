@@ -122,7 +122,7 @@ test('a run is read again every 30 seconds', async ({ page }) => {
   await expect(page.getByText('6 of 8 left')).toBeVisible();
 
   answers['/raids/12'] = { ...RUN, seats_left: 5 };
-  await page.clock.runFor(31_000);
+  await page.clock.fastForward(31_000);
 
   await expect(page.getByText('5 of 8 left')).toBeVisible();
 });
