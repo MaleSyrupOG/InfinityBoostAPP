@@ -21,6 +21,7 @@ from sqlalchemy.orm import selectinload
 from sqlalchemy import text
 
 from app.config import get_settings
+from app.database import saved_before_the_answer
 from app.logging_config import PIIRedactionFilter, setup_logging
 from app.errors import register_exception_handlers
 from app.validation import refuse_unsavable_text
@@ -1309,7 +1310,7 @@ app = FastAPI(
     docs_url="/docs" if settings.debug else None,
     redoc_url="/redoc" if settings.debug else None,
     openapi_url="/openapi.json" if settings.debug else None,
-    dependencies=[Depends(refuse_unsavable_text)],
+    dependencies=[Depends(saved_before_the_answer, scope="function"), Depends(refuse_unsavable_text)],
 )
 
 # Register global exception handlers (structured JSON error responses)

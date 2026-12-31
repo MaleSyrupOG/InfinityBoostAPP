@@ -51,12 +51,12 @@ const CASES: { what: string; path: string; answers: object; call: string; press:
   },
   {
     what: 'a payout of an advertiser', path: '/admin/payments/advertiser', answers: { '/advertiser-payments': { payments: [draft], total: 1 } }, call: 'POST /advertiser-payments/payout-1/cancel',
-    press: async (page) => { await page.getByRole('row').filter({ hasText: '20,000g' }).last().click(); await page.getByRole('button', { name: 'Cancel Payout' }).click(); },
+    press: async (page) => { await page.getByRole('row').filter({ hasText: /Code Ready|Awaiting Confirmation/ }).click(); await page.getByRole('button', { name: 'Cancel Payout' }).click(); },
     says: ['Only cancel it if no gold was sent', '20,000g of Bruno waits in the queue again', 'They hear it'], yes: 'Cancel Payout',
   },
   {
     what: 'a payout of an advertiser whose gold was sent', path: '/admin/payments/advertiser', answers: { '/advertiser-payments': { payments: [sent], total: 1 } }, call: 'POST /advertiser-payments/payout-1/cancel',
-    press: async (page) => { await page.getByRole('row').filter({ hasText: '20,000g' }).last().click(); await page.getByRole('button', { name: 'Cancel Payout' }).click(); },
+    press: async (page) => { await page.getByRole('row').filter({ hasText: /Code Ready|Awaiting Confirmation/ }).click(); await page.getByRole('button', { name: 'Cancel Payout' }).click(); },
     says: ['This gold is marked as sent', 'only if it never arrived', 'could be paid twice'], yes: 'Cancel Payout',
   },
   {
