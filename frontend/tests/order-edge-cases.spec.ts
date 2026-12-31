@@ -440,7 +440,7 @@ test.describe('Version Field in Order Data', () => {
 
     // The version field should be part of the order data (used for mutations)
     // Verify by checking the override mutation sends the version
-    expect(orderPayloadVersion).toBe(7);
+    await expect.poll(() => orderPayloadVersion).toBe(7);
 
     // The page loads without errors, confirming the version field is accepted
     expect(errors).toEqual([]);

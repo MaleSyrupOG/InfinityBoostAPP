@@ -137,7 +137,7 @@ jobs:
       matrix:
         # Separate disposable stacks keep the payout, team, roll and raid scenarios
         # from sharing the API's per-IP request window with the checkout suite.
-        mode: [local, payouts, team, roll, raid, mock-1, mock-2]
+        mode: [local, payouts, team, roll, raid, mock-1, mock-2, mock-3]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -169,7 +169,7 @@ jobs:
             roll) npx playwright test --config playwright.local.config.ts --grep '@roll' ;;
             raid) npx playwright test --config playwright.local.config.ts --grep '@raid' ;;
             payouts) npx playwright test --config playwright.local.config.ts --grep '@payout' ;;
-            mock-*) npx playwright test --config playwright.mock.config.ts --shard "$(echo "${{ matrix.mode }}" | cut -d- -f2)/2" ;;
+            mock-*) npx playwright test --config playwright.mock.config.ts --shard "$(echo "${{ matrix.mode }}" | cut -d- -f2)/3" ;;
           esac
       - name: Stop local services
         if: always() && !startsWith(matrix.mode, 'mock') && hashFiles('local/.env.runtime') != ''

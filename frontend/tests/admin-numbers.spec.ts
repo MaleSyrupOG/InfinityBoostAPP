@@ -254,6 +254,11 @@ for (const old of ['/admin/catalog/services?bundle=bundle-1', '/admin/catalog/se
 // --------------------------------------------------------------------------------------------------- Applications
 
 const tab = (page: Page, name: string) => page.getByRole('tab', { name });
+/** The tab says that it is open before its table is there: each kind has a column that the other one does not. */
+async function show(page: Page, name: 'Boosters' | 'Advertisers') {
+  await tab(page, name).click();
+  await expect(page.getByRole('columnheader', { name: name === 'Boosters' ? 'Specialties' : 'Languages' })).toBeVisible();
+}
 const rows = (page: Page) => page.getByRole('main').getByRole('row').filter({ has: page.getByRole('cell') });
 
 test('the applications are one table with two tabs, each with how many wait', async ({ page }) => {
@@ -277,9 +282,8 @@ test('the applications are one table with two tabs, each with how many wait', as
   await expect(page.getByRole('dialog', { name: 'Advertiser Application' })).toBeVisible();
   await page.keyboard.press('Escape');
 
-  await tab(page, 'Boosters').click();
+  await show(page, 'Boosters');
   await expect(page).toHaveURL('/admin/people/applications');
-  await expect(page.getByRole('columnheader', { name: 'Specialties' })).toBeVisible();  // the address changes before the table
   await rows(page).first().click();
   await expect(page.getByRole('dialog', { name: 'Booster Application' })).toBeVisible();
 });
@@ -380,7 +384,7 @@ test('what is answered of one is seen in the other one', async ({ page }) => {
   await panel(page, 'Booster').getByRole('button', { name: 'Approve' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
-  await tab(page, 'Advertisers').click();
+  await show(page, 'Advertisers');
   await rows(page).first().click();
   await expect(panel(page, 'Advertiser').getByRole('link', { name: 'Their booster application' }).locator('xpath=..')).toContainText('Approved');
 });
@@ -439,7 +443,7 @@ test('an application that is not there any more says so, and its panel closes', 
 test('the two kinds say what both ask in the same way, and nothing that nobody asks', async ({ page }) => {
   await open(page, '/admin/people/applications', { user: ADMIN, answers: ASKED_FOR_BOTH });
   for (const [name, hours, wrote] of [['Boosters', '10h', ['Experience']], ['Advertisers', '12h', ['Experience', 'Why do they want to join?']]] as const) {
-    await tab(page, name).click();
+    await show(page, name);
     await expect(page.getByRole('columnheader', { name: 'Hours/Week' })).toBeVisible();
     await rows(page).filter({ hasText: 'Ana' }).click();
     const details = page.getByRole('dialog');
