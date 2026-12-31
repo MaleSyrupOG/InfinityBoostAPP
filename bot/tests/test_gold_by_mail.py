@@ -315,7 +315,7 @@ async def test_it_shows_what_each_mail_would_do(arrived, fake_api):
         ("WOW-0012, 80,000g from Bruno", "0:advertiser", True), ("WOW-0015, 80,000g from Bruno", "1:advertiser", False),
         ("WOW-0015, 80,000g from Ana", "1:customer", False), ("WOW-0016, 80,000g from Bruno", "2:advertiser", False)]
     # Discord writes an hour on the clock of who reads it in a message, and not in a menu
-    assert "wrote down on 02 Jan 2099" in _menu(shown).options[-1].description and "<t:" not in str(shown.view.to_components())
+    assert "wrote down on Jan 2, 2099" in _menu(shown).options[-1].description and "<t:" not in str(shown.view.to_components())
     assert all(shown.private)
 
 

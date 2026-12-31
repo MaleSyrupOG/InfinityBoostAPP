@@ -132,7 +132,7 @@ test('no total has an arrow', async ({ page }) => {
   // It compared all the orders of two periods: more orders looked like something bad, with none pending
   await open(page, '/admin');
 
-  const card = (name: string) => page.getByText(name, { exact: true }).first().locator('xpath=ancestor::div[contains(@class, "bg-wow-card")][1]');
+  const card = (name: string) => page.getByText(name, { exact: true }).first().locator('xpath=ancestor::div[contains(@class, "bg-midnight-deep")][1]');
   await expect(card('Pending')).toContainText('4');
   for (const name of ['Total Orders', 'Today', 'Pending', 'Platform Earnings']) await expect(card(name)).not.toContainText('%');
 });

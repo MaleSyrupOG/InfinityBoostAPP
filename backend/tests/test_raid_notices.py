@@ -515,5 +515,5 @@ async def test_a_phone_reads_the_time_in_utc(night, admin_client, bea, pushes): 
     await _pushed()
 
     body, link = next((body, link) for user_id, _, body, link in pushes if user_id == bea.id)
-    assert "02 Jan 2099, 20:00 UTC" in body and "<t:" not in body and link == f"/booster/raids/{night['number']}"
+    assert "Jan 2, 2099, 20:00 UTC" in body and "<t:" not in body and link == f"/booster/raids/{night['number']}"
     assert not re.search(r"<t:", str([body for *_, body, _ in pushes]))

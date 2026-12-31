@@ -766,6 +766,7 @@ export default function AdvertiserPaysTab() {
                   onRowClick={openPayment}
                   emptyMessage="No advertiser payouts yet"
                   emptyDescription="Initiated payouts will appear here"
+                  isFiltered={!!(paymentsDateRange.from || paymentsDateRange.to)}
                   exportFilename="advertiser-payouts"
                 />
                 <OnlySome shown={advertiserPaymentsData?.data?.payments?.length ?? 0} total={advertiserPaymentsData?.data?.total} />

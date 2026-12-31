@@ -588,7 +588,7 @@ def test_a_part_of_a_seat_is_given_back_with_the_command_of_every_refund():
 
 
 @pytest.mark.parametrize("refund, says", [
-    (_refund(), "Completed · Pending Refund"), (_refund("awaiting_confirmation"), "Completed · Awaiting your confirmation"),
+    (_refund(), "Completed · Pending Refund"), (_refund("awaiting_confirmation"), "Completed · Awaiting Confirmation"),
     (_refund("refunded"), "Completed"), (None, "Completed"),
 ])
 def test_a_customer_reads_that_a_part_of_their_seat_goes_back(refund, says):

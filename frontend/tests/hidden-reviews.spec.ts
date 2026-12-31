@@ -121,7 +121,7 @@ test('a refusal says why, and the review stays as it was', async ({ page }) => {
   await panel(page).getByRole('button', { name: 'Hide Review' }).click();
   await question(page).getByRole('button', { name: 'Hide Review' }).click();
 
-  await expect(page.getByRole('alert').filter({ hasText: 'has no permission to manage orders' })).toBeVisible();
+  await expect(page.getByText('has no permission to manage orders')).toBeVisible();
   await expect(panel(page).getByText('Public', { exact: true })).toBeVisible();
 });
 

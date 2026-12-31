@@ -8,7 +8,7 @@ import discord
 
 from config import Config
 from validation import as_text
-from wording import percent
+from wording import percent, said_in_utc
 
 REGIONS = ("eu", "us", "kr", "tw")  # the ones of the web
 NOT_SOLD = "Not sold in any region"
@@ -75,19 +75,21 @@ def loyalty_notice(services: list[dict]) -> str | None:
     return f"Your {as_text(loyalty['tier'].title())} tier discount ({percent(loyalty['percentage'])}) is already in these prices."
 
 
-def menu_price(service: dict) -> str:
+def menu_price(service: dict, after: int = 0) -> str:
     """What this customer pays, for the options of a menu, where Discord neither crosses out a price nor shows a
-    local time."""
+    local time. `after`: how many characters go after it."""
     regions = sold_in(service)
     if not regions:
         return NOT_SOLD
     text = _from(service) + " / ".join(f"{service[f'customer_price_{region}']:,}g {region.upper()}" for region in regions)
     if service["sale"]:
         before = " / ".join(f"{service[f'full_price_{region}']:,}g" for region in regions)
-        # An option of a menu takes 100 characters. With more regions, the old prices are the ones that do not fit, and the year of
-        # wording.in_utc would take the end of the sale out too.
-        until = f"until {_sale_ends(service):%d %b %H:%M} UTC"
-        return next((said for said in (f"{text}, was {before} {until}", f"{text}, sale {until}") if len(said) <= 100), text)
+        # An option of a menu takes 100 characters. With more regions the year goes first, and then the old prices
+        ends = _sale_ends(service)
+        whole, short = f"until {said_in_utc(ends)}", f"until {said_in_utc(ends, with_year=False)}"
+        if len(said := f"{text}, was {before} {whole}") + after <= 100:
+            return said
+        return next((said for said in (f"{text}, was {before} {short}", f"{text}, sale {short}") if len(said) <= 100), text)
     return text
 
 

@@ -16,6 +16,7 @@ import pytest
 
 import looks
 from cogs.applications import SPECIALTIES
+from cogs.orders import customer_look
 from views import PaymentSentButton
 
 BOT = Path(__file__).resolve().parents[1]
@@ -125,6 +126,45 @@ def test_what_a_booster_earns_is_as_on_the_web():
 def test_the_commission_of_an_order_is_as_on_the_web():
     """"Confirmed" was an order in progress on one side, and what an advertiser was still owed was "Unpaid" on the other."""
     assert looks.COMMISSION == _others("commission") == {"not_done": "Not done yet", "waiting": "Waiting to be paid", "paid": "Paid"}
+
+
+def _coloured(kind: str) -> dict[str, tuple]:
+    """The names and the colours of the states of what is not an order. Grey has another name in Discord."""
+    rows = re.search(rf"^  {kind}: \{{$(.*?)^  \}},$", STATUS, re.S | re.M)[1]
+    found = re.findall(r"(\w+): \{ label: '([^']+)', className: 'bg-(\w+)-500/20 text-\3-400' \}", rows)
+    return {state: (name, discord.Color.greyple() if color == "gray" else getattr(discord.Color, color)()) for state, name, color in found}
+
+
+def test_a_refund_is_as_on_the_web():
+    """The customer read "Awaiting your confirmation" here and "Awaiting customer confirmation" there."""
+    assert looks.REFUND == _others("refund") and looks.REFUND["awaiting_confirmation"] == "Awaiting Confirmation"
+
+
+def test_a_customer_reads_as_on_the_web_an_order_that_gave_back_a_part():
+    """It is a completed order. The rule of the web is read as it is written in status.ts."""
+    rule = re.search(r"^const gaveBackAPart = \(order: WithRefund\) => (.+)$", STATUS, re.M)[1]
+    for there, here in (("?.", "."), ("!==", "!="), ("===", "=="), ("&&", "and")):
+        rule = rule.replace(there, here)
+    on_the_web = compile(rule, "status.ts", "eval")
+
+    for status in ("completed", "cancelled"):
+        for refund in ("pending", "awaiting_confirmation", "expired", "refunded"):
+            hidden = eval(on_the_web, {"order": SimpleNamespace(status=status, refund=SimpleNamespace(status=refund))})
+            _, reads = customer_look({"status": status, "total_gold": 5, "refund": {"status": refund}})
+            assert reads == (looks.ORDER[status].name if hidden else f"{looks.ORDER[status].name} · {looks.REFUND[refund]}")
+            assert hidden is (status == "completed" and refund == "refunded")
+
+
+def test_an_order_that_takes_too_long_is_as_on_the_web():
+    web = _coloured("sla")
+
+    assert {state: (look.name, look.color) for state, look in looks.TIME_LIMIT.items()} == {state: web[state] for state in ("warning", "critical", "breached")}
+    assert web.keys() - looks.TIME_LIMIT.keys() == {"resolved"}  # Discord only speaks of the ones that go on
+
+
+def test_the_end_of_a_dispute_is_as_on_the_web():
+    assert looks.DISPUTE_END == _coloured("resolution") and len(looks.DISPUTE_END) == 7
+    assert looks.DISPUTE_END["no_action"] == ("No Action Needed", discord.Color.greyple())
 
 
 def test_a_customer_says_with_the_same_words_that_they_sent_the_gold():

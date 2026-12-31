@@ -230,7 +230,7 @@ test('Advertiser Payouts has the same order, and what was sent is in Active Payo
   await page.getByRole('tab', { name: 'History' }).click();
   await expect(page).toHaveURL('/admin/payments/advertiser?tab=history');
   await page.getByRole('tabpanel').getByRole('button', { name: 'Last 7 days' }).click();
-  await expect(page.getByText('No advertiser payouts yet')).toBeVisible();
+  await expect(page.getByRole('tabpanel').getByText('No results found')).toBeVisible();  // there are, but not of these days
   expect(await figures.textContent()).toBe(before);
   await expect(active.getByRole('button', { name: 'Manage' })).toHaveCount(2);
 });
@@ -351,7 +351,7 @@ test('who only manages the payments gives the gold back from the list, and gets 
   await first.getByRole('checkbox').check();
   await first.getByRole('button', { name: 'Generate refund code' }).click();
   await expect(first.getByText('REF-ABCDEF123456')).toBeVisible();
-  await expect(first).toContainText('Awaiting customer confirmation');
+  await expect(first).toContainText('Awaiting Confirmation');
   await expect(block(page).getByRole('listitem').first()).toContainText('WOW-0101');  // it stays where it was: the code is only there once
   await first.getByRole('button', { name: 'Close' }).click();
   await expect(first.getByText('REF-ABCDEF123456')).toBeHidden();
@@ -481,7 +481,7 @@ for (const [status, says, where] of [['approved', 'Approved', 'Their role is giv
     await rowWith(page, 'Zoë').click();
     const panel = page.getByRole('dialog', { name: 'Booster Application' });
 
-    await expect(panel).toContainText(new RegExp(`${says} by ${LONG} on Dec 2[67], \\d\\d:30 [AP]M`));
+    await expect(panel).toContainText(new RegExp(`${says} by ${LONG} on Dec 2[67], (?:2026, )?\\d\\d:30 [AP]M`));
     await expect(panel).toContainText('I know them');
     await expect(panel).toContainText(where);
     await expect(panel.getByRole('link', { name: 'Users' })).toHaveAttribute('href', '/admin/people/users');

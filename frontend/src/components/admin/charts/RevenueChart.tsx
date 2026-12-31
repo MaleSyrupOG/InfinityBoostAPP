@@ -1,4 +1,4 @@
-import { formatGold, formatPercent } from '../../../utils/format'
+import { formatDay, formatGold, formatPercent } from '../../../utils/format'
 import { ReactNode } from 'react'
 import {
   AreaChart,
@@ -44,7 +44,7 @@ function renderRevenueTooltip(props: { active?: boolean; payload?: ReadonlyArray
 
   return (
     <div style={TOOLTIP_STYLE}>
-      <div className="text-[11px] text-gray-400">{point.date}</div>
+      <div className="text-[11px] text-gray-400">{formatDay(point.date)}</div>
       <div className="font-bold text-wow-gold">{formatGold(revenue)}</div>
       {comparison && (
         <div className={`text-[11px] ${comparison.className}`}>{comparison.text}</div>
@@ -83,6 +83,8 @@ export function RevenueChart({ data, previousPeriodData }: RevenueChartProps) {
         />
         <XAxis
           dataKey="date"
+          tickFormatter={(day: string) => formatDay(day, true)}
+          minTickGap={24}
           tick={{ fill: CHART_COLORS.axisText, fontSize: 11 }}
           tickLine={false}
           axisLine={false}

@@ -44,7 +44,7 @@ function ResponseTimeTrendChart({ data }: ResponseTimeTrendChartProps) {
           axisLine={false}
         />
         <YAxis
-          tickFormatter={formatDuration}
+          tickFormatter={(minutes: number) => (minutes ? formatDuration(minutes) : '0')}
           allowDecimals={false}
           tick={{ fill: '#9CA3AF', fontSize: 11 }}
           tickLine={false}

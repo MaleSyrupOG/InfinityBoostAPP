@@ -1,5 +1,5 @@
 import {
-  assemblyStatus, customerStatus, orderStatus, runStatus, stateOf, teamStatusToShow, type StateOf, type StatusAudience, type StatusStyle,
+  assemblyStatus, customerStatus, orderStatus, refundToShow, runStatus, stateOf, teamStatusToShow, type StateOf, type StatusAudience, type StatusStyle,
 } from '../../utils/status'
 
 interface StatusBadgeProps {
@@ -14,6 +14,12 @@ interface StatusBadgeProps {
 export function TeamStatusBadge({ order }: { order: { status: string; assembly_status?: string | null } }) {
   const status = teamStatusToShow(order)
   return status ? <StatusBadge kind="assembly" status={status} /> : null
+}
+
+/** The gold of an order that goes back to its customer, if there is something to say of it. */
+export function RefundBadge({ order, audience }: { order: Parameters<typeof refundToShow>[0]; audience?: StatusAudience }) {
+  const status = refundToShow(order, audience)
+  return status ? <StatusBadge kind="refund" status={status} /> : null
 }
 
 /** The badge of an order for its customer. With nothing to pay yet, it does not say that a payment is pending. */

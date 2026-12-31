@@ -44,7 +44,7 @@ function Row({ row, isAsked, isAskedAlone }: { row: RefundRow; isAsked: boolean;
         <div className="ml-auto text-right">
           <p className="font-bold text-wow-gold">{formatGold(row.gold)}</p>
           <p className="text-xs text-gray-400">since {formatDateTime(row.since)}</p>
-          {row.refund && <RefundBadge refund={row.refund} />}
+          <RefundBadge order={row} />
         </div>
       </div>
       {row.how === 'advertiser' && (

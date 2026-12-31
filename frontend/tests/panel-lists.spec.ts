@@ -192,7 +192,7 @@ test('All Orders searches, puts in order and saves all of them, and not the ones
   await expect(page).toHaveURL('/admin/orders?sort=order_number&direction=desc');
 
   await search(page).fill('zeppelin');
-  await expect(page.getByText('Showing 1-18 of 18 results')).toBeVisible();
+  await expect(page.getByText('18 results', { exact: true })).toBeVisible();
   lists.orders.asked.length = 0;
   const [header, ...lines] = await file(page);
   expect(header).toBe('ID,Service,Customer,Status,SLA,Booster,Date');
@@ -215,7 +215,7 @@ test('a file that could not be made whole is not made', async ({ page }) => {
 
   await page.getByRole('button', { name: 'Export CSV' }).click();
 
-  await expect(page.getByRole('alert').filter({ hasText: 'The file was not made' })).toBeVisible();
+  await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Failed to export the list' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Export CSV' })).toBeEnabled();
   expect([saved, lists.orders.asked.slice(-1)[0].page]).toEqual([0, '1']);
 });
@@ -242,7 +242,7 @@ test('an order that leaves the list while its file is made does not take another
   page.on('download', () => { saved += 1; });
   leaves = 100;
   await page.getByRole('button', { name: 'Export CSV' }).click();
-  await expect(page.getByRole('alert').filter({ hasText: 'The file was not made' })).toBeVisible();
+  await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Failed to export the list' })).toBeVisible();
   expect(saved).toBe(0);
 });
 

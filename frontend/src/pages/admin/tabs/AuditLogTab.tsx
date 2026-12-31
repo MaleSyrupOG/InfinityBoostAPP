@@ -227,6 +227,7 @@ export default function AuditLogTab() {
             onRowClick={(row) => setSelectedLog(row)}
             emptyMessage="No audit logs found"
             emptyDescription="Logs will appear here as admin actions are performed"
+            isFiltered={hasActiveFilters}
             exportFilename="audit-logs"
             pages={{
               asked, ask, total: auditData?.data?.total ?? 0, isOld: isPlaceholderData,

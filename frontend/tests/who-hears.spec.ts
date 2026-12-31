@@ -120,7 +120,7 @@ test('a notice of the bell opens the page that it is about', async ({ page }) =>
 });
 
 test('the bell has the whole list of who waits for their gold, one in each line', async ({ page }) => {
-  const people = Array.from({ length: 20 }, (_, number) => `Booster ${number + 1} · 65,000g of WOW-${number + 1} · since 27 Dec 2026, 10:00 UTC`);
+  const people = Array.from({ length: 20 }, (_, number) => `Booster ${number + 1} · 65,000g of WOW-${number + 1} · since Dec 27, 2026, 10:00 UTC`);
   await open(page, 'admin', '/admin/orders', { '/orders/': { orders: [], total: 0 }, '/notifications': { notifications: [{
     id: 'n-1', title: 'Payouts Are Waiting', message: ['20 people have waited for their gold for more than 24 hours: 1,300,000g in all.', ...people].join('\n'),
     type: 'progress_update', is_read: true, created_at: '2026-12-29T09:00:00', order_number: null, url: '/admin/payments/booster',
@@ -157,6 +157,7 @@ for (const [what, discord, message] of [
     await page.getByText('Bruno').first().click();
     if (what === 'a ban') {
       await page.getByRole('button', { name: 'Ban User' }).click();
+      await expect(page.getByPlaceholder('Enter reason for ban...')).toBeFocused();  // the keyboard leaves the panel that is under the question
       const dialog = page.getByPlaceholder('Enter reason for ban...').locator('xpath=ancestor::div[.//button][1]');
       await dialog.getByRole('button', { name: 'Ban User' }).click();
     } else {
@@ -166,8 +167,8 @@ for (const [what, discord, message] of [
       await question.getByRole('button', { name: 'Delete', exact: true }).click();
     }
 
-    const said = page.getByRole('alert').filter({ hasText: message });
-    await expect(said).toHaveClass(discord ? /bg-green-900/ : /bg-yellow-900/);
+    const said = page.locator('[data-sonner-toast]').filter({ hasText: message });
+    await expect(said).toHaveAttribute('data-type', discord ? 'success' : 'warning');
     await expect(said.getByText('do it in the server')).toHaveCount(discord ? 0 : 1);
   });
 }

@@ -10,6 +10,7 @@ import { hasPermission, hasRole } from '../../../services/api/auth'
 import { DataTable, type Column, SlidePanel, ConfirmAction, useToast } from '../../../components/admin/shared'
 import { apiReason } from '../../../utils/apiError'
 import { PERMISSIONS } from '../../../utils/permissions'
+import { TIER_COLORS } from '../../../utils/status'
 const ROLE_BADGE: Record<string, string> = {
   admin: 'bg-red-500/20 text-red-400',
   booster: 'bg-blue-500/20 text-blue-400',
@@ -20,13 +21,6 @@ const ROLE_BADGE: Record<string, string> = {
 const ROLE_OPTIONS = ['admin', 'booster', 'advertiser', 'customer'] as const
 
 const TIER_OPTIONS = ['bronze', 'silver', 'gold', 'platinum', 'diamond'] as const
-const TIER_BADGE: Record<string, string> = {
-  bronze: 'bg-amber-600/20 text-amber-500',
-  silver: 'bg-gray-400/20 text-gray-300',
-  gold: 'bg-yellow-500/20 text-wow-gold',
-  platinum: 'bg-blue-300/20 text-blue-200',
-  diamond: 'bg-cyan-300/20 text-cyan-300',
-}
 
 export default function UsersTab() {
   const { user, isAuthenticated } = useAuth()
@@ -374,7 +368,8 @@ export default function UsersTab() {
           searchKeys={['discord_username', 'discord_id']}
           onRowClick={setSelectedUser}
           emptyMessage="No users found"
-          emptyDescription={roleFilter ? 'No users match the selected role' : 'No users registered yet'}
+          emptyDescription="No users registered yet"
+          isFiltered={!!roleFilter}
           exportFilename="users-export"
         />
       </div>
@@ -466,7 +461,7 @@ export default function UsersTab() {
               <div className="border border-midnight-purple/20 rounded-lg p-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-semibold text-gray-300">Advertiser Tier</span>
-                  <span className={`px-2 py-1 rounded text-xs capitalize ${TIER_BADGE[selectedUser.advertiser_tier] || TIER_BADGE.bronze}`}>
+                  <span className={`px-2 py-1 rounded text-xs capitalize ${TIER_COLORS[selectedUser.advertiser_tier] || TIER_COLORS.bronze}`}>
                     {selectedUser.advertiser_tier}
                   </span>
                 </div>
@@ -615,7 +610,9 @@ export default function UsersTab() {
             </p>
             <div className="mb-4">
               <label className="block text-sm text-gray-400 mb-2">Ban Reason (optional)</label>
+              {/* The keyboard is in the panel under it, and stays there if nothing takes it */}
               <textarea
+                autoFocus
                 value={banReason}
                 onChange={(e) => setBanReason(e.target.value)}
                 className="input w-full h-24 resize-none"

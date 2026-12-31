@@ -346,7 +346,7 @@ for (const [name, seen] of [['', ['refunded']], [' that it did not see end', []]
     };
     await give();
     await expect(shown).toContainText('REF-000000000001');
-    await expect(shown).toContainText('Awaiting customer confirmation');
+    await expect(shown).toContainText('Awaiting Confirmation');
 
     for (const status of seen) await changes(refund(status, 45000), 'Refunded');
     await changes(refund('pending', 5000), 'I returned 5,000g');

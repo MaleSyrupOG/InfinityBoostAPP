@@ -2,15 +2,12 @@ import StatusBadge from '../../../components/ui/StatusBadge'
 import { formatDateTime } from '../../../utils/format'
 import { WRONG_AMOUNT } from '../../../utils/payouts'
 // ---------------------------------------------------------------------------
-// Badge helpers (unified: green=paid/confirmed, yellow=pending/awaiting, red=unpaid/overdue)
+// Badge helpers
 // ---------------------------------------------------------------------------
 
 export function paymentStatusBadge(status: 'paid' | 'unpaid', payoutStatus?: string | null) {
   if (payoutStatus) return <StatusBadge kind="payout" status={payoutStatus} />
-  if (status === 'paid') {
-    return <span className="px-2 py-1 rounded text-xs font-medium bg-green-500/20 text-green-400">Paid</span>
-  }
-  return <span className="px-2 py-1 rounded text-xs font-medium bg-red-500/20 text-red-400">Unpaid</span>
+  return <StatusBadge kind="earning" status={status === 'paid' ? 'confirmed' : 'pending'} />
 }
 
 /** A payout with its status, and whether the booster says that the amount is wrong. Once they confirm it, it was put right. */

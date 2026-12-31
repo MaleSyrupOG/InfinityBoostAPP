@@ -12,7 +12,7 @@ interface PreviousNextProps {
   children?: ReactNode
 }
 
-const BUTTON = 'text-sm px-3 py-1 rounded bg-gray-700 hover:bg-gray-600 disabled:opacity-40 disabled:cursor-not-allowed'
+const BUTTON = 'text-sm px-3 py-1 max-md:min-h-[44px] rounded bg-gray-700 hover:bg-gray-600 disabled:opacity-40 disabled:cursor-not-allowed'
 
 /** Under a list whose pages the API makes. There is nothing to say of one page. */
 export default function PreviousNext({ page, size, total, what, onPage, children }: PreviousNextProps) {

@@ -64,7 +64,7 @@ function OrderAtAGlance({ order }: { order: Order }) {
         <CurrentStage order={order} />
         <TeamStatusBadge order={order} />
         <ToCheck order={order} />
-        {order.refund && <RefundBadge refund={order.refund} />}
+        <RefundBadge order={order} />
       </div>
 
       <div>
@@ -218,7 +218,7 @@ export default function OrdersTab() {
         render: (row) => (
           <div className="flex flex-col gap-1">
             <StatusBadge status={row.status} />
-            {row.refund && <RefundBadge refund={row.refund} />}
+            <RefundBadge order={row} />
             <ToCheck order={row} />
             <TeamStatusBadge order={row} />
           </div>
@@ -336,7 +336,7 @@ export default function OrdersTab() {
           searchKeys={['order_number', 'customer_discord_username', 'service_name']}
           onRowClick={(row) => setOpenId(row.id)}
           emptyMessage="No orders found"
-          emptyDescription="Try adjusting your search or filters"
+          isFiltered={!!(filters.status || filters.sla)}
           exportFilename="orders"
           pages={{
             asked, ask, total: ordersData?.data?.total ?? 0, isOld: ordersQuery.isPlaceholderData,

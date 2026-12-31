@@ -34,7 +34,7 @@ export default function RowCard({ title, corner, lines, children, onOpen }: RowC
     >
       <div className="flex items-start justify-between gap-3">
         <div className={`${WHOLE} font-medium`}>{title}</div>
-        {corner && <div className="flex items-start gap-2 shrink-0 max-w-[60%]">{corner}</div>}
+        {corner && <div className="flex items-start gap-2 shrink-0 max-w-[65%]">{corner}</div>}
       </div>
       <dl className="mt-3 space-y-2">
         {lines.filter(({ value }) => value != null && value !== '' && value !== false).map(({ name, value }) => (

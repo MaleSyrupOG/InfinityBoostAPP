@@ -6,18 +6,9 @@ import { formatLocalTime } from '../utils/orderTime'
 import { formatGold } from '../utils/format'
 import { ADVERTISER_KEYS, isWhole } from '../utils/handOver'
 import { apiReason } from '../utils/apiError'
+import { RefundBadge } from './ui/StatusBadge'
 
-const labels = {
-  pending: 'Pending Refund',
-  awaiting_confirmation: 'Awaiting customer confirmation',
-  expired: 'Refund code expired',
-  refunded: 'Refunded',
-}
-
-export function RefundBadge({ refund }: { refund: Refund }) {
-  const color = refund.status === 'refunded' ? 'text-emerald-400' : 'text-amber-300'
-  return <span className={`text-xs font-semibold ${color}`}>{labels[refund.status]}</span>
-}
+export { RefundBadge }  // where the lists of orders look for it
 
 type Props = {
   order: Order
@@ -93,7 +84,8 @@ export default function OrderRefund({ order, admin, onConfirmed }: Props) {
       <div className="flex items-center justify-between flex-wrap gap-2">
         <div className="flex items-center gap-2">
           {done ? <CheckCircle size={16} className="text-emerald-400" /> : <RotateCcw size={16} className="text-wow-gold" />}
-          <RefundBadge refund={currentCode?.refund ?? refund} />
+          {/* The box is of the gold that went back, also for its customer */}
+          <RefundBadge order={{ status: order.status, refund: currentCode?.refund ?? refund }} />
         </div>
         <strong className="text-base text-wow-gold tabular-nums">{amount}</strong>
       </div>

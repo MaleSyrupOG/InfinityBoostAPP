@@ -985,22 +985,12 @@ async def handle_dispute_resolved(request):
             logger.error("[Webhook] Guild not found: %s", Config.GUILD_ID)
             return web.json_response({"error": "Guild not found"}, status=500)
 
-        # Resolution type labels and colors
-        resolution_info = {
-            "full_refund": {"label": "Full Refund", "color": discord.Color.green(), "is_penalty": False},
-            "partial_refund": {"label": "Partial Refund", "color": discord.Color.gold(), "is_penalty": False},
-            "redo_service": {"label": "Redo Service", "color": discord.Color.blue(), "is_penalty": False},
-            "booster_warning": {"label": "Booster Warning", "color": discord.Color.orange(), "is_penalty": True},
-            "booster_suspended": {"label": "Booster Suspended", "color": discord.Color.red(), "is_penalty": True},
-            "no_action": {"label": "No Action Needed", "color": discord.Color.greyple(), "is_penalty": False},
-            "customer_banned": {"label": "Customer Banned", "color": discord.Color.dark_red(), "is_penalty": False},
-        }
-        r_info = resolution_info.get(resolution_type, {"label": resolution_type, "color": discord.Color.greyple(), "is_penalty": False})
+        ended, color = looks.DISPUTE_END.get(resolution_type, (resolution_type, discord.Color.greyple()))
 
         def told(title: str, what: str, *, refund: bool = True, amount: bool = True, page: str = page) -> discord.Embed:
             """The end of the dispute for one of them. The explanation is in the description: a field takes a quarter of it."""
-            embed = discord.Embed(title=title, description=_cut(f"{what}\n\n{resolution_notes}", 4096, page), color=r_info["color"], url=page)
-            embed.add_field(name="Resolution" if refund else "Action", value=r_info["label"], inline=True)
+            embed = discord.Embed(title=title, description=_cut(f"{what}\n\n{resolution_notes}", 4096, page), color=color, url=page)
+            embed.add_field(name="Resolution" if refund else "Action", value=ended, inline=True)
             if refund and refund_amount and amount:
                 embed.add_field(name="Refund Amount", value=f"{refund_amount:,}g", inline=True)
             return embed
@@ -1019,7 +1009,7 @@ async def handle_dispute_resolved(request):
             delivered = await _send_private(customer_discord_id, embed=customer_embed)
 
         # The booster only if there is a penalty
-        if booster_discord_id and r_info["is_penalty"]:
+        if booster_discord_id and resolution_type in ("booster_warning", "booster_suspended"):
             if not _validate_discord_id(booster_discord_id):
                 logger.warning("[Webhook] Invalid booster_discord_id: %s", booster_discord_id)
             else:
@@ -1533,19 +1523,9 @@ async def handle_sla_alert(request):
 
         logger.info("[SLA] Alert for %s: %s - %s", order_number, breach_type, alert_status)
 
-        # Determine alert color and emoji
-        if alert_status == "breached":
-            color = discord.Color.red()
-            emoji = "\U0001f6a8"
-            title = "SLA BREACHED"
-        elif alert_status == "critical":
-            color = discord.Color.orange()
-            emoji = "\u26a0\ufe0f"
-            title = "SLA Critical Warning"
-        else:  # warning
-            color = discord.Color.gold()
-            emoji = "\u23f0"
-            title = "SLA Warning"
+        look = looks.TIME_LIMIT.get(alert_status, looks.TIME_LIMIT["warning"])
+        color, emoji = look.color, look.icon
+        title = {"breached": "SLA BREACHED", "critical": "SLA Critical Warning"}.get(alert_status, "SLA Warning")
 
         # Create message based on breach type
         breach_messages = {

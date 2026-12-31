@@ -474,7 +474,7 @@ for (const where of ['its page', 'the panel of the list'] as const) {
     const rows = page.getByRole('list', { name: 'Team' }).getByRole('listitem');
 
     await expect(rows).toHaveText([
-      new RegExp(`${LONG}.*Leader · Tank.*8,125g.*Paid`), /Bea.*Healer.*8,125g.*Unpaid/, /Cid.*Melee DPS.*8,125g.*Paid/, /Dan.*Ranged DPS.*1,250,000g.*Unpaid/,
+      new RegExp(`${LONG}.*Leader · Tank.*8,125g.*Paid`), /Bea.*Healer.*8,125g.*Not paid yet/, /Cid.*Melee DPS.*8,125g.*Paid/, /Dan.*Ranged DPS.*1,250,000g.*Not paid yet/,
     ]);
     await expect(page.getByText('Bea', { exact: true })).toHaveCount(1);
     await expect(page.getByText('Booster Payments')).toHaveCount(0);
@@ -487,7 +487,7 @@ for (const where of ['its page', 'the panel of the list'] as const) {
 test('the order of one booster has one row too, and one without anybody has none', async ({ page }) => {
   const solo = { ...ORDER, status: 'completed', booster_id: 'booster-1', booster_discord_username: 'Ana', order_boosters: [place(1, 'Ana', 'lead', null)] };
   await as(page, `/admin/orders/${ID}`, { [`/orders/${ID}`]: solo });
-  await expect(page.getByRole('list', { name: 'Booster' }).getByRole('listitem')).toHaveText([/^Ana\s*8,125g\s*Unpaid$/]);  // they lead nobody
+  await expect(page.getByRole('list', { name: 'Booster' }).getByRole('listitem')).toHaveText([/^Ana\s*8,125g\s*Not paid yet$/]);  // they lead nobody
   await expect(page.getByText('Assigned Booster')).toHaveCount(0);
 
   await as(page, `/admin/orders/${ID}`, { [`/orders/${ID}`]: { ...solo, order_boosters: [] } });  // from before there were places
@@ -511,7 +511,7 @@ test('a team that plays says the gold of each one in the panel that changes it',
   } });
   const team = page.getByRole('region', { name: 'Order team' });
 
-  await expect(team.locator('div.rounded-lg').filter({ hasText: 'Ana' })).toHaveText(/Ana.*Leader · Tank.*16,250g\s*Unpaid/);
+  await expect(team.locator('div.rounded-lg').filter({ hasText: 'Ana' })).toHaveText(/Ana.*Leader · Tank.*16,250g\s*Not paid yet/);
   await expect(team.locator('div.rounded-lg').filter({ hasText: 'Bea' })).toHaveText(/Bea.*Healer.*16,250g\s*Paid/);
   await expect(page.getByText('Bea', { exact: true })).toHaveCount(1);
 });

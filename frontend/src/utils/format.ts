@@ -98,10 +98,20 @@ export function formatDate(value: string): string {
   return utcDate(value).toLocaleDateString(LOCALE, { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
+/** The year is only said when it is not this one. */
+const ifNotThisYear = (year: number) => (year === new Date().getFullYear() ? undefined : 'numeric')
+
 /** A month of the API, "2026-10": "October", and "October 2025" if it is not of this year. */
 export function monthName(month: string): string {
   const [year, number] = month.split('-').map(Number)
-  return new Date(year, number - 1).toLocaleDateString(LOCALE, { month: 'long', year: year === new Date().getFullYear() ? undefined : 'numeric' })
+  return new Date(year, number - 1).toLocaleDateString(LOCALE, { month: 'long', year: ifNotThisYear(year) })
+}
+
+/** A day without an hour, "2026-12-19", which is the same one in every zone: "Dec 19, 2026". Read as a moment (utcDate) it would be the day before
+ *  in America. `short` is for the axis of a chart: "Dec 19". */
+export function formatDay(day: string, short = false): string {
+  const [year, month, date] = day.slice(0, 10).split('-').map(Number)
+  return new Date(year, month - 1, date).toLocaleDateString(LOCALE, { month: 'short', day: 'numeric', year: short ? undefined : 'numeric' })
 }
 
 /** The time of something that people go to, on the clock of whoever reads it and with its zone: "Sat, Jan 2, 2027, 08:00 PM GMT+1". */
@@ -121,6 +131,7 @@ export const showTimes = (text: string): string =>
 
 /** About how long something lasts: "~2h 30m". */
 export function formatDuration(minutes: number): string {
+  if (minutes < 1) return 'under 1 min'
   const whole = Math.round(minutes), hours = Math.floor(whole / 60), rest = whole % 60
   if (!hours) return `~${whole} min`
   return rest ? `~${hours}h ${rest}m` : `~${hours}h`
@@ -135,6 +146,8 @@ export function timeAgo(value: string): string {
   return days < 7 ? `${days}d ago` : formatDate(value)
 }
 
+/** A moment on the clock of whoever reads it: "Dec 30, 08:12 PM", and "Dec 30, 2025, 08:12 PM" if it is not of this year. `year` says it always. */
 export function formatDateTime(value: string, year?: 'numeric'): string {
-  return utcDate(value).toLocaleDateString(LOCALE, { year, month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+  const at = utcDate(value)
+  return at.toLocaleDateString(LOCALE, { year: year ?? ifNotThisYear(at.getFullYear()), month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 }

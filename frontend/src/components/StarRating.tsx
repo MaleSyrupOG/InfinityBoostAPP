@@ -4,7 +4,7 @@ interface StarRatingProps {
 
 function StarRating({ rating }: StarRatingProps) {
   return (
-    <div className="flex space-x-0.5">
+    <div className="flex space-x-0.5" role="img" aria-label={`${rating} of 5 stars`}>
       {[1, 2, 3, 4, 5].map((star) => (
         <span
           key={star}

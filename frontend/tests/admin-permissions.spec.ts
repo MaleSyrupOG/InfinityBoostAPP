@@ -333,7 +333,7 @@ test('the owner signs somebody out everywhere, after a question', async ({ page 
   await press();
   await question.getByRole('button', { name: 'Sign out everywhere' }).click();
 
-  await expect(page.getByRole('alert').filter({ hasText: 'Hugo is signed out everywhere' })).toBeVisible();
+  await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Hugo is signed out everywhere' })).toBeVisible();
   await expect(question).toHaveCount(0);
   expect(asked).toEqual(['POST /admin/users/admin-2/sign-out']);
 });
@@ -443,7 +443,7 @@ for (const kind of ['booster', 'advertiser']) {
 
     await detail(page).getByRole('button', { name: 'Approve' }).click();
 
-    await expect(page.getByRole('alert').filter({ hasText: 'Review failed' })).toContainText(why);
+    await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Review failed' })).toContainText(why);
     await expect(detail(page).getByRole('button', { name: 'Reject' })).toBeEnabled();  // which is what they can still do
   });
 }

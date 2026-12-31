@@ -69,6 +69,20 @@ test('each block says the days that it counts, and the period changes all the on
   expect(asked.map(({ path }) => path.replace('/analytics/', '')).sort()).toEqual(['advertiser-performance', 'orders', 'peak-hours', 'revenue', 'services']);
 });
 
+test('the days of the two charts are written the same', async ({ page }) => {
+  const days = ['2026-12-01', '2026-12-02', '2026-12-03'];
+  await trends(page, {
+    '/analytics/orders': volume({ daily: days.map((date) => ({ date, total: 3, completed: 2, cancelled: 1 })) }), '/analytics/revenue': revenue({ daily: days.map((date) => ({ date, revenue: 9000 })) }),
+  });
+
+  for (const name of ['Order Volume', 'Revenue Overview']) {
+    await expect(block(page, name).locator('.recharts-xAxis-tick-labels').getByText('Dec 3', { exact: true }), name).toBeVisible();
+    await block(page, name).locator('.recharts-wrapper').hover();
+    await expect(block(page, name).getByText('Dec 2, 2026', { exact: true }), name).toBeVisible();
+    await expect(block(page, name).getByText(/\d{4}-\d\d-\d\d/), name).toHaveCount(0);
+  }
+});
+
 test('the hours, the days and the months are the ones of whoever looks', async ({ page }) => {
   const asked = await trends(page);
 
@@ -297,7 +311,7 @@ test('each tab has its filter, and the address of before still opens the ones th
 
   await status.selectOption('Rejected');
   await expect(page).toHaveURL('/admin/people/applications?boosters=rejected&advertisers=pending');
-  await expect(page.getByRole('main')).toContainText('No applications match the selected status');
+  await expect(page.getByRole('main')).toContainText('No results found');
   await tab(page, 'Advertisers').click();
   await expect(status).toHaveValue('pending');
   await expect(rows(page)).toHaveCount(1);

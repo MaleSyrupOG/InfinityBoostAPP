@@ -361,7 +361,8 @@ function Applications<T extends Application>({ kind: { name, api, keys, columns,
         searchKeys={['discord_username', 'discord_id', 'character_name']}
         onRowClick={(app) => onOpen(app.id)}
         emptyMessage={`No ${name} applications`}
-        emptyDescription={status ? 'No applications match the selected status' : `No ${name} applications submitted yet`}
+        emptyDescription={`No ${name} applications submitted yet`}
+        isFiltered={!!status}
         exportFilename={`${name}-applications`}
       />
 

@@ -59,7 +59,7 @@ function HowItIs({ order }: { order: Order }) {
   return (
     <>
       <CustomerStatusBadge order={order} />
-      {order.refund && <div><RefundBadge refund={order.refund} /></div>}
+      <div className="mt-1 empty:hidden"><RefundBadge order={order} audience="customer" /></div>
     </>
   )
 }

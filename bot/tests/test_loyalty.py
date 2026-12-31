@@ -54,7 +54,7 @@ async def _after_the_game(cog, event):
 @pytest.mark.parametrize("service, shown, said", [
     (GOLD, "95,000g EU / 85,500g US | Mythic+", ALREADY),
     ({**ON_SALE, **GOLD, "customer_price_eu": 76000, "customer_price_us": 68400},
-     "76,000g EU / 68,400g US, was 100,000g / 90,000g until 28 Dec 10:00 UTC | Mythic+", ALREADY),
+     "76,000g EU / 68,400g US, was 100,000g / 90,000g until Dec 28, 2099, 10:00 UTC | Mythic+", ALREADY),
     ({}, "100,000g EU / 90,000g US | Mythic+", None),
 ], ids=["discount", "discount and sale", "no discount"])
 async def test_the_menu_shows_what_this_customer_pays(

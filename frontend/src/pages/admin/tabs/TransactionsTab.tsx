@@ -182,8 +182,8 @@ export default function TransactionsTab() {
             searchPlaceholder="Search by order, person or type..."
             searchKeys={['order_number', 'type_name', 'received_by', 'confirmed_by_discord_username']}
             onRowClick={(row) => setSelectedTransaction(row)}
-            emptyMessage={asked.search ? 'No transactions found' : 'No transactions recorded yet'}
-            emptyDescription={asked.search ? 'Try adjusting your search' : 'Transactions will appear here once orders are processed'}
+            emptyMessage="No transactions recorded yet"
+            emptyDescription="Transactions will appear here once orders are processed"
             exportFilename="transactions"
             pages={{
               asked, ask, total: transactionsData?.data?.total ?? 0, isOld: isPlaceholderData,

@@ -39,8 +39,10 @@ def time_mark(at: datetime) -> str:
 
 
 def _utc(mark: re.Match[str]) -> str:
+    """"Dec 31, 2026, 14:00 UTC", with the day as the web writes it."""
     try:
-        return f"{datetime.fromtimestamp(int(mark[1]), timezone.utc):%d %b %Y, %H:%M} UTC"
+        at = datetime.fromtimestamp(int(mark[1]), timezone.utc)
+        return f"{at:%b} {at.day}, {at:%Y, %H:%M} UTC"
     except (ValueError, OverflowError, OSError):  # no calendar has it: somebody wrote it, and it stays as they did
         return mark[0]
 

@@ -127,7 +127,7 @@ test('the question says what goes, what stays, and what nobody can delete from h
   await question.getByRole('textbox').fill('DELETE');
   await button.click();
 
-  await expect(page.getByRole('alert').filter({ hasText: 'Bruno has been removed, here and in Discord' })).toBeVisible();
+  await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Bruno has been removed, here and in Discord' })).toBeVisible();
   expect(deleted(sent)).toBe(1);
 });
 

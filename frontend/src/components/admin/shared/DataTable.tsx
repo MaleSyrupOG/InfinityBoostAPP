@@ -9,7 +9,7 @@ import {
   ChevronRight,
 } from 'lucide-react'
 import { FailedQuery, type Loading } from '../../ui/QueryError'
-import RowCard from '../../ui/RowCard'
+import RowCard, { pressed } from '../../ui/RowCard'
 import { PAGE_SIZES, pageFrom, type Asked, type AskedChange } from '../../../hooks/useAsked'
 import { useIsPhone } from '../../../hooks/useIsPhone'
 import { apiReason } from '../../../utils/apiError'
@@ -36,8 +36,12 @@ interface DataTableProps<T extends { id: string }> {
   searchPlaceholder?: string
   searchKeys?: (keyof T)[]
   onRowClick?: (row: T) => void
-  emptyMessage?: string
+  /** Of a list that is really empty. A search or a filter that finds nothing says something else. */
+  emptyMessage: string
+  /** Only if it adds something to the line over it. */
   emptyDescription?: string
+  /** A filter or a date of the page is on. */
+  isFiltered?: boolean
   exportFilename?: string
   actions?: (row: T) => ReactNode
   pageSize?: 25 | 50 | 100
@@ -86,6 +90,16 @@ function saveCsv<T>(name: string, columns: Column<T>[], rows: T[]) {
   URL.revokeObjectURL(url)
 }
 
+/** Of a row and of its card. The keyboard has something to press, and it is seen that there is more. A finger has more room than what is drawn. */
+const DetailsButton = ({ onClick }: { onClick: () => void }) => (
+  <button
+    type="button" aria-label="Details" onClick={onClick}
+    className="-m-1 p-1 max-md:-m-[13px] max-md:min-w-[44px] max-md:min-h-[44px] inline-flex items-center justify-center rounded text-gray-400 hover:text-white"
+  >
+    <ChevronRight size={18} />
+  </button>
+)
+
 /** A list with a search, an order, pages and a file. On a phone each row is a card: the first column is its title, the state goes next to
  *  it and the rest are lines with the name of their column. */
 export function DataTable<T extends { id: string }>({
@@ -96,8 +110,9 @@ export function DataTable<T extends { id: string }>({
   searchPlaceholder = 'Search...',
   searchKeys,
   onRowClick,
-  emptyMessage = 'No results found',
-  emptyDescription = 'Try adjusting your search or filters',
+  emptyMessage,
+  emptyDescription,
+  isFiltered = false,
   exportFilename,
   actions,
   pageSize = 25,
@@ -196,7 +211,7 @@ export function DataTable<T extends { id: string }>({
       saveCsv(exportFilename, columns, pages ? await pages.every() : sortedData)
     } catch (error) {
       // Not even with the rows that came: it would look whole
-      addToast({ type: 'error', title: 'The file was not made', message: apiReason(error, 'Not all of the list could be read. Try again.') })
+      addToast({ type: 'error', title: 'Failed to export the list', message: apiReason(error, 'Not all of the list could be read. Try again.') })
     } finally {
       setIsExporting(false)
     }
@@ -266,14 +281,19 @@ export function DataTable<T extends { id: string }>({
     )
   }
 
+  // While other rows come, the ones that are missing are the ones of the search of before
+  const isNarrowed = isFiltered || !!current.search || !!pages?.isOld
   const hasSearchEnabled = searchKeys && searchKeys.length > 0
-  const showControls = hasSearchEnabled || exportFilename
+  // There is nothing to search nor to put in order in a list that is empty by itself
+  const isEmpty = count === 0 && !isNarrowed
+  const showControls = (hasSearchEnabled || exportFilename) && !isEmpty
 
+  const [none, more] = isNarrowed ? ['No results found', 'Try adjusting your search or filters'] : [emptyMessage, emptyDescription]
   const nothing = (
     <div className="py-16 flex flex-col items-center justify-center text-center">
       <FileX size={48} className="text-gray-500 mb-3" />
-      <p className="text-gray-400 font-bold text-sm">{emptyMessage}</p>
-      <p className="text-gray-500 text-xs mt-1">{emptyDescription}</p>
+      <p className="text-gray-400 font-bold text-sm">{none}</p>
+      {more && <p className="text-gray-400 text-xs mt-1">{more}</p>}
     </div>
   )
 
@@ -288,12 +308,7 @@ export function DataTable<T extends { id: string }>({
           corner={(state || onRowClick) && (
             <>
               {state && <div className="text-right [&_.flex-col]:items-end">{show(row, state)}</div>}
-              {/* The keyboard has something to press, and it is seen that there is more */}
-              {onRowClick && (
-                <button type="button" aria-label="Details" onClick={() => onRowClick(row)} className="-m-1 p-1 rounded text-gray-400 hover:text-white">
-                  <ChevronRight size={18} />
-                </button>
-              )}
+              {onRowClick && <DetailsButton onClick={() => onRowClick(row)} />}
             </>
           )}
           lines={others.filter((col) => col !== state).map((col) => ({ name: col.header, value: show(row, col) }))}
@@ -309,16 +324,18 @@ export function DataTable<T extends { id: string }>({
     <div>
       {/* Top controls */}
       {showControls && (
-        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3 mb-4">
+        <div className="flex flex-col md:flex-row md:flex-wrap items-start md:items-center justify-between gap-3 mb-4">
           {/* Left: Search */}
           {hasSearchEnabled ? (
-            <div className="relative w-full md:w-72">
+            // On a tablet the size and the file can go under it, and then it has the whole line
+            <div className="relative w-full md:w-auto md:flex-1 md:min-w-72 lg:flex-none lg:w-72">
               <Search
                 size={16}
                 className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"
               />
               <input
                 type="text"
+                aria-label="Search"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
                 maxLength={100}
@@ -330,8 +347,8 @@ export function DataTable<T extends { id: string }>({
             <div />
           )}
 
-          {/* Right: Page size + Export */}
-          <div className="flex items-center gap-2 md:gap-3 max-md:w-full">
+          {/* Right: Page size + Export. On a phone the order goes first, on its own line */}
+          <div className="flex max-md:flex-wrap items-center justify-between gap-2 md:gap-3 max-md:w-full md:ml-auto">
             {/* The titles of the columns do it in the table */}
             {isPhone && columns.some(({ sortable }) => sortable) && (
               <select
@@ -341,9 +358,9 @@ export function DataTable<T extends { id: string }>({
                   const [direction, column] = e.target.value.split(' ')
                   change({ sort: column ?? '', direction: direction === 'desc' ? 'desc' : 'asc' })
                 }}
-                className="select text-sm px-2"
+                className="select text-sm min-h-[44px]"
               >
-                <option value="">Sort by…</option>
+                <option value="">Sort by...</option>
                 {columns.filter(({ sortable }) => sortable).flatMap(({ key, header }) => [
                   <option key={`asc ${key}`} value={`asc ${key}`}>{header} ↑</option>,
                   <option key={`desc ${key}`} value={`desc ${key}`}>{header} ↓</option>,
@@ -351,9 +368,10 @@ export function DataTable<T extends { id: string }>({
               </select>
             )}
             <select
+              aria-label="Rows per page"
               value={current.size}
               onChange={(e) => change({ size: Number(e.target.value) })}
-              className="select text-sm max-md:w-auto max-md:shrink-0 max-md:px-2"
+              className="select text-sm w-auto shrink-0 max-md:min-h-[44px]"
             >
               {PAGE_SIZES.map((opt) => (
                 <option key={opt} value={opt}>
@@ -367,7 +385,7 @@ export function DataTable<T extends { id: string }>({
                 type="button"
                 onClick={handleExportCsv}
                 disabled={isExporting}
-                className="whitespace-nowrap text-xs bg-green-600 hover:bg-green-700 px-3 py-1.5 rounded flex items-center gap-1.5 text-white transition-colors disabled:opacity-50"
+                className="btn-secondary text-sm whitespace-nowrap inline-flex items-center gap-1.5"
               >
                 <Download size={14} />
                 {isExporting ? 'Exporting...' : 'Export CSV'}
@@ -385,36 +403,29 @@ export function DataTable<T extends { id: string }>({
           <thead>
             <tr className="border-b border-gray-700">
               {allColumns.map((col) => {
-                const isSortable = col.sortable === true
+                const isSortable = col.sortable === true && !isEmpty
                 const isSorted = current.sort === col.key
+                const Icon = !isSorted ? ChevronsUpDown : current.direction === 'asc' ? ChevronUp : ChevronDown
                 return (
                   <th
                     key={col.key}
-                    className={`text-left text-gray-400 py-3 px-4 font-medium text-xs uppercase tracking-wider${
-                      isSortable ? ' cursor-pointer hover:text-gray-200 select-none' : ''
-                    }`}
+                    aria-sort={!isSortable ? undefined : !isSorted ? 'none' : current.direction === 'asc' ? 'ascending' : 'descending'}
+                    className={`text-left text-gray-400 font-medium text-xs uppercase tracking-wider${isSortable ? '' : ' py-3 px-4'}`}
                     style={col.width ? { width: col.width } : undefined}
-                    onClick={isSortable ? () => handleSortToggle(col.key) : undefined}
                   >
-                    <span className="inline-flex items-center gap-1">
-                      {col.header}
-                      {isSortable && (
-                        <>
-                          {isSorted && current.direction === 'asc' && (
-                            <ChevronUp size={14} className="text-white" />
-                          )}
-                          {isSorted && current.direction === 'desc' && (
-                            <ChevronDown size={14} className="text-white" />
-                          )}
-                          {!isSorted && (
-                            <ChevronsUpDown size={14} className="text-gray-500" />
-                          )}
-                        </>
-                      )}
-                    </span>
+                    {isSortable ? (
+                      <button
+                        type="button" onClick={() => handleSortToggle(col.key)}
+                        className="w-full py-3 px-4 flex items-center gap-1 text-left uppercase hover:text-gray-200"
+                      >
+                        {col.header}
+                        <Icon size={14} className={`shrink-0 ${isSorted ? 'text-white' : 'text-gray-500'}`} />
+                      </button>
+                    ) : col.header}
                   </th>
                 )
               })}
+              {onRowClick && <th className="relative"><span className="sr-only">Details</span></th>}
             </tr>
           </thead>
           <tbody>
@@ -424,7 +435,7 @@ export function DataTable<T extends { id: string }>({
                 className={`border-b border-gray-800 hover:bg-wow-accent/30 transition-colors${
                   onRowClick ? ' cursor-pointer' : ''
                 }`}
-                onClick={onRowClick ? () => onRowClick(row) : undefined}
+                onClick={onRowClick && pressed(() => onRowClick(row))}
               >
                 {columns.map((col) => (
                   <td key={col.key} className="py-3 px-4 text-gray-300">{show(row, col)}</td>
@@ -437,6 +448,7 @@ export function DataTable<T extends { id: string }>({
                     {actions(row)}
                   </td>
                 )}
+                {onRowClick && <td className="py-3 px-4 text-right"><DetailsButton onClick={() => onRowClick(row)} /></td>}
               </tr>
             ))}
           </tbody>

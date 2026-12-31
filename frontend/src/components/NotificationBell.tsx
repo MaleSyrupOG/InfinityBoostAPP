@@ -42,8 +42,8 @@ export default function NotificationBell() {
     <SectionErrorBoundary
       sectionName="Notifications"
       fallback={(retry) => (
-        <span role="alert" className="max-w-24 text-xs text-red-400">
-          Notifications failed to load. <button type="button" onClick={retry} className="underline hover:text-red-300">Retry</button>
+        <span role="alert" className="max-w-40 text-xs text-red-400">
+          We couldn't load your notifications. <button type="button" onClick={retry} className="underline hover:text-red-300">Try again</button>
         </span>
       )}
     >

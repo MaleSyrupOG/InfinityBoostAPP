@@ -200,7 +200,7 @@ export default function DisputesTab() {
           searchKeys={['order_number' as keyof Dispute, 'customer_name' as keyof Dispute, 'subject' as keyof Dispute]}
           onRowClick={({ id }) => setSearchParams(address(statusFilter, id))}
           emptyMessage="No disputes found"
-          emptyDescription="No disputes match the current filter."
+          isFiltered={!!statusFilter}
         />
         <OnlySome shown={disputes.length} total={disputesQuery.data?.data?.total} isFirst />
       </div>

@@ -1,6 +1,7 @@
 import type { Region } from '../types/region'
 import { REGIONS, REGION_LABELS } from '../types/region'
 import { say } from '../utils/applications'
+import { FieldError } from './ui/Field'
 
 export type Faction = 'alliance' | 'horde'
 
@@ -48,11 +49,7 @@ export default function Choice<T extends string>({ id, name, options, value, onC
           </label>
         ))}
       </div>
-      {error && (
-        <span id={`error-${id}`} className="text-red-400 text-xs mt-1 flex items-center gap-1" role="alert">
-          <span aria-hidden="true">⚠</span> {error}
-        </span>
-      )}
+      {error && <FieldError id={`error-${id}`}>{error}</FieldError>}
     </fieldset>
   )
 }

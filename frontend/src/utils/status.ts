@@ -4,7 +4,8 @@ export interface StatusStyle { label: string; className: string; icon?: string }
 /** Staff read the queue names. Customers read what the status means for them. */
 export type StatusAudience = 'staff' | 'customer'
 
-export type StateOf = 'booster' | 'application' | 'dispute' | 'sla' | 'earning' | 'commission' | 'payout' | 'place' | 'signup'
+export type StateOf = 'booster' | 'application' | 'dispute' | 'priority' | 'resolution' | 'sla' | 'earning' | 'commission' | 'payout' | 'refund' | 'to_check'
+  | 'place' | 'signup' | 'on_off' | 'user'
 
 const ORDER: Record<string, StatusStyle> = {
   pending: { label: 'Pending', className: 'bg-yellow-500/20 text-yellow-400', icon: '⏳' },
@@ -49,6 +50,18 @@ export function customerStatus(order: { status: string; total_gold: number; seat
   const style = orderStatus(order.status, 'customer')
   if (order.seat && order.status === 'confirmed') return { ...style, label: CUSTOMER_LABELS.reserved }
   return nothingToPay(order) ? { ...style, label: CUSTOMER_LABELS.nothing_to_pay } : style
+}
+
+interface WithRefund { status: string; refund?: { status: string } | null }
+
+/** It is a completed order, and a part of its gold went back. The bot has this rule too (customer_look). */
+const gaveBackAPart = (order: WithRefund) => order.status !== 'cancelled' && order.refund?.status === 'refunded'
+
+/** What to say of the gold that goes back to a customer, if there is something. Once a part of an order that goes on has gone back, its customer
+ *  reads the order as it is, and an admin that it was a part. */
+export function refundToShow(order: WithRefund, audience: StatusAudience = 'staff'): string | null {
+  if (gaveBackAPart(order)) return audience === 'customer' ? null : 'partly_refunded'
+  return order.refund?.status ?? null
 }
 
 /** The run of a raid. */
@@ -100,8 +113,8 @@ export const runLoot = (armor: string) => `All the ${armor} that drops is for th
 
 export const assemblyStatus = (status: string): StatusStyle => ASSEMBLY[status] ?? fallback(status)
 
-/** What has a state and is not an order: an application, a dispute, the record of a time limit, what a booster earns, a
- *  payout and the place of somebody in a team. */
+/** What has a state and is not an order: an application, a dispute, a time limit, the gold of a booster, of an advertiser and of a customer, the
+ *  place of somebody in a team, an account and what is sold. Yellow waits, green is done or paid, red went wrong and grey is off or over. */
 const OTHERS: Record<StateOf, Record<string, StatusStyle>> = {
   // If they take orders now. They say it with /booster available
   booster: {
@@ -122,12 +135,30 @@ const OTHERS: Record<StateOf, Record<string, StatusStyle>> = {
     resolved: { label: 'Resolved', className: 'bg-green-500/20 text-green-400' },
     closed: { label: 'Closed', className: 'bg-gray-500/20 text-gray-400' },
   },
+  // How much it presses: the API writes 1, 2 and 3
+  priority: {
+    1: { label: 'Low', className: 'bg-blue-500/20 text-blue-400' },
+    2: { label: 'Medium', className: 'bg-orange-500/20 text-orange-400' },
+    3: { label: 'High', className: 'bg-red-500/20 text-red-400' },
+  },
+  // How a dispute ended
+  resolution: {
+    full_refund: { label: 'Full Refund', className: 'bg-green-500/20 text-green-400' },
+    partial_refund: { label: 'Partial Refund', className: 'bg-green-500/20 text-green-400' },
+    redo_service: { label: 'Redo Service', className: 'bg-blue-500/20 text-blue-400' },
+    booster_warning: { label: 'Booster Warning', className: 'bg-orange-500/20 text-orange-400' },
+    booster_suspended: { label: 'Booster Suspended', className: 'bg-red-500/20 text-red-400' },
+    no_action: { label: 'No Action Needed', className: 'bg-gray-500/20 text-gray-400' },
+    customer_banned: { label: 'Customer Banned', className: 'bg-red-500/20 text-red-400' },
+  },
+  // How an order goes with its time limit, and the record of one that passed it
   sla: {
-    warning: { label: 'Warning', className: 'bg-yellow-500/20 text-yellow-400' },
-    breached: { label: 'Breached', className: 'bg-red-500/20 text-red-400' },
+    warning: { label: 'At Risk', className: 'bg-yellow-500/20 text-yellow-400' },
+    critical: { label: 'Almost Late', className: 'bg-orange-500/20 text-orange-400' },
+    breached: { label: 'Late', className: 'bg-red-500/20 text-red-400' },
     resolved: { label: 'Resolved', className: 'bg-green-500/20 text-green-400' },
   },
-  // What a booster earned with an order that they completed
+  // What a booster earned with an order that they completed, for them and for the admins who owe it
   earning: {
     pending: { label: 'Not paid yet', className: 'bg-yellow-500/20 text-yellow-400' },
     confirmed: { label: 'Paid', className: 'bg-green-500/20 text-green-400' },
@@ -146,6 +177,19 @@ const OTHERS: Record<StateOf, Record<string, StatusStyle>> = {
     expired: { label: 'Expired', className: 'bg-red-500/20 text-red-400' },
     cancelled: { label: 'Cancelled', className: 'bg-red-500/20 text-red-400' },
   },
+  // The gold that goes back to a customer, for them and for the admins (refundToShow)
+  refund: {
+    pending: { label: 'Pending Refund', className: 'bg-yellow-500/20 text-yellow-400' },
+    awaiting_confirmation: { label: 'Awaiting Confirmation', className: 'bg-yellow-500/20 text-yellow-400' },
+    expired: { label: 'Code Expired', className: 'bg-red-500/20 text-red-400' },
+    refunded: { label: 'Refunded', className: 'bg-green-500/20 text-green-400' },
+    partly_refunded: { label: 'Partly Refunded', className: 'bg-green-500/20 text-green-400' },
+  },
+  // Somebody says that they gave gold, and an admin has to look
+  to_check: {
+    payment: { label: 'Payment to Check', className: 'bg-yellow-500/20 text-yellow-400' },
+    hand_over: { label: 'Hand-over to Check', className: 'bg-yellow-500/20 text-yellow-400' },
+  },
   // A booster in a raid run
   signup: {
     applied: { label: 'Waiting', className: 'bg-yellow-500/20 text-yellow-400' },
@@ -163,6 +207,36 @@ const OTHERS: Record<StateOf, Record<string, StatusStyle>> = {
     active: { label: 'Active', className: 'bg-green-500/20 text-green-400' },
     completed: { label: 'Completed', className: 'bg-gray-500/20 text-gray-400' },
   },
+  // What is sold, and a key of a partner
+  on_off: {
+    on: { label: 'On', className: 'bg-green-500/20 text-green-400' },
+    off: { label: 'Off', className: 'bg-gray-500/20 text-gray-400' },
+  },
+  user: {
+    active: { label: 'Active', className: 'bg-green-500/20 text-green-400' },
+    banned: { label: 'Banned', className: 'bg-red-500/20 text-red-400' },
+  },
+}
+
+/** What a dispute is about, in the order of its form. */
+export const DISPUTE_CATEGORIES: Record<string, string> = {
+  service_quality: 'Service Quality',
+  wrong_service: 'Wrong Service',
+  communication: 'Communication',
+  timing: 'Timing',
+  payment: 'Payment',
+  account_issue: 'Account Issue',
+  behavior: 'Behavior',
+  other: 'Other',
+}
+
+/** The tiers of the advertisers and the ones of the customers have the same names, and the colours that the API gives them. */
+export const TIER_COLORS: Record<string, string> = {
+  bronze: 'bg-[#CD7F32]/15 text-[#CD7F32]',
+  silver: 'bg-[#C0C0C0]/15 text-[#C0C0C0]',
+  gold: 'bg-[#FFD700]/15 text-[#FFD700]',
+  platinum: 'bg-[#E5E4E2]/15 text-[#E5E4E2]',
+  diamond: 'bg-[#B9F2FF]/15 text-[#B9F2FF]',
 }
 
 /** The state of a booster, from what the API says of them. */

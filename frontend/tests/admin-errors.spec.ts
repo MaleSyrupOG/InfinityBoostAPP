@@ -105,7 +105,7 @@ const TABS: Tab[] = [
     api: /\/admin\/stats(\?.*)?$/,
     okBody: STATS,
     what: 'the statistics',
-    emptyText: 'No orders yet.',
+    emptyText: 'No orders yet',
     loadedText: '40,625g',
   },
 ];

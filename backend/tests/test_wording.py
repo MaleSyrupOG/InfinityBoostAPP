@@ -63,7 +63,7 @@ def test_a_percentage_has_the_decimals_that_it_needs():
 
 def test_an_hour_is_written_once_for_everybody():
     assert time_mark(AT) == MARK
-    assert in_utc(f"It starts {MARK}, and it ends {time_mark(AT.replace(hour=22))}.") == "It starts 02 Jan 2099, 20:00 UTC, and it ends 02 Jan 2099, 22:00 UTC."
+    assert in_utc(f"It starts {MARK}, and it ends {time_mark(AT.replace(hour=22))}.") == "It starts Jan 2, 2099, 20:00 UTC, and it ends Jan 2, 2099, 22:00 UTC."
 
     assert _by_hand(r""":%d |:%H|\} UTC""") == []
 
@@ -80,8 +80,8 @@ async def test_a_phone_and_an_email_say_the_hour_in_utc(monkeypatch):
     email_service.mail_soon(lambda **message: mailed.append(message), order_number="WOW-1", todo=f"Pay before {MARK}.", total_gold=5)
     await asyncio.gather(*push_service.on_their_way, *email_service.on_their_way)
 
-    assert pushed == ["Before 02 Jan 2099, 20:00 UTC."]
-    assert mailed == [{"order_number": "WOW-1", "todo": "Pay before 02 Jan 2099, 20:00 UTC.", "total_gold": 5}]
+    assert pushed == ["Before Jan 2, 2099, 20:00 UTC."]
+    assert mailed == [{"order_number": "WOW-1", "todo": "Pay before Jan 2, 2099, 20:00 UTC.", "total_gold": 5}]
 
 
 NO_DATE = ("<t:99999999999999:f>", "<t:253402300800:R>", f"<t:{'9' * 5000}:f>")
@@ -90,7 +90,7 @@ NO_DATE = ("<t:99999999999999:f>", "<t:253402300800:R>", f"<t:{'9' * 5000}:f>")
 @pytest.mark.parametrize("mark", NO_DATE, ids=["far away", "the year 10000", "too long for a number"])
 async def test_a_time_that_is_no_date_stays_as_it_was_written(mark, monkeypatch):
     """Somebody can write one, and whoever has to read the rest of it does."""
-    assert in_utc(f"Before {mark}, or {MARK}.") == f"Before {mark}, or 02 Jan 2099, 20:00 UTC."
+    assert in_utc(f"Before {mark}, or {MARK}.") == f"Before {mark}, or Jan 2, 2099, 20:00 UTC."
 
     pushed, mailed = [], []
 

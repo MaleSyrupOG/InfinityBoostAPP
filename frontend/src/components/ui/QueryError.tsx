@@ -32,9 +32,9 @@ export default function QueryError({ error, onRetry, what, retrying = false, chi
           type="button"
           onClick={onRetry}
           disabled={retrying}
-          className="text-sm text-wow-gold hover:underline disabled:opacity-60 disabled:no-underline"
+          className="text-sm px-3 max-md:min-h-[44px] text-wow-gold hover:underline disabled:opacity-60 disabled:no-underline"
         >
-          {retrying ? 'Trying again…' : 'Try again'}
+          {retrying ? 'Trying again...' : 'Try again'}
         </button>
       )}
     </div>

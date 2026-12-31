@@ -154,7 +154,7 @@ export default function MyOrdersPage() {
                   >
                     <span className="flex items-center justify-between gap-2 text-xs text-gray-500 mt-2">
                       <span>{job.completed_at && formatDate(job.completed_at)}</span>
-                      {job.rating !== null && <span role="img" aria-label={`${job.rating} of 5 stars`}><StarRating rating={job.rating} /></span>}
+                      {job.rating !== null && <StarRating rating={job.rating} />}
                     </span>
                   </OrderRow>
                 ))}

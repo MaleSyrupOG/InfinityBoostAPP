@@ -34,13 +34,6 @@ NOT_YET = "Do not send the gold yet"
 MADE_IT_ALREADY = f"If you had made the trade already, press **{PaymentSentButton.LABEL}**: an admin looks for it."
 COSTS_NOTHING = "The total is 0g: there is no gold to trade now. An admin will review your order."  # a sale can take the whole price off
 
-REFUND_LABELS = {
-    "pending": "Pending Refund",
-    "awaiting_confirmation": "Awaiting your confirmation",
-    "expired": "Code expired · ask for a replacement",
-    "refunded": "Refunded",
-}
-
 
 class RefundModal(discord.ui.Modal, title="Confirm refund"):
     code = discord.ui.TextInput(label="Refund code", placeholder="REF-…", max_length=64)
@@ -100,9 +93,10 @@ def customer_look(order: dict) -> tuple[str, str]:
         return icon, name
     if order.get("seat") and status in ("confirmed", "in_progress"):
         return look.icon, looks.FOR_CUSTOMERS["reserved"] if status == "confirmed" else look.name
-    # A part of a seat goes back once its raid run is closed. After that it is a completed order, and not one that was given back
+    # A part of a seat goes back once its raid run is closed. After that it is a completed order, and not one that was given back. The web has
+    # this rule too (refundToShow in status.ts)
     if order.get("refund") and (status == "cancelled" or order["refund"]["status"] != "refunded"):
-        return look.icon, f"{look.name} · {REFUND_LABELS[order['refund']['status']]}"
+        return look.icon, f"{look.name} · {looks.REFUND[order['refund']['status']]}"
     return look.icon, looks.FOR_CUSTOMERS.get("nothing_to_pay" if looks.nothing_to_pay(order) else status, look.name)
 
 
@@ -833,6 +827,8 @@ class OrdersCog(BaseCog):
             detail = f"{refund['amount']:,}g"
             if refund["status"] == "awaiting_confirmation":
                 detail += " · Only confirm after you receive the gold in-game. Use the private code."
+            elif refund["status"] == "expired":
+                detail += " · Ask an admin for another code with `/ticket`."
             embed.add_field(name="Refund", value=detail, inline=False)
             given_back -= refund["amount"] if refund["status"] == "refunded" else 0  # that line says it already
         if given_back > 0:  # by a dispute, or before the refund of above
@@ -1080,6 +1076,12 @@ def service_menu(cog, services: list, *, scheduled: bool = False) -> dict:
     return {"embed": embed, "view": ServiceSelectView(cog, services, scheduled=scheduled)}
 
 
+def price_and_kind(service: dict) -> str:
+    """What the option of a service says under its name. The menu takes 100 characters."""
+    kind = f" | {service['category_name']}"
+    return f"{menu_price(service, len(kind))}{kind}"[:100]
+
+
 class ServiceSelectView(PagedMenu):
     """View with service selection dropdown."""
 
@@ -1091,7 +1093,7 @@ class ServiceSelectView(PagedMenu):
             [
                 discord.SelectOption(
                     label=with_team(service["name"], service, limit=100), value=service["id"],
-                    description=f"{menu_price(service)} | {service['category_name']}"[:100],
+                    description=price_and_kind(service),
                 )
                 for service in self.services.values()
             ],

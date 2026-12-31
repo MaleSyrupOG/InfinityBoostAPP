@@ -445,6 +445,7 @@ export default function BoosterPaysTab() {
                   onRowClick={row => setSelectedEarningId(row.id)}
                   emptyMessage="No booster earnings yet"
                   emptyDescription="Earnings will appear here once boosters complete orders"
+                  isFiltered={!!(earningsDateRange.from || earningsDateRange.to)}
                   exportFilename="booster-earnings"
                 />
               </>
@@ -465,6 +466,7 @@ export default function BoosterPaysTab() {
                   onRowClick={openPayment}
                   emptyMessage="No payouts yet"
                   emptyDescription="Initiated payouts will appear here"
+                  isFiltered={!!(paymentsDateRange.from || paymentsDateRange.to)}
                   exportFilename="booster-payouts"
                 />
                 <OnlySome shown={boosterPaymentsData?.data?.payments?.length ?? 0} total={boosterPaymentsData?.data?.total} />

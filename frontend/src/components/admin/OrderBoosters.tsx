@@ -8,13 +8,10 @@ import StatusBadge from '../ui/StatusBadge'
 
 /** What a booster earns with an order, once it is known, and if they have it. */
 export function BoosterGold({ place }: { place: OrderBooster }) {
-  const isPaid = place.payment_status === 'paid'
   return (
     <span className="flex items-center gap-3 shrink-0">
       {place.payout_amount != null && <span className="text-sm text-wow-gold font-medium">{formatGold(place.payout_amount)}</span>}
-      <span className={`px-2 py-0.5 rounded text-xs font-medium ${isPaid ? 'bg-green-500/20 text-green-400' : 'bg-red-500/20 text-red-400'}`}>
-        {isPaid ? 'Paid' : 'Unpaid'}
-      </span>
+      <StatusBadge kind="earning" status={place.payment_status === 'paid' ? 'confirmed' : 'pending'} />
     </span>
   )
 }

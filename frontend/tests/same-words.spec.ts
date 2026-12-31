@@ -245,7 +245,7 @@ test('the operations and the disputes say each state with its name', async ({ pa
     '/operations/booster-recommendations': { factors: [], about_unknown: '', min_rating: 4, max_orders: 5, recommendations: [] },
   };
   await open(page, 'admin', '/admin/analytics/operations', { answers });
-  for (const [row, name, colour] of [['WOW-b-1', 'Breached', 'red'], ['WOW-b-2', 'Resolved', 'green']]) await reads(page.getByRole('row').filter({ hasText: row }), name, colour);
+  for (const [row, name, colour] of [['WOW-b-1', 'Late', 'red'], ['WOW-b-2', 'Resolved', 'green']]) await reads(page.getByRole('row').filter({ hasText: row }), name, colour);
 
   await open(page, 'admin', '/admin/orders/disputes', { answers });
   for (const [row, name, colour] of [['About d-1', 'Under Review', 'blue'], ['About d-2', 'Escalated', 'red']]) {

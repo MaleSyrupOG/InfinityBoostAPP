@@ -1,14 +1,19 @@
+/// <reference path="./node.d.ts" />
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 
-async function styleOf(page: Page, tag: string, className: string, property: string) {
-  return page.evaluate(([tag, className, property]) => {
+async function styleOf(page: Page, tag: string, className: string, property: string, attributes: Record<string, string> = {}) {
+  return page.evaluate(([tag, className, property, attributes]) => {
     const element = document.createElement(tag);
     element.className = className;
+    for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
+    if (tag === 'button') element.textContent = 'Save';
     document.body.append(element);
     const value = getComputedStyle(element).getPropertyValue(property);
     element.remove();
     return value;
-  }, [tag, className, property]);
+  }, [tag, className, property, attributes] as const);
 }
 
 test.describe('Visual foundations', () => {
@@ -22,6 +27,27 @@ test.describe('Visual foundations', () => {
   test('shared classes keep their defaults', async ({ page }) => {
     expect(await styleOf(page, 'input', 'input', 'padding-left')).toBe('16px');
     expect(await styleOf(page, 'button', 'btn-primary', 'padding-left')).toBe('20px');
+  });
+
+  test('what the browser draws is for a dark page, and its ticks are gold', async ({ page }) => {
+    for (const type of ['date', 'number', 'checkbox', 'radio']) expect(await styleOf(page, 'input', '', 'color-scheme', { type }), type).toBe('dark');
+    for (const type of ['checkbox', 'radio']) expect(await styleOf(page, 'input', '', 'accent-color', { type }), type).toBe('rgb(255, 209, 0)');
+  });
+
+  test('a button has room for a finger on a phone, and one that cannot be pressed looks like it', async ({ page }) => {
+    const buttons = ['btn-primary', 'btn-secondary', 'btn-danger'];
+    for (const button of buttons) {
+      expect(parseFloat(await styleOf(page, 'button', `${button} text-sm py-1`, 'height')), button).toBeLessThan(44);
+      expect(await styleOf(page, 'button', button, 'opacity'), button).toBe('1');
+      expect(parseFloat(await styleOf(page, 'button', button, 'opacity', { disabled: '' })), button).toBeLessThan(0.6);
+      expect(await styleOf(page, 'button', button, 'cursor', { disabled: '' }), button).toBe('not-allowed');
+    }
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const button of buttons) {
+      expect(parseFloat(await styleOf(page, 'button', `${button} text-sm py-1`, 'height')), button).toBeGreaterThanOrEqual(44);
+      expect(parseFloat(await styleOf(page, 'a', `${button} text-sm py-1`, 'height')), `a link, ${button}`).toBeGreaterThanOrEqual(44);
+    }
   });
 
   test('fonts are served by the app', async ({ page }) => {
@@ -62,4 +88,21 @@ test.describe('Visual foundations', () => {
     const duration = await styleOf(page, 'div', 'animate-marquee', 'animation-duration');
     expect(parseFloat(duration)).toBeLessThan(0.01);
   });
+});
+
+test('nobody uses a colour that the design does not have: it paints nothing', () => {
+  const theme = readFileSync('src/index.css', 'utf8'), ours = [...theme.matchAll(/--color-((?:wow|midnight)-[a-z]+):/g)].map(([, name]) => name);
+  const files = readdirSync('src', { recursive: true, encoding: 'utf8' }).filter((name) => /\.tsx?$/.test(name)).map((name) => name.replace(/\\/g, '/'));
+  const found = files.filter((name) => {
+    const used = [...readFileSync(join('src', name), 'utf8').matchAll(/\b(?:bg|text|border|ring|from|via|to|accent)-((?:wow|midnight)-[a-z]+|accent-primary)/g)].map(([, colour]) => colour);
+    return used.some((colour) => !ours.includes(colour)) || /\bform-checkbox\b/.test(readFileSync(join('src', name), 'utf8'));
+  });
+
+  expect(ours).toContain('wow-gold');
+  expect(files.length).toBeGreaterThan(100);
+  // The ones from before, which only become fewer
+  const left = [
+    'pages/Settings.tsx', 'pages/admin/tabs/ApplicationsTab.tsx', 'pages/admin/tabs/AuditLogTab.tsx', 'pages/admin/tabs/UsersTab.tsx', 'pages/booster/shared/OrderDetailPanel.tsx',
+  ];
+  expect(found.filter((name) => !left.includes(name))).toEqual([]);
 });

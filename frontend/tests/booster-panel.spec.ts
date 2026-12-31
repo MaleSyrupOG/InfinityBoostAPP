@@ -457,6 +457,14 @@ test('the place of a booster is said, and not a percentage of the others', async
   await expect(main(page).getByRole('heading', { name: 'Completed Orders' })).toBeVisible();
 });
 
+test('the axis of the response time begins at zero', async ({ page }) => {
+  await asBooster(page, '/booster/performance?tab=trends', { answers: PERFORMANCE });
+  const axis = main(page).locator('.recharts-yAxis-tick-labels').filter({ hasText: 'min' });
+
+  await expect(axis.getByText('0', { exact: true })).toBeVisible();
+  await expect(axis.getByText(/under/)).toHaveCount(0);
+});
+
 test('Performance has the numbers, and the orders are in My Orders', async ({ page }) => {
   await asBooster(page, '/booster/performance', { answers: PERFORMANCE });
 

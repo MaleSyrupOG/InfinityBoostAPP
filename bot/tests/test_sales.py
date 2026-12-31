@@ -47,15 +47,17 @@ def open_menu(fake_bot, interact):  # noqa: F811
 
 @pytest.mark.parametrize("service, shown", [
     ({}, "100,000g EU / 90,000g US | Mythic+"),
-    (ON_SALE, "80,000g EU / 72,000g US, was 100,000g / 90,000g until 28 Dec 10:00 UTC | Mythic+"),
+    (ON_SALE, "80,000g EU / 72,000g US, was 100,000g / 90,000g until Dec 28, 2099, 10:00 UTC | Mythic+"),
     # Not "0g": it is not sold there.
-    ({**ON_SALE, "price_us": 0, "full_price_us": 0}, "80,000g EU, was 100,000g until 28 Dec 10:00 UTC | Mythic+"),
-    ({**ON_SALE, "price_eu": 0, "price_us": 0}, "0g EU / 0g US, was 100,000g / 90,000g until 28 Dec 10:00 UTC | Mythic+"),
+    ({**ON_SALE, "price_us": 0, "full_price_us": 0}, "80,000g EU, was 100,000g until Dec 28, 2099, 10:00 UTC | Mythic+"),
+    ({**ON_SALE, "price_eu": 0, "price_us": 0}, "0g EU / 0g US, was 100,000g / 90,000g until Dec 28, 2099, 10:00 UTC | Mythic+"),
+    # With more regions the year does not fit
+    ({**ON_SALE, "price_kr": 63000, "full_price_kr": 70000}, "80,000g EU / 72,000g US / 63,000g KR, was 100,000g / 90,000g / 70,000g until Dec 28, 10:00 UTC | Myt"),
     ({"price_eu": 0, "full_price_eu": 0, "price_us": 0, "full_price_us": 0}, "Not sold in any region | Mythic+"),
     ({"price_eu": 1234567, "full_price_eu": 1234567}, "1,234,567g EU / 90,000g US | Mythic+"),  # it is what they pay
     ({"price_eu": 0, "full_price_eu": 0, "price_us": 0, "full_price_us": 0, **IN_ASIA}, "70,000g KR / 60,000g TW | Mythic+"),
     (IN_ASIA, "100,000g EU / 90,000g US / 70,000g KR / 60,000g TW | Mythic+"),
-], ids=["no sale", "sale", "one region", "the whole price off", "nowhere", "over a million", "only in Asia", "everywhere"])
+], ids=["no sale", "sale", "one region", "the whole price off", "three regions", "nowhere", "over a million", "only in Asia", "everywhere"])
 @pytest.mark.parametrize("command", [OrdersCog.create_order, OrdersCog.schedule_boost])
 async def test_the_menu_says_the_old_price_the_new_one_and_until_when(sells, open_menu, command, service, shown):
     sells(listed_service(**service))
@@ -74,7 +76,7 @@ async def test_the_longest_prices_fit_in_the_menu(sells, open_menu, regions):
     menu, _ = await open_menu()
 
     description = menu.children[0].options[0].description
-    assert len(description) <= 100 and "until 28 Dec 10:00 UTC" in description
+    assert len(description) <= 100 and "until Dec 28, 10:00 UTC" in description
     assert description.startswith(" / ".join(f"999,999,999g {region.upper()}" for region in regions) + ", ")
 
 

@@ -9,7 +9,7 @@ export default function PageTitle({ className = '' }: { className?: string }) {
   return (
     <>
       <SEO title={name} description={`${name}, in your panel.`} keywords="" noIndex />
-      <h1 className={`text-lg sm:text-xl font-bold ${className}`}>{name}</h1>
+      <h1 className={`text-xl sm:text-2xl font-bold ${className}`}>{name}</h1>
     </>
   )
 }

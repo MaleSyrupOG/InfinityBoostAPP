@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
-import { ORDER, open } from './shop';
+import { ADMIN, manyOfEach } from './panel-lists-data';
+import { ORDER, SCREENS, fitsTheScreen, open } from './shop';
 
 /** The bell is on every page. A notice can have any text, because it says what somebody wrote, and what fails in the bell stays in it. */
 
@@ -28,12 +29,30 @@ test('when the bell fails the page stays', async ({ page }) => {
 
   await bell(page).click();
 
-  const failed = page.getByRole('alert').filter({ hasText: 'Notifications failed to load' });
+  const failed = page.getByRole('alert').filter({ hasText: "We couldn't load your notifications." });
   await expect(failed).toBeVisible();
   await expect(page.getByText(ORDER.order_number).first()).toBeVisible();
   await expect(page.getByText('Something went wrong')).toHaveCount(0);
-  await failed.getByRole('button', { name: 'Retry' }).click();
+  await failed.getByRole('button', { name: 'Try again' }).click();
   await expect(bell(page)).toBeVisible();
   await expect(bell(page)).toHaveText('1');  // how many are waiting to be read
   await expect(failed).toHaveCount(0);
 });
+
+for (const [size, viewport] of Object.entries(SCREENS)) {
+  test(`what the bell says when it fails fits in the header of a page and of a panel, on ${size}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    for (const path of ['/dashboard', '/admin/orders']) {
+      await page.unrouteAll();
+      await open(page, path, { user: ADMIN, answers: { ...manyOfEach().answers, ...answers(notice('n-1', null)) } });
+      await bell(page).click();
+      const failed = page.getByRole('alert').filter({ hasText: "We couldn't load your notifications." });
+      await expect(failed).toBeVisible();
+
+      const header = (await page.getByRole('banner').boundingBox())!, words = (await failed.boundingBox())!;
+      expect(words.y, path).toBeGreaterThanOrEqual(header.y);
+      expect(words.y + words.height, path).toBeLessThanOrEqual(header.y + header.height);
+      expect(await fitsTheScreen(page), path).toBe(true);
+    }
+  });
+}

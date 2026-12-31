@@ -15,10 +15,12 @@ export const lastPage = (total: number, size: number) => Math.max(1, Math.ceil(t
 /** Under a list: which rows are these, of how many, and the way to the others. */
 export function Pages({ total, page, size, onPage }: PagesProps) {
   const last = lastPage(total, size), current = Math.min(page, last)
+  // There is nothing to press for another one
+  if (last === 1) return <p className="mt-4 text-sm text-gray-400">{counted(total, 'result')}</p>
   const end = Math.min(last, Math.max(1, current - 2) + 4), start = Math.max(1, end - 4)
   // From the page that was asked for last, which may not be on the screen yet
   const step = (by: number) => onPage((asked) => Math.min(last, Math.max(1, Math.min(asked, last) + by)))
-  const arrow = 'px-2 py-1 rounded text-sm text-gray-400 hover:text-white hover:bg-wow-accent/30 disabled:opacity-40 disabled:cursor-not-allowed transition-colors'
+  const arrow = 'px-2 py-1 max-md:min-h-[44px] rounded text-sm text-gray-400 hover:text-white hover:bg-wow-accent/30 disabled:opacity-40 disabled:cursor-not-allowed transition-colors'
 
   return (
     <div className="flex flex-col sm:flex-row items-center justify-between gap-3 mt-4">
@@ -35,7 +37,7 @@ export function Pages({ total, page, size, onPage }: PagesProps) {
             type="button"
             onClick={() => onPage(num)}
             aria-current={num === current ? 'page' : undefined}
-            className={`px-3 py-1 rounded text-sm transition-colors ${
+            className={`px-3 py-1 max-md:min-h-[44px] rounded text-sm transition-colors ${
               num === current
                 ? 'bg-wow-accent/50 text-white'
                 : 'text-gray-400 hover:text-white hover:bg-wow-accent/30'

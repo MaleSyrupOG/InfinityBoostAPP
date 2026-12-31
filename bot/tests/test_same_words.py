@@ -89,6 +89,8 @@ async def test_my_status_says_what_went_back_as_the_page_of_the_order(status_of,
 
     assert given["Given Back"] == "20,000g" and (receipt["Refund"], "Given Back" in receipt) == ("80,000g", False)
     assert [(one["Refund"], one["Given Back"]) for one in rest] == [("60,000g", "20,000g")] * 2
+    late = embed_fields(status_of(make_order(status="cancelled", refund={"status": "expired", "amount": 60_000})))
+    assert (late["Status"], late["Refund"]) == ("❌ Cancelled · Code Expired", "60,000g · Ask an admin for another code with `/ticket`.")
     assert "Given Back" not in embed_fields(status_of(make_order(status="in_progress", given_back=0)))
 
 

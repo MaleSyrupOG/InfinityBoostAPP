@@ -1,3 +1,6 @@
+import { Link } from 'react-router'
+import { INFINITY } from './InfinityLoader'
+
 interface EmptyStateProps {
   variant: 'rolling' | 'orders' | 'earnings' | 'generic'
   title: string
@@ -67,11 +70,10 @@ function GenericIcon() {
   return (
     <svg width="80" height="80" viewBox="0 0 100 50" fill="none" xmlns="http://www.w3.org/2000/svg">
       <path
-        d="M75 25C75 11.2 63.8 2 50 2C42.5 2 35.7 5.5 31.3 11.3C26.8 5.5 20 2 12.5 2C5.6 2 0 7.6 0 14.5C0 21.4 5.6 27 12.5 27C20 27 26.8 23.5 31.3 17.7C35.7 23.5 42.5 27 50 27C63.8 27 75 38.8 75 25Z"
-        stroke="rgba(168, 85, 247, 0.4)"
-        strokeWidth="2"
+        d={INFINITY}
+        stroke="rgba(168, 85, 247, 0.6)"
+        strokeWidth="2.5"
         fill="none"
-        transform="translate(12.5, 12)"
       />
     </svg>
   )
@@ -98,11 +100,11 @@ export default function EmptyState({ variant, title, description, action }: Empt
       )}
       {action && (
         action.href ? (
-          <a href={action.href} className="btn-primary text-sm px-4 py-2 inline-block">
+          <Link to={action.href} className="btn-primary text-sm px-4 py-2">
             {action.label}
-          </a>
+          </Link>
         ) : action.onClick ? (
-          <button onClick={action.onClick} className="btn-primary text-sm px-4 py-2">
+          <button type="button" onClick={action.onClick} className="btn-primary text-sm px-4 py-2">
             {action.label}
           </button>
         ) : null

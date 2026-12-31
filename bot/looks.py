@@ -75,6 +75,27 @@ WAITS_FOR_THEM = Look("Waiting for your answer", "⏳", ORDER["pending"].color) 
 EARNING = {"pending": "Not paid yet", "confirmed": "Paid"}
 # What an order gives the advertiser who booked it
 COMMISSION = {"not_done": "Not done yet", "waiting": "Waiting to be paid", "paid": "Paid"}
+# The gold that goes back to a customer, for them and for the admins. An order that is not cancelled gave back a part of it
+REFUND = {
+    "pending": "Pending Refund", "awaiting_confirmation": "Awaiting Confirmation", "expired": "Code Expired", "refunded": "Refunded",
+    "partly_refunded": "Partly Refunded",
+}
+# How an order goes with its time limit
+TIME_LIMIT = {
+    "warning": Look("At Risk", "⏰", discord.Color.yellow()),
+    "critical": Look("Almost Late", "⚠️", discord.Color.orange()),
+    "breached": Look("Late", "🚨", discord.Color.red()),
+}
+# How a dispute ended: its name and its colour
+DISPUTE_END = {
+    "full_refund": ("Full Refund", discord.Color.green()),
+    "partial_refund": ("Partial Refund", discord.Color.green()),
+    "redo_service": ("Redo Service", discord.Color.blue()),
+    "booster_warning": ("Booster Warning", discord.Color.orange()),
+    "booster_suspended": ("Booster Suspended", discord.Color.red()),
+    "no_action": ("No Action Needed", discord.Color.greyple()),
+    "customer_banned": ("Customer Banned", discord.Color.red()),
+}
 PAYOUT_CODE = "PAY-7K3MQW9X"  # as long as a real one
 WRONG_AMOUNT = {
     "button": "Amount Is Wrong", "asks": "What did you get?", "example": "I got 80,000g and the message says 86,000g",

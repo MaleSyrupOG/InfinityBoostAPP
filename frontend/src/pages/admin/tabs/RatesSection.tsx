@@ -183,25 +183,7 @@ function RatesForm<T extends Setting, D extends object>({
   )
 }
 
-interface FieldProps {
-  label: string
-  hint?: string
-  /** The hint asks for something. */
-  warn?: boolean
-  /** The attributes that tie the control to its label and its hint. */
-  children: (control: { id: string; 'aria-describedby'?: string }) => ReactNode
-}
-
-export function Field({ label, hint, warn = false, children }: FieldProps) {
-  const id = useId()
-  return (
-    <div>
-      <label htmlFor={id} className="block text-sm text-gray-400 mb-1">{label}</label>
-      {children({ id, 'aria-describedby': hint ? `${id}-hint` : undefined })}
-      {hint && <p id={`${id}-hint`} className={`text-xs mt-1 ${warn ? 'text-yellow-400' : 'text-gray-500'}`}>{hint}</p>}
-    </div>
-  )
-}
+export { default as Field } from '../../../components/ui/Field'
 
 export function Check({ label, hint, checked, onChange }: { label: string; hint: string; checked: boolean; onChange: (on: boolean) => void }) {
   const id = useId()

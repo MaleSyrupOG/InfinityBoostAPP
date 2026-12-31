@@ -59,7 +59,9 @@ const input = (page: Page) => page.locator('input[type="file"]');
 const choose = (page: Page, text = CSV, name = 'orders.csv') =>
   input(page).setInputFiles({ name, mimeType: 'text/csv', buffer: Buffer.from(text) });
 const results = (page: Page) => page.getByRole('heading', { name: 'Import Results' }).locator('..');
-const notice = (page: Page, text: string) => page.getByRole('alert').filter({ hasText: text });
+const notice = (page: Page, text: string) => page.locator('[data-sonner-toast]').filter({ hasText: text });
+/** What stays in the page, and not a notice that goes away. */
+const refusal = (page: Page, text: string) => page.getByRole('alert').filter({ hasText: text });
 
 test('shows the columns of the template and what happens with the orders', async ({ page }) => {
   await open(page);
@@ -144,7 +146,7 @@ test('a file that is refused shows the reason and not the result of the one befo
 
   await choose(page);
 
-  await expect(notice(page, reason)).toBeVisible();
+  await expect(refusal(page, reason)).toBeVisible();
   await expect(results(page)).toHaveCount(0);
 });
 
@@ -155,11 +157,11 @@ test('the reason of a refused file stays, whole, until another one is chosen', a
   await page.clock.install();
   await open(page, [says({ detail: reason }, 400), says(ALL_RIGHT)]);
   await choose(page);
-  await expect(notice(page, 'The valid ones are')).toHaveText(new RegExp(reason.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  await expect(refusal(page, 'The valid ones are')).toHaveText(new RegExp(reason.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
 
   await page.clock.runFor(60_000);
 
-  const shown = notice(page, reason);
+  const shown = refusal(page, reason);
   await expect(shown).toBeVisible();
   expect(await shown.evaluate((box) => [box.scrollWidth <= box.clientWidth, box.scrollHeight <= box.clientHeight])).toEqual([true, true]);
 

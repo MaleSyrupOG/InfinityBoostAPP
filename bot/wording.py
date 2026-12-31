@@ -13,9 +13,14 @@ def percent(value: float) -> str:
     return f"{round(value, 2):g}%"
 
 
+def said_in_utc(at: datetime, *, with_year: bool = True) -> str:
+    """"Dec 31, 2026, 14:00 UTC", with the day as the web writes it. The year is only left out where it does not fit."""
+    return f"{at:%b} {at.day}, {f'{at.year}, ' if with_year else ''}{at:%H:%M} UTC"
+
+
 def _utc(mark: re.Match[str]) -> str:
     try:
-        return f"{datetime.fromtimestamp(int(mark[1]), timezone.utc):%d %b %Y, %H:%M} UTC"
+        return said_in_utc(datetime.fromtimestamp(int(mark[1]), timezone.utc))
     except (ValueError, OverflowError, OSError):  # no calendar has it: somebody wrote it, and it stays as they did
         return mark[0]
 

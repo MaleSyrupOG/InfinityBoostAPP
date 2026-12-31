@@ -183,9 +183,9 @@ for (const status of [404, 422]) {
 /** What the page remembers until it is loaded again. */
 const remember = (page: Page) => page.evaluate(() => { (window as unknown as { same: boolean }).same = true; });
 const isTheSame = (page: Page) => page.evaluate(() => (window as unknown as { same?: boolean }).same === true);
-const broken = (page: Page) => page.getByText('Admin failed to load');
+const broken = (page: Page) => failed(page, 'this page');
 
-test('a page whose file did not download once is there after Retry', async ({ page }) => {
+test('a page whose file did not download once is there after Try again', async ({ page }) => {
   // The browser keeps what an import gave, also when it failed, so only a new load of the page asks for the file again
   let asked = 0;
   await page.route(/\/OrdersTab[-.][^/]*$/, (route) => (asked++ ? route.continue() : route.abort('failed')));
@@ -193,7 +193,7 @@ test('a page whose file did not download once is there after Retry', async ({ pa
   await expect(broken(page)).toBeVisible({ timeout: 15_000 });
   await remember(page);
 
-  await page.getByRole('button', { name: 'Retry' }).click();
+  await page.getByRole('button', { name: 'Try again' }).click();
 
   await expect(page.locator('main').getByText('No orders found')).toBeVisible({ timeout: 15_000 });
   await expect(broken(page)).toHaveCount(0);
@@ -217,7 +217,7 @@ test('any other error of a page is tried again without loading it all', async ({
   await remember(page);
 
   await page.getByRole('link', { name: 'All Orders' }).click();
-  await page.getByRole('button', { name: 'Retry' }).click();
+  await page.getByRole('button', { name: 'Try again' }).click();
 
   await expect(page.locator('main').getByText('No orders found')).toBeVisible({ timeout: 15_000 });
   expect(await isTheSame(page)).toBe(true);
