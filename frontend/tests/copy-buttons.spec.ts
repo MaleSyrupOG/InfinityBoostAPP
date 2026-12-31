@@ -42,10 +42,10 @@ const PLACES: { what: string; copied: string; said: string; show: (page: Page) =
     what: 'the new code of an advertiser', copied: 'ADV-TEST42', said: 'Code copied',
     show: async (page) => {
       await open(page, 'admin', '/admin/payments/advertiser', {
-        answers: advertiserPays, before: answer(page, '/advertiser-payments/initiate', { payment_code: 'ADV-TEST42' }),
+        answers: advertiserPays, before: answer(page, '/advertiser-payments/initiate', { id: 'pay-1', payment_code: 'ADV-TEST42' }),
       });
-      await page.getByRole('button', { name: 'Pay Now' }).click();
-      await page.getByRole('button', { name: 'Generate Code' }).click();
+      await page.getByRole('button', { name: 'Start Payout' }).click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Start Payout' }).click();
     },
   },
   {
@@ -72,7 +72,7 @@ const PLACES: { what: string; copied: string; said: string; show: (page: Page) =
     show: async (page) => {
       await open(page, 'admin', '/admin/system/partners', { before: answer(page, '/admin/partners', { id: 'p-1', name: 'Guild', api_key: 'ib_key_42' }) });
       await page.getByRole('button', { name: /Create|Add|New/ }).first().click();
-      const form = page.getByRole('dialog', { name: 'Create API Partner' });
+      const form = page.getByRole('dialog', { name: 'Create Partner' });
       await form.getByPlaceholder('e.g., Community XYZ').fill('Guild');
       await form.getByRole('button', { name: /Create/ }).click();
     },

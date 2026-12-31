@@ -1,6 +1,5 @@
-import PageTitle from '../../../components/PageTitle'
 import Avatar from '../../../components/Avatar'
-import { formatDateTime, formatGold } from '../../../utils/format'
+import { formatGold } from '../../../utils/format'
 import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { refreshPayouts } from '../../../utils/payouts'
@@ -8,23 +7,24 @@ import { useAuth } from '../../../context/AuthContext'
 import { useAsked } from '../../../hooks/useAsked'
 import { hasRole } from '../../../services/api/auth'
 import { adminApi, boosterPaymentsApi } from '../../../services/api'
-import PayoutsToSend from '../../../components/addon/PayoutsToSend'
+import type { AdminPayout as PaymentRow } from '../../../services/api/payments'
 import OrderLink, { PaidOrders } from '../../../components/admin/OrderLink'
-import { DataTable, type Column, OnlySome, DateRangePicker, type DateRange, Tabs, tabPanel, useToast } from '../../../components/admin/shared'
-import type { PayoutQueueItem, BulkInitiateResult } from '../../../services/api'
+import PageHead from '../../../components/admin/PageHead'
+import { ALL_TIME, DataTable, type Column, OnlySome, DateRangePicker, Tabs, tabPanel, useToast } from '../../../components/admin/shared'
+import QueryError from '../../../components/ui/QueryError'
 import StatusBadge from '../../../components/ui/StatusBadge'
 import ActivePayouts from './ActivePayouts'
-import { paymentStatusBadge, payoutBadges } from './BoosterPaysHelpers'
-import BoosterPaysSummaryBar from './BoosterPaysSummaryBar'
-import PayoutQueue from './PayoutQueue'
+import { paymentStatusBadge, paymentStatusName, payoutBadges, payoutDay } from './BoosterPaysHelpers'
+import PayoutFigures from './PayoutFigures'
+import PayoutPanel, { type PayoutCode } from './PayoutPanel'
+import PayoutQueue, { howManyStarted, nameOf, type StartedPayout, type WhoWaits } from './PayoutQueue'
+import StartPayoutPanel from './StartPayoutPanel'
 import BoosterEarningsSummary from './BoosterEarningsSummary'
 import EarningDetailPanel from './EarningDetailPanel'
 import type { EarningRow } from './EarningDetailPanel'
-import PaymentDetailPanel from './PaymentDetailPanel'
-import type { PaymentRow } from './PaymentDetailPanel'
-import PayBoosterPanel from './PayBoosterPanel'
 import { deadline } from '../../booster/shared/RollCountdown'
 import { apiReason } from '../../../utils/apiError'
+import { orderStatus, stateOf } from '../../../utils/status'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -84,25 +84,21 @@ export default function BoosterPaysTab() {
 
   // Panel state
   const [selectedEarningId, setSelectedEarningId] = useState<string | null>(null)
-  const [payBooster, setPayBooster] = useState<PayoutQueueItem | null>(null)
+  const [payee, setPayee] = useState<WhoWaits | null>(null)
   const [selectedPaymentId, setSelectedPaymentId] = useState<string | null>(null)
-
-  // Payout queue state
-  const [selectedQueueIds, setSelectedQueueIds] = useState<Set<string>>(new Set())
-  const [bulkResults, setBulkResults] = useState<BulkInitiateResult[] | null>(null)
+  /** The code of the payout that was started a moment ago. */
+  const [started, setStarted] = useState<PayoutCode | null>(null)
+  const [results, setResults] = useState<StartedPayout[] | null>(null)
 
   // Date range filters
-  const [earningsDateRange, setEarningsDateRange] = useState<DateRange>({ from: null, to: null, preset: 'All time' })
-  const [paymentsDateRange, setPaymentsDateRange] = useState<DateRange>({ from: null, to: null, preset: 'All time' })
-
-  // Viewed code state for payment detail panel
-  const [viewedCode, setViewedCode] = useState<{ paymentId: string; code: string } | null>(null)
+  const [earningsDateRange, setEarningsDateRange] = useState(ALL_TIME)
+  const [paymentsDateRange, setPaymentsDateRange] = useState(ALL_TIME)
 
   // -------------------------------------------------------------------------
   // Queries
   // -------------------------------------------------------------------------
 
-  const { data: boosterEarningsData, isLoading: earningsLoading, isError: earningsFailed } = useQuery({
+  const earningsQuery = useQuery({
     queryKey: ['admin-booster-earnings'],
     queryFn: () => adminApi.getBoosterEarnings(),
     enabled: isAuthenticated && hasRole(user, 'admin'),
@@ -117,10 +113,9 @@ export default function BoosterPaysTab() {
     refetchInterval: 10000,
     refetchOnWindowFocus: 'always',
   })
-
   const { data: boosterPaymentsData, isLoading: paymentsLoading } = paymentsQuery
 
-  const { data: payoutQueueData, isLoading: queueLoading, isError: queueFailed } = useQuery({
+  const queueQuery = useQuery({
     queryKey: ['admin-payout-queue'],
     queryFn: () => boosterPaymentsApi.getPayoutQueue(),
     enabled: isAuthenticated && hasRole(user, 'admin'),
@@ -128,75 +123,36 @@ export default function BoosterPaysTab() {
     refetchOnWindowFocus: 'always',
   })
 
-  const payoutQueue: PayoutQueueItem[] = payoutQueueData?.data?.queue ?? []
-  const activePayments: PaymentRow[] = payoutQueueData?.data?.active_payments ?? []
-  const earningsData: EarningsResponse | undefined = boosterEarningsData?.data
+  const queue = queueQuery.data?.data?.queue ?? []
+  const activePayments: PaymentRow[] = queueQuery.data?.data?.active_payments ?? []
+  const earningsData: EarningsResponse | undefined = earningsQuery.data?.data
+  // Also of one that was read before: what it says can have been paid since
+  const failed = [queueQuery, earningsQuery].find(({ isError }) => isError)
 
   // -------------------------------------------------------------------------
   // Mutations
   // -------------------------------------------------------------------------
 
   const refresh = () => refreshPayouts(queryClient)
+  const why = (error: unknown) => apiReason(error, 'Look at Active Payouts before you try again.')
+  const toPay = ({ id, gold, orderIds }: WhoWaits) => ({ booster_id: id, amount: gold, order_ids: orderIds })
 
-  function failed(error: unknown) {
-    addToast({
-      type: 'error', title: 'Payout not updated', message: apiReason(error, 'Review Active Payouts before trying again.'),
-    })
-    setPayBooster(null)
-    setViewedCode(null)
-  }
-
-  const initiatePaymentMutation = useMutation({
-    mutationFn: (data: { booster_id: string; amount: number; notes?: string; order_ids: string[] }) =>
-      boosterPaymentsApi.initiate(data),
+  const start = useMutation({
+    mutationFn: ({ one, notes }: { one: WhoWaits; notes?: string }) => boosterPaymentsApi.initiate({ ...toPay(one), notes }),
     onSuccess: ({ data }) => {
-      setPayBooster(null)
-      setSelectedQueueIds(new Set())
-      setViewedCode({ paymentId: data.id, code: data.payment_code })
+      setPayee(null)
+      setStarted({ id: data.id, code: data.payment_code })
       setSelectedPaymentId(data.id)
     },
-    onError: failed,
     onSettled: refresh,
   })
-
-  const updatePayment = useMutation({
-    mutationFn: ({ id, action }: { id: string; action: 'send' | 'cancel' | 'renew' }) => {
-      if (action === 'renew') return boosterPaymentsApi.renewCode(id)
-      return action === 'send' ? boosterPaymentsApi.markSent(id) : boosterPaymentsApi.cancel(id)
+  const startSome = useMutation({
+    mutationFn: (some: WhoWaits[]) => boosterPaymentsApi.initiateBulk(some.map(toPay)),
+    onSuccess: ({ data }, some) => {
+      setResults(data.results.map((one) => ({ ...one, name: nameOf(one.booster_id, one.booster_name, some) })))
+      addToast(howManyStarted(data.results))
     },
-    onSuccess: ({ data }, { id, action }) => {
-      setViewedCode(action === 'renew' ? { paymentId: id, code: data.payment_code } : null)
-      if (action !== 'renew') setSelectedPaymentId(null)
-      const title = {
-        send: 'Gold marked as sent. Awaiting booster confirmation.',
-        cancel: 'Payout cancelled. The orders are back in the queue.',
-        renew: 'Receipt code renewed. Do not send gold again.',
-      }[action]
-      addToast({ type: 'success', title })
-    },
-    onError: failed,
-    onSettled: refresh,
-  })
-
-  const viewCodeMutation = useMutation({
-    mutationFn: (paymentId: string) => boosterPaymentsApi.getCode(paymentId),
-    onSuccess: (response, paymentId) => {
-      setViewedCode({ paymentId, code: response.data.payment_code })
-    },
-    onError: error => {
-      failed(error)
-      void refresh()
-    },
-  })
-
-  const bulkInitiateMutation = useMutation({
-    mutationFn: (items: { booster_id: string; amount: number; order_ids: string[] }[]) =>
-      boosterPaymentsApi.initiateBulk(items),
-    onSuccess: (response) => {
-      setBulkResults(response.data.results)
-      setSelectedQueueIds(new Set())
-    },
-    onError: failed,
+    onError: (error) => addToast({ type: 'error', title: 'Failed to start the payouts', message: why(error) }),
     onSettled: refresh,
   })
 
@@ -236,16 +192,13 @@ export default function BoosterPaysTab() {
   }, [boosterPaymentsData, paymentsDateRange])
 
   // Summaries are global. The two tables have independent date filters.
-  const totals = earningsData?.booster_totals ?? []
-  const totalUnpaid = totals.reduce((sum, b) => sum + b.total_unpaid + (b.pending_payout ?? 0), 0)
-  const totalPaid = totals.reduce((sum, b) => sum + b.total_paid, 0)
+  const totals = earningsData?.booster_totals
+  const totalUnpaid = totals?.reduce((sum, b) => sum + b.total_unpaid + (b.pending_payout ?? 0), 0)
+  const totalPaid = totals?.reduce((sum, b) => sum + b.total_paid, 0)
   const selectedEarning = earningRows.find(row => row.id === selectedEarningId) ?? null
   const selectedPayment = activePayments.find(row => row.id === selectedPaymentId)
     ?? paymentRows.find(row => row.id === selectedPaymentId) ?? null
-  function openPayment(row: PaymentRow) {
-    setViewedCode(null)
-    setSelectedPaymentId(row.id)
-  }
+  const openPayment = (row: PaymentRow) => setSelectedPaymentId(row.id)
 
   // -------------------------------------------------------------------------
   // Column definitions
@@ -285,25 +238,25 @@ export default function BoosterPaysTab() {
         header: 'Status',
         sortable: true,
         render: (row) => <StatusBadge status={row.status} />,
-        csvValue: (row) => row.status,
+        csvValue: (row) => orderStatus(row.status).label,
       },
       {
         key: 'payment_status',
         header: 'Payout',
         sortable: true,
         render: (row) => paymentStatusBadge(row.payment_status, row.payout_status),
-        csvValue: (row) => row.payout_status ?? row.payment_status,
+        csvValue: (row) => paymentStatusName(row.payment_status, row.payout_status),
       },
       {
         key: 'gold_paid',
         header: 'Gold Paid',
         sortable: true,
-        render: (row) => <span className="text-right block">{formatGold(row.gold_paid)}</span>,
+        render: (row) => <span className="text-wow-gold text-right block">{formatGold(row.gold_paid)}</span>,
         csvValue: (row) => String(row.gold_paid),
       },
       {
         key: 'booster_earnings',
-        header: 'Booster Cut',
+        header: 'Earned',
         sortable: true,
         render: (row) => <span className="text-wow-gold text-right block">{formatGold(row.booster_earnings)}</span>,
         csvValue: (row) => String(row.booster_earnings),
@@ -313,7 +266,7 @@ export default function BoosterPaysTab() {
         header: 'Unpaid',
         sortable: true,
         render: (row) => (
-          <span className={`font-bold text-right block ${row.unpaid > 0 ? 'text-red-400' : 'text-green-400'}`}>
+          <span className={`font-bold text-right block ${row.unpaid > 0 ? 'text-red-400' : 'text-white'}`}>
             {formatGold(row.unpaid)}
           </span>
         ),
@@ -344,34 +297,11 @@ export default function BoosterPaysTab() {
         header: 'Status',
         sortable: true,
         render: payoutBadges,
-        csvValue: (row) => row.status,
+        csvValue: (row) => stateOf('payout', row.status).label,
       },
-      {
-        key: 'created_at',
-        header: 'Initiated',
-        sortable: true,
-        render: (row) => <span className="text-sm text-gray-400">{formatDateTime(row.created_at)}</span>,
-        csvValue: (row) => row.created_at,
-      },
-      {
-        key: 'sent_at',
-        header: 'Marked sent',
-        sortable: true,
-        render: row => <span className="text-sm text-gray-400">{row.sent_at ? formatDateTime(row.sent_at) : '-'}</span>,
-        csvValue: row => row.sent_at ?? '',
-      },
-      {
-        key: 'confirmed_at',
-        header: 'Confirmed',
-        sortable: true,
-        render: (row) =>
-          row.confirmed_at ? (
-            <span className="text-green-400 text-sm">{formatDateTime(row.confirmed_at)}</span>
-          ) : (
-            <span className="text-gray-500">-</span>
-          ),
-        csvValue: (row) => row.confirmed_at ?? '',
-      },
+      { key: 'created_at', header: 'Started', sortable: true, render: (row) => payoutDay(row.created_at) },
+      { key: 'sent_at', header: 'Sent', sortable: true, render: (row) => payoutDay(row.sent_at) },
+      { key: 'confirmed_at', header: 'Confirmed', sortable: true, render: (row) => payoutDay(row.confirmed_at) },
     ],
     [],
   )
@@ -380,14 +310,13 @@ export default function BoosterPaysTab() {
   // Render
   // -------------------------------------------------------------------------
 
-  if (earningsFailed || queueFailed) {
+  if (failed) {
     return (
       <div className="space-y-4 sm:space-y-6">
-        <PageTitle />
-        <div role="alert" className="card p-6 text-amber-400">
-          Unable to verify the latest payouts. Refresh before sending gold.
-          <button className="btn-secondary ml-3" onClick={() => void refresh()}>Refresh</button>
-        </div>
+        <PageHead />
+        <QueryError error={failed.error} onRetry={() => void refresh()} what="what the boosters are owed" retrying={failed.isFetching}>
+          <p className="text-gray-300 mb-2">Do not send gold before it loads.</p>
+        </QueryError>
       </div>
     )
   }
@@ -395,36 +324,29 @@ export default function BoosterPaysTab() {
   return (
     <>
       <div className="space-y-4 sm:space-y-6">
-        <PageTitle />
-        {earningsLoading || queueLoading ? (
-          <div className="card p-4 text-gray-400">Loading payout totals…</div>
-        ) : (
-          <BoosterPaysSummaryBar
-            totalUnpaid={totalUnpaid}
-            totalPaid={totalPaid}
-            pendingPayments={activePayments.length}
-          />
-        )}
+        <PageHead />
+        <PayoutFigures unpaid={totalUnpaid} paid={totalPaid} active={queueQuery.data && activePayments.length} />
 
         <PayoutQueue
-          payoutQueue={payoutQueue}
-          toSend={activePayments.filter(row => !row.sent_at)}
-          onManage={openPayment}
-          queueLoading={queueLoading}
-          selectedQueueIds={selectedQueueIds}
-          onSelectedQueueIdsChange={setSelectedQueueIds}
-          bulkResults={bulkResults}
-          onBulkResultsDismiss={() => setBulkResults(null)}
-          onBulkInitiate={(items) => bulkInitiateMutation.mutate(items)}
-          bulkInitiating={bulkInitiateMutation.isPending || initiatePaymentMutation.isPending}
-          onPayBooster={setPayBooster}
-          onSent={() => void refresh()}
+          kind="booster"
+          people={queue.map((item) => ({
+            id: item.booster_id, name: item.booster_name, gold: item.total_unpaid_gold, problem: item.problem,
+            orderIds: item.unpaid_orders.flatMap(({ order_ids }) => order_ids), orders: item.unpaid_orders.map(({ order_number, payout_amount }) => [order_number, payout_amount]),
+            what: <PaidOrders orders={item.unpaid_orders.map(({ order_ids, order_number, run_number }) => ({ order_number, order_id: order_ids[0], run_number }))} />,
+          }))}
+          isLoading={queueQuery.isLoading}
+          toSend={activePayments.filter(({ status }) => status === 'pending').map(({ booster_id, amount }) => ({ payee: booster_id, amount }))}
+          onStart={setPayee}
+          onStartSome={(some, done) => startSome.mutate(some, { onSuccess: done })}
+          isStarting={start.isPending || startSome.isPending}
+          results={results}
+          onDismiss={() => setResults(null)}
+          onSaid={() => void refresh()}
         />
 
-        <PayoutsToSend kind="booster" open={activePayments.filter(row => row.status === 'pending').length} onSaid={() => void refresh()} />
-
         <ActivePayouts
-          payouts={activePayments} who={(payment) => payment.booster_name} what={(payment) => <PaidOrders orders={payment.orders} />} onManage={openPayment}
+          kind="booster" payouts={activePayments} isLoading={queueQuery.isLoading} who={(payment) => payment.booster_name} what={(payment) => <PaidOrders orders={payment.orders} />}
+          onManage={openPayment} onSaid={() => void refresh()}
         />
 
         <div className="card p-4 sm:p-6">
@@ -432,20 +354,20 @@ export default function BoosterPaysTab() {
             <Tabs label="What to look at" tabs={TABS} open={tab} onOpen={(id) => ask({ tab: id === 'boosters' ? '' : id })} panel="payouts" />
           </div>
           <div {...tabPanel('payouts', tab)}>
-            {tab === 'boosters' && <BoosterEarningsSummary boosterTotals={earningsData?.booster_totals} earningsLoading={earningsLoading} />}
+            {tab === 'boosters' && <BoosterEarningsSummary boosterTotals={totals} earningsLoading={earningsQuery.isLoading} />}
             {tab === 'orders' && (
               <>
                 <DateRangePicker value={earningsDateRange} onChange={setEarningsDateRange} className="mb-4" />
                 <DataTable<EarningRow>
                   columns={earningsColumns}
                   data={earningRows}
-                  isLoading={earningsLoading}
+                  isLoading={earningsQuery.isLoading}
                   searchPlaceholder="Search by order, service, or booster..."
                   searchKeys={['order_number', 'service_name', 'booster_name']}
                   onRowClick={row => setSelectedEarningId(row.id)}
                   emptyMessage="No booster earnings yet"
-                  emptyDescription="Earnings will appear here once boosters complete orders"
                   isFiltered={!!(earningsDateRange.from || earningsDateRange.to)}
+                  onClear={() => setEarningsDateRange(ALL_TIME)}
                   exportFilename="booster-earnings"
                 />
               </>
@@ -465,8 +387,8 @@ export default function BoosterPaysTab() {
                   searchKeys={['booster_name', 'order_numbers']}
                   onRowClick={openPayment}
                   emptyMessage="No payouts yet"
-                  emptyDescription="Initiated payouts will appear here"
                   isFiltered={!!(paymentsDateRange.from || paymentsDateRange.to)}
+                  onClear={() => setPaymentsDateRange(ALL_TIME)}
                   exportFilename="booster-payouts"
                 />
                 <OnlySome shown={boosterPaymentsData?.data?.payments?.length ?? 0} total={boosterPaymentsData?.data?.total} />
@@ -481,23 +403,29 @@ export default function BoosterPaysTab() {
         onClose={() => setSelectedEarningId(null)}
       />
 
-      <PaymentDetailPanel
-        selectedPayment={selectedPayment}
-        currentAdmin={user}
-        onClose={() => setSelectedPaymentId(null)}
-        onAction={(id, action) => updatePayment.mutate({ id, action })}
-        updating={updatePayment.isPending}
-        onViewCode={(id) => viewCodeMutation.mutate(id)}
-        viewCodePending={viewCodeMutation.isPending}
-        viewedCode={viewedCode}
-        onViewedCodeClear={() => setViewedCode(null)}
+      <PayoutPanel
+        kind="booster"
+        payout={selectedPayment && {
+          ...selectedPayment, payee: { id: selectedPayment.booster_id, name: selectedPayment.booster_name }, what: ['Orders', <PaidOrders orders={selectedPayment.orders} />],
+        }}
+        started={started}
+        onClose={() => {
+          setSelectedPaymentId(null)
+          setStarted(null)
+        }}
+        onChanged={() => void refresh()}
       />
 
-      <PayBoosterPanel
-        payBooster={payBooster}
-        onClose={() => setPayBooster(null)}
-        onInitiatePayment={(data) => initiatePaymentMutation.mutate(data)}
-        initiatePending={initiatePaymentMutation.isPending}
+      <StartPayoutPanel
+        kind="booster"
+        payee={payee}
+        onStart={({ notes }) => payee && start.mutate({ one: payee, notes })}
+        isStarting={start.isPending}
+        error={start.isError ? why(start.error) : undefined}
+        onClose={() => {
+          setPayee(null)
+          if (start.isError) start.reset()  // it is not of the next one
+        }}
       />
     </>
   )

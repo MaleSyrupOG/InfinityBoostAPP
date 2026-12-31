@@ -1,3 +1,4 @@
+import { Plus } from 'lucide-react'
 import type { RaidPriceData, RaidPriceKind } from '../../../services/api'
 import { REGIONS, REGION_LABELS, getRegionPrice } from '../../../types/region'
 
@@ -13,7 +14,7 @@ export interface PriceRow {
 }
 
 const WORDS: Record<RaidPriceKind, { title: string; one: string; note: string; example: string }> = {
-  seat: { title: 'Types of seat', one: 'type of seat', note: 'What a customer buys to go. The catalogue shows the cheapest one of each region.', example: 'e.g. VIP' },
+  seat: { title: 'Types of seat', one: 'type of seat', note: 'What a customer buys to go. The catalog shows the cheapest one of each region.', example: 'e.g. VIP' },
   item: { title: 'Items', one: 'item', note: 'What a customer can pay for on top of their seat. One customer of each run gets it.', example: 'e.g. Trinket of the last boss' },
 }
 
@@ -50,7 +51,7 @@ export default function RaidPriceFields({ rows, onChange }: RaidPriceFieldsProps
           <section key={kind} aria-label={words.title} className="border border-gray-700 rounded-lg p-3 space-y-3">
             <div>
               <h3 className="font-semibold">{words.title}</h3>
-              <p className="text-xs text-gray-500">{words.note} Leave a price empty where it is not sold.</p>
+              <p className="text-xs text-gray-400">{words.note} Leave a price empty where it is not sold.</p>
             </div>
             {rows.filter((row) => row.kind === kind).map((row, index) => {
               const called = row.name.trim() || `New ${words.one} ${index + 1}`
@@ -90,8 +91,8 @@ export default function RaidPriceFields({ rows, onChange }: RaidPriceFieldsProps
                 </fieldset>
               )
             })}
-            <button type="button" onClick={() => add(kind)} className="text-sm text-wow-gold hover:underline min-h-[44px]">
-              + Add {kind === 'seat' ? 'a type of seat' : 'an item'}
+            <button type="button" onClick={() => add(kind)} className="text-sm text-wow-gold hover:underline min-h-[44px] inline-flex items-center gap-1.5">
+              <Plus size={14} aria-hidden="true" /> Add {kind === 'seat' ? 'a type of seat' : 'an item'}
             </button>
           </section>
         )

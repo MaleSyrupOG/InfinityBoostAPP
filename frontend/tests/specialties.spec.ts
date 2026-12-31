@@ -257,7 +257,7 @@ for (const [what, said, reads] of [['nobody has asked', null, 'They have not sai
 
 test('it is not there for who does not boost, and only the owner corrects an admin', async ({ page }) => {
   await inUsers(page, { ...PERSON, role: 'customer', roles: ['customer'], said_specialties: null });
-  await expect(page.getByText('Completed Orders')).toBeVisible();
+  await expect(page.getByText('In the Discord Server', { exact: true })).toBeVisible();
   await expect(theirs(page)).toHaveCount(0);
 
   await inUsers(page, { ...PERSON, role: 'admin', roles: ['customer', 'admin', 'booster'], is_owner: true, said_specialties: ['pvp', 'raid'] });

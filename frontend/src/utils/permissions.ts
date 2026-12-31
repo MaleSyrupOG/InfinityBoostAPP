@@ -10,6 +10,13 @@ export const PERMISSIONS: Record<string, string> = {
   MANAGE_CATALOG: 'Manage Catalog',
 }
 
+/** What the key of a partner can do, with the names of the API. */
+export const PARTNER_PERMISSIONS: Record<string, string> = {
+  'catalog:read': 'Read the catalog',
+  'orders:create': 'Create orders',
+  'orders:read': 'Read orders',
+}
+
 /** Nobody pays themselves, as a booster or as an advertiser: another admin does it. The owner can, who may be the only one. */
 export const paysThemselves = (user: { id: string; is_owner?: boolean } | null, payee: string) => !!user && user.id === payee && !user.is_owner
 

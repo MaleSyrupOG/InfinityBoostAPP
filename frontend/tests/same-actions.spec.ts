@@ -123,7 +123,7 @@ for (const discord of [true, false, null]) {
 
     await expect(page.getByText(discord === false
       ? 'Discord did not change it, and the website follows the server: change it there, or it goes back in some minutes.'
-      : 'User roles updated.')).toBeVisible();
+      : 'Roles updated')).toBeVisible();
     expect(sent.map(({ body }) => body)).toEqual([{ roles: ['customer', 'booster', 'advertiser'] }]);
   });
 }

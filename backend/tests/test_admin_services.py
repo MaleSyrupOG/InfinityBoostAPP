@@ -290,7 +290,7 @@ class TestDeleteService:
         assert resp.status_code == 403
 
 
-SOLD = "This service was sold, and its orders take their name from it. Disable the service instead"
+SOLD = "This service was sold, and its orders take their name from it. Turn it off instead"
 
 
 @pytest.fixture
@@ -359,7 +359,7 @@ class TestASoldServiceStays:
         """The bundle would go on sale with less inside, at the same price."""
         kept, service = await new_service(), await new_service()
         bundle = await new_bundle(kept, service, name="Raid night")
-        why = "These bundles include this service: Raid night. Take it out of them first, or disable the service instead"
+        why = "These bundles include this service: Raid night. Take it out of them first, or turn it off instead"
 
         assert await _refusals(admin_client, service) == (why, 409, why)
 

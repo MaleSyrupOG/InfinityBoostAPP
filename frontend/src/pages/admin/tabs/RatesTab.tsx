@@ -1,5 +1,6 @@
-import PageTitle from '../../../components/PageTitle'
 import { Link } from 'react-router'
+import PageHead from '../../../components/admin/PageHead'
+import Field from '../../../components/ui/Field'
 import { useAuth } from '../../../context/AuthContext'
 import { adminApi, type AdvertiserTier, type LoyaltyTier, type MilestoneConfig, type ReferralReward } from '../../../services/api'
 import { hasPermission } from '../../../services/api/auth'
@@ -7,10 +8,11 @@ import { QUERY_KEYS } from '../../../constants/queryKeys'
 import { ROUTES } from '../../../constants/routes'
 import { useWhatCounts } from '../../../hooks/useConfig'
 import { counted, formatGold, formatPercent } from '../../../utils/format'
-import RatesSection, { Check, Field } from './RatesSection'
+import RatesSection, { Check } from './RatesSection'
 
 /** The order of the examples. Rates are in basis points: 100 of them are 1%. */
 const EXAMPLE = 1_000_000
+const EXAMPLE_IS = `Example: an order of ${formatGold(EXAMPLE)}`
 const part = (rateBp: number) => formatGold((EXAMPLE * rateBp) / 10_000)
 const percent = (rateBp: number) => formatPercent(rateBp / 100)
 const orders = (count: number) => counted(count, 'completed order')
@@ -27,9 +29,10 @@ function AdvertiserRates() {
   const whatCounts = useWhatCounts()
   return (
     <RatesSection<AdvertiserTier, { rate: string; orders: string; completed: string }>
-      title="Advertiser rates"
-      about={`What an advertiser earns of the gold paid in the orders that they bring, by their tier. The orders that they complete in 30 days decide the tier. ${whatCounts ?? ''} The part of the platform is what is left of an order of ${formatGold(EXAMPLE)}. An order that an advertiser books pays nobody else for the customer: neither an affiliate nor a friend. A friend's code that was used before this rule keeps what it said.`}
-      effect="It is for the orders booked from now on: the ones that exist keep the rate that they saved. Nobody changes tier when you save, and nobody goes down, whatever you ask for. An advertiser goes up when they complete an order, if they have what the tier asks for."
+      title="Advertiser Rates"
+      about={`What each tier earns from the gold paid on the orders that an advertiser brings. They go up with the orders they complete in 30 days. ${whatCounts ?? ''}`.trim()}
+      example={EXAMPLE_IS}
+      effect="This is for orders booked from now on: existing orders keep their rate. Nobody changes tier when you save, and nobody goes down. An advertiser goes up when they complete an order and have what the tier asks for."
       what="the advertiser rates"
       queryKey={QUERY_KEYS.adminAdvertiserTiers}
       load={adminApi.getAdvertiserTiers}
@@ -60,7 +63,7 @@ function AdvertiserRates() {
         const rate = basisPoints(draft.rate) ?? 0
         return (
           <>
-            <Field label="Rate (%)" hint="Of the gold paid in the order.">
+            <Field label="Rate (%)" required hint="Of the gold paid. On these orders no affiliate or friend is paid.">
               {(control) => (
                 <input {...control} className="input" inputMode="decimal" value={draft.rate} onChange={(e) => change({ rate: e.target.value })} />
               )}
@@ -84,13 +87,13 @@ function AdvertiserRates() {
               <p className="text-sm text-gray-400">Every advertiser starts here.</p>
             ) : (
               <>
-                <Field label="Completed orders in 30 days" hint="Empty: no orders lead to this tier, and only an admin gives it, in Users.">
+                <Field label="Completed Orders in 30 Days" optional hint="Empty: no orders lead to this tier, and only an admin gives it, in Users.">
                   {(control) => (
                     <input {...control} className="input" inputMode="numeric" value={draft.orders} onChange={(e) => change({ orders: e.target.value })} />
                   )}
                 </Field>
                 {byOrders(draft) && (
-                  <Field label="Completion rate (%)" hint="How many of the orders that they booked in those 30 days are completed.">
+                  <Field label="Completion Rate (%)" required hint="How many of the orders that they booked in those 30 days are completed.">
                     {(control) => (
                       <input {...control} className="input" inputMode="decimal" value={draft.completed} onChange={(e) => change({ completed: e.target.value })} />
                     )}
@@ -109,9 +112,10 @@ function LoyaltyTiers() {
   const whatCounts = useWhatCounts()
   return (
     <RatesSection<LoyaltyTier, { discount: string; orders: string }>
-      title="Loyalty tiers"
-      about={`What a customer gets off each order, by how many they have completed in all. ${whatCounts ?? ''} The boosters and the platform get their parts of the price with the discount.`}
-      effect="A discount is for the next order of everybody in this tier: the orders that exist keep theirs. Nobody goes down, whatever you ask for. If you ask for fewer orders, a customer goes up when they complete the next one or open their dashboard."
+      title="Loyalty Tiers"
+      about={`What each tier gets off an order. A customer goes up with the orders that they have completed in all. ${whatCounts ?? ''}`.trim()}
+      example={EXAMPLE_IS}
+      effect="This is for the next orders of everybody in this tier: existing orders keep their discount. Nobody goes down. If you ask for fewer orders, a customer goes up when they complete the next one or open their dashboard."
       what="the loyalty tiers"
       queryKey={QUERY_KEYS.adminLoyaltyTiers}
       load={adminApi.getLoyaltyTiers}
@@ -119,7 +123,7 @@ function LoyaltyTiers() {
         name: tier.display_name, color: tier.color,
         rule: tier.tier_level === 'bronze' ? 'From the start' : orders(tier.min_completed_orders),
         value: tier.discount_percentage ? `${formatPercent(tier.discount_percentage)} off` : 'No discount',
-        meaning: `An order of ${formatGold(EXAMPLE)} costs them ${part(10_000 - tier.discount_percentage * 100)}`,
+        meaning: `They pay ${part(10_000 - tier.discount_percentage * 100)}`,
       })}
       draftOf={(tier) => ({ discount: String(tier.discount_percentage), orders: String(tier.min_completed_orders) })}
       problem={(draft) => {
@@ -134,7 +138,7 @@ function LoyaltyTiers() {
     >
       {(draft, change, tier) => (
         <>
-          <Field label="Discount (%)" hint={`An order of ${formatGold(EXAMPLE)} costs them ${part(10_000 - Math.min(whole(draft.discount) ?? 0, 100) * 100)}.`}>
+          <Field label="Discount (%)" required hint={`An order of ${formatGold(EXAMPLE)} costs them ${part(10_000 - Math.min(whole(draft.discount) ?? 0, 100) * 100)}. The boosters and the platform get their parts of that.`}>
             {(control) => (
               <input {...control} className="input" inputMode="numeric" value={draft.discount} onChange={(e) => change({ discount: e.target.value })} />
             )}
@@ -142,7 +146,7 @@ function LoyaltyTiers() {
           {tier.tier_level === 'bronze' ? (
             <p className="text-sm text-gray-400">Every customer starts here.</p>
           ) : (
-            <Field label="Completed orders" hint="Since their first one.">
+            <Field label="Completed Orders" required hint="Since their first one.">
               {(control) => (
                 <input {...control} className="input" inputMode="numeric" value={draft.orders} onChange={(e) => change({ orders: e.target.value })} />
               )}
@@ -210,17 +214,17 @@ function Milestones() {
         const todo = gives === 0 ? ', and this gives no gold.' : ': write the new gold here too.'
         return (
           <>
-            <Field label="Name">
+            <Field label="Name" required>
               {(control) => (
                 <input {...control} className="input" maxLength={50} value={draft.label} onChange={(e) => change({ label: e.target.value })} />
               )}
             </Field>
-            <Field label="Completed orders" hint="Since their first one.">
+            <Field label="Completed Orders" required hint="Since their first one.">
               {(control) => (
                 <input {...control} className="input" inputMode="numeric" value={draft.orders} onChange={(e) => change({ orders: e.target.value })} />
               )}
             </Field>
-            <Field label="Reward">
+            <Field label="Reward" required>
               {(control) => (
                 <select {...control} className="select" value={draft.type} onChange={(e) => change({ type: e.target.value })}>
                   <option value="bonus_gold">Gold</option>
@@ -231,18 +235,18 @@ function Milestones() {
               )}
             </Field>
             {draft.type === 'bonus_gold' && (
-              <Field label="Gold">
+              <Field label="Gold" required>
                 {(control) => (
                   <input {...control} className="input" inputMode="numeric" value={draft.gold} onChange={(e) => change({ gold: e.target.value })} />
                 )}
               </Field>
             )}
-            <Field label="What the customer reads" hint={stale ? `It still says ${saidBefore}${todo}` : undefined} warn>
+            <Field label="What the Customer Reads" optional hint={stale ? `It still says ${saidBefore}${todo}` : undefined} warn>
               {(control) => (
                 <textarea {...control} className="input" rows={3} value={draft.description} onChange={(e) => change({ description: e.target.value })} />
               )}
             </Field>
-            <Field label="Icon (emoji)">
+            <Field label="Icon (emoji)" optional>
               {(control) => (
                 <input {...control} className="input" maxLength={10} value={draft.icon} onChange={(e) => change({ icon: e.target.value })} />
               )}
@@ -277,9 +281,9 @@ function friendParts(reward: ReferralReward, rateBp: number, most: number, order
 function FriendReward() {
   return (
     <RatesSection<ReferralReward, { rate: string; gold: string; on: boolean }>
-      title="Reward for a friend"
-      about="What a customer gets for bringing somebody new, and what the new one gets too. It is a part of the gold paid for the first completed order that the friend makes themselves, and it goes to their milestone balance. An order that an advertiser books gives no reward and does not use the code up. A code that was used before this rule keeps what it said. What is left for the platform counts with the best affiliate, who can have brought the same customer."
-      effect="It is for the codes that are used from now on: whoever used a code before gets what they were promised, also if you turn it off."
+      title="Reward for a Friend"
+      about="What a customer gets for bringing somebody new, and what the new one gets too. It is a part of the gold paid for the first completed order that the friend makes themselves, and it goes to their milestone balance. An order that an advertiser books gives no reward and does not use the code up. What is left for the platform counts with the best affiliate, who can have brought the same customer."
+      effect="It is for the codes that are used from now on. Whoever used a code before gets what they were promised, also if you turn it off."
       what="the reward for a friend"
       queryKey={QUERY_KEYS.adminReferralReward}
       load={() => adminApi.getReferralReward().then(({ data }) => ({ data: [data] }))}
@@ -307,12 +311,12 @@ function FriendReward() {
     >
       {(draft, change, reward) => (
         <>
-          <Field label="Rate for each one (%)" hint="Of the gold that the friend pays, after discounts and without the balance that they use.">
+          <Field label="Rate for Each One (%)" required hint="Of the gold that the friend pays, after discounts and without the balance that they use.">
             {(control) => (
               <input {...control} className="input" inputMode="decimal" value={draft.rate} onChange={(e) => change({ rate: e.target.value })} />
             )}
           </Field>
-          <Field label="Most gold for each one">
+          <Field label="Most Gold for Each One" required>
             {(control) => (
               <input {...control} className="input" inputMode="numeric" value={draft.gold} onChange={(e) => change({ gold: e.target.value })} />
             )}
@@ -353,15 +357,16 @@ export default function RatesTab() {
 
   return (
     <div className="space-y-4 sm:space-y-6">
-      <div>
-        <PageTitle />
-        <p className="text-sm text-gray-400 mt-1">
-          What advertisers earn, and what customers get for coming back. No change touches the orders that exist.
-          {hasPermission(user, 'VIEW_AUDIT_LOGS') && (
-            <> Who changed what is in the <Link to={ROUTES.adminSystemAudit} className="text-wow-gold hover:underline">Audit Log</Link>.</>
-          )}
-        </p>
-      </div>
+      <PageHead
+        about={(
+          <>
+            What advertisers earn, and what customers get for coming back. Existing orders do not change.
+            {hasPermission(user, 'VIEW_AUDIT_LOGS') && (
+              <> The <Link to={ROUTES.adminSystemAudit} className="text-wow-gold hover:underline">Audit Log</Link> shows who changed what.</>
+            )}
+          </>
+        )}
+      />
       <AdvertiserRates />
       <LoyaltyTiers />
       <Milestones />

@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { formatGold } from '../../../utils/format'
+import StatusBadge from '../../../components/ui/StatusBadge'
 import { Service, BundleItem } from '../../../services/api'
+import RegionPrices from './RegionPrices'
 
 /** What the form sends of a service. */
 export interface IncludedService {
@@ -63,20 +64,10 @@ export default function BundleServices({ items, allServices, gameId }: BundleSer
             if (row) change(row, { isIncluded: e.target.checked })
             else setRows((before) => [...before, { service_id: id, name, quantity: '1', preset_options: null, isIncluded: true }])
           }}
-          className="rounded"
         />
         <span>{name}</span>
-        {service && (
-          <span className="text-wow-gold text-sm">
-            {[
-              service.price_eu > 0 && `EU: ${formatGold(service.price_eu)}`,
-              service.price_us > 0 && `US: ${formatGold(service.price_us)}`,
-              service.price_kr > 0 && `KR: ${formatGold(service.price_kr)}`,
-              service.price_tw > 0 && `TW: ${formatGold(service.price_tw)}`,
-            ].filter(Boolean).join(' | ')}
-          </span>
-        )}
-        {service && !service.is_active && <span className="text-xs text-red-400">Inactive</span>}
+        {service && <span className="text-wow-gold text-sm"><RegionPrices of={service} /></span>}
+        {service && !service.is_active && <StatusBadge kind="on_off" status="off" />}
         {row?.preset_options && Object.keys(row.preset_options).length > 0 && (
           <span className="text-xs text-gray-400">{optionsText(row.preset_options)}</span>
         )}

@@ -251,7 +251,7 @@ test.describe('The progress of an order with a team', () => {
 
     await page.getByRole('button', { name: 'Advance to: Boosting' }).click();
 
-    await expect(page.getByText('Stage updated')).toBeVisible();
+    await expect(page.getByText('Stage changed to Boosting')).toBeVisible();
     expect(moved).toEqual(['PATCH', { step: 'in_progress' }]);
   });
 

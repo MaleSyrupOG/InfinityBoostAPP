@@ -1,7 +1,8 @@
-import { useId, useState, type FormEvent, type ReactNode } from 'react'
+import { useState, type FormEvent } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { raidsApi, type AdminRun, type RaidPrice, type RunData, type RunFormData } from '../../../services/api'
 import { RolePlaces } from '../../../components/admin/TeamFields'
+import Field from '../../../components/ui/Field'
 import ClassAndSpec from '../../../components/raids/ClassAndSpec'
 import { REGIONS, REGION_LABELS, getRegionPrice, type Region } from '../../../types/region'
 import { formatGold, formatMoment } from '../../../utils/format'
@@ -51,14 +52,6 @@ function linesOf(prices: RaidPrice[], region: Region, run?: AdminRun): Line[] {
 const percent = (bp: number) => String(bp / 100)
 const basisPoints = (written: string) => Math.round(Number(written) * 100)
 
-const Field = ({ label, id, note, children }: { label: string; id: string; note?: ReactNode; children: ReactNode }) => (
-  <div className="min-w-0">
-    <label htmlFor={id} className="block text-sm mb-1">{label}</label>
-    {children}
-    {note && <p className="text-xs text-gray-500 mt-1">{note}</p>}
-  </div>
-)
-
 interface RunFormProps {
   offers: RunFormData
   /** The run that is edited, or the one that a new run is a copy of. */
@@ -70,7 +63,6 @@ interface RunFormProps {
 
 /** The form of a run. What cannot change any more is off and says why; the API refuses it too. */
 export default function RunForm({ offers, run, isCopy = false, onSaved, onCancel }: RunFormProps) {
-  const id = useId()
   const edited = isCopy ? undefined : run
   const [refusal, setRefusal] = useState<string | null>(null)
   const pricesOf = (raid: string) => offers.raids.find((one) => one.id === raid)?.raid_prices ?? []
@@ -166,45 +158,49 @@ export default function RunForm({ offers, run, isCopy = false, onSaved, onCancel
     <form onSubmit={submit} className="space-y-5">
       {isBought && <p className="text-sm text-yellow-400">Somebody has bought a seat: the raid, the region and the armor cannot change.</p>}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <Field label="Raid" id={`${id}-raid`}>
-          <select id={`${id}-raid`} className="select" value={raidId} onChange={(e) => place(e.target.value, region)} disabled={isBought} required>
-            <option value="">Choose a raid</option>
-            {/* One that was disabled since keeps its runs */}
-            {run && !raid && raidId === run.service.id && <option value={run.service.id}>{run.service.name} (disabled)</option>}
-            {offers.raids.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}
-          </select>
+        <Field label="Raid" required>
+          {(control) => (
+            <select {...control} className="select" value={raidId} onChange={(e) => place(e.target.value, region)} disabled={isBought} required>
+              <option value="">Choose a raid</option>
+              {/* One that was turned off since keeps its runs */}
+              {run && !raid && raidId === run.service.id && <option value={run.service.id}>{run.service.name} (off)</option>}
+              {offers.raids.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}
+            </select>
+          )}
         </Field>
-        <Field label="Region" id={`${id}-region`}>
-          <select id={`${id}-region`} className="select" value={region} onChange={(e) => place(raidId, e.target.value as Region)} disabled={isBought}>
-            {REGIONS.map((one) => <option key={one} value={one}>{REGION_LABELS[one]}</option>)}
-          </select>
+        <Field label="Region" required>
+          {(control) => (
+            <select {...control} className="select" value={region} onChange={(e) => place(raidId, e.target.value as Region)} disabled={isBought}>
+              {REGIONS.map((one) => <option key={one} value={one}>{REGION_LABELS[one]}</option>)}
+            </select>
+          )}
         </Field>
       </div>
 
       <Field
-        label="Starts" id={`${id}-start`}
-        note={isReserved ? 'Somebody has a seat: only Move run changes the date.' : `On your clock (${zone}). Everybody else reads it on theirs.`}
+        label="Starts" required
+        hint={isReserved ? 'Somebody has a seat: only Move run changes the date.' : `On your clock (${zone}). Everybody else reads it on theirs.`}
       >
-        <input id={`${id}-start`} type="datetime-local" className="input" value={start} onChange={(e) => setStart(e.target.value)} disabled={isReserved} required />
+        {(control) => <input {...control} type="datetime-local" className="input" value={start} onChange={(e) => setStart(e.target.value)} disabled={isReserved} required />}
       </Field>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <Field
-          label="Cancel for the gold until, hours before" id={`${id}-cancel`}
-          note={edited?.cannot_cancel ? 'You have a seat in it: another admin, or the owner, changes this.' : cancelUntil && formatMoment(cancelUntil)}
+          label="Cancel for the gold until, hours before" required
+          hint={edited?.cannot_cancel ? 'You have a seat in it: another admin, or the owner, changes this.' : cancelUntil && formatMoment(cancelUntil)}
         >
-          <input id={`${id}-cancel`} type="number" className="input" min={0} step="any" value={cancelHours} onChange={(e) => setCancelHours(e.target.value)} disabled={!!edited?.cannot_cancel} required />
+          {(control) => <input {...control} type="number" className="input" min={0} step="any" value={cancelHours} onChange={(e) => setCancelHours(e.target.value)} disabled={!!edited?.cannot_cancel} required />}
         </Field>
-        <Field label="The sales close, hours before" id={`${id}-sales`} note={salesCloseAt && formatMoment(salesCloseAt)}>
-          <input id={`${id}-sales`} type="number" className="input" min={0} step="any" value={salesHours} onChange={(e) => setSalesHours(e.target.value)} required />
+        <Field label="The sales close, hours before" required hint={salesCloseAt && formatMoment(salesCloseAt)}>
+          {(control) => <input {...control} type="number" className="input" min={0} step="any" value={salesHours} onChange={(e) => setSalesHours(e.target.value)} required />}
         </Field>
       </div>
 
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Seats" id={`${id}-seats`} note={edited && edited.seats_taken > 0 && `${edited.seats_taken} taken`}>
-          <input id={`${id}-seats`} type="number" className="input" min={Math.max(1, edited?.seats_taken ?? 0)} max={40} value={seats} onChange={(e) => setSeats(e.target.value)} required />
+        <Field label="Seats" required hint={edited && edited.seats_taken > 0 && `${edited.seats_taken} taken`}>
+          {(control) => <input {...control} type="number" className="input" min={Math.max(1, edited?.seats_taken ?? 0)} max={40} value={seats} onChange={(e) => setSeats(e.target.value)} required />}
         </Field>
-        <Field label="Boosters" id={`${id}-boosters`} note={edited && edited.spots_taken > 0 ? `${edited.spots_taken} in, the leader included` : 'The leader included'}>
-          <input id={`${id}-boosters`} type="number" className="input" min={Math.max(2, edited?.spots_taken ?? 0)} max={40} value={boosters} onChange={(e) => setBoosters(e.target.value)} required />
+        <Field label="Boosters" required hint={edited && edited.spots_taken > 0 ? `${edited.spots_taken} in, the leader included` : 'The leader included'}>
+          {(control) => <input {...control} type="number" className="input" min={Math.max(2, edited?.spots_taken ?? 0)} max={40} value={boosters} onChange={(e) => setBoosters(e.target.value)} required />}
         </Field>
       </div>
       {raid && people > 0 && (
@@ -214,17 +210,21 @@ export default function RunForm({ offers, run, isCopy = false, onSaved, onCancel
       )}
       {Number(boosters) > 1 && <RolePlaces value={{ boosters: Number(boosters), roles }} onChange={(team) => setRoles(team.roles)} />}
 
-      <Field label="Armor" id={`${id}-armor`} note="Of a run where most boosters wear one: all of it that drops is for the customers, and only the classes that wear it can buy a seat.">
-        <select id={`${id}-armor`} className="select" value={armor} onChange={(e) => setArmor(e.target.value)} disabled={isBought}>
-          <option value="">Any</option>
-          {ARMORS.map((one) => <option key={one} value={one}>{nameOfKey(one)}</option>)}
-        </select>
+      <Field label="Armor" optional hint="Of a run where most boosters wear one: all of it that drops is for the customers, and only the classes that wear it can buy a seat.">
+        {(control) => (
+          <select {...control} className="select" value={armor} onChange={(e) => setArmor(e.target.value)} disabled={isBought}>
+            <option value="">Any</option>
+            {ARMORS.map((one) => <option key={one} value={one}>{nameOfKey(one)}</option>)}
+          </select>
+        )}
       </Field>
-      <Field label="Faction" id={`${id}-faction`} note="In a run of only one, nobody of the other buys a seat, signs up or leads it.">
-        <select id={`${id}-faction`} className="select" value={faction} onChange={(e) => setFaction(e.target.value)}>
-          <option value="both">Alliance and Horde</option>
-          {['alliance', 'horde'].map((one) => <option key={one} value={one}>{onlyFaction({ faction: one })}</option>)}
-        </select>
+      <Field label="Faction" required hint="In a run of only one, nobody of the other buys a seat, signs up or leads it.">
+        {(control) => (
+          <select {...control} className="select" value={faction} onChange={(e) => setFaction(e.target.value)}>
+            <option value="both">Alliance and Horde</option>
+            {['alliance', 'horde'].map((one) => <option key={one} value={one}>{onlyFaction({ faction: one })}</option>)}
+          </select>
+        )}
       </Field>
 
       <fieldset className="border border-gray-700 rounded-lg p-3 space-y-3 min-w-0">
@@ -264,12 +264,14 @@ export default function RunForm({ offers, run, isCopy = false, onSaved, onCancel
 
       <fieldset className="border border-gray-700 rounded-lg p-3 space-y-3 min-w-0">
         <legend className="px-1 font-semibold">Leader</legend>
-        <Field label="Who leads it" id={`${id}-leader`} note="They have one of the places of the boosters. You can choose them later.">
-          <select id={`${id}-leader`} className="select" value={leader.user_id} onChange={(e) => setLeader({ ...leader, user_id: e.target.value })}>
-            <option value="">Nobody yet</option>
-            {run?.leader && !offers.boosters.some((one) => one.id === run.leader!.user_id) && <option value={run.leader.user_id}>{run.leader.name}</option>}
-            {offers.boosters.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}
-          </select>
+        <Field label="Who leads it" optional hint="They have one of the places of the boosters. You can choose them later.">
+          {(control) => (
+            <select {...control} className="select" value={leader.user_id} onChange={(e) => setLeader({ ...leader, user_id: e.target.value })}>
+              <option value="">Nobody yet</option>
+              {run?.leader && !offers.boosters.some((one) => one.id === run.leader!.user_id) && <option value={run.leader.user_id}>{run.leader.name}</option>}
+              {offers.boosters.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}
+            </select>
+          )}
         </Field>
         {leader.user_id && <ClassAndSpec value={leader} onChange={(plays) => setLeader({ ...leader, ...plays })} />}
         {formerLeader && (
@@ -282,18 +284,18 @@ export default function RunForm({ offers, run, isCopy = false, onSaved, onCancel
 
       {isRead && <p className="text-sm text-yellow-400">A booster has signed up and read what it pays: these two cannot change.</p>}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <Field label="Leader's extra (%)" id={`${id}-extra`} note="Of the part of the boosters.">
-          <input id={`${id}-extra`} type="number" className="input" min={0} max={100} step="0.01" value={extra} onChange={(e) => setExtra(e.target.value)} disabled={isRead} required />
+        <Field label="Leader's extra (%)" required hint="Of the part of the boosters.">
+          {(control) => <input {...control} type="number" className="input" min={0} max={100} step="0.01" value={extra} onChange={(e) => setExtra(e.target.value)} disabled={isRead} required />}
         </Field>
-        <Field label="Part of the boosters (%)" id={`${id}-rate`} note="Of what the customers pay. They share it equally.">
-          <input id={`${id}-rate`} type="number" className="input" min={0} max={100} step="0.01" value={rate} onChange={(e) => setRate(e.target.value)} disabled={isRead} required />
+        <Field label="Part of the boosters (%)" required hint="Of what the customers pay. They share it equally.">
+          {(control) => <input {...control} type="number" className="input" min={0} max={100} step="0.01" value={rate} onChange={(e) => setRate(e.target.value)} disabled={isRead} required />}
         </Field>
       </div>
 
       {refusal && <p role="alert" className="text-sm text-red-400">{refusal}</p>}
       <div className="flex gap-3 pt-2">
         <button type="button" onClick={onCancel} className="btn-secondary flex-1">Cancel</button>
-        <button type="submit" className="btn-primary flex-1 disabled:opacity-50" disabled={save.isPending || !fits}>
+        <button type="submit" className="btn-primary flex-1" disabled={save.isPending || !fits}>
           {save.isPending ? 'Saving...' : edited ? 'Save changes' : 'Schedule run'}
         </button>
       </div>

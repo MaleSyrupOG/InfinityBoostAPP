@@ -3,16 +3,20 @@ import { ArrowDown, ArrowUp, Minus, type LucideIcon } from 'lucide-react'
 import HelpTooltip from '../admin/shared/HelpTooltip'
 import { formatPercent } from '../../utils/format'
 
-/** How much a figure went up or down since the same thing before, in percent. Nothing before has no percentage. */
-export const changeSince = ({ now, before }: { now: number; before: number }) => (before ? ((now - before) / Math.abs(before)) * 100 : null)
+/** How much a figure went up or down since the same thing before, in whole percent. Under 1% it is about the same. Nothing before has no percentage. */
+export function changeSince({ now, before }: { now: number; before: number }): number | null {
+  if (!before) return null
+  const percent = ((now - before) / Math.abs(before)) * 100
+  return Math.abs(percent) < 1 ? 0 : Math.round(percent)
+}
 
 function Change({ percent }: { percent: number }) {
-  if (Math.abs(percent) < 1) return <Minus size={14} className="text-gray-500" />
+  if (!percent) return <Minus size={14} className="text-gray-500" />
   const Icon = percent > 0 ? ArrowUp : ArrowDown
   return (
     <span className={`flex items-center gap-0.5 text-xs font-medium ${percent > 0 ? 'text-green-400' : 'text-red-400'}`}>
       <Icon size={14} />
-      {formatPercent(Math.round(percent), true)}
+      {formatPercent(percent, true)}
     </span>
   )
 }

@@ -100,11 +100,11 @@ test('Reassign an active order across open sessions and queue one payout', { tag
     expect(historyResponse.status()).toBe(200);
     expect(historyResponse.headers()['cache-control']).toContain('no-store');
     expect(historyResponse.request().headers()['cache-control']).toContain('no-cache');
-    const pay = panel.getByRole('button', { name: 'Pay Now', exact: true });
+    const pay = panel.getByRole('button', { name: 'Start Payout', exact: true });
     await expect(pay).toHaveCount(1);
     await pay.click();
     const initiated = panel.waitForResponse(r => r.url().endsWith('/booster-payments/initiate'));
-    await panel.getByRole('button', { name: 'Generate Code' }).click();
+    await panel.getByRole('dialog').getByRole('button', { name: 'Start Payout' }).click();
     const { id, payment_code } = await (await initiated).json();
     await expect(panel.getByText('Payout Detail', { exact: true })).toBeVisible();
     await expect(pay).toHaveCount(0);
@@ -134,7 +134,7 @@ test('Reassign an active order across open sessions and queue one payout', { tag
     await second.page.getByRole('button', { name: 'Confirm', exact: true }).click();
     expect((await confirmation).status()).toBe(200);
     await panel.bringToFront();
-    await expect(active).toHaveCount(0, { timeout: 15_000 });
+    await expect(active).not.toContainText(order.order_number, { timeout: 15_000 });
     const receiptRow = panel.getByRole('row').filter({ hasText: order.order_number })
       .filter({ hasText: 'Confirmed' });
     await expect(receiptRow).toHaveCount(1);

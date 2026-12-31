@@ -208,9 +208,11 @@ const OTHERS: Record<StateOf, Record<string, StatusStyle>> = {
     active: { label: 'Active', className: 'bg-green-500/20 text-green-400' },
     completed: { label: 'Completed', className: 'bg-gray-500/20 text-gray-400' },
   },
-  // What is sold
+  // What is sold. A sale is on for some days, before and after which it is not
   on_off: {
     on: { label: 'On', className: 'bg-green-500/20 text-green-400' },
+    upcoming: { label: 'Upcoming', className: 'bg-blue-500/20 text-blue-400' },
+    over: { label: 'Over', className: 'bg-gray-500/20 text-gray-400' },
     off: { label: 'Off', className: 'bg-gray-500/20 text-gray-400' },
   },
   // The key of a partner. Nobody turns on again one that was revoked

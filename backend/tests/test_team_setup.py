@@ -756,7 +756,7 @@ async def test_a_service_is_not_deleted_while_its_order_is_rolled(admin_client, 
 
     refused = await admin_client.delete(f"/services/{service.id}")
 
-    assert refused.status_code == 409 and "Disable the service instead" in refused.json()["detail"]
+    assert refused.status_code == 409 and "Turn it off instead" in refused.json()["detail"]
     await db_session.refresh(order)
     assert order.service_id == service.id
 

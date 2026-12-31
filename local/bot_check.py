@@ -928,7 +928,7 @@ async def check_notices():
                 owed, share = alerts.sent[-1], (await api.get_order(number))["booster_earnings"]
                 assert owed.content is None and f"Order {number} is completed. To pay: Local Booster 2 {share:,}g." == owed.embed.description, (
                     owed.content, owed.embed.to_dict())
-                due = next(entry for entry in (await call(boss, "GET", "/notifications"))["notifications"] if entry["title"] == "Payouts to Send")
+                due = next(entry for entry in (await call(boss, "GET", "/notifications"))["notifications"] if entry["title"] == "Payouts to Start")
                 assert due["message"] == owed.embed.description and f"({Config.FRONTEND_URL}{due['url']})" in str(owed.embed.to_dict()), due
 
                 # The payout: nothing while an admin prepares it. Once it is sent, the booster says that it is another amount.

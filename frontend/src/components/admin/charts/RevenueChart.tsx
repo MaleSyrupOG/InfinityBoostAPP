@@ -37,17 +37,17 @@ function renderRevenueTooltip(props: { active?: boolean; payload?: ReadonlyArray
   if (previousRevenue !== undefined && previousRevenue > 0) {
     const change = ((revenue - previousRevenue) / previousRevenue) * 100
     comparison = {
-      text: `${formatPercent(change, true)} vs prev`,
+      text: `${formatPercent(change, true)} compared with before`,
       className: change >= 0 ? 'text-green-400' : 'text-red-400',
     }
   }
 
   return (
     <div style={TOOLTIP_STYLE}>
-      <div className="text-[11px] text-gray-400">{formatDay(point.date)}</div>
+      <div className="text-xs text-gray-400">{formatDay(point.date)}</div>
       <div className="font-bold text-wow-gold">{formatGold(revenue)}</div>
       {comparison && (
-        <div className={`text-[11px] ${comparison.className}`}>{comparison.text}</div>
+        <div className={`text-xs ${comparison.className}`}>{comparison.text}</div>
       )}
     </div>
   )
@@ -62,7 +62,7 @@ export function RevenueChart({ data, previousPeriodData }: RevenueChartProps) {
   if (chartData.length === 0) {
     return (
       <div className="flex items-center justify-center h-[300px] text-gray-400">
-        No revenue data
+        No revenue in these days
       </div>
     )
   }
@@ -85,7 +85,7 @@ export function RevenueChart({ data, previousPeriodData }: RevenueChartProps) {
           dataKey="date"
           tickFormatter={(day: string) => formatDay(day, true)}
           minTickGap={24}
-          tick={{ fill: CHART_COLORS.axisText, fontSize: 11 }}
+          tick={{ fill: CHART_COLORS.axisText, fontSize: 12 }}
           tickLine={false}
           axisLine={false}
         />
@@ -95,7 +95,7 @@ export function RevenueChart({ data, previousPeriodData }: RevenueChartProps) {
           }
           axisLine={false}
           tickLine={false}
-          tick={{ fill: CHART_COLORS.axisText, fontSize: 11 }}
+          tick={{ fill: CHART_COLORS.axisText, fontSize: 12 }}
         />
         <Tooltip
           content={renderRevenueTooltip}

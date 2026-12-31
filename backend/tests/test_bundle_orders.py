@@ -265,7 +265,7 @@ async def test_a_bundle_that_was_sold_is_disabled_and_not_deleted(status, client
     refused = await clients["admin"].delete(path)
 
     assert (refused.status_code, refused.json()["detail"]) == (
-        409, "This bundle was sold, and its orders take their name from it. Disable the bundle instead",
+        409, "This bundle was sold, and its orders take their name from it. Turn it off instead",
     )
     await db_session.refresh(order)
     assert order.bundle_id == bundle.id

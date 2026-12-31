@@ -50,25 +50,25 @@ const LIST = '/admin/catalog/services';
 
 test('a raid is sold by the seat, with its price list', async ({ page }) => {
   const server = await open(page, LIST, { services: [] });
-  await page.getByRole('button', { name: '+ Add Service' }).click();
+  await page.getByRole('button', { name: 'Create Service' }).click();
   const form = panel(page);
   await form.locator('input[name="name"]').fill('The Venomous Abyss Heroic');
   await form.locator('textarea[name="description"]').fill('Eight bosses');
-  await form.getByLabel('How it is sold').selectOption('raid');
+  await form.getByLabel('How It Is Sold').selectOption('raid');
   await expect(form.locator('input[name="price_eu"]')).toHaveCount(0);  // its list says them
   await expect(form.getByLabel('Boosters needed')).toHaveCount(0);  // each run says them
-  await form.getByLabel('Players that fit in the raid').fill('25');
+  await form.getByLabel('Players in the Raid').fill('25');
 
   await form.getByRole('button', { name: 'Create' }).click();
   await expect(page.getByText('A raid needs one type of seat that is on, with a price in some region')).toBeVisible();
   expect(server.sent).toEqual([]);
 
   const seats = form.getByRole('region', { name: 'Types of seat' }), items = form.getByRole('region', { name: 'Items' });
-  await seats.getByRole('button', { name: '+ Add a type of seat' }).click();
+  await seats.getByRole('button', { name: 'Add a type of seat' }).click();
   await seats.getByLabel('Name').fill('VIP');
   await seats.getByLabel('What the customer gets').fill('All the loot of your armor');
   await seats.getByLabel('EU', { exact: true }).fill('1200000');
-  await items.getByRole('button', { name: '+ Add an item' }).click();
+  await items.getByRole('button', { name: 'Add an item' }).click();
   await items.getByLabel('Name').fill('Voidheart');
   await items.getByLabel('US', { exact: true }).fill('200000');
   await form.getByRole('button', { name: 'Create' }).click();
@@ -86,7 +86,7 @@ test('a raid is sold by the seat, with its price list', async ({ page }) => {
 test('the list of a raid keeps what nobody touched, and says why something stays', async ({ page }) => {
   const server = await open(page, LIST);
   await expect(page.getByText('Raid of 30')).toBeVisible();
-  await expect(page.getByText(/^From EU: 400,000g/)).toBeVisible();
+  await expect(page.getByText(/EU from 400,000g/)).toBeVisible();
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   const form = panel(page);
   await expect(form.getByRole('group', { name: 'Old type' }).getByLabel('On')).not.toBeChecked();
@@ -104,7 +104,7 @@ test('the list of a raid keeps what nobody touched, and says why something stays
 test('a raid becomes a service that is ordered on its own', async ({ page }) => {
   const server = await open(page, LIST);
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  await panel(page).getByLabel('How it is sold').selectOption('service');
+  await panel(page).getByLabel('How It Is Sold').selectOption('service');
   await panel(page).getByRole('button', { name: 'Save Changes' }).click();
 
   await expect.poll(() => server.sent.length).toBe(1);
@@ -118,19 +118,19 @@ test.describe('on the clock of the admin', () => {
 
   test('an admin schedules a run', async ({ page }) => {
     const server = await open(page, '/admin/raids', { runs: [] });
-    await expect(page.getByText('No run is scheduled.')).toBeVisible();
-    await page.getByRole('button', { name: '+ Schedule Run' }).click();
+    await expect(page.getByText('No Runs Scheduled')).toBeVisible();
+    await page.getByRole('button', { name: 'Schedule Run' }).click();
     const form = panel(page);
-    await expect(form.getByLabel('Raid', { exact: true })).toHaveValue(RAID.id);  // there is only one
+    await expect(form.getByRole('combobox', { name: 'Raid', exact: true })).toHaveValue(RAID.id);  // there is only one
     await expect(form.getByText('On your clock (America/New_York)')).toBeVisible();
     await form.getByLabel('Starts').fill('2099-07-04T20:00');
     await expect(form.getByText('Fri, Jul 3, 2099, 08:00 PM EDT')).toBeVisible();  // 24 hours before, if nobody writes another
     await expect(form.getByText('Sat, Jul 4, 2099, 06:00 PM EDT')).toBeVisible();
-    await form.getByLabel('Seats', { exact: true }).fill('11');
-    await form.getByLabel('Boosters', { exact: true }).fill('20');
+    await form.getByRole('spinbutton', { name: 'Seats', exact: true }).fill('11');
+    await form.getByRole('spinbutton', { name: 'Boosters', exact: true }).fill('20');
     await expect(form.getByText(`31 of the 30 players that fit in ${RAID.name}`)).toBeVisible();
     await expect(form.getByRole('button', { name: 'Schedule run' })).toBeDisabled();
-    await form.getByLabel('Seats', { exact: true }).fill('8');
+    await form.getByRole('spinbutton', { name: 'Seats', exact: true }).fill('8');
     for (let n = 0; n < 2; n++) await form.getByRole('button', { name: 'Add Tank' }).click();
     for (let n = 0; n < 18; n++) await form.getByRole('button', { name: 'Add Ranged DPS' }).click();
     await form.getByLabel('Armor').selectOption('Plate');
@@ -181,7 +181,7 @@ test('a date that is still being written, or hours that nobody means, do not bre
 
 test('another region brings the prices of the list, and keeps what the admin wrote', async ({ page }) => {
   await open(page, '/admin/raids');
-  await page.getByRole('button', { name: '+ Schedule Run' }).click();
+  await page.getByRole('button', { name: 'Schedule Run' }).click();
   const form = panel(page);
   for (const name of ['VIP', 'Shared loot', 'Voidheart']) await form.getByRole('group', { name }).getByRole('checkbox').check();
   await form.getByRole('group', { name: 'Voidheart' }).getByLabel('Price').fill('5');
@@ -232,7 +232,7 @@ test('a run that is empty is edited, and its times go back as they were', async 
   await expect(form.getByLabel('Starts')).toHaveValue(await inField(page, ADMIN_RUN.start_at));
   await expect(form.getByLabel('Cancel for the gold until, hours before')).toHaveValue('24');
   await expect(form.getByLabel('Class')).toHaveValue('paladin');
-  await form.getByLabel('Seats', { exact: true }).fill('10');
+  await form.getByRole('spinbutton', { name: 'Seats', exact: true }).fill('10');
 
   await form.getByRole('button', { name: 'Save changes' }).click();
 
@@ -252,14 +252,14 @@ test('what cannot change any more is off, and says since when', async ({ page })
   await page.getByRole('button', { name: 'Edit RUN-12' }).click();
   const form = panel(page);
 
-  for (const label of ['Raid', 'Region', 'Armor', 'Starts', "Leader's extra (%)", 'Part of the boosters (%)']) {
-    await expect(form.getByLabel(label, { exact: true })).toBeDisabled();
+  for (const label of [/^Raid/, /^Region/, /^Armor/, /^Starts/, /^Leader's extra \(%\)/, /^Part of the boosters \(%\)/]) {
+    await expect(form.getByLabel(label)).toBeDisabled();
   }
   await expect(form.getByText('Somebody has bought a seat: the raid, the region and the armor cannot change.')).toBeVisible();
   await expect(form.getByText('A booster has signed up and read what it pays: these two cannot change.')).toBeVisible();
   await expect(form.getByText('Somebody has a seat: only Move run changes the date.')).toBeVisible();
-  await expect(form.getByLabel('Seats', { exact: true })).toHaveAttribute('min', '2');
-  await expect(form.getByLabel('Boosters', { exact: true })).toHaveAttribute('min', '5');
+  await expect(form.getByRole('spinbutton', { name: 'Seats', exact: true })).toHaveAttribute('min', '2');
+  await expect(form.getByRole('spinbutton', { name: 'Boosters', exact: true })).toHaveAttribute('min', '5');
   await expect(form.getByRole('group', { name: 'VIP' }).getByLabel('Maximum')).toHaveAttribute('min', '2');
   await expect(form.getByRole('group', { name: 'Gone from the list' }).getByRole('checkbox')).toBeChecked();
 });
@@ -268,11 +268,11 @@ test('why the API refuses it is in the form, with what was written', async ({ pa
   const why = 'Somebody has changed RUN-12 meanwhile. Load the page again to see it';
   await open(page, '/admin/raids', { refuse: why });
   await page.getByRole('button', { name: 'Edit RUN-12' }).click();
-  await panel(page).getByLabel('Seats', { exact: true }).fill('10');
+  await panel(page).getByRole('spinbutton', { name: 'Seats', exact: true }).fill('10');
   await panel(page).getByRole('button', { name: 'Save changes' }).click();
 
   await expect(panel(page).getByRole('alert')).toHaveText(why);
-  await expect(panel(page).getByLabel('Seats', { exact: true })).toHaveValue('10');
+  await expect(panel(page).getByRole('spinbutton', { name: 'Seats', exact: true })).toHaveValue('10');
 });
 
 test('a copy is a new run with everything but its date, and without what is off in the list now', async ({ page }) => {
@@ -368,14 +368,14 @@ test('a run without a leader, a leader who cannot play, and one whose time came'
 
 test('without a raid in the catalogue, it says where to make one', async ({ page }) => {
   await open(page, '/admin/raids', { form: { ...FORM, raids: [] } });
-  await page.getByRole('button', { name: '+ Schedule Run' }).click();
+  await page.getByRole('button', { name: 'Schedule Run' }).click();
 
   await expect(panel(page)).toContainText('There is no raid to schedule. In Services');
 });
 
 test('nobody else offers a raid: neither an order of an admin nor a bundle', async ({ page }) => {
   await open(page, '/admin/catalog/bundles', { services: [RAID, { ...RAID, id: 'key-1', name: 'Mythic+ 10', raid_max_players: null, raid_prices: [] }] });
-  await page.getByRole('button', { name: '+ Add Bundle' }).click();
+  await page.getByRole('button', { name: 'Create Bundle' }).click();
   await expect(panel(page).getByText('Mythic+ 10')).toBeVisible();
   await expect(panel(page).getByText(RAID.name)).toHaveCount(0);
 
@@ -396,7 +396,7 @@ for (const width of [390, 1440]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     expect(await fits('main')).toBe(true);
 
-    await page.getByRole('button', { name: '+ Schedule Run' }).click();
+    await page.getByRole('button', { name: 'Schedule Run' }).click();
     await expect(panel(page).getByLabel('Starts')).toBeVisible();
     expect(await fits('[role="dialog"] .overflow-y-auto')).toBe(true);
   });

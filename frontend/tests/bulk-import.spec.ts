@@ -59,7 +59,7 @@ const input = (page: Page) => page.locator('input[type="file"]');
 const choose = (page: Page, text = CSV, name = 'orders.csv') =>
   input(page).setInputFiles({ name, mimeType: 'text/csv', buffer: Buffer.from(text) });
 const results = (page: Page) => page.getByRole('heading', { name: 'Import Results' }).locator('..');
-const notice = (page: Page, text: string) => page.locator('[data-sonner-toast]').filter({ hasText: text });
+const notice = (page: Page, text: string | RegExp) => page.locator('[data-sonner-toast]').filter({ hasText: text });
 /** What stays in the page, and not a notice that goes away. */
 const refusal = (page: Page, text: string) => page.getByRole('alert').filter({ hasText: text });
 
@@ -67,10 +67,10 @@ test('shows the columns of the template and what happens with the orders', async
   await open(page);
 
   const row = (name: string) => page.getByRole('row').filter({ hasText: name });
-  await expect(row('service_name')).toContainText('Yes');
-  await expect(row('faction')).toContainText('Yes');
+  await expect(row('service_name')).toContainText('Required');
+  await expect(row('faction')).toContainText('Required');
   await expect(row('faction')).toContainText('alliance or horde');
-  await expect(row('total_gold')).toContainText('No');
+  await expect(row('total_gold')).toContainText('Optional');
   await expect(page.getByText('Up to 500 orders and 1 MB in each file')).toBeVisible();
   await expect(page.getByText(/cancelled if it does not arrive in time.*No ticket is opened in Discord/)).toBeVisible();
 });
@@ -99,7 +99,7 @@ test('a file where nothing is right shows no success', async ({ page }) => {
   await expect(result).toContainText('Row 2: faction: It is empty');
   await expect(result).toContainText("Row 3: service_name: No active service is called 'Nope'");
   await expect(notice(page, 'No orders were imported')).toBeVisible();
-  await expect(notice(page, 'Import complete')).toHaveCount(0);
+  await expect(notice(page, /\d orders? imported/)).toHaveCount(0);
   await expect(result).not.toContainText('twice');
 });
 
@@ -109,7 +109,7 @@ test('a file with only the names of the columns says that it has no orders', asy
   await choose(page);
 
   await expect(notice(page, 'The file has no orders')).toBeVisible();
-  await expect(notice(page, 'Import complete')).toHaveCount(0);
+  await expect(notice(page, /\d orders? imported/)).toHaveCount(0);
 });
 
 test('a file that is all right says so', async ({ page }) => {
@@ -177,7 +177,7 @@ test('a file that the page does not send does not keep the result of the one bef
 
   await choose(page, CSV, 'orders.xlsx');
 
-  await expect(notice(page, 'Please upload a CSV file')).toBeVisible();
+  await expect(notice(page, 'It is not a CSV file')).toBeVisible();
   await expect(results(page)).toHaveCount(0);
   expect(files).toHaveLength(1);
 });
@@ -190,7 +190,7 @@ test('a file over the limit of the API is not sent', async ({ page }) => {
     input(page).setInputFiles({ name: 'orders.csv', mimeType: 'text/csv', buffer: Buffer.alloc(size, 'x') });
 
   await send(1024 * 1024 + 1);
-  await expect(notice(page, 'Maximum file size is 1 MB')).toBeVisible();
+  await expect(notice(page, 'It can have 1 MB at most.')).toBeVisible();
   expect(files).toHaveLength(0);
 
   await send(1024 * 1024);

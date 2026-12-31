@@ -182,7 +182,7 @@ async def test_an_order_that_cannot_be_told_does_not_stop_the_others(world, told
 
 # ---------------------------------------------------------------------------------- who has to be paid for an order
 
-OWED = "Payouts to Send"
+OWED = "Payouts to Start"
 
 
 async def _complete(w) -> None:

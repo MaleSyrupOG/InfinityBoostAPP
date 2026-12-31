@@ -100,12 +100,12 @@ test('a bundle says the day on which it ends in Spain', async ({ page }) => {
   await expect(page.getByText('Available until Mar 29, 2027')).toBeVisible();
 });
 
-test('a sale that is running is active in the admin catalog', async ({ page }) => {
+test('a sale that is running is on in the catalogue of the admins', async ({ page }) => {
   await mockApi(page, 'admin', { '/services/all': [SERVICE], '/marketing/flash-sales/all': { flash_sales: [SALE] }, '/marketing/bundles/all': { bundles: [] } });
   await page.goto('/admin/catalog/bundles');
 
   const card = page.locator('.bg-wow-accent').filter({ hasText: 'Last minutes' });
-  await expect(card.getByText('Active', { exact: true })).toBeVisible();
+  await expect(card.getByText('On', { exact: true })).toBeVisible();
 });
 
 test('a notification says how long ago it came', async ({ page }) => {
@@ -193,7 +193,7 @@ for (const { name, role, path, answers, says, first } of [
   { name: 'the disputes', role: 'customer', path: '/disputes', answers: { '/operations/disputes/my': { disputes: [DISPUTE] } }, says: 'Dec 27, 2026' },
   { name: 'the levels of a customer', role: 'customer', path: '/dashboard/tier/history', answers: { '/customer/tier': LEVEL, '/customer/tier/history': { items: [TIER_CHANGE], total_count: 1, page: 1, page_size: 20 } }, says: 'Dec 27, 2026, 12:30 AM' },
   { name: 'the levels of an advertiser', role: 'advertiser', path: '/advertiser/tier/history', answers: { '/advertiser/tier/history': { items: [TIER_CHANGE], total: 1, page: 1, page_size: 20 } }, says: 'Dec 27, 2026, 12:30 AM' },
-  { name: 'the users', role: 'admin', path: '/admin/people/users', answers: { '/admin/users': [PERSON] }, says: 'Dec 27, 12:30 AM' },
+  { name: 'the users', role: 'admin', path: '/admin/people/users', answers: { '/admin/users': [PERSON] }, says: 'Dec 27, 2026' },
   { name: 'the orders of the admins', role: 'admin', path: '/admin/orders', answers: { '/orders/': { orders: [DONE], total: 1, page: 1, page_size: 100 } }, says: 'Dec 27, 12:30 AM' },
   // The same order: its page had the hour of UTC for the admins, and the list the one of who looks
   { name: 'the page of an order of the admins', role: 'admin', path: `/admin/orders/${ORDER_ID}`, answers: { [`/orders/${ORDER_ID}`]: { ...DONE, scheduled_for: LATE } }, says: 'Dec 27, 2026, 12:30 AM' },

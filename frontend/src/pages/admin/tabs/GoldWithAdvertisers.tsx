@@ -12,6 +12,8 @@ import { PaymentBox } from '../../../components/admin/LateGold'
 import { ConfirmAction } from '../../../components/admin/shared'
 import OrderLink from '../../../components/admin/OrderLink'
 import OrderRefund from '../../../components/OrderRefund'
+import BlockTitle from '../../../components/ui/BlockTitle'
+import Field from '../../../components/ui/Field'
 import { FailedQuery } from '../../../components/ui/QueryError'
 import { formatDateTime, formatGold } from '../../../utils/format'
 import { characterName } from '../../../utils/handOver'
@@ -98,19 +100,17 @@ export default function GoldWithAdvertisers() {
 
   return (
     <section aria-labelledby="gold-with-advertisers" className="card p-4 sm:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
-        <h2 id="gold-with-advertisers" className="text-lg sm:text-xl font-bold">Gold With Advertisers</h2>
-        <button type="button" onClick={() => setIsAdding(true)} className="btn-secondary text-sm">
-          Add an Order
-        </button>
+      <div className="flex flex-wrap items-center justify-between gap-x-3">
+        <BlockTitle id="gold-with-advertisers">Gold With Advertisers</BlockTitle>
+        <button type="button" onClick={() => setIsAdding(true)} className="btn-secondary text-sm mb-4">Add a Missing Payment</button>
       </div>
       <p className="text-sm text-gray-400 mb-4">
-        The orders whose advertiser collects the gold. Each order starts when you have the gold and write it down here.
+        The orders whose gold their advertiser collects. An order starts once you have its gold and record it here.
       </p>
       <div className="mb-4"><ArrivedMail /></div>
       {query.isLoading ? <div className="h-16 bg-wow-accent/50 rounded animate-pulse" />
         : query.isLoadingError ? <FailedQuery query={query} what="the gold with advertisers" />
-          : rows.length === 0 ? <p className="text-gray-400 text-center py-6">No advertiser has gold of a customer</p>
+          : rows.length === 0 ? <p className="text-sm text-gray-400 text-center py-4">No gold with advertisers</p>
             : (
               <ul className="space-y-3">
                 {rows.map((row) => (
@@ -132,17 +132,16 @@ export default function GoldWithAdvertisers() {
           setNumber('')
         }}
         onCancel={() => setIsAdding(false)}
-        title="Add an Order"
-        message="An order whose customer had paid its advertiser when an admin collected it or it was cancelled, and neither of the two can say it any more."
+        title="Add a Missing Payment"
+        message="Use it when the customer had already paid the advertiser before the order was cancelled or collected by an admin, so neither of them can report it."
         confirmLabel="Next"
         variant="warning"
         isReady={number.trim() !== ''}
       >
         <form className="mt-4" onSubmit={(event: FormEvent) => event.preventDefault()}>
-          <label htmlFor="add-hand-over" className="block text-xs text-gray-400 mb-1">Order number</label>
-          <input
-            id="add-hand-over" className="input w-full font-mono" value={number} onChange={(e) => setNumber(e.target.value)} maxLength={20} placeholder="WOW-…"
-          />
+          <Field label="Order Number" required>
+            {(control) => <input {...control} className="input font-mono" value={number} onChange={(e) => setNumber(e.target.value)} maxLength={20} placeholder="WOW-..." />}
+          </Field>
         </form>
       </ConfirmAction>
     </section>

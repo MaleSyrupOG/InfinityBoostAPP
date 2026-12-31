@@ -62,7 +62,7 @@ for (const { change, from, to, starts, ends } of [
 ]) {
   test(`a sale over the change of hour in ${change} starts and ends when the admin says`, async ({ page }) => {
     const sent = await openCatalogue(page);
-    await page.getByRole('button', { name: '+ Add Flash Sale' }).click();
+    await page.getByRole('button', { name: 'Create Flash Sale' }).click();
     await expect(form(page).getByText('Europe/Madrid')).toBeVisible(); // the form says whose time it is
     await form(page).getByLabel('Sale Name').fill('Spring');
     await form(page).getByLabel('Discount Value').fill('15');
@@ -116,7 +116,7 @@ test('saving a sale keeps its limit and its place on the homepage', async ({ pag
   expect(sent[0]).toMatchObject({ max_uses: 25, show_on_homepage: false });
 
   await openEdit(page);
-  await form(page).getByLabel('Show on Homepage').selectOption('true');
+  await form(page).getByLabel('Show on Home').selectOption('true');
   await form(page).getByLabel(/Max Uses/).fill('0'); // the form says that it means without a limit
   await save(page);
   await expect(form(page)).toHaveCount(0);
@@ -202,6 +202,6 @@ test('the form itself refuses an end before the start', async ({ page }) => {
   await end(page).fill('2027-03-27T19:59');
   await save(page);
 
-  await expect(form(page).getByRole('alert')).toHaveText('End time must be after start time');
+  await expect(form(page).getByRole('alert')).toHaveText('The end has to be after the start.');
   expect(sent).toEqual([]);
 });

@@ -649,7 +649,7 @@ async def delete_bundle(
     if await db.scalar(select(Order.id).where(Order.bundle_id == bundle.id).limit(1)):
         raise HTTPException(
             status_code=409,
-            detail="This bundle was sold, and its orders take their name from it. Disable the bundle instead",
+            detail="This bundle was sold, and its orders take their name from it. Turn it off instead",
         )
 
     bundle_name = bundle.name

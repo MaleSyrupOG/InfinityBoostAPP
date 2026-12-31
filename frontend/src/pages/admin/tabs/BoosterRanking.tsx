@@ -25,7 +25,11 @@ export default function BoosterRanking() {
       <p className="text-sm text-gray-400 mb-4">
         Assign Booster lists the boosters who are available, and each one gets points for what is known of them.
       </p>
-      {query.isLoadingError ? <FailedQuery query={query} what="how the boosters are ranked" /> : ranking && (
+      {query.isLoadingError ? <FailedQuery query={query} what="how the boosters are ranked" /> : !ranking ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3" aria-hidden="true">
+          {[...Array(4)].map((_, i) => <div key={i} className="h-16 bg-wow-accent/40 rounded-lg animate-pulse" />)}
+        </div>
+      ) : (
         <>
           <dl className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-4 text-sm">
             {ranking.factors.map(({ key, name, points, about }) => (
@@ -40,7 +44,7 @@ export default function BoosterRanking() {
             than {ranking.min_rating.toFixed(1)} stars, or {ranking.max_orders} orders already, is at the end and is not recommended.
           </p>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
-            <h4 className="text-sm font-bold text-gray-400">Who would be first now</h4>
+            <h3 className="text-sm font-bold text-gray-400">Who would be first now</h3>
             <select value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Kind of order" className="select text-sm w-full sm:w-48">
               {KINDS.map((kind) => <option key={kind} value={kind}>{categoryName(kind)}</option>)}
             </select>

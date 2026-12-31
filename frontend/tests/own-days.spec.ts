@@ -64,7 +64,7 @@ for (const place of PLACES) {
       const from = page.getByLabel('From').first();
       const to = page.getByLabel('To', { exact: true }).first();
 
-      for (const [button, since] of [['Today', today], ['Last 7 days', weekAgo], ['This month', '2026-12-01']]) {
+      for (const [button, since] of [['Today', today], ['Last 7 Days', weekAgo], ['This Month', '2026-12-01']]) {
         await page.getByRole('button', { name: button }).first().click();
         await expect(from).toHaveValue(since);
         await expect(to).toHaveValue(today);
@@ -79,12 +79,12 @@ for (const place of PLACES) {
       await page.getByLabel('To', { exact: true }).first().fill('2026-07-08');
 
       await expect(from).toHaveValue('2026-07-07');
-      await expect(page.getByText('2026-07-07 - 2026-07-08')).toBeVisible();
+      await expect(page.getByText('Jul 7, 2026 - Jul 8, 2026')).toBeVisible();
     });
 
     test('a day that is written in the audit log stays as it is, and is what is asked for', async ({ page }) => {
       const asked = await open(page, now, 'admin', '/admin/system/audit');
-      const [from, to] = [page.getByTitle('Start date'), page.getByTitle('End date')];
+      const [from, to] = [page.getByLabel('From', { exact: true }), page.getByLabel('To', { exact: true })];
 
       // The address has it a moment later, and the browser forgot what was half written. Whether the month or the day goes first, these are the same
       for (const [month, delay] of [['05', 0], ['06', 60], ['07', 150]] as const) {
@@ -96,7 +96,7 @@ for (const place of PLACES) {
         await expect(from).toHaveValue(since);
         await expect(to).toHaveValue('2026-08-08');
 
-        await page.getByRole('button', { name: 'Clear all filters' }).click();
+        await page.getByRole('button', { name: 'Clear Filters' }).click();
         await expect(page).toHaveURL('/admin/system/audit');
         for (const box of [from, to]) await expect(box).toHaveValue('');
       }
@@ -130,14 +130,14 @@ for (const place of PLACES) {
 
       await page.getByRole('row').filter({ hasText: 'Bruno' }).click();
 
-      await expect(page.getByText('No trend data available for Bruno')).toBeVisible();
+      await expect(page.getByText('No trends of Bruno yet')).toBeVisible();
       expect(asked).toContain(timezoneId);
     });
 
     for (const [what, role, path, first, last] of [
       ['the orders of a customer', 'customer', '/dashboard', '#orders-from', '#orders-until'],
       ['the payouts of a booster', 'booster', '/booster/earnings', 'input[type="date"] >> nth=0', 'input[type="date"] >> nth=1'],
-      ['the audit log', 'admin', '/admin/system/audit', '[title="Start date"]', '[title="End date"]'],
+      ['the audit log', 'admin', '/admin/system/audit', 'input[type="date"] >> nth=0', 'input[type="date"] >> nth=1'],
     ]) {
       test(`${what}: a day of the filter begins and ends when it does for whoever looks`, async ({ page }) => {
         const asked = await open(page, now, role, path);

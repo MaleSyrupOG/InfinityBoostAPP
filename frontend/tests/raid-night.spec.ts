@@ -579,8 +579,8 @@ test('a run is one line of Booster Payouts, and it is paid at once', async ({ pa
   });
   await expect(page.getByText('RUN-12 (2 seats)').first()).toBeVisible();
   await expect(page.getByText('Their account is suspended').first()).toBeVisible();
-  await page.getByRole('button', { name: /^Pay/ }).first().click();
-  await page.getByRole('button', { name: 'Generate Code' }).click();
+  await page.getByRole('button', { name: 'Start Payout' }).first().click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Start Payout' }).click();
 
   await expect.poll(() => server.sent[0]?.body).toEqual({ booster_id: 'b-2', amount: 370500, order_ids: ['o-1', 'o-2'] });
 });

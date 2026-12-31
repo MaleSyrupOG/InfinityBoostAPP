@@ -97,7 +97,7 @@ export function manyOfEach() {
   }));
   const logs = Array.from({ length: 260 }, (_, i) => ({
     id: `log-${String(i).padStart(3, '0')}`, user_id: i ? ADMIN.id : 'admin-2', user_name: i ? 'Boss' : LONG, user_role: 'admin', action: i ? 'order_completed' : 'order_cancelled',
-    resource_type: 'order', resource_id: uuid(1), resource_name: `WOW-${String(1 + (i % 130)).padStart(4, '0')}`, details: {}, ip_address: null, created_at: at(i),
+    action_name: i ? 'Order Completed' : 'Order Cancelled', resource_type: 'order', resource_type_name: 'Order', resource_id: uuid(1), resource_name: `WOW-${String(1 + (i % 130)).padStart(4, '0')}`, details: {}, ip_address: null, created_at: at(i),
   }));
   const reviews = Array.from({ length: 60 }, (_, i) => review(i + 1));
   const disputes = ['open', 'under_review', 'escalated', 'resolved', 'closed'].map((status, i) => dispute(i + 1, status));

@@ -32,14 +32,14 @@ function renderVolumeTooltip(props: { active?: boolean; payload?: ReadonlyArray<
 
   return (
     <div style={TOOLTIP_STYLE}>
-      <div className="text-[11px] text-gray-400">{formatDay(point.date)}</div>
+      <div className="text-xs text-gray-400">{formatDay(point.date)}</div>
       <div className="font-bold text-white">{counted(point.total, 'order')}</div>
-      <div className="text-[11px] text-green-400">{point.completed} completed</div>
+      <div className="text-xs text-green-400">{point.completed} completed</div>
       {point.cancelled > 0 && (
-        <div className="text-[11px] text-red-400">{point.cancelled} cancelled</div>
+        <div className="text-xs text-red-400">{point.cancelled} cancelled</div>
       )}
       {other > 0 && (
-        <div className="text-[11px] text-blue-400">{other} in progress</div>
+        <div className="text-xs text-gray-400">{other} not finished</div>
       )}
     </div>
   )
@@ -49,12 +49,12 @@ export function OrderVolumeChart({ data }: OrderVolumeChartProps) {
   if (data.length === 0) {
     return (
       <div className="flex items-center justify-center h-[300px] text-gray-400">
-        No order data
+        No orders in these days
       </div>
     )
   }
 
-  // Compute "other" (in-progress) for stacked bars
+  // What is not over yet, for the stacked bars: it can wait for its payment
   const chartData = data.map((d) => ({
     ...d,
     other: Math.max(0, d.total - d.completed - d.cancelled),
@@ -72,7 +72,7 @@ export function OrderVolumeChart({ data }: OrderVolumeChartProps) {
           dataKey="date"
           tickFormatter={(day: string) => formatDay(day, true)}
           minTickGap={24}
-          tick={{ fill: CHART_COLORS.axisText, fontSize: 11 }}
+          tick={{ fill: CHART_COLORS.axisText, fontSize: 12 }}
           tickLine={false}
           axisLine={false}
         />
@@ -80,11 +80,11 @@ export function OrderVolumeChart({ data }: OrderVolumeChartProps) {
           allowDecimals={false}
           axisLine={false}
           tickLine={false}
-          tick={{ fill: CHART_COLORS.axisText, fontSize: 11 }}
+          tick={{ fill: CHART_COLORS.axisText, fontSize: 12 }}
         />
         <Tooltip content={renderVolumeTooltip} cursor={{ fill: 'rgba(255,255,255,0.03)' }} />
         <Legend
-          wrapperStyle={{ fontSize: 11, color: CHART_COLORS.axisText }}
+          wrapperStyle={{ fontSize: 12, color: CHART_COLORS.axisText }}
         />
         <Bar
           dataKey="completed"
@@ -97,8 +97,8 @@ export function OrderVolumeChart({ data }: OrderVolumeChartProps) {
         <Bar
           dataKey="other"
           stackId="orders"
-          fill="#60a5fa"
-          name="In Progress"
+          fill={CHART_COLORS.axisText}
+          name="Not Finished"
           isAnimationActive={true}
           animationDuration={ANIMATION_DURATION}
         />

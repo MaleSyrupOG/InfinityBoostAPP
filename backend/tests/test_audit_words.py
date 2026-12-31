@@ -3,6 +3,7 @@
 Covers:
 - Each line says its action and its resource in words, and everything that the app writes has them
 - The filters only have what the log has, by those words and in the order of the alphabet, and the search and the order go by them too
+- A line about an order has what opens it, whichever way it was saved: with its id, with its number, or with what was bought next to it
 - What the app does by itself is of System, and its details say why: the raid run, or the deadline
 """
 
@@ -21,7 +22,7 @@ from app import main
 from app.models.audit import AuditAction, AuditLog
 from app.models.booster_payment import BoosterPayment, PaymentStatus, _utc_now_naive
 from app.services.audit_service import RESOURCE_NAMES, action_name, log_audit_event, resource_type_name
-from tests.test_sla_alerts import bot, run  # noqa: F401  fixtures
+from tests.test_sla_alerts import bot, make_order, run  # noqa: F401  fixtures
 from tests.test_team_invitations import _ok
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
@@ -83,6 +84,23 @@ async def test_a_line_is_found_and_put_in_order_by_what_it_says(lines, admin_cli
 
     names = [one["action_name"] for one in (await _ok(admin_client.get(LOGS, params={"search": "WORDS-", "sort": "action"})))["logs"]]
     assert names == sorted(names, key=str.lower)
+
+
+async def test_the_orders_that_the_lines_name_come_with_their_ids(admin_client, customer_client, db_session, make_order):  # noqa: F811
+    """A payment is saved with the number of its order and not with its id, and an order that was made has its service next to its number: the
+    page led to nothing from the first ones, and to nowhere from the others."""
+    orders = [await make_order() for _ in range(3)]
+    first, second, third = (one.order_number for one in orders)
+    for name, of in ((first, "order"), (f"{second} - Mythic+ 10", "order"), (f"{third} - 50000g", "transaction"), ("WORDS-GONE", "order"), (None, "order")):
+        db_session.add(AuditLog(
+            action="order_updated", user_name="Boss", resource_type=of, resource_id=name and name.split(" ")[0], resource_name=name, details={"words": True},
+        ))
+    await db_session.commit()
+
+    for number, order in zip((first, second, third), orders):
+        assert (await _ok(admin_client.get(LOGS, params={"search": number})))["orders"] == {number: str(order.id)}
+    assert (await _ok(admin_client.get(LOGS, params={"search": "WORDS-GONE"})))["orders"] == {}
+    assert (await customer_client.get(LOGS)).status_code == 403
 
 
 def test_everything_that_the_app_writes_has_its_words():

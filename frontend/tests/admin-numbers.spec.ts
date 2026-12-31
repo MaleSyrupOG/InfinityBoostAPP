@@ -11,8 +11,8 @@ test.use({ timezoneId: ZONE });
 /** The one of the page: on the last day of a year it is the next one there already. */
 const THIS_YEAR = Number(new Date().toLocaleDateString('en-US', { timeZone: ZONE, year: 'numeric' }));
 const block = (page: Page, name: string) => page.getByRole('main').locator('.card').filter({ has: page.getByRole('heading', { name, exact: true }) });
-/** The number over its name. */
-const figure = (page: Page, name: string, label: string) => block(page, name).getByText(label, { exact: true }).locator('xpath=preceding-sibling::*[1]');
+/** The number under its name. */
+const figure = (page: Page, name: string, label: string) => block(page, name).getByText(label, { exact: true }).locator('xpath=../following-sibling::*[1]');
 
 /** What goes over an edge: of the page, which scrolls by itself, of the box of a number and of the tabs. */
 const over = (page: Page) => page.getByRole('main').evaluate((main) => (
@@ -92,22 +92,23 @@ test('the hours, the days and the months are the ones of whoever looks', async (
   await expect(block(page, 'Peak Hours Analysis')).toContainText(`Orders by Day & Hour, on your clock (${ZONE})`);
 });
 
-test('with nothing before there is a dash, and not "+0%"', async ({ page }) => {
+test('with nothing before there is nothing to compare, and not "+0%"', async ({ page }) => {
   await trends(page, {
     '/analytics/orders': volume({ completion_rate: null, orders_change_percent: null, completion_rate_change: null }), '/analytics/revenue': revenue({ revenue_change_percent: null }),
     '/analytics/peak-hours': { ...TRENDS['/analytics/peak-hours'], total_orders: 0, peak_hour: null, peak_day: null },
   });
   for (const [name, label] of [
-    ['Order Volume', 'Completion Rate'], ['Order Volume', 'vs Previous Period'], ['Order Volume', 'Completion Rate Change'], ['Revenue Overview', 'vs Previous Period'],
-    ['Peak Hours Analysis', 'Busiest Hour'], ['Peak Hours Analysis', 'Busiest Day'],
+    ['Order Volume', 'Completion Rate'], ['Peak Hours Analysis', 'Busiest Hour'], ['Peak Hours Analysis', 'Busiest Day'],
   ]) await expect(figure(page, name, label), label).toHaveText('—');
+  for (const [name, label] of [['Order Volume', 'Orders'], ['Revenue Overview', 'Total Revenue']]) await expect(figure(page, name, label), label).toHaveText(/^[\d,]+g?$/);
+  await expect(page.getByRole('main').getByText(/ in the 30 days before/)).toHaveCount(0);
 
-  // One that stayed the same is not a dash
+  // One that stayed the same says so
   await page.unrouteAll();
   await trends(page, { '/analytics/orders': volume({ orders_change_percent: 0 }) });
-  await expect(figure(page, 'Order Volume', 'vs Previous Period')).toHaveText('0%');
-  await expect(figure(page, 'Order Volume', 'Completion Rate Change')).toHaveText('-4%');
-  await expect(figure(page, 'Revenue Overview', 'vs Previous Period')).toHaveText('+30%');
+  await expect(block(page, 'Order Volume')).toContainText('the same as in the 30 days before');
+  await expect(block(page, 'Order Volume')).toContainText('4 points lower than in the 30 days before');
+  await expect(figure(page, 'Revenue Overview', 'Total Revenue')).toHaveText('225,000g+30%');
 });
 
 test('one block says who the customers are and whether they come back', async ({ page }) => {
@@ -126,8 +127,9 @@ test('one block says who the customers are and whether they come back', async ({
     `1 customer bought for the first time in June ${THIS_YEAR - 1}, too few for a percentage: nobody has bought again.`,
   ]);
   await expect(page.getByRole('main').getByText(/retention|churn|return rate|returning|VIP|occasional/i)).toHaveCount(0);
-  for (const [label, value] of [['Customers', '112'], ['Avg Lifetime Value', '112,500g'], ['Avg Orders/Customer', '3.4'], ['Avg Days Between Orders', '12.5']]) {
-    await expect(said.locator('.bg-midnight-deep').filter({ hasText: label })).toHaveText(`${value}${label}`);
+  await expect(said.getByText('Customers', { exact: true }).last().locator('xpath=../..')).toHaveText('Customers112');  // the first one is its title
+  for (const [label, value] of [['Average Lifetime Value', '112,500g'], ['Average Orders per Customer', '3.4'], ['Average Days Between Orders', '12.5']]) {
+    await expect(figure(page, 'Customers', label)).toHaveText(value);
   }
   await expect(said.getByRole('row').filter({ hasText: '200,000g' }).first()).toContainText(/Bronze.*200,000g.*4.*50,000g/);
   await expect(said).toContainText('Top Customers by Gold Paid, the first 2 of 112');
@@ -136,13 +138,13 @@ test('one block says who the customers are and whether they come back', async ({
 
 test('without customers it says so, and without new ones too', async ({ page }) => {
   await trends(page, { '/analytics/customers': customers({ customers: 0, average_gold: 0, average_orders: 0, average_days_between: null, months: [], top_customers: [] }) });
-  await expect(block(page, 'Customers')).toContainText('Nobody has a completed order yet.');
+  await expect(block(page, 'Customers')).toContainText('Nobody has a completed order yet');
   await expect(block(page, 'Customers').getByText(/0g|%/)).toHaveCount(0);
 
   await page.unrouteAll();
   await trends(page, { '/analytics/customers': customers({ customers: 2, average_days_between: null }) });
-  await expect(block(page, 'Customers')).toContainText('Nobody bought for the first time in the last 6 months.');
-  await expect(figure(page, 'Customers', 'Avg Days Between Orders')).toHaveText('—');
+  await expect(block(page, 'Customers')).toContainText('Nobody bought for the first time in the last 6 months');
+  await expect(figure(page, 'Customers', 'Average Days Between Orders')).toHaveText('—');
   await expect(block(page, 'Customers')).not.toContainText('the first 2 of');
 });
 
@@ -237,11 +239,11 @@ test('the bundles and the sales have a page of their own in the menu', async ({ 
   // The game is of the bundles: a sale is of all of them
   for (const game of ['Classic', 'Unassigned']) {
     await block(page, 'Bundles').getByRole('combobox', { name: 'Game' }).selectOption(game);
-    await expect(block(page, 'Bundles').getByText('No bundles match this filter'), game).toBeVisible();
+    await expect(block(page, 'Bundles').getByText('No bundles match your filters'), game).toBeVisible();
   }
   await expect(block(page, 'Flash Sales')).toContainText('Winter Sale');
 
-  for (const [button, title] of [['+ Add Bundle', 'Create New Bundle'], ['+ Add Flash Sale', 'Create Flash Sale']]) {
+  for (const [button, title] of [['Create Bundle', 'Create Bundle'], ['Create Flash Sale', 'Create Flash Sale']]) {
     await page.getByRole('button', { name: button }).click();
     await isOnTheScreen(page.getByRole('dialog', { name: title }).getByRole('heading', { name: title }));
     await page.keyboard.press('Escape');
@@ -312,7 +314,7 @@ test('each tab has its filter, and the address of before still opens the ones th
 
   await status.selectOption('Rejected');
   await expect(page).toHaveURL('/admin/people/applications?boosters=rejected&advertisers=pending');
-  await expect(page.getByRole('main')).toContainText('No results found');
+  await expect(page.getByRole('main')).toContainText('No results match your filters');
   await tab(page, 'Advertisers').click();
   await expect(status).toHaveValue('pending');
   await expect(rows(page)).toHaveCount(1);
@@ -341,7 +343,7 @@ test('what is answered is not waiting any more', async ({ page }) => {
   await page.getByRole('dialog').getByRole('button', { name: 'Approve' }).click();
 
   await expect(tab(page, 'Advertisers')).toContainText('0 pending');
-  await expect(page.getByText('Advertiser application has been approved.')).toBeVisible();
+  await expect(page.getByText('Advertiser application approved')).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
@@ -404,19 +406,20 @@ test('what is answered of one is seen in the other one', async ({ page }) => {
   await expect(panel(page, 'Advertiser').getByRole('link', { name: 'Their booster application' }).locator('xpath=..')).toContainText('Approved');
 });
 
-test('the longest name does not go over what is next to it in the panel', async ({ page }) => {
+test('the longest name does not go over what it is called in the panel', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await open(page, '/admin/people/applications?application=to-boost', { user: ADMIN, answers: { ...ASKED_FOR_BOTH, ...of([{ ...toBoost, discord_username: 'W'.repeat(32) }], 'booster') } });
-  const name = panel(page, 'Booster').getByText('W'.repeat(32), { exact: true }), character = panel(page, 'Booster').getByText('Thrall-Draenor', { exact: true });
+  const name = panel(page, 'Booster').getByText('W'.repeat(32), { exact: true });
   await expect(name).toBeVisible();
 
-  // The two at once: the panel is still coming in
-  const room = await name.evaluate((one, other) => {
+  // Neither over what it is called, at its left, nor out of the panel
+  const room = await name.evaluate((one) => {
     const text = document.createRange();
     text.selectNodeContents(one);
-    return other!.getBoundingClientRect().left - text.getBoundingClientRect().right;
-  }, await character.elementHandle());
-  expect(room).toBeGreaterThanOrEqual(0);
+    const its = text.getBoundingClientRect(), row = one.closest('.justify-between')!;
+    return [its.left - row.firstElementChild!.getBoundingClientRect().right, row.getBoundingClientRect().right - its.right];
+  });
+  for (const free of room) expect(free).toBeGreaterThanOrEqual(-0.5);
 });
 
 test('a language as long as its box takes stays in its place in the panel', async ({ page }) => {
@@ -476,6 +479,21 @@ test('the card of Command Center opens the tab that has some', async ({ page }) 
 
   await expect(page).toHaveURL('/admin/people/applications?boosters=pending&advertisers=pending&tab=advertisers');
   await expect(tab(page, 'Advertisers')).toHaveAttribute('aria-selected', 'true');
+});
+
+test('the box of a service in its chart stays on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const services = [1, 2].map((n) => ({ service_id: `s-${n}`, name: `Mythic+ Keystone Dungeon With Every Bonus Loot Option ${n}`, category: 'MYTHIC_PLUS', completed_orders: n, total_revenue: n * 450_000 }));
+  await trends(page, { '/analytics/services': { period_days: 30, services, by_category: [] } });
+
+  const chart = block(page, 'Top Services by Revenue');
+  await chart.scrollIntoViewIfNeeded();
+  await chart.locator('.recharts-bar-rectangle').first().hover();
+  await expect(chart.getByText('900,000g', { exact: true })).toBeVisible();
+  expect(await over(page)).toEqual([]);
+  // The bars have more room than the names
+  const bars = (await chart.locator('.recharts-cartesian-grid').boundingBox())!;
+  expect(bars.width).toBeGreaterThan(130);
 });
 
 for (const [width, height] of [[390, 844], [768, 1024], [1366, 768]]) {

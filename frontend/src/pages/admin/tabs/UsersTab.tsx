@@ -1,25 +1,43 @@
-import PageTitle from '../../../components/PageTitle'
 import Avatar from '../../../components/Avatar'
 import { LinkedNumbers } from '../../../components/admin/OrderLink'
-import { formatDateTime, formatGold } from '../../../utils/format'
+import PageHead from '../../../components/admin/PageHead'
+import { formatDate, formatGold } from '../../../utils/format'
 import { useState, useMemo, useEffect } from 'react'
 import { useSearchParams } from 'react-router'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
 import { adminApi, SPECIALTIES, User } from '../../../services/api'
 import { hasPermission, hasRole } from '../../../services/api/auth'
-import { DataTable, type Column, SlidePanel, ConfirmAction, useToast } from '../../../components/admin/shared'
+import { DataTable, type Column, DetailRow, SlidePanel, ConfirmAction, useToast } from '../../../components/admin/shared'
 import { apiReason } from '../../../utils/apiError'
 import { PERMISSIONS } from '../../../utils/permissions'
 import { TIER_COLORS, stateOf } from '../../../utils/status'
 import Field from '../../../components/ui/Field'
 import StatusBadge from '../../../components/ui/StatusBadge'
+
 const ROLE_BADGE: Record<string, string> = {
   admin: 'bg-red-500/20 text-red-400',
   booster: 'bg-blue-500/20 text-blue-400',
   advertiser: 'bg-purple-500/20 text-purple-400',
   customer: 'bg-gray-500/20 text-gray-400',
 }
+
+const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1)
+
+/** What somebody is here. Everybody is a customer, so it is only said of who is nothing else. */
+const rolesOf = (one: User): string[] => {
+  const others = (one.roles || [one.role]).filter((role) => role !== 'customer')
+  return others.length ? others : ['customer']
+}
+const Roles = ({ of }: { of: User }) => (
+  <div className="flex flex-wrap gap-1">
+    {of.is_owner && <span className="px-2 py-0.5 rounded text-xs font-medium bg-wow-gold/20 text-wow-gold">Owner</span>}
+    {rolesOf(of).map((role) => <span key={role} className={`px-2 py-0.5 rounded text-xs font-medium ${ROLE_BADGE[role] || ROLE_BADGE.customer}`}>{capital(role)}</span>)}
+  </div>
+)
+
+/** Whoever can take an order, or took one before. */
+const boosts = (one: User) => hasRole(one, 'booster') || hasRole(one, 'admin') || one.total_completed > 0
 
 const stateOfUser = ({ is_banned }: User) => (is_banned ? 'banned' : 'active')
 
@@ -73,15 +91,15 @@ export default function UsersTab() {
         )
       }
     },
-    onError: (error: unknown) => {
-      addToast({ type: 'error', title: 'Action failed', message: apiReason(error, 'Could not update ban status. Try again.') })
+    onError: (error: unknown, variables) => {
+      addToast({ type: 'error', title: variables.ban ? 'Failed to ban the user' : 'Failed to unban the user', message: apiReason(error, 'Try again.') })
     },
   })
 
   const signOutMutation = useMutation({
     mutationFn: (id: string) => adminApi.signOut(id),
     onSuccess: ({ data }) => addToast({ type: 'success', title: 'Signed out', message: data.message }),
-    onError: (error: unknown) => addToast({ type: 'error', title: 'Action failed', message: apiReason(error, 'Could not sign them out. Try again.') }),
+    onError: (error: unknown) => addToast({ type: 'error', title: 'Failed to sign them out', message: apiReason(error, 'Try again.') }),
     onSettled: () => setSignOutTarget(null),
   })
 
@@ -115,7 +133,7 @@ export default function UsersTab() {
       })
     },
     onError: (error: unknown) => {
-      addToast({ type: 'error', title: 'Delete failed', message: apiReason(error, 'Could not delete user. Try again.') })
+      addToast({ type: 'error', title: 'Failed to delete the user', message: apiReason(error, 'Try again.') })
     },
   })
 
@@ -129,7 +147,7 @@ export default function UsersTab() {
             type: 'warning', title: 'Roles updated here',
             message: 'Discord did not change it, and the website follows the server: change it there, or it goes back in some minutes.',
           }
-        : { type: 'success', title: 'Roles updated', message: `User roles updated.` })
+        : { type: 'success', title: 'Roles updated' })
       if (data.has_gold) addToast({ type: 'warning', title: 'They still have gold', message: data.has_gold })
       if (selectedUser && selectedUser.id === variables.id) {
         setSelectedUser((prev) =>
@@ -138,7 +156,7 @@ export default function UsersTab() {
       }
     },
     onError: (err: unknown) => {
-      addToast({ type: 'error', title: 'Update failed', message: apiReason(err, 'Could not update user roles. Try again.') })
+      addToast({ type: 'error', title: 'Failed to update the roles', message: apiReason(err, 'Try again.') })
     },
   })
 
@@ -147,7 +165,7 @@ export default function UsersTab() {
       adminApi.overrideTier(id, advertiser_tier, 'Admin override from user management'),
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: ['admin-users'] })
-      addToast({ type: 'success', title: 'Tier updated', message: `Advertiser tier set to ${variables.advertiser_tier}.` })
+      addToast({ type: 'success', title: `Advertiser tier changed to ${capital(variables.advertiser_tier)}` })
       if (selectedUser && selectedUser.id === variables.id) {
         setSelectedUser((prev) =>
           prev ? { ...prev, advertiser_tier: variables.advertiser_tier as User['advertiser_tier'] } : null,
@@ -155,7 +173,7 @@ export default function UsersTab() {
       }
     },
     onError: (err: any) => {
-      addToast({ type: 'error', title: 'Update failed', message: apiReason(err, 'Could not update advertiser tier.') })
+      addToast({ type: 'error', title: 'Failed to change the tier', message: apiReason(err, 'Try again.') })
     },
   })
 
@@ -172,7 +190,7 @@ export default function UsersTab() {
       }
     },
     onError: (err: any) => {
-      addToast({ type: 'error', title: 'Update failed', message: apiReason(err, 'Could not update permissions.') })
+      addToast({ type: 'error', title: 'Failed to update the permissions', message: apiReason(err, 'Try again.') })
     },
   })
 
@@ -191,7 +209,7 @@ export default function UsersTab() {
       )
     },
     onError: (err: unknown) => {
-      addToast({ type: 'error', title: 'Update failed', message: apiReason(err, 'Could not update what they boost. Try again.') })
+      addToast({ type: 'error', title: 'Failed to update what they boost', message: apiReason(err, 'Try again.') })
     },
   })
 
@@ -212,9 +230,7 @@ export default function UsersTab() {
             <Avatar src={u.discord_avatar} name={u.discord_username} />
             <div className="min-w-0">
               <span className="block text-white truncate">{u.discord_username}</span>
-              {u.is_guild_member && (
-                <span className="text-xs text-green-400">Guild Member</span>
-              )}
+              {!u.is_guild_member && <span className="text-xs text-yellow-400">Not in the Discord server</span>}
             </div>
           </div>
         ),
@@ -230,19 +246,8 @@ export default function UsersTab() {
         key: 'role',
         header: 'Roles',
         sortable: true,
-        render: (u) => (
-          <div className="flex flex-wrap gap-1">
-            {u.is_owner && <span className="px-2 py-0.5 rounded text-xs bg-wow-gold/20 text-wow-gold">Owner</span>}
-            {(u.roles || [u.role]).filter(r => r !== 'customer').map(r => (
-              <span key={r} className={`px-2 py-0.5 rounded text-xs capitalize ${ROLE_BADGE[r] || ROLE_BADGE.customer}`}>
-                {r}
-              </span>
-            ))}
-            {(u.roles || [u.role]).every(r => r === 'customer') && (
-              <span className={`px-2 py-0.5 rounded text-xs capitalize ${ROLE_BADGE.customer}`}>customer</span>
-            )}
-          </div>
-        ),
+        render: (u) => <Roles of={u} />,
+        csvValue: (u) => [u.is_owner && 'Owner', ...rolesOf(u).map(capital)].filter(Boolean).join(', '),
       },
       {
         key: 'is_banned',
@@ -254,7 +259,7 @@ export default function UsersTab() {
         key: 'created_at',
         header: 'Joined',
         sortable: true,
-        render: (u) => <span className="text-gray-400 text-xs">{formatDateTime(u.created_at)}</span>,
+        render: (u) => <span className="text-gray-400 text-sm whitespace-nowrap">{formatDate(u.created_at)}</span>,
       },
     ],
     [],
@@ -283,7 +288,7 @@ export default function UsersTab() {
     <div className="flex flex-wrap gap-2 items-center">
       <div className="flex gap-3 items-center">
         <label className="flex items-center gap-1.5 text-sm text-gray-500 cursor-not-allowed">
-          <input type="checkbox" checked disabled className="accent-wow-gold" />
+          <input type="checkbox" checked disabled />
           Customer
         </label>
         {['booster', 'advertiser'].map(role => (
@@ -293,9 +298,8 @@ export default function UsersTab() {
               checked={selectedUserRoles.includes(role)}
               onChange={() => toggleRole(role)}
               disabled={updateUserRolesMutation.isPending}
-              className="accent-wow-gold"
             />
-            {role.charAt(0).toUpperCase() + role.slice(1)}
+            {capital(role)}
           </label>
         ))}
         <label className="flex items-center gap-1.5 text-sm text-gray-500 cursor-not-allowed">
@@ -304,7 +308,6 @@ export default function UsersTab() {
             checked={selectedUserRoles.includes('admin')}
             disabled
             aria-describedby="admin-role-hint"
-            className="accent-wow-gold"
           />
           Admin
         </label>
@@ -350,24 +353,15 @@ export default function UsersTab() {
   )
 
   return (
-    <>
-      <div className="card p-4 sm:p-6">
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-4">
-          <PageTitle />
-          <select
-            value={roleFilter}
-            onChange={(e) => setRoleFilter(e.target.value)}
-            className="select text-sm w-full sm:w-40"
-          >
-            <option value="">All Roles</option>
-            {ROLE_OPTIONS.map((r) => (
-              <option key={r} value={r}>
-                {r.charAt(0).toUpperCase() + r.slice(1)}
-              </option>
-            ))}
-          </select>
-        </div>
+    <div className="space-y-4 sm:space-y-6">
+      <PageHead>
+        <select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)} aria-label="Role" className="select text-sm w-full sm:w-40">
+          <option value="">All Roles</option>
+          {ROLE_OPTIONS.map((role) => <option key={role} value={role}>{capital(role)}</option>)}
+        </select>
+      </PageHead>
 
+      <div className="card p-4 sm:p-6">
         <DataTable<User>
           columns={columns}
           data={filteredUsers}
@@ -376,9 +370,9 @@ export default function UsersTab() {
           searchPlaceholder="Search by name or Discord ID..."
           searchKeys={['discord_username', 'discord_id']}
           onRowClick={setSelectedUser}
-          emptyMessage="No users found"
-          emptyDescription="No users registered yet"
+          emptyMessage="No users yet"
           isFiltered={!!roleFilter}
+          onClear={() => setRoleFilter('')}
           exportFilename="users-export"
         />
       </div>
@@ -402,75 +396,30 @@ export default function UsersTab() {
               </div>
             </div>
 
-            {/* Info grid */}
-            <div className="grid grid-cols-2 gap-4">
-              <DetailField label="Role">
-                <span className={`px-2 py-1 rounded text-xs capitalize ${ROLE_BADGE[selectedUser.role] || ROLE_BADGE.customer}`}>
-                  {selectedUser.role}
-                </span>
-              </DetailField>
-
-              <DetailField label="Status">
-                <StatusBadge kind="user" status={stateOfUser(selectedUser)} />
-              </DetailField>
-
-              <DetailField label="Guild Member">
-                <span className={selectedUser.is_guild_member ? 'text-green-400' : 'text-gray-500'}>
-                  {selectedUser.is_guild_member ? 'Yes' : 'No'}
-                </span>
-              </DetailField>
-
-              <DetailField label="Available">
-                <span className={selectedUser.is_available ? 'text-green-400' : 'text-gray-500'}>
-                  {selectedUser.is_available ? 'Yes' : 'No'}
-                </span>
-              </DetailField>
-
-              <DetailField label="Completed Orders">
-                <span className="text-white">{selectedUser.total_completed}</span>
-              </DetailField>
-
-              <DetailField label="Avg Rating">
-                <span className="text-wow-gold">
-                  {selectedUser.average_rating !== null
-                    ? selectedUser.average_rating.toFixed(1)
-                    : 'N/A'}
-                </span>
-              </DetailField>
-
-              {selectedUser.battle_tag && (
-                <DetailField label="Battle Tag">
-                  <span className="text-white">{selectedUser.battle_tag}</span>
-                </DetailField>
+            <div className="space-y-3">
+              <DetailRow label="Roles"><Roles of={selectedUser} /></DetailRow>
+              <DetailRow label="Status"><StatusBadge kind="user" status={stateOfUser(selectedUser)} /></DetailRow>
+              <DetailRow label="In the Discord Server" value={selectedUser.is_guild_member ? 'Yes' : 'No'} className={selectedUser.is_guild_member ? undefined : 'text-yellow-400'} />
+              {boosts(selectedUser) && (
+                <>
+                  <DetailRow label="Available" value={selectedUser.is_available ? 'Yes' : 'No'} />
+                  <DetailRow label="Completed as a Booster" value={String(selectedUser.total_completed)} />
+                  {selectedUser.average_rating != null && <DetailRow label="Average Rating" value={selectedUser.average_rating.toFixed(1)} gold />}
+                </>
               )}
-
-              {selectedUser.email && (
-                <DetailField label="Email">
-                  <span className="text-white text-xs break-all">{selectedUser.email}</span>
-                </DetailField>
-              )}
-
-              <DetailField label="Joined">
-                <span className="text-gray-300 text-xs">{formatDateTime(selectedUser.created_at)}</span>
-              </DetailField>
-
-              {selectedUser.referral_code && (
-                <DetailField label="Referral Code">
-                  <span className="text-white font-mono text-xs">{selectedUser.referral_code}</span>
-                </DetailField>
-              )}
-
+              {selectedUser.battle_tag && <DetailRow label="BattleTag" value={selectedUser.battle_tag} />}
+              {selectedUser.email && <DetailRow label="Email" value={selectedUser.email} />}
+              <DetailRow label="Joined" value={formatDate(selectedUser.created_at)} />
+              {selectedUser.referral_code && <DetailRow label="Referral Code" value={selectedUser.referral_code} mono />}
               {selectedUser.affiliate && (
-                <div className={selectedUser.affiliate.owes > 0 ? 'col-span-2' : undefined}>
-                  <DetailField label="Affiliate Balance">
-                    <span className="text-wow-gold">{formatGold(selectedUser.affiliate.balance)}</span>
-                    {selectedUser.affiliate.owes > 0 && (
-                      <span className="block text-sm text-orange-400">
-                        Owes {formatGold(selectedUser.affiliate.owes)}, of commissions that were taken back after they had used them. It comes off their next ones.
-                      </span>
-                    )}
-                  </DetailField>
-                </div>
+                <>
+                  <DetailRow label="Affiliate Balance" value={formatGold(selectedUser.affiliate.balance)} gold />
+                  {selectedUser.affiliate.owes > 0 && (
+                    <p className="text-sm text-orange-400">
+                      Owes {formatGold(selectedUser.affiliate.owes)}, of commissions that were taken back after they had used them. It comes off their next ones.
+                    </p>
+                  )}
+                </>
               )}
             </div>
 
@@ -479,7 +428,7 @@ export default function UsersTab() {
               <div className="border border-midnight-purple/20 rounded-lg p-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-semibold text-gray-300">Advertiser Tier</span>
-                  <span className={`px-2 py-1 rounded text-xs capitalize ${TIER_COLORS[selectedUser.advertiser_tier] || TIER_COLORS.bronze}`}>
+                  <span className={`px-2 py-0.5 rounded text-xs font-medium capitalize ${TIER_COLORS[selectedUser.advertiser_tier] || TIER_COLORS.bronze}`}>
                     {selectedUser.advertiser_tier}
                   </span>
                 </div>
@@ -499,11 +448,12 @@ export default function UsersTab() {
                       })
                     }
                     disabled={updateTierMutation.isPending}
+                    aria-label="Advertiser Tier"
                     className="select text-sm flex-1"
                   >
                     {TIER_OPTIONS.map((t) => (
                       <option key={t} value={t}>
-                        {t.charAt(0).toUpperCase() + t.slice(1)}
+                        {capital(t)}
                       </option>
                     ))}
                   </select>
@@ -531,7 +481,6 @@ export default function UsersTab() {
                           checked={isSaid}
                           onChange={() => updateSpecialtiesMutation.mutate({ id: selectedUser.id, word: value, isSaid: !isSaid })}
                           disabled={updateSpecialtiesMutation.isPending}
-                          className="accent-wow-gold"
                         />
                         <span className={isSaid ? 'text-white' : 'text-gray-500'}>{label}</span>
                       </label>
@@ -570,7 +519,6 @@ export default function UsersTab() {
                           })
                         }}
                         disabled={updatePermissionsMutation.isPending}
-                        className="form-checkbox rounded"
                       />
                       <span className={isChecked ? 'text-white' : 'text-gray-500'}>{name}</span>
                     </label>
@@ -659,7 +607,7 @@ export default function UsersTab() {
             : deletion.open.map((line) => <li key={line}><LinkedNumbers line={line} ids={deletion.orders} /></li>)}
         </ul>}
       </ConfirmAction>
-    </>
+    </div>
   )
 }
 
@@ -674,13 +622,4 @@ function whatDeletingDoes({ has_history, balance, owes }: { has_history: boolean
     'They are taken out of the Discord server, but Discord keeps what is there: their messages, the ones of the bot that name them, the tickets and the copies of the tickets. Delete those by hand. What the addon saved on the computer of somebody else stays there too.',
     'If they sign in again, they start as somebody new.',
   ]
-}
-
-function DetailField({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div>
-      <span className="text-xs text-gray-400 uppercase tracking-wider">{label}</span>
-      <div className="mt-1">{children}</div>
-    </div>
-  )
 }

@@ -2,7 +2,9 @@
 
 import asyncio
 import logging
+import re
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from pydantic import BaseModel, ConfigDict
 from typing import Literal, Optional
@@ -12,6 +14,7 @@ from app.database import get_db
 from app.list_pages import Direction, Search
 from app.models.user import User
 from app.models.audit import AuditAction
+from app.models.order import Order
 from app.own_days import FirstDay, LastDay
 from app.permissions import require_permission, MANAGE_ORDERS, VIEW_AUDIT_LOGS
 from app.routers.orders._helpers import announce_imported_orders
@@ -101,8 +104,12 @@ async def list_audit_logs(
         limit=limit,
         offset=offset
     )
+    # Some lines have the id of their order and others its number: with the number that they write, all of them can open it
+    numbers = {number for log in logs for number in re.findall(r"[A-Z]+-[0-9A-Z]+", log.resource_name or "")}
+    named = await db.execute(select(Order.order_number, Order.id).where(Order.order_number.in_(numbers)))
 
     return {
+        "orders": {number: str(order_id) for number, order_id in named},
         "logs": [
             AuditLogResponse(
                 id=str(log.id),

@@ -94,7 +94,7 @@ test('the cards are ordered as the table is with its columns, and the file is th
 for (const [size, viewport] of Object.entries({ 'a phone': PHONE, 'a tablet': TABLET, 'a laptop': { width: 1366, height: 768 } })) {
   test(`what an empty table says is on the screen on ${size}`, async ({ page }) => {
     await page.setViewportSize(viewport);
-    for (const [path, says] of [['/admin/orders', 'No orders found'], ['/admin/people/users', 'No users found'], ['/admin/payments/transactions', 'No transactions recorded yet']]) {
+    for (const [path, says] of [['/admin/orders', 'No orders yet'], ['/admin/people/users', 'No users yet'], ['/admin/payments/transactions', 'No transactions yet']]) {
       await open(page, path, ofAdmins([], { '/admin/users': [], '/transactions': { transactions: [], total: 0 } }));
       const message = page.getByText(says, { exact: true });
       await message.scrollIntoViewIfNeeded();
@@ -232,10 +232,10 @@ const TABLES: [string, object, string[]][] = [
   ['/admin/people/applications?tab=advertisers', { '/admin/advertiser-applications': [application] }, [LONG, 'Áççentüatêdn-Argent Dawn', 'Spanish', 'Pending']],
   ['/admin/analytics/revenue', {
     '/analytics/customers': { customers: 5, average_gold: 5, average_orders: 2, average_days_between: 5, tiers: [], months: [], top_customers: [{ id: 'c-1', name: LONG, tier: 'gold', tier_name: 'Gold', total_gold_spent: 125_000_000, order_count: 5, avg_order_value: 25_000_000, first_order: '2026-10-01', last_order: '2026-12-30' }] },
-  }, [LONG, 'Gold', '125,000,000g', '2026-10-01']],
+  }, [LONG, 'Gold', '125,000,000g', 'Oct 1, 2026']],
   ['/admin/analytics/operations', { '/operations/sla/breaches': { breaches: [{ id: 'x-1', order_id: 'order-1', order_number: 'WOW-0001', breach_type: 'completion', expected_by: at, status: 'breached', time_over_minutes: 95, created_at: at }] } }, ['WOW-0001', 'Late', '~1h 35m']],
-  ['/admin/system/partners', { '/admin/partners': [{ id: 'g-1', name: LONG, permissions: ['orders:read', 'orders:write', 'services:read', 'price:read'], rate_limit_per_minute: 60, max_unpaid_orders: 35, is_active: true, order_count: 42, unpaid_orders: 12, last_used_at: null, created_at: at }] }, [LONG, 'price:read', '12 / 35', 'Active', 'Revoke']],
-  ['/admin/system/audit', { '/admin/audit-logs': { total: 1, logs: [{ id: 'l-1', user_id: 'a', user_name: LONG, user_role: 'admin', action: 'order_status_overridden', resource_type: 'order', resource_name: SERVICE, details: { from: 'pending', reason: 'It_was_paid_by_hand_in_the_game_yesterday' }, created_at: at }] } }, [LONG, 'order status overridden', SERVICE]],
+  ['/admin/system/partners', { '/admin/partners': [{ id: 'g-1', name: LONG, permissions: ['orders:read', 'orders:write', 'services:read', 'price:read'], rate_limit_per_minute: 60, max_unpaid_orders: 35, is_active: true, order_count: 42, unpaid_orders: 12, last_used_at: null, created_at: at }] }, [LONG, 'Read orders', 'price:read', '12 / 35', 'Active', 'Revoke']],
+  ['/admin/system/audit', { '/admin/audit-logs': { total: 1, logs: [{ id: 'l-1', user_id: 'a', user_name: LONG, user_role: 'admin', action: 'override_status', action_name: 'Status Changed by Hand', resource_type: 'order', resource_type_name: 'Order', resource_name: SERVICE, details: { from: 'pending', reason: 'It_was_paid_by_hand_in_the_game_yesterday' }, created_at: at }] } }, [LONG, 'Status Changed by Hand', SERVICE, 'It_was_paid_by_hand_in_the_game_yesterday']],
 ];
 for (const [path, answers, says] of TABLES) {
   test(`${path} has its rows whole on a phone`, async ({ page }) => {

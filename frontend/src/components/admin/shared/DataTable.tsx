@@ -38,8 +38,9 @@ interface DataTableProps<T extends { id: string }> {
   emptyMessage: string
   /** Only if it adds something to the line over it. */
   emptyDescription?: string
-  /** A filter or a date of the page is on. */
+  /** A filter or a date of the page is on, and what takes them off. */
   isFiltered?: boolean
+  onClear?: () => void
   exportFilename?: string
   actions?: (row: T) => ReactNode
   pageSize?: 25 | 50 | 100
@@ -92,7 +93,7 @@ function saveCsv<T>(name: string, columns: Column<T>[], rows: T[]) {
 const CELL = 'py-3 px-4 max-lg:px-1.5'
 
 /** Of a row and of its card. The keyboard has something to press, and it is seen that there is more. A finger has more room than what is drawn. */
-const DetailsButton = ({ onClick }: { onClick: () => void }) => (
+export const DetailsButton = ({ onClick }: { onClick: () => void }) => (
   <button
     type="button" aria-label="Details" onClick={onClick}
     className="-m-1 p-1 max-md:-m-[13px] max-md:min-w-[44px] max-md:min-h-[44px] inline-flex items-center justify-center rounded text-gray-400 hover:text-white"
@@ -114,6 +115,7 @@ export function DataTable<T extends { id: string }>({
   emptyMessage,
   emptyDescription,
   isFiltered = false,
+  onClear,
   exportFilename,
   actions,
   pageSize = 25,
@@ -288,12 +290,18 @@ export function DataTable<T extends { id: string }>({
   const isEmpty = count === 0 && !isNarrowed
   const showControls = (hasSearchEnabled || exportFilename) && !isEmpty
 
-  const [none, more] = isNarrowed ? ['No results found', 'Try adjusting your search or filters'] : [emptyMessage, emptyDescription]
+  const clear = () => {
+    written.current = ''
+    setSearchInput('')
+    change({ search: '' })
+    onClear?.()
+  }
   const nothing = (
     <div className="py-16 flex flex-col items-center justify-center text-center">
       <FileX size={48} className="text-gray-500 mb-3" />
-      <p className="text-gray-400 font-bold text-sm">{none}</p>
-      {more && <p className="text-gray-400 text-xs mt-1">{more}</p>}
+      <p className="text-gray-400 font-bold text-sm">{isNarrowed ? 'No results match your filters' : emptyMessage}</p>
+      {!isNarrowed && emptyDescription && <p className="text-gray-400 text-xs mt-1">{emptyDescription}</p>}
+      {isNarrowed && (onClear || current.search) && <button type="button" onClick={clear} className="btn-secondary text-sm mt-3">Clear Filters</button>}
     </div>
   )
 

@@ -1,18 +1,22 @@
-import { useEffect, useState } from 'react'
-import { API_URL, categoryOptions, CreateServiceData, Game, Service } from '../../../services/api'
+import { useEffect, useState, type ReactNode } from 'react'
+import { categoryOptions, CreateServiceData, Game, Service } from '../../../services/api'
 import { SlidePanel } from '../../../components/admin/shared'
 import TeamFields from '../../../components/admin/TeamFields'
+import Field from '../../../components/ui/Field'
+import { REGIONS, REGION_LABELS, getRegionPrice } from '../../../types/region'
 import { SOLO, teamProblem, teamToSave } from '../../../utils/team'
 import RaidPriceFields, { rowsOf, rowsToSave, sellsASeat, type PriceRow } from './RaidPriceFields'
 import type { Toast } from '../../../components/admin/shared'
+import { ON_OR_OFF } from './CatalogButtons'
+import { ImageField } from './CatalogImage'
 
 interface ServiceFormProps {
   isOpen: boolean
   editingService: Service | null
   games: Game[]
   onClose: () => void
-  onImageUpload: (serviceId: string, file: File) => void
-  onImageDelete: (service: Service) => void
+  /** Of one that is saved. */
+  image: ReactNode
   createServiceMutation: {
     isPending: boolean
     mutate: (data: CreateServiceData) => void
@@ -29,8 +33,7 @@ export default function ServiceForm({
   editingService,
   games,
   onClose,
-  onImageUpload,
-  onImageDelete,
+  image,
   createServiceMutation,
   updateServiceMutation,
   addToast,
@@ -51,7 +54,7 @@ export default function ServiceForm({
     <SlidePanel
       isOpen={isOpen}
       onClose={onClose}
-      title={editingService ? 'Edit Service' : 'Create New Service'}
+      title={editingService ? 'Edit Service' : 'Create Service'}
       width="lg"
     >
       <form
@@ -111,174 +114,89 @@ export default function ServiceForm({
         }}
         className="space-y-4"
       >
-        {editingService && (
-          <div>
-            <label className="block text-sm mb-1">Service Image</label>
-            {editingService.image_url ? (
-              <div className="relative">
-                <img
-                  src={`${API_URL}${editingService.image_url}`}
-                  alt={editingService.name}
-                  className="w-full h-40 object-cover rounded"
-                  onError={(e) => {
-                    const img = e.currentTarget
-                    img.style.display = 'none'
-                    const fallback = img.nextElementSibling as HTMLElement | null
-                    if (fallback) fallback.style.display = 'flex'
-                  }}
-                />
-                <div
-                  className="items-center justify-center w-full h-40 bg-wow-accent/50 rounded text-gray-400 flex-col"
-                  style={{ display: 'none' }}
-                >
-                  <div className="text-lg">Image not found</div>
-                  <div className="text-xs">Upload a new one below</div>
-                </div>
-                <div className="flex gap-2 mt-2">
-                  <label className="btn-secondary text-sm cursor-pointer flex-1 text-center">
-                    Replace Image
-                    <input
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0]
-                        if (file) onImageUpload(editingService.id, file)
-                        e.target.value = ''
-                      }}
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => onImageDelete(editingService)}
-                    className="btn-secondary text-sm text-red-400 hover:text-red-300"
-                  >
-                    Remove
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <label className="flex items-center justify-center w-full h-40 border-2 border-dashed border-gray-600 rounded cursor-pointer hover:border-wow-gold transition-colors">
-                <div className="text-center text-gray-400">
-                  <div className="text-2xl mb-1">+</div>
-                  <div className="text-xs">Upload Image</div>
-                </div>
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0]
-                    if (file) onImageUpload(editingService.id, file)
-                    e.target.value = ''
-                  }}
-                />
-              </label>
-            )}
-          </div>
-        )}
-
-        <div>
-          <label className="block text-sm mb-1">Name</label>
-          <input type="text" name="name" className="input" defaultValue={editingService?.name} required />
-        </div>
-        <div>
-          <label className="block text-sm mb-1">Category</label>
-          <select name="category" className="select" defaultValue={editingService?.category} required>
-            {categoryOptions(games.find((game) => game.id === editingService?.game_id)).map(opt => (
-              <option key={opt.value} value={opt.value}>{opt.label}</option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label className="block text-sm mb-1">Game</label>
-          <select name="game_id" className="select" defaultValue={editingService?.game_id || ''}>
-            <option value="">No game assigned</option>
-            {games.map(g => (
-              <option key={g.id} value={g.id}>
-                {g.name}{g.subtitle ? ` - ${g.subtitle}` : ''}
-              </option>
-            ))}
-          </select>
-          <p className="text-xs text-gray-500 mt-1">Assign this service to a game for frontend grouping</p>
-        </div>
-        <div>
-          <label className="block text-sm mb-1">Description</label>
-          <textarea name="description" className="input" rows={3} defaultValue={editingService?.description} required />
-        </div>
-        <div>
-          <label className="block text-sm mb-1">Customer-facing description (avoid WoW jargon)</label>
-          <textarea name="plain_description" className="input" rows={2} defaultValue={editingService?.plain_description ?? ''} placeholder="Plain-language description for customers unfamiliar with boosting terms" />
-        </div>
-        <div>
-          <label htmlFor="service-sold" className="block text-sm mb-1">How it is sold</label>
-          <select id="service-sold" className="select" value={isRaid ? 'raid' : 'service'} onChange={(e) => setIsRaid(e.target.value === 'raid')}>
-            <option value="service">Ordered on its own</option>
-            <option value="raid">By the seat, in raid runs</option>
-          </select>
-          {isRaid && (
-            <p className="text-xs text-gray-500 mt-1">
-              It is only sold in the runs that you schedule in Raid Runs. The other pages show what its cheapest seat costs and lead there.
-            </p>
+        <Field label="Name" required>
+          {(control) => <input {...control} type="text" name="name" className="input" defaultValue={editingService?.name} required />}
+        </Field>
+        <Field label="Category" required>
+          {(control) => (
+            <select {...control} name="category" className="select" defaultValue={editingService?.category} required>
+              {categoryOptions(games.find((game) => game.id === editingService?.game_id)).map(opt => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
+              ))}
+            </select>
           )}
-        </div>
+        </Field>
+        <Field label="Game" optional hint="The game where the website shows it.">
+          {(control) => (
+            <select {...control} name="game_id" className="select" defaultValue={editingService?.game_id || ''}>
+              <option value="">No game</option>
+              {games.map(g => (
+                <option key={g.id} value={g.id}>
+                  {g.name}{g.subtitle ? ` - ${g.subtitle}` : ''}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+        <Field label="Description" required>
+          {(control) => <textarea {...control} name="description" className="input" rows={3} defaultValue={editingService?.description} required />}
+        </Field>
+        <Field label="Description in Plain Words" optional hint="For customers who don't know the game's terms. The website shows this one first.">
+          {(control) => <textarea {...control} name="plain_description" className="input" rows={2} defaultValue={editingService?.plain_description ?? ''} />}
+        </Field>
+        <ImageField>{image}</ImageField>
+        <Field label="How It Is Sold" required hint={isRaid && 'Only in the runs that you schedule in Raid Runs. The other pages show the price of its cheapest seat and lead there.'}>
+          {(control) => (
+            <select {...control} className="select" value={isRaid ? 'raid' : 'service'} onChange={(e) => setIsRaid(e.target.value === 'raid')}>
+              <option value="service">Ordered on its own</option>
+              <option value="raid">By the seat, in raid runs</option>
+            </select>
+          )}
+        </Field>
         {isRaid ? (
           <>
-            <div>
-              <label htmlFor="service-raid-players" className="block text-sm mb-1">Players that fit in the raid</label>
-              <input
-                id="service-raid-players" type="number" name="raid_max_players" className="input" min={3} max={40} required
-                defaultValue={editingService?.raid_max_players ?? 30}
-              />
-              <p className="text-xs text-gray-500 mt-1">The seats and the boosters of a run together are not more than these. 40 at most</p>
-            </div>
+            <Field label="Players in the Raid" required hint="The seats and the boosters of a run cannot be more than this together. 40 at most.">
+              {(control) => (
+                <input {...control} type="number" name="raid_max_players" className="input" min={3} max={40} required defaultValue={editingService?.raid_max_players ?? 30} />
+              )}
+            </Field>
             <RaidPriceFields rows={priceRows} onChange={setPriceRows} />
           </>
         ) : (
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="block text-sm mb-1">Price EU (gold)</label>
-            <input type="number" name="price_eu" className="input" defaultValue={editingService?.price_eu ?? 0} />
+          <div className="grid grid-cols-2 gap-3">
+            {REGIONS.map((region) => (
+              <Field key={region} label={`Price ${REGION_LABELS[region]} (gold)`}>
+                {(control) => <input {...control} type="number" name={`price_${region}`} className="input" defaultValue={editingService ? getRegionPrice(editingService, region) : 0} />}
+              </Field>
+            ))}
+            <p className="col-span-2 text-xs text-gray-400">At least one price is required. Leave 0 where it is not sold.</p>
           </div>
-          <div>
-            <label className="block text-sm mb-1">Price US (gold)</label>
-            <input type="number" name="price_us" className="input" defaultValue={editingService?.price_us ?? 0} />
-          </div>
-          <div>
-            <label className="block text-sm mb-1">Price KR (gold)</label>
-            <input type="number" name="price_kr" className="input" defaultValue={editingService?.price_kr ?? 0} />
-          </div>
-          <div>
-            <label className="block text-sm mb-1">Price TW (gold)</label>
-            <input type="number" name="price_tw" className="input" defaultValue={editingService?.price_tw ?? 0} />
-          </div>
-        </div>
         )}
-        <div>
-          <label className="block text-sm mb-1">Expected Duration (minutes)</label>
-          <input type="number" name="estimated_minutes" className="input" min="1" defaultValue={editingService?.estimated_minutes ?? ''} placeholder="e.g. 60" />
-          <p className="text-xs text-gray-500 mt-1">How long the service typically takes to complete</p>
-        </div>
+        <Field label="Expected Duration (minutes)" optional hint="How long it usually takes.">
+          {(control) => <input {...control} type="number" name="estimated_minutes" className="input" min="1" defaultValue={editingService?.estimated_minutes ?? ''} placeholder="e.g., 60" />}
+        </Field>
         <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="block text-sm mb-1">Status</label>
-            <select name="is_active" className="select" defaultValue={editingService ? (editingService.is_active ? 'true' : 'false') : 'true'}>
-              <option value="true">Active</option>
-              <option value="false">Inactive</option>
-            </select>
-          </div>
-          <div>
-            <label className="block text-sm mb-1">Sort Order</label>
-            <input type="number" name="sort_order" className="input" defaultValue={editingService?.sort_order ?? 0} />
-          </div>
+          <Field label="Status" required>
+            {(control) => (
+              <select {...control} name="is_active" className="select" defaultValue={String(editingService?.is_active ?? true)}>
+                {ON_OR_OFF.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+              </select>
+            )}
+          </Field>
+          <Field label="Sort Order" optional hint="The lowest goes first.">
+            {(control) => <input {...control} type="number" name="sort_order" className="input" defaultValue={editingService?.sort_order ?? 0} />}
+          </Field>
         </div>
         {!isRaid && <TeamFields value={team} onChange={setTeam} />}
-        <div className="flex space-x-3 pt-2">
+        <div className="flex gap-3 pt-2">
           <button type="button" onClick={onClose} className="btn-secondary flex-1">
             Cancel
           </button>
           <button type="submit" className="btn-primary flex-1" disabled={createServiceMutation.isPending || updateServiceMutation.isPending}>
-            {editingService ? 'Save Changes' : 'Create'}
+            {editingService
+              ? (updateServiceMutation.isPending ? 'Saving...' : 'Save Changes')
+              : (createServiceMutation.isPending ? 'Creating...' : 'Create Service')
+            }
           </button>
         </div>
       </form>

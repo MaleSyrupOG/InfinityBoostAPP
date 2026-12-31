@@ -1,6 +1,7 @@
-import { useRef } from 'react'
+import { FilePlus, RefreshCw } from 'lucide-react'
 import { servicesApi } from '../../../services/api'
-import { SlidePanel } from '../../../components/admin/shared'
+import { SlidePanel, useToast } from '../../../components/admin/shared'
+import { apiReason } from '../../../utils/apiError'
 import { MAX_BOOSTERS } from '../../../utils/team'
 
 interface ServiceImportPanelProps {
@@ -19,13 +20,14 @@ export default function ServiceImportPanel({
   serviceImportResult,
   importServicesMutation,
 }: ServiceImportPanelProps) {
-  const serviceImportRef = useRef<HTMLInputElement>(null)
+  const { addToast } = useToast()
 
   const handleServiceImportFile = (e: React.ChangeEvent<HTMLInputElement>, updateExisting: boolean) => {
     const file = e.target.files?.[0]
     if (file) {
       importServicesMutation.mutate({ file, updateExisting })
     }
+    e.target.value = ''  // a corrected one can be chosen again
   }
 
   return (
@@ -37,7 +39,7 @@ export default function ServiceImportPanel({
     >
       <div className="space-y-4">
         <div className="bg-wow-accent/20 rounded-lg p-4">
-          <h4 className="font-medium mb-2">JSON Format</h4>
+          <h3 className="font-medium mb-2">JSON Format</h3>
           <p className="text-sm text-gray-400 mb-2">
             Upload a JSON file with a &quot;services&quot; array. Each service should have:
           </p>
@@ -53,6 +55,7 @@ export default function ServiceImportPanel({
             <li><span className="text-white">raid_max_players, raid_prices</span> - Only for a raid: the players that fit in it, and its types of seat and items</li>
           </ul>
           <button
+            type="button"
             onClick={async () => {
               try {
                 const res = await servicesApi.getImportTemplate()
@@ -63,8 +66,8 @@ export default function ServiceImportPanel({
                 a.download = 'services_template.json'
                 a.click()
                 URL.revokeObjectURL(url)
-              } catch (err) {
-                console.error(err)
+              } catch (error) {
+                addToast({ type: 'error', title: 'Failed to download the template', message: apiReason(error, 'Try again.') })
               }
             }}
             className="btn-secondary text-sm mt-3"
@@ -74,41 +77,20 @@ export default function ServiceImportPanel({
         </div>
 
         <div className="grid md:grid-cols-2 gap-4">
-          <div>
-            <h4 className="font-medium mb-2">Add New Services Only</h4>
-            <div
-              onClick={() => serviceImportRef.current?.click()}
-              className="border-2 border-dashed border-gray-600 rounded-lg p-6 text-center cursor-pointer hover:border-wow-gold transition-colors"
+          {([
+            [false, 'Add New Services Only', FilePlus, 'The ones that are there already stay as they are.'],
+            [true, 'Update Existing Services', RefreshCw, 'The ones with the same name get what the file says.'],
+          ] as const).map(([updateExisting, title, Icon, about]) => (
+            <label
+              key={title}
+              className="relative block border-2 border-dashed border-gray-600 rounded-lg p-6 text-center cursor-pointer hover:border-wow-gold has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-wow-gold transition-colors"
             >
-              <input
-                ref={serviceImportRef}
-                type="file"
-                accept=".json"
-                onChange={(e) => handleServiceImportFile(e, false)}
-                className="hidden"
-              />
-              <div className="text-3xl mb-2">&#128196;</div>
-              <div className="text-gray-400 text-sm">Click to upload JSON</div>
-              <div className="text-xs text-gray-500 mt-1">Skips existing services</div>
-            </div>
-          </div>
-          <div>
-            <h4 className="font-medium mb-2">Update Existing Services</h4>
-            <div
-              onClick={() => {
-                const input = document.createElement('input')
-                input.type = 'file'
-                input.accept = '.json'
-                input.onchange = (e) => handleServiceImportFile(e as any, true)
-                input.click()
-              }}
-              className="border-2 border-dashed border-yellow-600/50 rounded-lg p-6 text-center cursor-pointer hover:border-yellow-500 transition-colors"
-            >
-              <div className="text-3xl mb-2">&#128260;</div>
-              <div className="text-yellow-400 text-sm">Click to upload JSON</div>
-              <div className="text-xs text-gray-500 mt-1">Updates services with matching names</div>
-            </div>
-          </div>
+              <input type="file" accept=".json" onChange={(e) => handleServiceImportFile(e, updateExisting)} disabled={importServicesMutation.isPending} className="sr-only" />
+              <Icon size={28} aria-hidden="true" className="mx-auto mb-2 text-gray-400" />
+              <span className="block font-medium">{title}</span>
+              <span className="block text-xs text-gray-400 mt-1">{about}</span>
+            </label>
+          ))}
         </div>
 
         {importServicesMutation.isPending && (
@@ -117,7 +99,7 @@ export default function ServiceImportPanel({
 
         {serviceImportResult && (
           <div className="bg-wow-accent/20 rounded-lg p-4">
-            <h4 className="font-medium mb-2">Import Results</h4>
+            <h3 className="font-medium mb-2">Import Results</h3>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm mb-3">
               <div>
                 <div className="text-gray-400">Total</div>

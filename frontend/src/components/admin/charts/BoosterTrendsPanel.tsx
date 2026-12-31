@@ -9,6 +9,8 @@ import {
   ResponsiveContainer,
 } from 'recharts'
 import { analyticsApi } from '../../../services/api'
+import { formatDay, formatDuration } from '../../../utils/format'
+import { FailedQuery } from '../../ui/QueryError'
 import { CHART_COLORS, CHART_MARGINS, TOOLTIP_STYLE, ANIMATION_DURATION } from './chartTheme'
 
 interface BoosterTrendsPanelProps {
@@ -16,8 +18,26 @@ interface BoosterTrendsPanelProps {
   boosterName: string
 }
 
+interface Trend {
+  /** What the line is, over its chart and in its box. */
+  title: string
+  name: string
+  key: 'completions' | 'avg_rating' | 'avg_response_minutes'
+  color: string
+  /** The numbers of its axis. */
+  axis?: object
+  says?: (value: number) => string
+}
+
+const TRENDS: Trend[] = [
+  { title: 'Completions per Week', name: 'Completions', key: 'completions', color: '#4ade80', axis: { allowDecimals: false } },
+  { title: 'Average Rating', name: 'Average Rating', key: 'avg_rating', color: CHART_COLORS.gold, axis: { domain: [0, 5] } },
+  { title: 'Response Time (minutes)', name: 'Response Time', key: 'avg_response_minutes', color: '#60a5fa', says: formatDuration },
+]
+const TICK = { fill: CHART_COLORS.axisText, fontSize: 12 }
+
 export function BoosterTrendsPanel({ boosterId, boosterName }: BoosterTrendsPanelProps) {
-  const { data, isLoading, isError } = useQuery({
+  const query = useQuery({
     queryKey: ['booster-trends', boosterId],
     queryFn: () => analyticsApi.getBoosterTrends(boosterId, {
       granularity: 'week', time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -25,7 +45,7 @@ export function BoosterTrendsPanel({ boosterId, boosterName }: BoosterTrendsPane
     enabled: !!boosterId,
   })
 
-  if (isLoading) {
+  if (query.isLoading) {
     return (
       <div className="space-y-6">
         {[1, 2, 3].map((i) => (
@@ -38,59 +58,28 @@ export function BoosterTrendsPanel({ boosterId, boosterName }: BoosterTrendsPane
     )
   }
 
-  if (isError) {
-    return <div className="text-red-400 text-center py-8">Failed to load trends for {boosterName}</div>
-  }
+  if (query.isLoadingError) return <FailedQuery query={query} what={`the trends of ${boosterName}`} />
 
-  const points = data?.data?.data ?? []
+  const points = query.data?.data?.data ?? []
 
-  if (points.length === 0) {
-    return <div className="text-gray-400 text-center py-8">No trend data available for {boosterName}</div>
-  }
+  if (points.length === 0) return <p className="text-sm text-gray-400 text-center py-4">No trends of {boosterName} yet</p>
 
   return (
     <div className="space-y-6">
-      {/* Completions */}
-      <div>
-        <h4 className="text-sm font-semibold text-gray-300 mb-2">Completions per Week</h4>
-        <ResponsiveContainer width="100%" height={180}>
-          <LineChart data={points} margin={CHART_MARGINS}>
-            <CartesianGrid strokeDasharray="3 3" stroke={CHART_COLORS.gridLine} vertical={false} />
-            <XAxis dataKey="period" tick={{ fill: CHART_COLORS.axisText, fontSize: 10 }} tickLine={false} axisLine={false} />
-            <YAxis allowDecimals={false} tick={{ fill: CHART_COLORS.axisText, fontSize: 10 }} tickLine={false} axisLine={false} />
-            <Tooltip contentStyle={TOOLTIP_STYLE} />
-            <Line type="monotone" dataKey="completions" stroke="#4ade80" strokeWidth={2} dot={{ r: 3 }} animationDuration={ANIMATION_DURATION} />
-          </LineChart>
-        </ResponsiveContainer>
-      </div>
-
-      {/* Rating Trend */}
-      <div>
-        <h4 className="text-sm font-semibold text-gray-300 mb-2">Average Rating</h4>
-        <ResponsiveContainer width="100%" height={180}>
-          <LineChart data={points} margin={CHART_MARGINS}>
-            <CartesianGrid strokeDasharray="3 3" stroke={CHART_COLORS.gridLine} vertical={false} />
-            <XAxis dataKey="period" tick={{ fill: CHART_COLORS.axisText, fontSize: 10 }} tickLine={false} axisLine={false} />
-            <YAxis domain={[0, 5]} tick={{ fill: CHART_COLORS.axisText, fontSize: 10 }} tickLine={false} axisLine={false} />
-            <Tooltip contentStyle={TOOLTIP_STYLE} />
-            <Line type="monotone" dataKey="avg_rating" stroke={CHART_COLORS.gold} strokeWidth={2} dot={{ r: 3 }} animationDuration={ANIMATION_DURATION} connectNulls />
-          </LineChart>
-        </ResponsiveContainer>
-      </div>
-
-      {/* Response Time Trend */}
-      <div>
-        <h4 className="text-sm font-semibold text-gray-300 mb-2">Avg Response Time (min)</h4>
-        <ResponsiveContainer width="100%" height={180}>
-          <LineChart data={points} margin={CHART_MARGINS}>
-            <CartesianGrid strokeDasharray="3 3" stroke={CHART_COLORS.gridLine} vertical={false} />
-            <XAxis dataKey="period" tick={{ fill: CHART_COLORS.axisText, fontSize: 10 }} tickLine={false} axisLine={false} />
-            <YAxis tick={{ fill: CHART_COLORS.axisText, fontSize: 10 }} tickLine={false} axisLine={false} />
-            <Tooltip contentStyle={TOOLTIP_STYLE} />
-            <Line type="monotone" dataKey="avg_response_minutes" stroke="#60a5fa" strokeWidth={2} dot={{ r: 3 }} animationDuration={ANIMATION_DURATION} connectNulls />
-          </LineChart>
-        </ResponsiveContainer>
-      </div>
+      {TRENDS.map(({ title, name, key, color, axis, says }) => (
+        <div key={key}>
+          <h3 className="text-sm font-semibold text-gray-300 mb-2">{title}</h3>
+          <ResponsiveContainer width="100%" height={180}>
+            <LineChart data={points} margin={CHART_MARGINS}>
+              <CartesianGrid strokeDasharray="3 3" stroke={CHART_COLORS.gridLine} vertical={false} />
+              <XAxis dataKey="period" tickFormatter={(day: string) => formatDay(day, true)} minTickGap={24} tick={TICK} tickLine={false} axisLine={false} />
+              <YAxis {...axis} tick={TICK} tickLine={false} axisLine={false} />
+              <Tooltip contentStyle={TOOLTIP_STYLE} labelFormatter={(day) => formatDay(String(day))} formatter={(value) => (says ? says(Number(value)) : value)} />
+              <Line type="monotone" dataKey={key} name={name} stroke={color} strokeWidth={2} dot={{ r: 3 }} animationDuration={ANIMATION_DURATION} connectNulls />
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      ))}
     </div>
   )
 }

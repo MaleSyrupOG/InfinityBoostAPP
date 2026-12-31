@@ -289,6 +289,6 @@ test('admin service cards show multi-region prices', async ({ page }) => {
 
   // Service with EU + US prices should show both
   await expect(page.getByText('Mythic+10 Carry')).toBeVisible({ timeout: 10000 })
-  await expect(page.getByText(/EU: 50,000g/)).toBeVisible()
-  await expect(page.getByText(/US: 45,000g/)).toBeVisible()
+  await expect(page.getByText(/EU 50,000g/)).toBeVisible()
+  await expect(page.getByText(/US 45,000g/)).toBeVisible()
 })

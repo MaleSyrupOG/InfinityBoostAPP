@@ -114,6 +114,10 @@ export function formatDay(day: string, short = false): string {
   return new Date(year, month - 1, date).toLocaleDateString(LOCALE, { month: 'short', day: 'numeric', year: short ? undefined : 'numeric' })
 }
 
+/** An hour of the day alone, 20: "08:00 PM", as in every other time. `short` is for the head of a table: "8 PM". */
+export const formatHour = (hour: number, short = false): string =>
+  new Date(2026, 0, 1, hour).toLocaleTimeString(LOCALE, short ? { hour: 'numeric' } : { hour: '2-digit', minute: '2-digit' })
+
 /** The time of something that people go to, on the clock of whoever reads it and with its zone: "Sat, Jan 2, 2027, 08:00 PM GMT+1". */
 export function formatMoment(value: string): string {
   return utcDate(value).toLocaleString(LOCALE, {

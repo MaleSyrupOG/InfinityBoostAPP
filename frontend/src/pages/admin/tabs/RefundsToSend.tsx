@@ -7,8 +7,10 @@ import { QUERY_KEYS } from '../../../constants/queryKeys'
 import { ROUTES } from '../../../constants/routes'
 import DisputeRefund from '../../../components/admin/DisputeRefund'
 import OrderLink from '../../../components/admin/OrderLink'
-import OrderRefund, { RefundBadge } from '../../../components/OrderRefund'
+import OrderRefund from '../../../components/OrderRefund'
+import BlockTitle from '../../../components/ui/BlockTitle'
 import { FailedQuery } from '../../../components/ui/QueryError'
+import { RefundBadge } from '../../../components/ui/StatusBadge'
 import { formatDateTime, formatGold, receiverName } from '../../../utils/format'
 import { ANOTHER_ADMIN_WRITES, leavesItsGold } from '../../../utils/permissions'
 
@@ -57,7 +59,7 @@ function Row({ row, isAsked, isAskedAlone }: { row: RefundRow; isAsked: boolean;
       {canGive && (
         <button
           type="button" aria-expanded={!!isOpen} onClick={() => setIsOpen(!isOpen)}
-          className="text-xs px-3 py-1.5 rounded font-medium transition-colors bg-wow-accent hover:bg-gray-600"
+          className="btn-secondary text-sm"
         >
           {isOpen ? 'Close' : row.refund && row.refund.status !== 'pending' ? 'Another Code' : 'Give It Back'}
         </button>
@@ -99,12 +101,12 @@ export default function RefundsToSend({ isSettled }: { /** What is over it has c
 
   return (
     <section ref={section} aria-labelledby="refunds-to-send" className="card p-4 sm:p-6 scroll-mt-4">
-      <h2 id="refunds-to-send" className="text-lg sm:text-xl font-bold">Refunds to Send</h2>
-      <p className="text-sm text-gray-400 mt-1 mb-4">Give the gold in the game first, and then write it down here.</p>
+      <BlockTitle id="refunds-to-send">Refunds to Send</BlockTitle>
+      <p className="text-sm text-gray-400 mb-4">Give the gold in the game first, and then write it down here.</p>
       {isGone && wasThere !== asked && <p className="text-sm text-gray-300 mb-3">{asked} does not wait for a refund any more.</p>}
       {query.isLoading ? <div className="h-16 bg-wow-accent/50 rounded animate-pulse" />
         : query.isLoadingError ? <FailedQuery query={query} what="the refunds" />
-          : rows.length === 0 ? <p className="text-gray-400 text-center py-2">No customer waits for their gold</p>
+          : rows.length === 0 ? <p className="text-sm text-gray-400 text-center py-4">No refunds to send</p>
             : (
               <ul className="space-y-3">
                 {rows.map((row) => <Row key={row.id} row={row} isAsked={isSettled && row === wanted[0]} isAskedAlone={wanted.length === 1 && row === wanted[0]} />)}

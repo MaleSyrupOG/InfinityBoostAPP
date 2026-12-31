@@ -17,6 +17,13 @@ const EMPTY: Record<string, unknown> = {
   '/operations/booster-recommendations': { factors: [], about_unknown: '', min_rating: 4, max_orders: 5, recommendations: [] },
   '/operations/disputes/stats': { total: 0, open: 0, resolved: 0, resolution_rate: 0 },
   '/admin/booster-applications/stats': { pending: 0 },
+  '/analytics/orders': { total_orders: 0, completion_rate: null, cancellation_rate: 0, orders_change_percent: null, completion_rate_change: null, daily: [] },
+  '/analytics/revenue': { total_revenue: 0, total_orders: 0, average_order_value: 0, revenue_change_percent: null, daily: [] },
+  '/analytics/services': { services: [], by_category: [] }, '/analytics/peak-hours': { heatmap: [], peak_hour: null, peak_day: null },
+  '/analytics/customers': { customers: 0, tiers: [], months: [], top_customers: [] },
+  '/analytics/advertiser-performance': {
+    advertisers: [], tier_summary: [], summary: { total_sourced_orders: 0, completed_orders: 0, conversion_rate: 0, total_commission_gold: 0, avg_commission_per_order: 0 },
+  },
   '/marketing/bundles/all': { bundles: [] }, '/marketing/flash-sales/all': { flash_sales: [] }, '/admin/reviews': { reviews: [], stats: null },
   '/admin/referral-reward': {
     id: 'reward', rate_bp: 1000, max_gold: 50000, is_active: true, booster_rate_bp: 6500, affiliate_rate_bp: 1500, updated_at: '2026-12-28T10:00:00',
@@ -46,24 +53,24 @@ async function open(page: Page, path: string, fails = 500, answers: Record<strin
 const failed = (page: Page, what: string) => page.getByRole('alert').filter({ hasText: `We couldn't load ${what}.` });
 
 for (const [name, path, whats, lies] of [
-  ['the orders', '/admin/orders', ['the orders'], ['No orders found']],
-  ['the users', '/admin/people/users', ['the users'], ['No users found']],
-  ['the applications of the boosters', '/admin/people/applications', ['the booster applications'], ['No booster applications', '0 pending']],
-  ['the applications of the advertisers', '/admin/people/applications?tab=advertisers', ['the advertiser applications'], ['No advertiser applications', '0 pending']],
-  ['the reviews', '/admin/people/reviews', ['the reviews'], ['No reviews yet']],
-  ['the services', '/admin/catalog/services', ['the services'], ['No services created yet']],
-  ['the bundles and the sales', '/admin/catalog/bundles', ['the bundles', 'the flash sales'], ['No bundles created yet', 'No flash sales created yet']],
-  ['the games', '/admin/catalog/games', ['the games'], ['No games yet. Add your first game to start organizing services.']],
-  ['the partners', '/admin/system/partners', ['the API partners'], ['No API partners']],
+  ['the orders', '/admin/orders', ['the orders'], ['No orders yet']],
+  ['the users', '/admin/people/users', ['the users'], ['No users yet']],
+  ['the applications of the boosters', '/admin/people/applications', ['the booster applications'], ['No booster applications yet', '0 pending']],
+  ['the applications of the advertisers', '/admin/people/applications?tab=advertisers', ['the advertiser applications'], ['No advertiser applications yet', '0 pending']],
+  ['the reviews', '/admin/people/reviews', ['the reviews'], ['No Reviews Yet']],
+  ['the services', '/admin/catalog/services', ['the services'], ['No Services Yet']],
+  ['the bundles and the sales', '/admin/catalog/bundles', ['the bundles', 'the flash sales'], ['No bundles yet', 'No flash sales yet']],
+  ['the games', '/admin/catalog/games', ['the games'], ['No Games Yet']],
+  ['the partners', '/admin/system/partners', ['the partners'], ['No partners yet']],
   ['the operations', '/admin/analytics/operations', ['the figures of the late orders', 'the time limits', 'the late orders', 'how the boosters are ranked'],
     ['No time limits yet', 'No late orders', 'No boosters available']],
-  ['the disputes', '/admin/orders/disputes', ['the disputes', 'the figures of the disputes'], ['No disputes found']],
-  ['the payouts of the advertisers', '/admin/payments/advertiser', ['the advertiser earnings', 'the payouts that are open'],
-    ['No unpaid advertisers in the queue', 'No advertiser earnings yet', '0g']],
+  ['the disputes', '/admin/orders/disputes', ['the disputes', 'the figures of the disputes'], ['No disputes yet']],
+  ['the payouts of the advertisers', '/admin/payments/advertiser', ['what the advertisers are owed', 'the gold with advertisers'],
+    ['No advertisers to pay', 'No advertiser earnings yet', '0g']],
   ['the history of those payouts', '/admin/payments/advertiser?tab=history', ['the advertiser payouts'], ['No advertiser payouts yet']],
-  ['the refunds', '/admin/payments/transactions', ['the refunds', 'the transactions'], ['No customer waits for their gold', 'No transactions recorded yet']],
+  ['the refunds', '/admin/payments/transactions', ['the refunds', 'the transactions'], ['No refunds to send', 'No transactions yet']],
   ['the analytics', '/admin/analytics/revenue', ['the order volume', 'the revenue', 'the services by revenue', 'the peak hours',
-    'the customers', 'the advertiser analytics', 'the booster performance'], ['No boosters found', 'Nobody has a completed order yet.']],
+    'the customers', 'the advertiser analytics', 'the booster performance'], ['No boosters yet', 'Nobody has a completed order yet']],
 ] as const) {
   test(`${name}: a failed load says so, and can be tried again`, async ({ page }) => {
     const state = await open(page, path);
@@ -75,6 +82,10 @@ for (const [name, path, whats, lies] of [
     state.fails = 200;
     await failed(page, whats[0]).first().getByRole('button', { name: 'Try again' }).click();
     await expect(failed(page, whats[0])).toHaveCount(0);
+
+    // It is what the page says when there is really nothing: with other words, nobody would know that a failure says it
+    await page.reload();
+    for (const lie of lies) await expect(main.getByText(lie, { exact: true }).first(), lie).toBeVisible();
   });
 }
 
@@ -195,7 +206,7 @@ test('a page whose file did not download once is there after Try again', async (
 
   await page.getByRole('button', { name: 'Try again' }).click();
 
-  await expect(page.locator('main').getByText('No orders found')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('main').getByText('No orders yet')).toBeVisible({ timeout: 15_000 });
   await expect(broken(page)).toHaveCount(0);
   expect(await isTheSame(page)).toBe(false);
 });
@@ -219,6 +230,6 @@ test('any other error of a page is tried again without loading it all', async ({
   await page.getByRole('link', { name: 'All Orders' }).click();
   await page.getByRole('button', { name: 'Try again' }).click();
 
-  await expect(page.locator('main').getByText('No orders found')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('main').getByText('No orders yet')).toBeVisible({ timeout: 15_000 });
   expect(await isTheSame(page)).toBe(true);
 });

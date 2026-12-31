@@ -70,7 +70,7 @@ test('one signs in and signs out, and joins Discord: each of the three has one n
 
 test('a payment is what a customer sends, and a payout what the platform sends', () => {
   // The pages of what the platform sends: none of their texts calls it a payment
-  const payouts = SOURCES.filter((file) => /(EarningsPage|PaymentsPage|BoosterPays\w*|AdvertiserPaysTab|PaymentDetailPanel|PayoutQueue|ActivePayouts|PayBoosterPanel|EarningDetailPanel|BoosterEarningsSummary)\.tsx$/.test(file));
+  const payouts = SOURCES.filter((file) => /(EarningsPage|PaymentsPage|BoosterPays\w*|AdvertiserPaysTab|PayoutPanel|PayoutQueue|PayoutFigures|ActivePayouts|StartPayoutPanel|EarningDetailPanel|BoosterEarningsSummary)\.tsx$/.test(file));
   expect(payouts.length).toBe(12);
   expect(payouts.flatMap((file) => said(file).filter((words) => /\bpayments?\b/i.test(words)).map((words) => `${file}: ${words}`))).toEqual([]);
 

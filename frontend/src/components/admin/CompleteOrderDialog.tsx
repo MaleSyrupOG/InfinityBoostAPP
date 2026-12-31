@@ -23,7 +23,7 @@ export default function CompleteOrderDialog({ order, isPending, onConfirm, onClo
       onConfirm={() => order && onConfirm(order.id)}
       onCancel={onClose}
       title="Complete Order"
-      message={order ? `Whoever boosted ${order.order_number} is owed their gold from now${itsAdvertiser(order)} Then the customer hears it, and is asked for a review. It cannot be undone.` : ''}
+      message={order ? `Whoever boosted ${order.order_number} is owed their gold from now${itsAdvertiser(order)} Then the customer is told, and is asked for a review. It cannot be undone.` : ''}
       confirmLabel="Complete Order"
       variant="warning"
       isPending={isPending}

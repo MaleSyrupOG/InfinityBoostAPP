@@ -390,7 +390,7 @@ export const adminApi = {
   getAuditLogs: ({ page = 1, page_size = 50, ...params }: {
     action?: string; user_id?: string; resource_type?: string; resource_id?: string; start_date?: string; end_date?: string
   } & AskedOfTheApi) =>
-    api.get<{ logs: AuditLogEntry[]; total: number }>('/admin/audit-logs', { params: { ...params, limit: page_size, offset: (page - 1) * page_size } }),
+    api.get<{ logs: AuditLogEntry[]; total: number; orders: Record<string, string> }>('/admin/audit-logs', { params: { ...params, limit: page_size, offset: (page - 1) * page_size } }),
   /** Everybody who is in it, and not only in the page that comes. */
   getAuditUsers: () =>
     api.get<{ users: { id: string; name: string }[] }>('/admin/audit-logs/users'),

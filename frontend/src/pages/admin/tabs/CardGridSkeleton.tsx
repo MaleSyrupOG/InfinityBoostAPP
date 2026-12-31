@@ -1,7 +1,10 @@
+/** Cards beside each other. From md on the menu of the panel is beside the page, so there is room for one less than the screen says. */
+export const CARD_GRID = 'grid grid-cols-1 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-4'
+
 /** The cards of the catalog while they come. */
 export default function CardGridSkeleton({ count }: { count: number }) {
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+    <div className={CARD_GRID}>
       {[...Array(count)].map((_, i) => (
         <div key={i} className="bg-wow-accent rounded-lg p-4 animate-pulse">
           <div className="w-full h-32 bg-wow-accent/50 rounded mb-3" />

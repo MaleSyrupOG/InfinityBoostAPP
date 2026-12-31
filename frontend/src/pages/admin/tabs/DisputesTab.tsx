@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import PageTitle from '../../../components/PageTitle'
+import PageHead from '../../../components/admin/PageHead'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
 import { operationsApi, Dispute } from '../../../services/api'
@@ -212,9 +212,8 @@ export default function DisputesTab() {
 
   return (
     <>
-      <div className="card p-4 sm:p-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-          <PageTitle />
+      <div className="space-y-4 sm:space-y-6">
+        <PageHead>
           <select
             value={statusFilter}
             onChange={(e) => setSearchParams(address(e.target.value), { replace: true })}
@@ -227,9 +226,9 @@ export default function DisputesTab() {
               <option key={status} value={status}>{stateOf('dispute', status).label}</option>
             ))}
           </select>
-        </div>
+        </PageHead>
 
-        <div className="mb-6">
+        <div>
           {statsQuery.isLoadingError ? <FailedQuery query={statsQuery} what="the figures of the disputes" /> : (
             <StatCards className="lg:grid-cols-4">
               <StatCard label="Total Disputes" value={stats?.total} />
@@ -243,19 +242,22 @@ export default function DisputesTab() {
           )}
         </div>
 
-        {/* Disputes Table */}
-        <DataTable
-          columns={columns}
-          data={disputes}
-          isLoading={disputesQuery.isLoading}
-          from={{ query: disputesQuery, what: 'the disputes' }}
-          searchPlaceholder="Search disputes..."
-          searchKeys={['order_number' as keyof Dispute, 'customer_name' as keyof Dispute, 'subject' as keyof Dispute]}
-          onRowClick={({ id }) => setSearchParams(address(statusFilter, id))}
-          emptyMessage="No disputes found"
-          isFiltered={!!statusFilter}
-        />
-        <OnlySome shown={disputes.length} total={disputesQuery.data?.data?.total} isFirst />
+        <div className="card p-4 sm:p-6">
+          {/* Disputes Table */}
+          <DataTable
+            columns={columns}
+            data={disputes}
+            isLoading={disputesQuery.isLoading}
+            from={{ query: disputesQuery, what: 'the disputes' }}
+            searchPlaceholder="Search disputes..."
+            searchKeys={['order_number' as keyof Dispute, 'customer_name' as keyof Dispute, 'subject' as keyof Dispute]}
+            onRowClick={({ id }) => setSearchParams(address(statusFilter, id))}
+            emptyMessage="No disputes yet"
+            isFiltered={!!statusFilter}
+            onClear={() => setSearchParams(address(''), { replace: true })}
+          />
+          <OnlySome shown={disputes.length} total={disputesQuery.data?.data?.total} isFirst />
+        </div>
       </div>
 
       {/* Dispute Detail SlidePanel */}

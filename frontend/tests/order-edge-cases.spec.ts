@@ -272,8 +272,8 @@ test.describe('Optimistic Concurrency — 409 Conflict Handling', () => {
       req.url().endsWith('/orders/' + ORDER_ID) && req.method() === 'GET'
     );
     await page.getByRole('alertdialog').getByRole('button', { name: /change status/i }).click();
-    await expect(page.getByText(/conflict/i)).toBeVisible();
-    await expect(page.getByText(/modified by another admin/i)).toBeVisible();
+    await expect(page.getByText('Another admin changed this order')).toBeVisible();
+    await expect(page.getByText('Look at how it is now before you go on.')).toBeVisible();
     await refetchPromise;
 
     expect(errors).toEqual([]);
@@ -309,7 +309,7 @@ test.describe('Optimistic Concurrency — 409 Conflict Handling', () => {
     await page.locator('form').getByRole('button', { name: /reassign booster/i }).click();
 
     // Verify conflict toast
-    await expect(page.getByText(/conflict/i)).toBeVisible({ timeout: 5000 });
+    await expect(page.getByText('Another admin changed this order')).toBeVisible({ timeout: 5000 });
 
     expect(errors).toEqual([]);
   });

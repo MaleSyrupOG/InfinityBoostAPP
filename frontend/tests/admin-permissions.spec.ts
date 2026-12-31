@@ -443,7 +443,7 @@ for (const kind of ['booster', 'advertiser']) {
 
     await detail(page).getByRole('button', { name: 'Approve' }).click();
 
-    await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Review failed' })).toContainText(why);
+    await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Failed to answer the application' })).toContainText(why);
     await expect(detail(page).getByRole('button', { name: 'Reject' })).toBeEnabled();  // which is what they can still do
   });
 }
@@ -468,7 +468,7 @@ for (const sent of [true, false]) {
     if (!sent) return;
     await page.getByRole('button', { name: 'Cancel Payout' }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel Payout' }).click();
-    await expect(page.getByText('Payout cancelled')).toBeVisible();
+    await expect(page.getByText('Payout of 12,000g for Seller cancelled')).toBeVisible();
   });
 }
 

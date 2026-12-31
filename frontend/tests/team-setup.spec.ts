@@ -87,8 +87,8 @@ const ANY = 'Without roles, any combination is valid.';
 test.describe('A service', () => {
   const start = async (page: Page) => {
     const sent = await open(page, '/admin/catalog/services');
-    await page.getByRole('button', { name: /add service/i }).click();
-    const form = page.getByRole('dialog', { name: 'Create New Service' });
+    await page.getByRole('button', { name: /create service/i }).click();
+    const form = page.getByRole('dialog', { name: 'Create Service' });
     await form.locator('input[name="name"]').fill('Mythic Raid');
     await form.locator('textarea[name="description"]').fill('A run');
     await form.locator('input[name="price_eu"]').fill('1000');
@@ -108,13 +108,13 @@ test.describe('A service', () => {
     await add(form, 'Melee DPS', 2);
     await expect(form.getByText('4 of 5')).toBeVisible();
     await expect(form.getByText(ANY)).toHaveCount(0);
-    await form.getByRole('button', { name: 'Create', exact: true }).click();
+    await form.getByRole('button', { name: 'Create Service', exact: true }).click();
     await expect(page.getByText('The roles have to add up to 5 boosters')).toBeVisible();
     expect(sent).toEqual([]);
 
     await add(form, 'Ranged DPS');
     await expect(form.getByText('5 of 5')).toBeVisible();
-    await form.getByRole('button', { name: 'Create', exact: true }).click();
+    await form.getByRole('button', { name: 'Create Service', exact: true }).click();
 
     await expect(page.getByText('Service created')).toBeVisible();
     expect(team(sent)).toEqual([['POST', 5, FIVE]]);
@@ -124,11 +124,11 @@ test.describe('A service', () => {
     const { sent, form } = await start(page);
 
     await boosters(form).fill('41');
-    await form.getByRole('button', { name: 'Create', exact: true }).click();
+    await form.getByRole('button', { name: 'Create Service', exact: true }).click();
     expect(await boosters(form).evaluate((input: HTMLInputElement) => input.validity.rangeOverflow)).toBe(true);
     expect(sent).toEqual([]);
     await boosters(form).fill('40');
-    await form.getByRole('button', { name: 'Create', exact: true }).click();
+    await form.getByRole('button', { name: 'Create Service', exact: true }).click();
 
     await expect(page.getByText('Service created')).toBeVisible();
     expect(team(sent)).toEqual([['POST', 40, null]]);

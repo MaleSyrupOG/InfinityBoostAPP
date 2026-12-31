@@ -48,7 +48,10 @@ for (const [name, many, address, how] of [
     await expect(rows(page)).toHaveCount(1);
     await page.getByRole('tab', { name: /Boosters/ }).click();
   }],
-  ['Unpaid Boosters', 4, '/admin/payments/booster', (page) => expect(page.getByRole('list', { name: 'Payout Queue' }).getByRole('listitem')).toHaveCount(4)],
+  ['Unpaid Boosters', 4, '/admin/payments/booster', async (page) => {
+    await expect(page.getByRole('list', { name: 'Payout Queue' }).getByRole('listitem')).toHaveCount(3);
+    await expect(page.getByRole('region', { name: 'Active Payouts' })).toContainText('1 payout waiting to be sent.');  // the other one: it is started
+  }],
   ['Unpaid Advertisers', 2, '/admin/payments/advertiser', (page) => expect(page.getByRole('list', { name: 'Payout Queue' }).getByRole('listitem')).toHaveCount(2)],
 ] as [string, number, string, (page: Page) => Promise<void>][]) {
   test(`the card of ${name} opens the list of what it counts, and the list has as many`, async ({ page }) => {
@@ -62,19 +65,18 @@ for (const [name, many, address, how] of [
   });
 }
 
-test('a booster whose payout is only prepared is in the queue, and it is not paid twice', async ({ page }) => {
+test('a booster whose payout is only prepared is in Active Payouts and not in the queue, and it is not paid twice', async ({ page }) => {
   await go(page, '/admin/payments/booster');
-  const queue = page.getByRole('list', { name: 'Payout Queue' }), bea = queue.getByRole('listitem').filter({ hasText: 'Bea' });
+  const queue = page.getByRole('list', { name: 'Payout Queue' }), active = page.getByRole('region', { name: 'Active Payouts' });
 
-  await expect(bea).toContainText('A payout is started and not sent');
-  await expect(bea).toContainText('20,000g');
-  await expect(bea.getByRole('checkbox')).toHaveCount(0);
-  await expect(bea.getByRole('button', { name: 'Pay Now' })).toHaveCount(0);
+  await expect(queue.getByRole('listitem')).toHaveCount(3);
+  await expect(queue).not.toContainText('Bea');
   await expect(queue).not.toContainText('Dora');  // her gold was sent: she only has to say that it arrived
+  await expect(active.getByRole('listitem').filter({ hasText: 'Bea' })).toContainText(/Code Ready\s*20,000g/);
   await page.getByRole('checkbox', { name: 'Select All' }).check();
-  await expect(page.getByRole('button', { name: 'Initiate Selected (3)' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start Selected (3)' })).toBeVisible();
 
-  await bea.getByRole('button', { name: 'Manage' }).click();
+  await active.getByRole('listitem').filter({ hasText: 'Bea' }).getByRole('button', { name: 'Manage' }).click();
   await expect(page.getByRole('dialog', { name: 'Payout Detail' })).toContainText('Bea');
 });
 
@@ -97,7 +99,7 @@ test('an advertiser is asked for the gold that nobody has sent, and not for the 
   await expect(queue.getByRole('listitem').filter({ hasText: LONG })).toContainText('2,000g');
   await expect(queue).not.toContainText('Eva');  // all of hers was sent
   await queue.getByRole('checkbox', { name: `Select ${LONG}` }).check();
-  await page.getByRole('button', { name: 'Initiate Selected (1)' }).click();
+  await page.getByRole('button', { name: 'Start Selected (1)' }).click();
 
   await expect.poll(() => sent).toEqual([{ advertiser_id: 'a-2', amount: 2000, order_ids: ['00000000-0000-4000-8000-000000000004'] }]);
 });
@@ -105,14 +107,14 @@ test('an advertiser is asked for the gold that nobody has sent, and not for the 
 test('more advertisers than the payouts that start at once are not sent, and the page says how many can be', async ({ page }) => {
   const advertisers = Array.from({ length: 21 }, (_, i) => seller(`many-${i}`, `Seller ${i}`, 2000, 2000));
   await go(page, '/admin/payments/advertiser', { '/admin/advertiser-earnings': { orders: [], advertisers } });
-  const limit = page.getByText('Select up to 20 advertisers per batch.');
+  const limit = page.getByText('Choose 20 advertisers at most each time.');
 
   await page.getByRole('checkbox', { name: 'Select All' }).check();
-  await expect(page.getByRole('button', { name: 'Initiate Selected (21)' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Start Selected (21)' })).toBeDisabled();
   await expect(limit).toBeVisible();
 
   await page.getByRole('checkbox', { name: 'Select Seller 20', exact: true }).uncheck();
-  await expect(page.getByRole('button', { name: 'Initiate Selected (20)' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Start Selected (20)' })).toBeEnabled();
   await expect(limit).toHaveCount(0);
 });
 
@@ -325,8 +327,8 @@ test('the Audit Log can be filtered by somebody who is not in the page', async (
   await page.getByRole('combobox').filter({ hasText: 'All Users' }).selectOption(LONG);
 
   await expect(rows(page)).toHaveCount(1);
-  await expect(rows(page)).toContainText('order cancelled');
-  await page.getByRole('button', { name: 'Clear all filters' }).click();
+  await expect(rows(page)).toContainText('Order Cancelled');
+  await page.getByRole('button', { name: 'Clear Filters' }).click();
   await expect(page.getByText('Showing 1-25 of 260 results')).toBeVisible();
 });
 
@@ -334,16 +336,16 @@ test('the reviews have pages, and their average is the one of all of them', asyn
   await go(page, '/admin/people/reviews');
   const main = page.getByRole('main');
 
-  await expect(main).toContainText(/60\s*Total Reviews/);
-  await expect(main).toContainText(/4\.3\s*Avg Rating/);
-  await expect(main).toContainText(/—\s*Communication/);  // nobody has rated it: a zero would be the worst there is
+  await expect(main).toContainText(/Total Reviews\s*60/);
+  await expect(main).toContainText(/Average Rating\s*4\.3/);
+  await expect(main).toContainText(/Communication\s*—/);  // nobody has rated it: a zero would be the worst there is
   await expect(main.getByText('Opinion number 60')).toBeVisible();
   await expect(page.getByText('Showing 1-25 of 60 results')).toBeVisible();
   await page.getByRole('button', { name: 'Next page' }).click();
   await page.getByRole('button', { name: 'Next page' }).click();
   await expect(main.getByText('Opinion number 1', { exact: false }).last()).toBeVisible();
   await expect(page.getByText('Showing 51-60 of 60 results')).toBeVisible();
-  await expect(main).toContainText(/60\s*Total Reviews/);
+  await expect(main).toContainText(/Total Reviews\s*60/);
 });
 
 for (const [path, first, third, second] of [
@@ -381,8 +383,8 @@ test('a list of payouts that is cut says how many it does not have', async ({ pa
   await page.goto('/admin/payments/advertiser?tab=history');
   await expect(page.getByText('These are the last 50 of 77')).toBeVisible();
   // It is counted by the API, and not in the payouts that came
-  await expect(page.getByText('Active Payouts', { exact: true }).first().locator('..')).toHaveText('Active Payouts1');
-  await expect(page.getByText('No payout is open and not sent.')).toBeVisible();
+  await expect(page.getByText('Active Payouts', { exact: true }).first().locator('xpath=../..')).toHaveText('Active Payouts1');
+  await expect(page.getByText('No payouts waiting to be sent.', { exact: false })).toBeVisible();
 });
 
 test('and so does the one of what is late, and the one of the disputes, which says nothing if it is whole', async ({ page }) => {

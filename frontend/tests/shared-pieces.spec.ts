@@ -369,17 +369,17 @@ test('a search that finds nothing is not an empty list, and an empty list has no
   const users = { '/admin/users': [{ ...BUYER, id: 'u-1', roles: ['customer'], is_banned: false, created_at: '2026-12-26T18:30:00' }] };
   await orders(page, '/admin/people/users', users);
   await main(page).getByLabel('Search', { exact: true }).fill('nobody has this name');
-  await expect(main(page).getByText('No results found')).toBeVisible();
-  await expect(main(page).getByText('Try adjusting your search or filters')).toBeVisible();
+  await expect(main(page).getByText('No results match your filters')).toBeVisible();
   await expect(main(page).getByText('No users')).toHaveCount(0);
   for (const one of controls) await expect(one).toBeVisible();
-  await main(page).getByLabel('Search', { exact: true }).fill('');
+  await main(page).getByRole('button', { name: 'Clear Filters' }).click();
+  await expect(main(page).getByLabel('Search', { exact: true })).toHaveValue('');
   await expect(main(page).getByRole('row').filter({ hasText: BUYER.discord_username })).toBeVisible();
 
   await page.unrouteAll();
   await orders(page, '/admin/people/users', { '/admin/users': [] });
-  await expect(main(page).getByText('No users found')).toBeVisible();
-  await expect(main(page).getByText('Try adjusting your search or filters')).toHaveCount(0);
+  await expect(main(page).getByText('No users yet')).toBeVisible();
+  await expect(main(page).getByRole('button', { name: 'Clear Filters' })).toHaveCount(0);
   for (const one of controls) await expect(one).toHaveCount(0);
 });
 
@@ -395,7 +395,7 @@ test('a page tells its table that a filter is on, and the box stays while the ro
       <DataTable columns={columns} data={[]} searchKeys={['name']} emptyMessage="Nobody here" emptyDescription="Somebody will come" isFiltered />
     </>)`);
   await expect(main(page).getByText('Nobody yet')).toBeVisible();
-  await expect(main(page).getByText('No results found')).toHaveCount(1);
+  await expect(main(page).getByText('No results match your filters')).toHaveCount(1);
   await expect(main(page).getByText('Nobody here')).toHaveCount(0);
   // Only the one with a filter
   await expect(main(page).getByLabel('Search', { exact: true })).toHaveCount(1);
@@ -407,7 +407,7 @@ test('a page tells its table that a filter is on, and the box stays while the ro
   await page.goto('about:blank');
   const { answers: many, lists } = manyOfEach();
   await open(page, '/admin/orders?search=zzz', { user: ADMIN, answers: many });
-  await expect(main(page).getByText('No results found')).toBeVisible();
+  await expect(main(page).getByText('No results match your filters')).toBeVisible();
   await page.route((url) => url.pathname === '/orders/', async (route) => { await waits; await route.fulfill(lists.orders.answer(null, new URL(route.request().url()).searchParams)); });
   const search = main(page).getByLabel('Search', { exact: true });
   await search.fill('');
@@ -420,15 +420,19 @@ test('a page tells its table that a filter is on, and the box stays while the ro
 
 test('each list with a filter says that nothing was found with it, and keeps its search', async ({ page }) => {
   for (const [path, none] of [
-    ['/admin/orders?status=disputed', 'No orders found'], ['/admin/orders?sla=late', 'No orders found'], ['/admin/orders/disputes?status=escalated', 'No disputes found'],
-    ['/admin/people/applications?boosters=rejected', 'No booster applications'], ['/admin/system/audit?from=2026-12-01', 'No audit logs found'],
+    ['/admin/orders?status=disputed', 'No orders yet'], ['/admin/orders?sla=late', 'No orders yet'], ['/admin/orders/disputes?status=escalated', 'No disputes yet'],
+    ['/admin/people/applications?boosters=rejected', 'No booster applications yet'], ['/admin/system/audit?from=2026-12-01', 'Nothing in the log yet'],
   ]) {
     for (const isFiltered of [true, false]) {
       await page.unrouteAll();
       await open(page, isFiltered ? path : path.split('?')[0], { user: BOSS, answers: nothingYet() });
-      await expect(main(page).getByText(isFiltered ? 'No results found' : none, { exact: true }), path).toBeVisible();
+      await expect(main(page).getByText(isFiltered ? 'No results match your filters' : none, { exact: true }), path).toBeVisible();
       await expect(main(page).getByLabel('Search', { exact: true }), path).toHaveCount(isFiltered ? 1 : 0);
-      await expect(main(page).getByText(/adjusting|match the/), path).toHaveCount(isFiltered ? 1 : 0);
+      await expect(main(page).getByRole('button', { name: 'Clear Filters' }), path).toHaveCount(isFiltered ? 1 : 0);
+      if (!isFiltered) continue;
+      await main(page).getByRole('button', { name: 'Clear Filters' }).click();
+      await expect(page, path).toHaveURL(path.split('?')[0]);
+      await expect(main(page).getByText(none, { exact: true }), path).toBeVisible();
     }
   }
 });
@@ -587,6 +591,6 @@ test('nothing slides for who asks their device for less movement', async ({ page
 test('on its first day no list of the admins has a control', async ({ page }) => {
   await open(page, '/admin/orders', { user: ADMIN, answers: nothingYet() });
 
-  await expect(main(page).getByText('No orders found')).toBeVisible();
+  await expect(main(page).getByText('No orders yet')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Export CSV' })).toHaveCount(0);
 });

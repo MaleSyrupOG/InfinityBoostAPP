@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { categoryName, categoryOptions, FlashSale, Service } from '../../../services/api'
 import { SlidePanel } from '../../../components/admin/shared'
+import Field from '../../../components/ui/Field'
 import { marketingApi } from '../../../services/api'
 import { deadline } from '../../booster/shared/RollCountdown'
+import { ON_OR_OFF } from './CatalogButtons'
 import { fieldTime, readFieldTime } from './fieldTime'
 import { apiReason } from '../../../utils/apiError'
 
@@ -35,7 +37,14 @@ export default function FlashSaleForm({
 }: FlashSaleFormProps) {
   const [error, setError] = useState<string | null>(null)
   useEffect(() => setError(null), [isOpen])
-  const showsOnHomepage = editingFlashSale?.show_on_homepage ?? true
+  // What some boxes depend on
+  const [appliesTo, setAppliesTo] = useState('all')
+  const [isOnHome, setIsOnHome] = useState(true)
+  useEffect(() => {
+    if (!isOpen) return
+    setAppliesTo(editingFlashSale?.applies_to ?? 'all')
+    setIsOnHome(editingFlashSale?.show_on_homepage ?? true)
+  }, [isOpen, editingFlashSale])
   const saveOptions: SaveOptions = { onError: (err) => setError(apiReason(err, (err as Error).message)) }
 
   return (
@@ -54,39 +63,38 @@ export default function FlashSaleForm({
           setError(null)
 
           if (!formData.get('starts_at') || !formData.get('ends_at')) {
-            setError('Start and end times are required')
+            setError('Choose when it starts and when it ends.')
             return
           }
           const startsAt = readFieldTime(formData.get('starts_at') as string, editingFlashSale?.starts_at)
           const endsAt = readFieldTime(formData.get('ends_at') as string, editingFlashSale?.ends_at)
           if (deadline(endsAt) <= deadline(startsAt)) {
-            setError('End time must be after start time')
+            setError('The end has to be after the start.')
             return
           }
 
           const discountValue = parseFloat(formData.get('discount_value') as string) || 0
           if (discountValue <= 0) {
-            setError('Discount value must be greater than 0')
+            setError('The discount has to be more than 0.')
             return
           }
 
-          const appliesTo = formData.get('applies_to') as string
           const category = appliesTo === 'category' ? formData.get('category') as string : undefined
           const serviceIds = appliesTo === 'services'
             ? (formData.getAll('service_ids') as string[])
             : undefined
 
           if (appliesTo === 'category' && !category) {
-            setError('Select a category for category-scoped sale')
+            setError('Choose a category.')
             return
           }
           if (appliesTo === 'services' && (!serviceIds || serviceIds.length === 0)) {
-            setError('Select at least one service for service-scoped sale')
+            setError('Choose at least one service.')
             return
           }
 
           const maxUses = parseInt(formData.get('max_uses') as string) || 0
-          const showOnHomepage = (formData.get('show_on_homepage') as string) === 'true'
+          const showOnHomepage = isOnHome
           const homepagePriority = showOnHomepage ? (parseInt(formData.get('homepage_priority') as string) || 0) : undefined
 
           if (editingFlashSale) {
@@ -130,146 +138,112 @@ export default function FlashSaleForm({
         }}
         className="space-y-4"
       >
-        <div>
-          <label htmlFor="sale-name" className="block text-sm mb-1">Sale Name</label>
-          <input type="text" id="sale-name" name="name" className="input" defaultValue={editingFlashSale?.name} placeholder="e.g., Weekend M+ Sale" required />
-        </div>
-        <div>
-          <label htmlFor="sale-description" className="block text-sm mb-1">Description (optional)</label>
-          <textarea id="sale-description" name="description" className="input" rows={2} defaultValue={editingFlashSale?.description || ''} placeholder="Short description shown on the banner" />
-        </div>
-        <div>
-          <label htmlFor="sale-banner_image_url" className="block text-sm mb-1">Banner Image URL (optional)</label>
-          <input type="text" id="sale-banner_image_url" name="banner_image_url" className="input" defaultValue={editingFlashSale?.banner_image_url || ''} placeholder="https://example.com/banner.jpg" />
-        </div>
+        <Field label="Sale Name" required>
+          {(control) => <input {...control} type="text" name="name" className="input" defaultValue={editingFlashSale?.name} placeholder="e.g., Weekend M+ Sale" required />}
+        </Field>
+        <Field label="Description" optional>
+          {(control) => <textarea {...control} name="description" className="input" rows={2} defaultValue={editingFlashSale?.description || ''} placeholder="Short description for the banner" />}
+        </Field>
+        <Field label="Banner Image URL" optional>
+          {(control) => <input {...control} type="text" name="banner_image_url" className="input" defaultValue={editingFlashSale?.banner_image_url || ''} placeholder="https://example.com/banner.jpg" />}
+        </Field>
         <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label htmlFor="sale-discount_type" className="block text-sm mb-1">Discount Type</label>
-            <select id="sale-discount_type" name="discount_type" className="select" defaultValue={editingFlashSale?.discount_type || 'percentage'} required>
-              <option value="percentage">Percentage (%)</option>
-              <option value="flat">Flat (gold)</option>
-            </select>
-          </div>
-          <div>
-            <label htmlFor="sale-discount_value" className="block text-sm mb-1">Discount Value</label>
-            <input type="number" id="sale-discount_value" name="discount_value" className="input" defaultValue={editingFlashSale?.discount_value} placeholder="e.g., 15" required />
-          </div>
-        </div>
-        <div>
-          <label htmlFor="sale-applies_to" className="block text-sm mb-1">Applies To</label>
-          <select id="sale-applies_to" name="applies_to" className="select" defaultValue={editingFlashSale?.applies_to || 'all'} required
-            onChange={(e) => {
-              const form = e.target.form
-              if (!form) return
-              const catField = form.querySelector('[data-field="category-field"]') as HTMLElement
-              const svcField = form.querySelector('[data-field="services-field"]') as HTMLElement
-              if (catField) catField.style.display = e.target.value === 'category' ? '' : 'none'
-              if (svcField) svcField.style.display = e.target.value === 'services' ? '' : 'none'
-            }}
-          >
-            <option value="all">All Services</option>
-            <option value="category">Specific Category</option>
-            <option value="services">Specific Services</option>
-          </select>
-        </div>
-        <div data-field="category-field" style={{ display: (editingFlashSale?.applies_to === 'category') ? '' : 'none' }}>
-          <label htmlFor="sale-category" className="block text-sm mb-1">Category</label>
-          <select id="sale-category" name="category" className="select" defaultValue={editingFlashSale?.category || ''}>
-            <option value="">Select category...</option>
-            {categoryOptions().map(opt => (
-              <option key={opt.value} value={opt.value}>{opt.label}</option>
-            ))}
-          </select>
-        </div>
-        <div data-field="services-field" style={{ display: (editingFlashSale?.applies_to === 'services') ? '' : 'none' }}>
-          <label className="block text-sm mb-1">Select Services</label>
-          <div className="bg-wow-accent rounded p-3 max-h-48 overflow-y-auto">
-            {allServices.filter(s => s.is_active).length === 0 ? (
-              <p className="text-gray-400 text-sm">No active services available</p>
-            ) : (
-              allServices.filter(s => s.is_active).map(service => (
-                <label key={service.id} className="flex items-center gap-2 py-1 cursor-pointer hover:bg-wow-card/50 px-2 rounded">
-                  <input
-                    type="checkbox"
-                    name="service_ids"
-                    value={service.id}
-                    defaultChecked={editingFlashSale?.service_ids?.includes(service.id)}
-                    className="rounded"
-                  />
-                  <span>{service.name}</span>
-                  <span className="text-gray-400 text-sm">({categoryName(service.category)})</span>
-                </label>
-              ))
+          <Field label="Discount Type" required>
+            {(control) => (
+              <select {...control} name="discount_type" className="select" defaultValue={editingFlashSale?.discount_type || 'percentage'} required>
+                <option value="percentage">Percentage (%)</option>
+                <option value="flat">Flat (gold)</option>
+              </select>
             )}
-          </div>
+          </Field>
+          <Field label="Discount Value" required>
+            {(control) => <input {...control} type="number" name="discount_value" className="input" defaultValue={editingFlashSale?.discount_value} placeholder="e.g., 15" required />}
+          </Field>
         </div>
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label htmlFor="sale-starts_at" className="block text-sm mb-1">Start Time</label>
-            <input
-              type="datetime-local"
-              id="sale-starts_at" name="starts_at"
-              className="input"
-              defaultValue={editingFlashSale ? fieldTime(editingFlashSale.starts_at) : ''}
-              required
-            />
-          </div>
-          <div>
-            <label htmlFor="sale-ends_at" className="block text-sm mb-1">End Time</label>
-            <input
-              type="datetime-local"
-              id="sale-ends_at" name="ends_at"
-              className="input"
-              defaultValue={editingFlashSale ? fieldTime(editingFlashSale.ends_at) : ''}
-              required
-            />
-          </div>
-          <p className="col-span-2 text-xs text-gray-400">
-            In your local time: {Intl.DateTimeFormat().resolvedOptions().timeZone}
-          </p>
-        </div>
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label htmlFor="sale-max_uses" className="block text-sm mb-1">Max Uses (0 = unlimited)</label>
-            <input type="number" id="sale-max_uses" name="max_uses" className="input" defaultValue={editingFlashSale?.max_uses ?? 0} min={0} />
-          </div>
-          <div>
-            <label htmlFor="sale-show_on_homepage" className="block text-sm mb-1">Show on Homepage</label>
-            <select id="sale-show_on_homepage" name="show_on_homepage" className="select" defaultValue={showsOnHomepage ? 'true' : 'false'}
-              onChange={(e) => {
-                const form = e.target.form
-                if (!form) return
-                const prioField = form.querySelector('[data-field="priority-field"]') as HTMLElement
-                if (prioField) prioField.style.display = e.target.value === 'true' ? '' : 'none'
-              }}
-            >
-              <option value="true">Yes</option>
-              <option value="false">No</option>
+        <Field label="Applies To" required>
+          {(control) => (
+            <select {...control} name="applies_to" className="select" value={appliesTo} onChange={(e) => setAppliesTo(e.target.value)} required>
+              <option value="all">All Services</option>
+              <option value="category">One Category</option>
+              <option value="services">Some Services</option>
             </select>
-          </div>
-        </div>
-        <div data-field="priority-field" style={{ display: showsOnHomepage ? '' : 'none' }}>
-          <label htmlFor="sale-homepage_priority" className="block text-sm mb-1">Homepage Priority (higher = shown first)</label>
-          <input type="number" id="sale-homepage_priority" name="homepage_priority" className="input" defaultValue={editingFlashSale?.homepage_priority ?? 0} />
-        </div>
-        {editingFlashSale && (
-          <div>
-            <label htmlFor="sale-is_active" className="block text-sm mb-1">Status</label>
-            <select id="sale-is_active" name="is_active" className="select" defaultValue={editingFlashSale.is_active ? 'true' : 'false'}>
-              <option value="true">Active</option>
-              <option value="false">Inactive</option>
-            </select>
+          )}
+        </Field>
+        {appliesTo === 'category' && (
+          <Field label="Category" required>
+            {(control) => (
+              <select {...control} name="category" className="select" defaultValue={editingFlashSale?.category || ''}>
+                <option value="">Choose a category</option>
+                {categoryOptions().map(opt => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                ))}
+              </select>
+            )}
+          </Field>
+        )}
+        {appliesTo === 'services' && (
+          <div role="group" aria-labelledby="sale-services">
+            <div id="sale-services" className="text-sm font-medium mb-1">Services <span className="text-red-400" aria-hidden="true">*</span></div>
+            <div className="bg-wow-accent rounded-lg p-3 max-h-48 overflow-y-auto">
+              {allServices.filter(s => s.is_active).length === 0 ? (
+                <p className="text-gray-400 text-sm">No services that are on</p>
+              ) : (
+                allServices.filter(s => s.is_active).map(service => (
+                  <label key={service.id} className="flex items-center gap-2 py-1 cursor-pointer hover:bg-wow-card/50 px-2 rounded">
+                    <input type="checkbox" name="service_ids" value={service.id} defaultChecked={editingFlashSale?.service_ids?.includes(service.id)} />
+                    <span>{service.name}</span>
+                    <span className="text-gray-400 text-sm">({categoryName(service.category)})</span>
+                  </label>
+                ))
+              )}
+            </div>
           </div>
         )}
-        <div className="text-xs text-gray-500 bg-wow-accent/20 rounded p-2">
-          Overlapping flash sales with the same scope will be rejected. Reduce scope or adjust timing to avoid conflicts.
+        {/* Side by side where the day and its hour fit */}
+        <div className="@container">
+          <div className="grid @md:grid-cols-2 gap-3">
+            {([['Start Time', 'starts_at'], ['End Time', 'ends_at']] as const).map(([label, name]) => (
+              <Field key={name} label={label} required>
+                {(control) => <input {...control} type="datetime-local" name={name} className="input" defaultValue={editingFlashSale ? fieldTime(editingFlashSale[name]) : ''} required />}
+              </Field>
+            ))}
+          </div>
+          <p className="mt-2 text-xs text-gray-400">In your local time: {Intl.DateTimeFormat().resolvedOptions().timeZone}</p>
         </div>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Max Uses" optional hint="0 means no limit.">
+            {(control) => <input {...control} type="number" name="max_uses" className="input" defaultValue={editingFlashSale?.max_uses ?? 0} min={0} />}
+          </Field>
+          <Field label="Show on Home" required>
+            {(control) => (
+              <select {...control} name="show_on_homepage" className="select" value={String(isOnHome)} onChange={(e) => setIsOnHome(e.target.value === 'true')}>
+                <option value="true">Yes</option>
+                <option value="false">No</option>
+              </select>
+            )}
+          </Field>
+        </div>
+        {isOnHome && (
+          <Field label="Place on Home" optional hint="The highest goes first.">
+            {(control) => <input {...control} type="number" name="homepage_priority" className="input" defaultValue={editingFlashSale?.homepage_priority ?? 0} />}
+          </Field>
+        )}
+        {editingFlashSale && (
+          <Field label="Status" required>
+            {(control) => (
+              <select {...control} name="is_active" className="select" defaultValue={String(!!editingFlashSale.is_active)}>
+                {ON_OR_OFF.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+              </select>
+            )}
+          </Field>
+        )}
+        <p className="text-xs text-gray-400">If another sale of the same services is on at that time, this one is refused.</p>
         {error && (
           <div role="alert" className="text-sm text-red-400 bg-red-500/10 border border-red-500/30 rounded p-2">
             {error}
           </div>
         )}
-        <div className="flex space-x-3 pt-2">
+        <div className="flex gap-3 pt-2">
           <button type="button" onClick={onClose} className="btn-secondary flex-1">
             Cancel
           </button>

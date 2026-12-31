@@ -6,6 +6,7 @@ import { GAVE_IT_BACK } from '../../components/admin/NoSeatLeft'
 import type { Team } from '../../utils/team'
 import type { OrderForm } from './OrderActionButtons'
 import { apiReason, cameNoAnswer, goldReason } from '../../utils/apiError'
+import { BOOST_STEPS } from '../../utils/boostSteps'
 import { orderStatus } from '../../utils/status'
 import { QUERY_KEYS } from '../../constants/queryKeys'
 
@@ -48,7 +49,7 @@ export function useOrderDetailMutations({
     const reason = apiReason(error, error.message)
     const isCrossed = error.response?.status === 409 && String(reason).includes('modified concurrently')
     addToast(isCrossed
-      ? { type: 'error', title: 'Conflict', message: 'This order was modified by another admin. Refreshing data.' }
+      ? { type: 'error', title: 'Another admin changed this order', message: 'Look at how it is now before you go on.' }
       : { type: 'error', title, message: reason })
     if (error.response?.status === 409) invalidateAll()
   }
@@ -60,28 +61,27 @@ export function useOrderDetailMutations({
       addToast({ type: 'success', title: 'Order completed' })
     },
     onError: (error: Error) => {
-      addToast({ type: 'error', title: 'Complete failed', message: apiReason(error, error.message) })
+      addToast({ type: 'error', title: 'Failed to complete the order', message: apiReason(error, error.message) })
     },
     onSettled: () => setCompleteTarget(null),
   })
 
   const advanceStageMutation = useMutation({
     mutationFn: ({ orderId, step }: { orderId: string; step: string }) => customerExperienceApi.updateTracking(orderId, step),
-    onSuccess: () => {
+    onSuccess: (_answer, { step }) => {
       invalidateAll()
-      addToast({ type: 'success', title: 'Stage updated' })
+      addToast({ type: 'success', title: `Stage changed to ${BOOST_STEPS.find(({ value }) => value === step)?.label ?? step}` })
     },
     onError: (error: any) => {
       invalidateAll()  // its leader may have moved it meanwhile
-      addToast({ type: 'error', title: 'Stage not updated', message: apiReason(error, error.message) })
+      addToast({ type: 'error', title: 'Failed to change the stage', message: apiReason(error, error.message) })
     },
   })
 
   const endRollMutation = useMutation({
     mutationFn: (oid: string) => ordersApi.endRoll(oid),
-    onSuccess: ({ data }) => addToast({ type: 'success', title: data.winner_username
-      ? 'Team leader: ' + data.winner_username : 'No rolls yet. The local bot will reopen the roll.' }),
-    onError: () => addToast({ type: 'error', title: 'Roll could not be closed. Refresh the order.' }),
+    onSuccess: ({ data }) => addToast({ type: 'success', title: data.winner_username ? `Team leader: ${data.winner_username}` : 'Nobody rolled, so the roll opens again' }),
+    onError: (error: Error) => addToast({ type: 'error', title: 'Failed to end the roll', message: apiReason(error, 'Look at how the order is now, and try again.') }),
     onSettled: () => invalidateAll(),
   })
 
@@ -94,7 +94,7 @@ export function useOrderDetailMutations({
     },
     onError: (error: any) => {
       invalidateAll()  // the team goes first and can be saved already
-      addToast({ type: 'error', title: cameNoAnswer(error) ? 'It may be saved already' : 'Payment failed', message: goldReason(error, error.message) })
+      addToast({ type: 'error', title: cameNoAnswer(error) ? 'It may be saved already' : 'Failed to record the payment', message: goldReason(error, error.message) })
     },
   })
 
@@ -107,7 +107,7 @@ export function useOrderDetailMutations({
     },
     onError: (error: any) => {
       invalidateAll()  // the order may have gone on meanwhile
-      addToast({ type: 'error', title: 'Update failed', message: apiReason(error, error.message) })
+      addToast({ type: 'error', title: 'Failed to change the boosters needed', message: apiReason(error, error.message) })
     },
   })
 
@@ -120,7 +120,7 @@ export function useOrderDetailMutations({
       addToast({ type: 'success', title: 'Booster assigned' })
     },
     onError: (error: any) => {
-      refused('Assign failed', error)
+      refused('Failed to assign the booster', error)
     },
   })
 
@@ -133,7 +133,7 @@ export function useOrderDetailMutations({
       addToast({ type: 'success', title: 'Order cancelled' })
     },
     onError: (error: any) => {
-      refused('Cancel failed', error)
+      refused('Failed to cancel the order', error)
     },
   })
 
@@ -142,10 +142,10 @@ export function useOrderDetailMutations({
     onSuccess: (_answer, { came }) => {
       invalidateAll()
       setConfirmPaymentTarget(null)
-      addToast(came?.give_back ? GAVE_IT_BACK : { type: 'success', title: 'Payment confirmed', message: 'Order advanced to CONFIRMED' })
+      addToast(came?.give_back ? GAVE_IT_BACK : { type: 'success', title: 'Payment confirmed' })
     },
     onError: (error: any) => {
-      refused('Confirm payment failed', error)  // a seat can be taken meanwhile: the window offers to give the gold back
+      refused('Failed to confirm the payment', error)  // a seat can be taken meanwhile: the window offers to give the gold back
     },
   })
 
@@ -155,10 +155,10 @@ export function useOrderDetailMutations({
     onSuccess: () => {
       invalidateAll()
       formIsDone('reject')
-      addToast({ type: 'success', title: 'Payment rejected', message: 'Customer will be notified' })
+      addToast({ type: 'success', title: 'Payment rejected, and the customer is told' })
     },
     onError: (error: Error) => {
-      addToast({ type: 'error', title: 'Reject payment failed', message: apiReason(error, error.message) })
+      addToast({ type: 'error', title: 'Failed to reject the payment', message: apiReason(error, error.message) })
     },
   })
 
@@ -183,10 +183,10 @@ export function useOrderDetailMutations({
     onSuccess: () => {
       invalidateAll()
       formIsDone('reassign')
-      addToast({ type: 'success', title: 'Booster reassigned', message: 'Order has been reassigned to a new booster' })
+      addToast({ type: 'success', title: 'Booster reassigned' })
     },
     onError: (error: any) => {
-      refused('Reassign failed', error)
+      refused('Failed to reassign the booster', error)
     },
   })
 

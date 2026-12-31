@@ -3,6 +3,7 @@ import { servicesApi, CreateServiceData } from '../../../services/api'
 import type { Toast } from '../../../components/admin/shared'
 import { apiReason } from '../../../utils/apiError'
 import { counted } from '../../../utils/format'
+import { whatWasDone } from './CatalogButtons'
 
 interface UseServicesTabMutationsParams {
   addToast: (toast: Omit<Toast, 'id'>) => void
@@ -32,7 +33,7 @@ export function useServicesTabMutations({
       addToast({ type: 'success', title: 'Service created' })
     },
     onError: (error: unknown) => {
-      addToast({ type: 'error', title: 'Failed to create service', message: apiReason(error, 'Unknown error') })
+      addToast({ type: 'error', title: 'Failed to create the service', message: apiReason(error, 'Try again.') })
     },
   })
 
@@ -40,9 +41,9 @@ export function useServicesTabMutations({
     mutationFn: ({ id, data }: { id: string; data: Partial<CreateServiceData> }) =>
       servicesApi.update(id, data),
     onError: (error: unknown) => {
-      addToast({ type: 'error', title: 'Failed to update service', message: apiReason(error, 'Unknown error') })
+      addToast({ type: 'error', title: 'Failed to update the service', message: apiReason(error, 'Try again.') })
     },
-    onSuccess: async (response) => {
+    onSuccess: async (response, { data }) => {
       setEditingService(null)
       await refetchServices()
       queryClient.invalidateQueries({ queryKey: ['services'] })
@@ -50,13 +51,12 @@ export function useServicesTabMutations({
       if (affected && affected.length > 0) {
         const names = affected.map((b: { name: string }) => b.name).join(', ')
         addToast({
-          type: 'warning',
-          title: `Service disabled — ${counted(affected.length, 'bundle')} hidden from catalog`,
-          message: names,
+          type: 'warning', title: 'Service turned off',
+          message: `${counted(affected.length, 'bundle has it, and is', 'bundles have it, and are')} not in the shop meanwhile: ${names}.`,
         })
         queryClient.invalidateQueries({ queryKey: ['admin-bundles'] })
       } else {
-        addToast({ type: 'success', title: 'Service updated' })
+        addToast({ type: 'success', title: whatWasDone('Service', data) })
       }
     },
   })
@@ -64,7 +64,7 @@ export function useServicesTabMutations({
   const deleteServiceMutation = useMutation({
     mutationFn: (id: string) => servicesApi.delete(id),
     onError: (error: unknown) => {
-      addToast({ type: 'error', title: 'Failed to delete service', message: apiReason(error, 'Unknown error') })
+      addToast({ type: 'error', title: 'Failed to delete the service', message: apiReason(error, 'Try again.') })
     },
     onSuccess: async () => {
       setDeleteServiceTarget(null)
@@ -82,7 +82,7 @@ export function useServicesTabMutations({
       addToast({ type: 'success', title: 'Image uploaded' })
     },
     onError: (err: any) => {
-      addToast({ type: 'error', title: 'Failed to upload image', message: apiReason(err, err.message) })
+      addToast({ type: 'error', title: 'Failed to upload the image', message: apiReason(err, 'Try again.') })
     },
   })
 
@@ -90,6 +90,10 @@ export function useServicesTabMutations({
     mutationFn: (id: string) => servicesApi.deleteImage(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-services'] })
+      addToast({ type: 'success', title: 'Image removed' })
+    },
+    onError: (error: unknown) => {
+      addToast({ type: 'error', title: 'Failed to remove the image', message: apiReason(error, 'Try again.') })
     },
   })
 
@@ -99,10 +103,10 @@ export function useServicesTabMutations({
     onSuccess: (res) => {
       setServiceImportResult(res.data)
       queryClient.invalidateQueries({ queryKey: ['admin-services'] })
-      addToast({ type: 'success', title: 'Import complete' })
+      addToast({ type: 'success', title: 'Services imported' })
     },
     onError: (err: any) => {
-      addToast({ type: 'error', title: 'Import failed', message: apiReason(err, err.message) })
+      addToast({ type: 'error', title: 'Failed to import the services', message: apiReason(err, err.message) })
     },
   })
 

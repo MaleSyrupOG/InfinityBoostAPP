@@ -319,11 +319,10 @@ test.describe('Admin Bundles (Story 1.6)', () => {
     await page.goto('/admin/catalog/bundles');
     await page.waitForLoadState('networkidle');
 
-    // Click "Add Bundle"
-    await page.getByText('+ Add Bundle').click();
+    await page.getByRole('button', { name: 'Create Bundle' }).click();
 
     // Form should open with key fields
-    await expect(page.getByText('Create New Bundle')).toBeVisible({ timeout: 5000 });
+    await expect(page.getByRole('heading', { name: 'Create Bundle' })).toBeVisible({ timeout: 5000 });
     await expect(page.getByText('Bundle Name')).toBeVisible();
     await expect(page.getByText('Discount Type')).toBeVisible();
     await expect(page.getByText('Included Services')).toBeVisible();
@@ -338,8 +337,8 @@ test.describe('Admin Bundles (Story 1.6)', () => {
     await page.goto('/admin/catalog/bundles');
     await page.waitForLoadState('networkidle');
 
-    await page.getByText('+ Add Bundle').click();
-    await expect(page.getByText('Create New Bundle')).toBeVisible({ timeout: 5000 });
+    await page.getByRole('button', { name: 'Create Bundle' }).click();
+    await expect(page.getByRole('heading', { name: 'Create Bundle' })).toBeVisible({ timeout: 5000 });
 
     // Active services should appear as checkboxes in the form panel
     const panel = page.locator('[class*="SlidePanel"], [role="dialog"]').or(page.locator('form').filter({ hasText: 'Included Services' }));
@@ -350,7 +349,7 @@ test.describe('Admin Bundles (Story 1.6)', () => {
     await expect(checkboxes).toHaveCount(2, { timeout: 5000 }); // Only active services (Mythic+10, Raid)
 
     // Price validation hint should be visible
-    await expect(page.getByText('Bundle price should be less than')).toBeVisible();
+    await expect(page.getByText('You get a warning if the bundle does not cost less than its services')).toBeVisible();
     expect(errors).toEqual([]);
   });
 

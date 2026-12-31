@@ -1,4 +1,3 @@
-import PageTitle from '../../../components/PageTitle'
 import Avatar from '../../../components/Avatar'
 import StatusBadge, { RefundBadge, TeamStatusBadge } from '../../../components/ui/StatusBadge'
 import { formatDateTime, formatGold, goldPaid, hasGoldToPay, orderPrice, regionAndFaction } from '../../../utils/format'
@@ -22,8 +21,8 @@ import { isCollected } from '../../../utils/handOver'
 import { isCurrentBooster } from '../../../utils/orderBoosters'
 import { formatLocalTime } from '../../../utils/orderTime'
 import { seatText } from '../../../utils/raids'
-import { Plus } from 'lucide-react'
 import CreateOrderModal from '../../../components/admin/CreateOrderModal'
+import PageHead, { CreateButton } from '../../../components/admin/PageHead'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -242,7 +241,7 @@ export default function OrdersTab() {
             const { name, avatar } = boosterOf(row)
             return (
               <div className="flex items-center space-x-2">
-                <Avatar src={avatar} name={name} className="w-5 h-5 text-[10px]" />
+                <Avatar src={avatar} name={name} className="w-6 h-6 text-xs md:max-lg:w-5 md:max-lg:h-5" />
                 <span className="text-sm">{name}</span>
               </div>
             )
@@ -278,59 +277,51 @@ export default function OrdersTab() {
 
   return (
     <>
-      <div ref={list} className="card p-4 sm:p-6">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-4">
-          <PageTitle className="shrink-0" />
-          <div className="flex flex-wrap items-center gap-2 min-w-0">
-            <button
-              type="button"
-              onClick={() => setShowCreateModal(true)}
-              className="btn-primary text-sm shrink-0 inline-flex items-center justify-center gap-1.5"
+      <div ref={list} className="space-y-4 sm:space-y-6">
+        <PageHead main={<CreateButton onClick={() => setShowCreateModal(true)}>Create Order</CreateButton>}>
+          <div className="flex gap-2 min-w-0">
+            <select
+              value={filters.status}
+              onChange={(e) => ask({ status: e.target.value })}
+              aria-label="Status"
+              className="select text-sm flex-1 sm:flex-none sm:w-40 min-w-0"
             >
-              <Plus size={14} />
-              Create Order
-            </button>
-            <div className="flex gap-2 w-full sm:w-auto min-w-0">
-              <select
-                value={filters.status}
-                onChange={(e) => ask({ status: e.target.value })}
-                aria-label="Status"
-                className="select text-sm flex-1 sm:flex-none sm:w-40 min-w-0"
-              >
-                <option value="">All Statuses</option>
-                {['pending', 'confirmed', 'rolling', 'in_progress', 'completed', 'cancelled'].map((status) => (
-                  <option key={status} value={status}>{orderStatus(status).label}</option>
-                ))}
-              </select>
-              <select
-                value={filters.sla}
-                onChange={(e) => ask({ sla: e.target.value })}
-                aria-label="Late orders"
-                className="select text-sm flex-1 sm:flex-none sm:w-44 min-w-0"
-              >
-                <option value="">Late or On Time</option>
-                <option value="late">Late or At Risk</option>
-              </select>
-            </div>
+              <option value="">All Statuses</option>
+              {['pending', 'confirmed', 'rolling', 'in_progress', 'completed', 'cancelled'].map((status) => (
+                <option key={status} value={status}>{orderStatus(status).label}</option>
+              ))}
+            </select>
+            <select
+              value={filters.sla}
+              onChange={(e) => ask({ sla: e.target.value })}
+              aria-label="Late orders"
+              className="select text-sm flex-1 sm:flex-none sm:w-44 min-w-0"
+            >
+              <option value="">Late or On Time</option>
+              <option value="late">Late or At Risk</option>
+            </select>
           </div>
-        </div>
+        </PageHead>
 
-        <DataTable<Order>
-          columns={columns}
-          data={orders}
-          isLoading={ordersLoading}
-          from={{ query: ordersQuery, what: 'the orders' }}
-          searchPlaceholder="Order, customer or service"
-          searchKeys={['order_number', 'customer_discord_username', 'service_name']}
-          onRowClick={(row) => setOpenId(row.id)}
-          emptyMessage="No orders found"
-          isFiltered={!!(filters.status || filters.sla)}
-          exportFilename="orders"
-          pages={{
-            asked, ask, total: ordersData?.data?.total ?? 0, isOld: ordersQuery.isPlaceholderData,
-            every: () => everyPage<Order>(100, (page) => ordersApi.list({ ...wanted, page, page_size: 100 }).then(({ data }) => ({ rows: data.orders, total: data.total }))),
-          }}
-        />
+        <div className="card p-4 sm:p-6">
+          <DataTable<Order>
+            columns={columns}
+            data={orders}
+            isLoading={ordersLoading}
+            from={{ query: ordersQuery, what: 'the orders' }}
+            searchPlaceholder="Order, customer or service"
+            searchKeys={['order_number', 'customer_discord_username', 'service_name']}
+            onRowClick={(row) => setOpenId(row.id)}
+            emptyMessage="No orders yet"
+            isFiltered={!!(filters.status || filters.sla)}
+            onClear={() => ask({ status: '', sla: '' })}
+            exportFilename="orders"
+            pages={{
+              asked, ask, total: ordersData?.data?.total ?? 0, isOld: ordersQuery.isPlaceholderData,
+              every: () => everyPage<Order>(100, (page) => ordersApi.list({ ...wanted, page, page_size: 100 }).then(({ data }) => ({ rows: data.orders, total: data.total }))),
+            }}
+          />
+        </div>
       </div>
 
       <SlidePanel

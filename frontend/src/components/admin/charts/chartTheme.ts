@@ -29,5 +29,3 @@ export const TOOLTIP_STYLE: CSSProperties = {
 } as const
 
 export const ANIMATION_DURATION = 300 as const
-
-export { TIER_COLORS } from '../../../utils/status'

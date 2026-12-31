@@ -1,4 +1,3 @@
-import PageTitle from '../../../components/PageTitle'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -6,7 +5,10 @@ import { useAuth } from '../../../context/AuthContext'
 import { raidsApi, type AdminRun } from '../../../services/api'
 import { QUERY_KEYS } from '../../../constants/queryKeys'
 import { ROUTES } from '../../../constants/routes'
+import PageHead, { CreateButton } from '../../../components/admin/PageHead'
 import { ConfirmAction, SlidePanel, useToast } from '../../../components/admin/shared'
+import EmptyState from '../../../components/EmptyState'
+import Field from '../../../components/ui/Field'
 import { FailedQuery } from '../../../components/ui/QueryError'
 import StatusBadge from '../../../components/ui/StatusBadge'
 import { REGION_LABELS } from '../../../types/region'
@@ -36,7 +38,7 @@ function RunCard({ run, onOpen, onMove, onCancel }: {
   const isScheduled = run.status === 'scheduled'
   const action = 'text-sm min-h-[44px] hover:underline'
   return (
-    <article aria-label={run.name} className="card p-4 space-y-3 min-w-0">
+    <article aria-label={run.name} className="card p-4 sm:p-6 space-y-3 min-w-0">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-sm text-gray-400">
@@ -119,29 +121,23 @@ export default function RaidsTab() {
     onError: (error: unknown) => {
       setTarget(null)
       refresh() // another admin can have changed it meanwhile
-      addToast({ type: 'error', title: 'Nothing was changed', message: apiReason(error, 'Try again.') })
+      addToast({ type: 'error', title: 'Failed to change the run', message: apiReason(error, 'Try again.') })
     },
   })
   const title = !open?.run ? 'Schedule a Run' : open.isCopy ? `Copy ${open.run.name}` : `Edit ${open.run.name}`
 
   return (
-    <div className="space-y-4">
-      <div className="card p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <PageTitle />
-          <p className="text-sm text-gray-400 mt-1">
-            A run has a date, a leader and seats that customers buy. Its page starts it, says how it went and closes it. The raids and their price
-            lists are in Services, and the payments of the seats in each run.
-          </p>
-        </div>
-        <button type="button" onClick={() => setOpen({})} className="btn-primary shrink-0">+ Schedule Run</button>
-      </div>
+    <div className="space-y-4 sm:space-y-6">
+      <PageHead
+        about="A run has a date, a leader and seats that customers buy. Its page starts it, says how it went and closes it. The raids and their price lists are in Services, and the payments of the seats in each run."
+        main={<CreateButton onClick={() => setOpen({})}>Schedule Run</CreateButton>}
+      />
 
       <div role="group" aria-label="Which runs" className="flex gap-1">
         {[false, true].map((one) => (
           <button
             key={String(one)} type="button" aria-pressed={ended === one} onClick={() => setEnded(one)}
-            className={`px-4 min-h-[44px] rounded-lg text-sm font-medium ${ended === one ? 'bg-wow-gold text-black' : 'bg-gray-700 text-gray-300 hover:bg-gray-600'}`}
+            className={`px-4 min-h-[44px] rounded-lg text-sm font-medium ${ended === one ? 'bg-wow-gold text-black' : 'bg-gray-800 text-gray-400 hover:text-gray-200'}`}
           >
             {one ? 'Ended' : 'Upcoming'}
           </button>
@@ -155,7 +151,7 @@ export default function RaidsTab() {
       ) : runsQuery.isLoadingError ? (
         <FailedQuery query={runsQuery} what="the raid runs" />
       ) : runs.length === 0 ? (
-        <p className="card p-6 text-center text-gray-400">{ended ? 'No run has ended yet.' : 'No run is scheduled.'}</p>
+        <div className="card p-4 sm:p-6"><EmptyState variant="generic" title={ended ? 'No Runs Have Ended Yet' : 'No Runs Scheduled'} /></div>
       ) : (
         <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
           {runs.map((run) => (
@@ -188,9 +184,9 @@ export default function RaidsTab() {
         onCancel={() => setTarget(null)}
         title={target?.what === 'cancel' ? `Cancel ${target.run.name}` : `Move ${target?.run.name}`}
         message={target?.what === 'cancel'
-          ? `Cancel the run of ${target.run.service.name}, ${formatMoment(target.run.start_at)}? It is final. Everybody in it hears it, and its page and its message in Discord will say it.${target.run.seats_taken ? ` ${target.run.seats_taken === 1 ? 'The customer gets' : `The ${target.run.seats_taken} customers get`} everything back: the balance at once, and the gold when an admin returns it.` : ''}`
-          : target?.run.cannot_cancel ? 'You have a seat in it, so you can only delay it, 3 hours at most: with another date it could be cancelled again. Everybody in it hears it.'
-          : `The limit to cancel and the close of the sales keep their distance from the new date. Everybody in it hears it.${target?.run.seats_taken ? ' Its customers get 48 hours at least to cancel for their gold, until the sales close. A delay of up to 3 hours does not give them that again.' : ''}`}
+          ? `Cancel the run of ${target.run.service.name}, ${formatMoment(target.run.start_at)}? It is final. Everybody in it is told, and its page and its message in Discord will say it.${target.run.seats_taken ? ` ${target.run.seats_taken === 1 ? 'The customer gets' : `The ${target.run.seats_taken} customers get`} everything back: the balance at once, and the gold when an admin returns it.` : ''}`
+          : target?.run.cannot_cancel ? 'You have a seat in it, so you can only delay it, 3 hours at most: with another date it could be cancelled again. Everybody in it is told.'
+          : `The limit to cancel and the close of the sales keep their distance from the new date. Everybody in it is told.${target?.run.seats_taken ? ' Its customers get 48 hours at least to cancel for their gold, until the sales close. A delay of up to 3 hours does not give them that again.' : ''}`}
         confirmLabel={target?.what === 'cancel' ? 'Cancel run' : 'Move run'}
         cancelLabel={target?.what === 'cancel' ? 'Keep It' : 'Cancel'}
         variant={target?.what === 'cancel' ? 'danger' : 'warning'}
@@ -199,8 +195,9 @@ export default function RaidsTab() {
       >
         {target?.what === 'move' && (
           <div className="mt-4">
-            <label htmlFor="move-run-date" className="block text-sm mb-1">New date, on your clock ({Intl.DateTimeFormat().resolvedOptions().timeZone})</label>
-            <input id="move-run-date" type="datetime-local" className="input" value={date} onChange={(e) => setDate(e.target.value)} />
+            <Field label={`New date, on your clock (${Intl.DateTimeFormat().resolvedOptions().timeZone})`} required>
+              {(control) => <input {...control} type="datetime-local" className="input" value={date} onChange={(e) => setDate(e.target.value)} />}
+            </Field>
           </div>
         )}
       </ConfirmAction>

@@ -77,12 +77,12 @@ test('a raid run with eight customers and twenty boosters, from the calendar to 
   // An admin schedules it, near enough to start it in this test
   const admin = await profile('admin');
   await admin.goto('/admin/raids');
-  await admin.getByRole('button', { name: '+ Schedule Run' }).click();
-  await admin.getByLabel('Starts', { exact: true }).fill(inMinutes(50));
+  await admin.getByRole('button', { name: 'Schedule Run' }).click();
+  await admin.getByLabel(/^Starts/).fill(inMinutes(50));
   await admin.getByLabel('Cancel for the gold until, hours before').fill('0.5');
   await admin.getByLabel('The sales close, hours before').fill('0.25');
-  await admin.getByLabel('Seats', { exact: true }).fill('8');
-  await admin.getByLabel('Boosters', { exact: true }).fill('20');
+  await admin.getByRole('spinbutton', { name: 'Seats', exact: true }).fill('8');
+  await admin.getByRole('spinbutton', { name: 'Boosters', exact: true }).fill('20');
   for (const [role, places] of [['Tank', 2], ['Healer', 4], ['Melee DPS', 6], ['Ranged DPS', 8]] as const) {
     for (let place = 0; place < places; place += 1) await admin.getByRole('button', { name: `Add ${role}` }).click();
   }
@@ -234,8 +234,8 @@ test('a raid run with eight customers and twenty boosters, from the calendar to 
   await admin.goto('/admin/payments/booster');
   await expect(admin.getByText(`${run.name} (8 seats)`, { exact: true }).first()).toBeVisible();
   await admin.getByRole('checkbox', { name: 'Select All' }).check();
-  await admin.getByRole('button', { name: 'Initiate Selected (20)' }).click();
-  const opened = region(admin, 'Initiation Results');
+  await admin.getByRole('button', { name: 'Start Selected (20)' }).click();
+  const opened = region(admin, 'Selected Payouts');
   await opened.getByRole('button', { name: 'Copy for the Addon' }).click();
   const list = region(admin, 'Gold list for the addon');
   await expect(list).toContainText(`16 mails, ${gold(16 * EACH)}`);
@@ -275,7 +275,7 @@ test('a raid run with eight customers and twenty boosters, from the calendar to 
   const { queue, active_payments } = await as('admin', 'GET', '/booster-payments/queue');
   expect({ queue, active_payments }).toEqual({ queue: [], active_payments: [] });
   await admin.reload();
-  await expect(admin.getByText('No completed orders ready for a new payout.')).toBeVisible();
+  await expect(admin.getByText('No boosters to pay')).toBeVisible();
 
   // Every coin is in the ledger. What is left is of the platform: 1,330,080
   const ledger: Record<string, number> = {};

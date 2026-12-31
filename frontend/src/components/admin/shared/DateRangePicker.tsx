@@ -1,11 +1,13 @@
 import { X } from 'lucide-react'
-import { dayOf } from '../../../utils/format'
+import { dayOf, formatDay } from '../../../utils/format'
 
 export interface DateRange {
   from: Date | null
   to: Date | null
   preset?: string
 }
+
+export const ALL_TIME: DateRange = { from: null, to: null, preset: 'All Time' }
 
 interface DateRangePickerProps {
   value: DateRange
@@ -47,49 +49,48 @@ const PRESETS = [
     }),
   },
   {
-    label: 'Last 7 days',
+    label: 'Last 7 Days',
     getValue: (): DateRange => ({
       from: daysAgo(7),
       to: endOfDay(new Date()),
-      preset: 'Last 7 days',
+      preset: 'Last 7 Days',
     }),
   },
   {
-    label: 'Last 30 days',
+    label: 'Last 30 Days',
     getValue: (): DateRange => ({
       from: daysAgo(30),
       to: endOfDay(new Date()),
-      preset: 'Last 30 days',
+      preset: 'Last 30 Days',
     }),
   },
   {
-    label: 'This month',
+    label: 'This Month',
     getValue: (): DateRange => ({
       from: startOfMonth(new Date()),
       to: endOfDay(new Date()),
-      preset: 'This month',
+      preset: 'This Month',
     }),
   },
   {
-    label: 'All time',
-    getValue: (): DateRange => ({
-      from: null,
-      to: null,
-      preset: 'All time',
-    }),
+    label: 'All Time',
+    getValue: () => ALL_TIME,
   },
 ] as const
+
+/** "Dec 19, 2026", on the calendar of whoever looks. */
+const dayIn = (date: Date) => formatDay(dayOf(date))
 
 export function DateRangePicker({ value, onChange, className }: DateRangePickerProps) {
   const isActive = value.from !== null || value.to !== null
   const chipLabel =
     value.preset ??
     (value.from && value.to
-      ? `${dayOf(value.from)} - ${dayOf(value.to)}`
+      ? `${dayIn(value.from)} - ${dayIn(value.to)}`
       : value.from
-        ? `From ${dayOf(value.from)}`
+        ? `From ${dayIn(value.from)}`
         : value.to
-          ? `Until ${dayOf(value.to)}`
+          ? `Until ${dayIn(value.to)}`
           : null)
 
   function handleFromChange(e: React.ChangeEvent<HTMLInputElement>) {
@@ -105,7 +106,7 @@ export function DateRangePicker({ value, onChange, className }: DateRangePickerP
   }
 
   function handleClear() {
-    onChange({ from: null, to: null, preset: 'All time' })
+    onChange(ALL_TIME)
   }
 
   return (
@@ -119,7 +120,7 @@ export function DateRangePicker({ value, onChange, className }: DateRangePickerP
               key={preset.label}
               type="button"
               onClick={() => onChange(preset.getValue())}
-              className={`px-3 py-1.5 rounded text-xs transition-colors ${
+              className={`px-3 py-1.5 max-md:min-h-[44px] rounded text-xs transition-colors ${
                 isSelected
                   ? 'bg-wow-gold/20 text-wow-gold border border-wow-gold/50'
                   : 'bg-wow-accent/30 text-gray-400 hover:text-white hover:bg-wow-accent/50 border border-transparent'
@@ -133,35 +134,35 @@ export function DateRangePicker({ value, onChange, className }: DateRangePickerP
 
       {/* Custom date inputs */}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 mt-2">
-        <label className="text-xs text-gray-500">
-          From
+        <label className="text-xs text-gray-400">
+          <span className="inline-block max-sm:w-7">From</span>
           <input
             type="date"
             value={value.from ? dayOf(value.from) : ''}
             onChange={handleFromChange}
-            className="input text-sm py-1.5 px-3 ml-1.5 w-auto"
+            className="input text-sm py-1.5 px-3 ml-1.5 w-auto max-md:min-h-[44px]"
           />
         </label>
-        <label className="text-xs text-gray-500">
-          To
+        <label className="text-xs text-gray-400">
+          <span className="inline-block max-sm:w-7">To</span>
           <input
             type="date"
             value={value.to ? dayOf(value.to) : ''}
             onChange={handleToChange}
-            className="input text-sm py-1.5 px-3 ml-1.5 w-auto"
+            className="input text-sm py-1.5 px-3 ml-1.5 w-auto max-md:min-h-[44px]"
           />
         </label>
       </div>
 
       {/* Active filter chip */}
-      {isActive && chipLabel && chipLabel !== 'All time' && (
+      {isActive && chipLabel && chipLabel !== ALL_TIME.preset && (
         <div className="mt-2">
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs bg-wow-gold/20 text-wow-gold border border-wow-gold/30">
             {chipLabel}
             <button
               type="button"
               onClick={handleClear}
-              className="ml-0.5 hover:text-white transition-colors"
+              className="ml-0.5 max-md:-my-3 max-md:-mr-2.5 max-md:w-11 max-md:h-11 inline-flex items-center justify-center hover:text-white transition-colors"
               aria-label="Clear date filter"
             >
               <X size={14} />

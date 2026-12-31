@@ -1,4 +1,4 @@
-import PageTitle from '../../../components/PageTitle'
+import PageHead from '../../../components/admin/PageHead'
 import { formatDateTime } from '../../../utils/format'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
@@ -13,7 +13,8 @@ import {
   BoosterApplication, BoosterApplicationReview,
   AdvertiserApplication, categoryName,
 } from '../../../services/api'
-import { DataTable, type Column, SlidePanel, ConfirmAction, Tabs, tabPanel, useToast } from '../../../components/admin/shared'
+import { DataTable, type Column, DetailRow, SlidePanel, ConfirmAction, Tabs, tabPanel, useToast } from '../../../components/admin/shared'
+import Field from '../../../components/ui/Field'
 import { FailedQuery } from '../../../components/ui/QueryError'
 import StatusBadge from '../../../components/ui/StatusBadge'
 import { apiReason } from '../../../utils/apiError'
@@ -39,7 +40,7 @@ interface Kind<T extends Application> {
   columns: Column<T>[]
   details: (app: T) => ReactNode
   /** What only this one asks to write about, and what they wrote. */
-  wrote?: (app: T) => [question: string, answer: string]
+  wrote?: (app: T) => [question: string, answer: string | null][]
 }
 
 const BOOSTERS: Kind<BoosterApplication> = {
@@ -67,21 +68,15 @@ const BOOSTERS: Kind<BoosterApplication> = {
   ],
   details: (app) => (
     <>
-      <DetailField label="Specialties">
-        <div className="flex flex-wrap gap-1 mt-1">
-          {app.specialties.map((s) => (
-            <span key={s} className="text-xs bg-wow-accent px-2 py-1 rounded">
-              {categoryName(s)}
-            </span>
-          ))}
+      <DetailRow label="Specialties">
+        <div className="flex flex-wrap justify-end gap-1 min-w-0">
+          {app.specialties.map((s) => <span key={s} className="text-xs bg-wow-accent px-2 py-0.5 rounded">{categoryName(s)}</span>)}
         </div>
-      </DetailField>
+      </DetailRow>
       {([['Raider.io', app.raiderio_url], ['Warcraftlogs', app.warcraftlogs_url]] as const).map(([label, url]) => url && (
-        <DetailField key={label} label={label}>
-          <a href={url} target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:underline break-all text-sm">
-            {url}
-          </a>
-        </DetailField>
+        <DetailRow key={label} label={label}>
+          <a href={url} target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:underline break-all text-right text-sm">{url}</a>
+        </DetailRow>
       ))}
     </>
   ),
@@ -112,23 +107,14 @@ const ADVERTISERS: Kind<AdvertiserApplication> = {
   ],
   details: (app) => (
     <>
-      <DetailField label="Languages">
-        <div className="flex flex-wrap gap-1 mt-1">
-          {app.languages.map((lang) => (
-            <span key={lang} className="max-w-full text-xs bg-blue-600/30 px-2 py-1 rounded">
-              {lang}
-            </span>
-          ))}
+      <DetailRow label="Languages">
+        <div className="flex flex-wrap justify-end gap-1 min-w-0">
+          {app.languages.map((lang) => <span key={lang} className="max-w-full break-words text-xs bg-blue-600/30 px-2 py-0.5 rounded">{lang}</span>)}
         </div>
-      </DetailField>
-      {app.previous_communities && (
-        <DetailField label="Previous Communities">
-          <p className="text-sm text-gray-300">{app.previous_communities}</p>
-        </DetailField>
-      )}
+      </DetailRow>
     </>
   ),
-  wrote: (app) => ['Why do they want to join?', app.why_join],
+  wrote: (app) => [['Why do they want to join?', app.why_join], ['Previous Communities', app.previous_communities]],
 }
 
 export default function ApplicationsTab() {
@@ -146,7 +132,7 @@ export default function ApplicationsTab() {
 
   return (
     <div className="space-y-4 sm:space-y-6">
-      <PageTitle />
+      <PageHead />
 
       <div className="card p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
@@ -176,8 +162,8 @@ export default function ApplicationsTab() {
 
         <div {...tabPanel('applications', open)}>
           {open === 'boosters'
-            ? <Applications key={open} kind={BOOSTERS} status={status} openId={filters.application} onOpen={(application) => ask({ application })} />
-            : <Applications key={open} kind={ADVERTISERS} status={status} openId={filters.application} onOpen={(application) => ask({ application })} />}
+            ? <Applications key={open} kind={BOOSTERS} status={status} openId={filters.application} onOpen={(application) => ask({ application })} onClear={() => ask({ [open]: '' })} />
+            : <Applications key={open} kind={ADVERTISERS} status={status} openId={filters.application} onOpen={(application) => ask({ application })} onClear={() => ask({ [open]: '' })} />}
         </div>
       </div>
     </div>
@@ -187,13 +173,15 @@ export default function ApplicationsTab() {
 interface ApplicationsProps<T extends Application> {
   kind: Kind<T>
   status: string
+  /** Takes the filter off. */
+  onClear: () => void
   /** The one whose panel is open. */
   openId: string
   onOpen: (id: string) => void
 }
 
 /** The list of one of the two kinds, and the panel where one is answered. */
-function Applications<T extends Application>({ kind: { name, api, keys, columns, details, wrote }, status, openId, onOpen }: ApplicationsProps<T>) {
+function Applications<T extends Application>({ kind: { name, api, keys, columns, details, wrote }, status, openId, onOpen, onClear }: ApplicationsProps<T>) {
   const { user, isAuthenticated } = useAuth()
   const queryClient = useQueryClient()
   const { addToast } = useToast()
@@ -232,14 +220,10 @@ function Applications<T extends Application>({ kind: { name, api, keys, columns,
     onSuccess: (_data, variables) => {
       readAgain()
       close()
-      addToast({
-        type: 'success',
-        title: variables.data.approved ? 'Application approved' : 'Application rejected',
-        message: `${title} application has been ${variables.data.approved ? 'approved' : 'rejected'}.`,
-      })
+      addToast({ type: 'success', title: `${title} application ${variables.data.approved ? 'approved' : 'rejected'}` })
     },
     onError: (error) => {
-      addToast({ type: 'error', title: 'Review failed', message: apiReason(error, 'Could not review application. Try again.') })
+      addToast({ type: 'error', title: 'Failed to answer the application', message: apiReason(error, 'Try again.') })
     },
   })
 
@@ -249,10 +233,10 @@ function Applications<T extends Application>({ kind: { name, api, keys, columns,
       readAgain()
       setDeleteTarget(null)
       close()
-      addToast({ type: 'success', title: 'Application deleted', message: `${title} application has been removed.` })
+      addToast({ type: 'success', title: `${title} application deleted` })
     },
-    onError: () => {
-      addToast({ type: 'error', title: 'Delete failed', message: 'Could not delete application. Try again.' })
+    onError: (error) => {
+      addToast({ type: 'error', title: 'Failed to delete the application', message: apiReason(error, 'Try again.') })
     },
   })
 
@@ -309,48 +293,29 @@ function Applications<T extends Application>({ kind: { name, api, keys, columns,
 
   // The first answer counts, and the API takes no other
   const isAnswered = selected?.status === 'approved' || selected?.status === 'rejected'
-  const buttons = 'text-sm px-3 py-1.5 rounded text-white transition-colors disabled:opacity-50'
   const footer = selected && (
     <div className="space-y-3">
       {!isAnswered && (
-        <div>
-          <label htmlFor="admin-notes" className="block text-xs text-gray-400 mb-1">Admin Notes (optional)</label>
-          <textarea
-            id="admin-notes"
-            aria-describedby="admin-notes-hint"
-            value={adminNotes}
-            onChange={(e) => setAdminNotes(e.target.value)}
-            className="input w-full text-sm"
-            rows={2}
-            placeholder="Notes about this application..."
-          />
-          <p id="admin-notes-hint" className="text-xs text-gray-500 mt-1">If you reject it, the applicant reads these notes.</p>
-        </div>
+        <Field label="Admin Notes" optional hint="If you reject it, the applicant reads these notes.">
+          {(control) => (
+            <textarea {...control} value={adminNotes} onChange={(e) => setAdminNotes(e.target.value)} className="input text-sm" rows={2} placeholder="Notes about this application..." />
+          )}
+        </Field>
       )}
       <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={() => setDeleteTarget(selected)} className="btn-danger text-sm mr-auto">Delete</button>
         {!isAnswered && (
           <>
-            <button type="button" onClick={() => review(true)} disabled={reviewMutation.isPending} className={`${buttons} bg-green-600 hover:bg-green-700`}>
-              Approve
-            </button>
-            <button type="button" onClick={() => setAsksToReject(true)} disabled={reviewMutation.isPending} className={`${buttons} bg-red-600 hover:bg-red-700`}>
-              Reject
-            </button>
+            <button type="button" onClick={() => setAsksToReject(true)} disabled={reviewMutation.isPending} className="btn-danger text-sm">Reject</button>
+            <button type="button" onClick={() => review(true)} disabled={reviewMutation.isPending} className="btn-primary text-sm">Approve</button>
           </>
         )}
-        <button
-          type="button"
-          onClick={() => setDeleteTarget(selected)}
-          className="text-sm px-3 py-1.5 rounded border-2 border-red-500 text-red-400 hover:bg-red-500/20 transition-colors ml-auto"
-        >
-          Delete
-        </button>
       </div>
     </div>
   )
 
   const written = selected ? [
-    ['Experience', selected.experience_description], ...(wrote ? [wrote(selected)] : []),
+    ['Experience', selected.experience_description], ...(wrote?.(selected) ?? []),
     ...(selected.admin_notes ? [['Admin Notes', selected.admin_notes]] : []),
   ] : []
 
@@ -364,9 +329,9 @@ function Applications<T extends Application>({ kind: { name, api, keys, columns,
         searchPlaceholder={`Search ${name} applications...`}
         searchKeys={['discord_username', 'discord_id', 'character_name']}
         onRowClick={(app) => onOpen(app.id)}
-        emptyMessage={`No ${name} applications`}
-        emptyDescription={`No ${name} applications submitted yet`}
+        emptyMessage={`No ${name} applications yet`}
         isFiltered={!!status}
+        onClear={onClear}
         exportFilename={`${name}-applications`}
       />
 
@@ -383,7 +348,7 @@ function Applications<T extends Application>({ kind: { name, api, keys, columns,
         {selected && (
           <div className="space-y-6">
             {isAnswered && (
-              <div className="bg-wow-dark p-3 rounded space-y-1 text-sm break-words">
+              <div className="bg-midnight-deep p-3 rounded-lg space-y-1 text-sm break-words">
                 <p className="text-white">
                   <StatusBadge kind="application" status={selected.status} /> by {selected.reviewed_by_name ?? 'an admin'}{selected.reviewed_at && ` on ${formatDateTime(selected.reviewed_at)}`}
                 </p>
@@ -394,43 +359,27 @@ function Applications<T extends Application>({ kind: { name, api, keys, columns,
                 </p>
               </div>
             )}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <DetailField label="Discord">
-                <p className="font-medium text-white">{selected.discord_username}</p>
-                <p className="text-xs text-gray-500">{selected.discord_id}</p>
-              </DetailField>
-              <DetailField label="Character">
-                <p className="font-medium text-white">
-                  {selected.character_name}-{selected.character_realm}
-                </p>
-                <p className="text-xs text-gray-500">{selected.region}</p>
-              </DetailField>
+            <div className="space-y-3">
+              <DetailRow label="Discord"><NameAndMore name={selected.discord_username} more={selected.discord_id} /></DetailRow>
+              <DetailRow label="Character"><NameAndMore name={`${selected.character_name}-${selected.character_realm}`} more={selected.region} /></DetailRow>
               {selected.other && (
-                <DetailField label="Asked for Both">
-                  <span className="flex flex-wrap items-center gap-2">
+                <DetailRow label="Asked for Both">
+                  <span className="flex flex-wrap items-center justify-end gap-2">
                     <OtherLink of={name} id={selected.other.id}>Their {otherThan(name)} application</OtherLink>
                     <StatusBadge kind="application" status={selected.other.status} />
                   </span>
-                </DetailField>
+                </DetailRow>
               )}
-              <DetailField label="Hours/Week">
-                <p className="text-white">{selected.hours_per_week}h</p>
-              </DetailField>
+              <DetailRow label="Hours/Week"><span className="text-sm text-white">{selected.hours_per_week}h</span></DetailRow>
               {details(selected)}
-              {!isAnswered && (
-                <DetailField label="Status">
-                  <StatusBadge kind="application" status={selected.status} />
-                </DetailField>
-              )}
-              <DetailField label="Applied">
-                <p className="text-gray-300 text-sm">{formatDateTime(selected.created_at)}</p>
-              </DetailField>
+              {!isAnswered && <DetailRow label="Status"><StatusBadge kind="application" status={selected.status} /></DetailRow>}
+              <DetailRow label="Applied" value={formatDateTime(selected.created_at)} />
             </div>
 
-            {written.map(([question, answer]) => (
+            {written.filter(([, answer]) => answer).map(([question, answer]) => (
               <div key={question}>
                 <span className="text-xs text-gray-400 uppercase tracking-wider">{question}</span>
-                <p className="mt-1 text-sm text-gray-300 bg-wow-dark p-3 rounded whitespace-pre-wrap">{answer}</p>
+                <p className="mt-1 text-sm text-gray-300 bg-midnight-deep p-3 rounded-lg whitespace-pre-wrap break-words">{answer}</p>
               </div>
             ))}
           </div>
@@ -476,11 +425,10 @@ function OtherLink({ of, id, children }: { of: Role; id: string; children: React
   return <Link to={{ search: to.toString() }} replace onClick={(event) => event.stopPropagation()} className="text-xs text-wow-gold hover:underline">{children}</Link>
 }
 
-function DetailField({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="min-w-0 break-words">
-      <span className="text-xs text-gray-400 uppercase tracking-wider">{label}</span>
-      <div className="mt-1">{children}</div>
-    </div>
-  )
-}
+/** Somebody or something, with what tells it from another one under it. */
+const NameAndMore = ({ name, more }: { name: string; more: string }) => (
+  <div className="min-w-0 text-right break-words">
+    <p className="text-sm font-medium text-white">{name}</p>
+    <p className="text-xs text-gray-400">{more}</p>
+  </div>
+)

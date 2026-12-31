@@ -98,7 +98,7 @@ test('a bundle without a limit or dates shows none', async ({ page }) => {
 
 test('a new bundle can start and end when the admin says', async ({ page }) => {
   const sent = await openCatalogue(page);
-  await page.getByRole('button', { name: '+ Add Bundle' }).click();
+  await page.getByRole('button', { name: 'Create Bundle' }).click();
   await form(page).locator('[name=name]').fill('Spring Pack');
   await form(page).locator('[name=description]').fill('Two keys');
   await form(page).locator('[name=discount_value]').fill('10');
@@ -120,7 +120,7 @@ test('a bundle that ends before it starts is not sent', async ({ page }) => {
   await end(page).fill('2027-03-27T19:59');
   await save(page);
 
-  await expect(form(page).getByRole('alert')).toHaveText('End time must be after start time');
+  await expect(form(page).getByRole('alert')).toHaveText('The end has to be after the start.');
   expect(sent).toEqual([]);
 
   await end(page).fill('');
@@ -158,7 +158,7 @@ test('changing the limit of a bundle keeps its services, their quantities, their
   await expect(form(page).getByText('Key Level: 15 · Timed: Yes')).toBeVisible();
   await expect(form(page).getByText('Key Level: 12')).toBeVisible();
   // They are not offered for other bundles of this game, and taking them off is up to the admin.
-  await expect(form(page).getByRole('checkbox', { name: /Retired Arena.*Inactive/ })).toBeChecked();
+  await expect(form(page).getByRole('checkbox', { name: /Retired Arena.*Off/ })).toBeChecked();
   await expect(form(page).getByRole('checkbox', { name: /Classic Leveling/ })).toBeChecked();
   await expect(form(page).getByText('Retired and not in it')).toHaveCount(0);
 
@@ -192,7 +192,7 @@ test('the services of a bundle can be changed, added and taken off', async ({ pa
 test('looking at the services of another game does not take off the ones of this one', async ({ page }) => {
   const sent = await openCatalogue(page, MIXED, SERVICES);
   await edit(page);
-  const game = form(page).locator('select').filter({ hasText: 'No game assigned' });
+  const game = form(page).locator('select').filter({ hasText: 'No game' });
   await game.selectOption('game-2');
   await expect(form(page).getByRole('checkbox', { name: /Timewalking/ })).toHaveCount(0);
   await expect(quantities(page, 'Mythic+ 10').first()).toHaveValue('3');
@@ -209,7 +209,7 @@ test('a bundle without services is not sent', async ({ page }) => {
   await form(page).getByRole('checkbox', { name: /Mythic\+ 10/ }).uncheck();
   await save(page);
 
-  await expect(form(page).getByRole('alert')).toHaveText('Select at least one service');
+  await expect(form(page).getByRole('alert')).toHaveText('Choose at least one service.');
   expect(sent).toEqual([]);
 });
 
@@ -231,7 +231,7 @@ test('the form says which value the API refuses', async ({ page }) => {
 });
 
 test('a bundle that was sold says why it is not deleted', async ({ page }) => {
-  const reason = 'This bundle was sold, and its orders take their name from it. Disable the bundle instead';
+  const reason = 'This bundle was sold, and its orders take their name from it. Turn it off instead';
   await openCatalogue(page, LIMITED, [SERVICE], { status: 409, json: { detail: reason } });
   await page.locator('.bg-wow-accent').filter({ hasText: 'Weekly Pack' }).getByRole('button', { name: 'Delete' }).click();
   const confirm = page.getByRole('alertdialog');

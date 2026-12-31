@@ -4,6 +4,7 @@ import { addonApi, type ArrivedMail as Mail, type Giver } from '../../services/a
 import { apiReason } from '../../utils/apiError'
 import { formatDateTime, formatGold, showTimes } from '../../utils/format'
 import { refreshHandOvers } from '../../utils/handOver'
+import Field from '../ui/Field'
 import { BOX, CODE, MAIN, QUIET } from './GoldByMail'
 
 interface Choice {
@@ -23,7 +24,7 @@ function Row({ mail, choice, onChange }: { mail: Mail; choice: Choice; onChange:
       {!mail.why_not && (
         <input
           type="checkbox" aria-label={`Write down ${name}`} checked={choice.ticked && canTick} disabled={!canTick}
-          onChange={(event) => onChange({ ...choice, ticked: event.target.checked })} className="mt-1 rounded border-gray-600 bg-wow-accent"
+          onChange={(event) => onChange({ ...choice, ticked: event.target.checked })} className="mt-1"
         />
       )}
       <div className="min-w-0 space-y-1">
@@ -40,7 +41,7 @@ function Row({ mail, choice, onChange }: { mail: Mail; choice: Choice; onChange:
               <label key={one.given_by} className="flex items-center gap-2">
                 <input
                   type="radio" name={group} checked={choice.givenBy === one.given_by}
-                  onChange={() => onChange({ givenBy: one.given_by, ticked: !one.why_not && !mail.doubts.length })} className="border-gray-600 bg-wow-accent"
+                  onChange={() => onChange({ givenBy: one.given_by, ticked: !one.why_not && !mail.doubts.length })}
                 />
                 {one.given_by === 'advertiser' ? `${mail.advertiser}, its advertiser` : `${mail.customer}, its customer`}
               </label>
@@ -94,13 +95,14 @@ export default function ArrivedMail() {
           {!mails && (
             <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); write.reset(); look.mutate() }}>
               <p className="text-gray-400">In the game, open your mailbox and type /ib arrived. A mail can take an hour to arrive.</p>
-              <label className="block">
-                <span className="block text-xs text-gray-400 mb-1">Code of /ib arrived</span>
-                <textarea
-                  rows={3} value={code} onChange={(event) => setCode(event.target.value)} onFocus={(event) => event.target.select()}
-                  placeholder="[IBArrived:1]…" spellCheck={false} className={CODE}
-                />
-              </label>
+              <Field label="Code of /ib arrived" required>
+                {(control) => (
+                  <textarea
+                    {...control} rows={3} value={code} onChange={(event) => setCode(event.target.value)} onFocus={(event) => event.target.select()}
+                    placeholder="[IBArrived:1]..." spellCheck={false} className={CODE}
+                  />
+                )}
+              </Field>
               <button type="submit" disabled={!code.trim() || look.isPending} className={MAIN}>{look.isPending ? 'Reading...' : 'Look at It'}</button>
               {look.isError && <p role="alert" className="text-red-400">{apiReason(look.error, 'It could not be read. Try again.')}</p>}
             </form>

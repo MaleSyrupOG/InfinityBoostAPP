@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { adminApi, type Order } from '../../services/api'
 import { goldReason } from '../../utils/apiError'
 import { formatGold } from '../../utils/format'
+import Field from '../ui/Field'
 import { ANOTHER_ADMIN_WRITES, whoGives } from '../../utils/permissions'
 
 /** Gold that a dispute gave back of an order that goes on, or is done: an admin gives it in the game, all at once or in parts, and writes it
@@ -30,7 +31,7 @@ export default function DisputeRefund({ order, canWrite, isOwn }: {
   if (!canWrite) {
     return (
       <p className="rounded-lg border border-wow-gold/30 bg-wow-gold/5 p-4 text-sm text-gray-300 break-words">
-        {says} {isOwn ? ANOTHER_ADMIN_WRITES : `An admin of the payments writes it down in Transactions. ${whoGives('MANAGE_PAYMENTS')}`}
+        {says} {isOwn ? ANOTHER_ADMIN_WRITES : `An admin with Manage Payments records it in Transactions. ${whoGives('MANAGE_PAYMENTS')}`}
       </p>
     )
   }
@@ -51,14 +52,13 @@ export default function DisputeRefund({ order, canWrite, isOwn }: {
     >
       <p className="text-gray-300">{says} Give it in the game first: this only writes it down.</p>
       {fields.map(({ name, label, value, ...limits }) => (
-        <div key={name}>
-          <label htmlFor={`given-${name}-${order.id}`} className="block text-xs text-gray-400 mb-1">{label}</label>
-          <input id={`given-${name}-${order.id}`} name={name} defaultValue={value} required className="input w-full" {...limits} />
-        </div>
+        <Field key={name} label={label} required>
+          {(control) => <input {...control} name={name} defaultValue={value} required className="input" {...limits} />}
+        </Field>
       ))}
       {save.isError && <p role="alert" className="text-red-400">{goldReason(save.error)}</p>}
-      <button type="submit" disabled={save.isPending} className="btn-primary w-full disabled:opacity-50">
-        {save.isPending ? 'Saving…' : 'Write Down the Refund'}
+      <button type="submit" disabled={save.isPending} className="btn-primary w-full">
+        {save.isPending ? 'Saving...' : 'Write Down the Refund'}
       </button>
     </form>
   )

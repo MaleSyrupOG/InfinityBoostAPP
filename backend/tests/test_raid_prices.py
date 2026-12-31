@@ -255,7 +255,7 @@ async def test_a_raid_with_runs_is_disabled_and_not_deleted(admin_client, raid, 
     check = (await admin_client.get(f"/services/{raid['id']}/delete-check")).json()
     refused = await admin_client.delete(f"/services/{raid['id']}")
 
-    assert check["refusal"] == refused.json()["detail"] == f"This raid has runs (RUN-{run.number}). Disable the service instead"
+    assert check["refusal"] == refused.json()["detail"] == f"This raid has runs (RUN-{run.number}). Turn it off instead"
     assert refused.status_code == 409
 
 

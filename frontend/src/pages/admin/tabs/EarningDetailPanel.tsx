@@ -41,7 +41,7 @@ export default function EarningDetailPanel({ selectedEarning, onClose }: Earning
       {selectedEarning && (
         <div className="space-y-4">
           <div className="space-y-3">
-            <DetailRow label={selectedEarning.run_number ? 'Raid run' : 'Order'}>
+            <DetailRow label={selectedEarning.run_number ? 'Raid Run' : 'Order'}>
               <span className="text-sm text-white"><OrderLink number={selectedEarning.order_number} id={selectedEarning.order_id} run={selectedEarning.run_number} /></span>
             </DetailRow>
             <DetailRow label="Service" value={selectedEarning.service_name} />
@@ -55,16 +55,16 @@ export default function EarningDetailPanel({ selectedEarning, onClose }: Earning
           </div>
           <div className="border-t border-gray-700 pt-4 space-y-3">
             <DetailRow label="Gold Paid" value={`${formatGold(selectedEarning.gold_paid)}`} gold />
-            <DetailRow label="Booster Cut" value={`${formatGold(selectedEarning.booster_earnings)}`} gold />
-            <DetailRow label="Paid Out" value={`${formatGold(selectedEarning.paid_out)}`} green />
+            <DetailRow label="Earned" value={`${formatGold(selectedEarning.booster_earnings)}`} gold />
+            <DetailRow label="Paid" value={`${formatGold(selectedEarning.paid_out)}`} gold />
             <DetailRow
               label="Unpaid"
               value={`${formatGold(selectedEarning.unpaid)}`}
-              className={selectedEarning.unpaid > 0 ? 'text-red-400 font-bold' : 'text-green-400 font-bold'}
+              className={selectedEarning.unpaid > 0 ? 'text-red-400 font-bold' : 'text-white font-bold'}
             />
           </div>
           {selectedEarning.created_at && (
-            <div className="border-t border-gray-700 pt-4">
+            <div className="border-t border-gray-700 pt-4 space-y-3">
               <DetailRow label="Created" value={formatDateTime(selectedEarning.created_at)} />
               {selectedEarning.completed_at && (
                 <DetailRow label="Completed" value={formatDateTime(selectedEarning.completed_at)} />

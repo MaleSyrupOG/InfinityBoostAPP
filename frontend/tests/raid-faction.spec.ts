@@ -325,7 +325,7 @@ test('an admin chooses the faction of a run, also in a copy, and reads who would
   const answers: Record<string, unknown> = { '/admin/raids': { runs: [{ ...ADMIN_RUN, faction: 'alliance' }] } };
   const sent = await open(page, '/admin/raids', ADMIN, answers);
   const form = page.getByRole('dialog');
-  await page.getByRole('button', { name: '+ Schedule Run' }).click();
+  await page.getByRole('button', { name: 'Schedule Run' }).click();
   await expect(form.getByLabel('Faction').locator('option')).toHaveText(['Alliance and Horde', 'Only Alliance', 'Only Horde']);
   await expect(form.getByLabel('Faction')).toHaveValue('both');  // what a run has if nobody chooses
   await form.getByRole('button', { name: 'Cancel' }).click();

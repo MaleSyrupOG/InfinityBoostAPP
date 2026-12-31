@@ -101,9 +101,7 @@ test('nobody uses a colour that the design does not have: it paints nothing', ()
   expect(ours).toContain('wow-gold');
   expect(files.length).toBeGreaterThan(100);
   // The ones from before, which only become fewer
-  const left = [
-    'pages/Settings.tsx', 'pages/admin/tabs/ApplicationsTab.tsx', 'pages/admin/tabs/AuditLogTab.tsx', 'pages/admin/tabs/UsersTab.tsx', 'pages/booster/shared/OrderDetailPanel.tsx',
-  ];
+  const left = ['pages/Settings.tsx', 'pages/booster/shared/OrderDetailPanel.tsx'];
   expect(found.filter((name) => !left.includes(name))).toEqual([]);
 });
 

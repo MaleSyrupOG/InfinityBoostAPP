@@ -65,7 +65,7 @@ async def tell_owed(
     if others:  # with the comma, or the last booster would read as the advertiser too
         last = f"{', '.join(others)}{',' if advertisers else ''} and {last}"
     await tell_admins(
-        db, MANAGE_PAYMENTS, "Payouts to Send", f"{what} is completed. To pay: {last}.",
+        db, MANAGE_PAYMENTS, "Payouts to Start", f"{what} is completed. To pay: {last}.",
         BOOSTER_PAYS if boosters else ADVERTISER_PAYS, tasks=tasks, discord=Discord.CHANNEL, order=order,
     )
 

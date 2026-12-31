@@ -2,7 +2,9 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { SlidePanel } from '../../../components/admin/shared'
-import QueryError from '../../../components/ui/QueryError'
+import BlockTitle from '../../../components/ui/BlockTitle'
+import { FailedQuery } from '../../../components/ui/QueryError'
+import StatusBadge from '../../../components/ui/StatusBadge'
 import { apiReason } from '../../../utils/apiError'
 
 /** What every row of settings has. `updated_at` goes back with a change: the API refuses it if somebody else came first. */
@@ -24,6 +26,8 @@ interface Summary {
 interface RatesSectionProps<T extends Setting, D> {
   title: string
   about: string
+  /** What `meaning` is about, over its column. */
+  example?: string
   /** What a change does, and to whom. It is read before saving. */
   effect: string
   /** What failed to load, as QueryError says it. */
@@ -39,35 +43,45 @@ interface RatesSectionProps<T extends Setting, D> {
   children: (draft: D, change: (part: Partial<D>) => void, row: T) => ReactNode
 }
 
+/** Of a row, from a tablet on: what it is, what it is worth and what that means. */
+const COLUMNS = 'md:grid md:grid-cols-[minmax(0,1fr)_7rem_minmax(0,1fr)] md:gap-4'
+
 /** One kind of rates or rewards: its rows, and the form that changes one of them. */
 export default function RatesSection<T extends Setting, D extends object>(props: RatesSectionProps<T, D>) {
-  const { title, about, what, queryKey, load, summary } = props
+  const { title, about, example, what, queryKey, load, summary } = props
   const [open, setOpen] = useState<T | null>(null)
-  const { data, isLoading, isLoadingError, error, refetch, isFetching } = useQuery({ queryKey, queryFn: load })
+  const query = useQuery({ queryKey, queryFn: load })
   const heading = useId()
 
   return (
     <section aria-labelledby={heading} className="card p-4 sm:p-6">
-      <h3 id={heading} className="text-lg font-bold text-white">{title}</h3>
-      <p className="text-sm text-gray-400 mt-1 mb-4">{about}</p>
+      <BlockTitle id={heading}>{title}</BlockTitle>
+      <p className="text-sm text-gray-400 mb-4">{about}</p>
 
-      {isLoading ? (
+      {/* Over the column of the examples, with the room of a row */}
+      {example && !!query.data && (
+        <div className="flex gap-4 text-xs text-gray-400">
+          <div className={`flex-1 min-w-0 ${COLUMNS}`}><p className="md:col-start-3">{example}</p></div>
+          <span aria-hidden="true" className="invisible text-sm px-3 max-md:hidden">Edit</span>
+        </div>
+      )}
+      {query.isLoading ? (
         <div className="space-y-3" aria-hidden="true">
           {[...Array(5)].map((_, i) => <div key={i} className="h-14 bg-wow-accent/40 rounded animate-pulse" />)}
         </div>
-      ) : isLoadingError ? (
-        <QueryError error={error} onRetry={() => refetch()} what={what} retrying={isFetching} />
+      ) : query.isLoadingError ? (
+        <FailedQuery query={query} what={what} />
       ) : (
         <ul className="divide-y divide-gray-800">
-          {data?.data.map((row) => {
+          {query.data?.data.map((row) => {
             const { name, color, rule, value, meaning, off } = summary(row)
             return (
               <li key={row.id} className="flex items-center gap-4 py-3">
-                <div className="flex-1 min-w-0 md:grid md:grid-cols-[minmax(0,1fr)_7rem_minmax(0,1fr)] md:items-center md:gap-4">
+                <div className={`flex-1 min-w-0 md:items-center ${COLUMNS}`}>
                   <div>
                     <div className="font-semibold" style={{ color: color ?? '#fff' }}>
                       {name}
-                      {off && <span className="ml-2 text-xs font-normal rounded bg-gray-700 text-gray-300 px-2 py-0.5">Off</span>}
+                      {off && <span className="ml-2"><StatusBadge kind="on_off" status="off" /></span>}
                     </div>
                     <div className="text-sm text-gray-400">{rule}</div>
                   </div>
@@ -78,7 +92,7 @@ export default function RatesSection<T extends Setting, D extends object>(props:
                   type="button"
                   onClick={() => setOpen(row)}
                   aria-label={`Edit ${name}`}
-                  className="shrink-0 text-sm text-wow-gold hover:underline px-3 py-2"
+                  className="shrink-0 text-sm text-wow-gold hover:underline px-3 py-2 max-md:min-h-[44px]"
                 >
                   Edit
                 </button>
@@ -166,7 +180,7 @@ function RatesForm<T extends Setting, D extends object>({
               disabled={loading.isPending}
               className="block mt-2 text-wow-gold hover:underline disabled:opacity-60"
             >
-              {loading.isPending ? 'Loading…' : 'Load what is saved'}
+              {loading.isPending ? 'Loading...' : 'Load what is saved'}
             </button>
           )}
         </div>
@@ -175,15 +189,13 @@ function RatesForm<T extends Setting, D extends object>({
       <button
         type="submit"
         disabled={saving.isPending || changedByOther || !!reason || unchanged}
-        className="btn-primary w-full disabled:opacity-50"
+        className="btn-primary w-full"
       >
-        {saving.isPending ? 'Saving…' : 'Save'}
+        {saving.isPending ? 'Saving...' : 'Save'}
       </button>
     </form>
   )
 }
-
-export { default as Field } from '../../../components/ui/Field'
 
 export function Check({ label, hint, checked, onChange }: { label: string; hint: string; checked: boolean; onChange: (on: boolean) => void }) {
   const id = useId()
@@ -193,7 +205,7 @@ export function Check({ label, hint, checked, onChange }: { label: string; hint:
         <input type="checkbox" checked={checked} aria-describedby={id} onChange={(event) => onChange(event.target.checked)} />
         {label}
       </label>
-      <p id={id} className="text-xs text-gray-500 mt-1">{hint}</p>
+      <p id={id} className="text-xs text-gray-400 mt-1">{hint}</p>
     </div>
   )
 }

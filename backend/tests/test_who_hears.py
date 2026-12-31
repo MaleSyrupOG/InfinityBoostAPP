@@ -566,7 +566,7 @@ TABLE = {
     "the order is completed": Row(  # and its booster and its advertiser have to be paid
         order={**PLAYING, "has": "booster"},
         customer=hears("Order Completed", discord="order-complete", email="Order Completed"),
-        admin=hears("Payouts to Send", discord=False), channel=(("Payouts to Send", "channel", False),),
+        admin=hears("Payouts to Start", discord=False), channel=(("Payouts to Start", "channel", False),),
         ways={way: _ends(way) for way in ENDS},
     ),
     "an admin writes down a payout by hand": Row(  # of an order from before the places of the boosters

@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { marketingApi, FlashSale } from '../../../services/api'
 import type { Toast } from '../../../components/admin/shared'
 import { apiReason } from '../../../utils/apiError'
+import { whatWasDone } from './CatalogButtons'
 
 interface UseBundlesTabMutationsParams {
   addToast: (toast: Omit<Toast, 'id'>) => void
@@ -35,31 +36,31 @@ export function useBundlesTabMutations({
       queryClient.invalidateQueries({ queryKey: ['bundles'] })
       setIsCreatingBundle(false)
       if (response?.data?.price_warning) {
-        addToast({ type: 'warning', title: 'Bundle created with price warning', message: response.data.price_warning.message })
+        addToast({ type: 'warning', title: 'Bundle created: look at its price', message: response.data.price_warning.message })
       } else {
         addToast({ type: 'success', title: 'Bundle created' })
       }
     },
     onError: (err: any) => {
-      addToast({ type: 'error', title: 'Failed to create bundle', message: apiReason(err, err.message) })
+      addToast({ type: 'error', title: 'Failed to create the bundle', message: apiReason(err, 'Try again.') })
     },
   })
 
   const updateBundleMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: Parameters<typeof marketingApi.updateBundle>[1] }) =>
       marketingApi.updateBundle(id, data),
-    onSuccess: async (response) => {
+    onSuccess: async (response, { data }) => {
       await refetchBundles()
       queryClient.invalidateQueries({ queryKey: ['bundles'] })
       setEditingBundle(null)
       if (response?.data?.price_warning) {
-        addToast({ type: 'warning', title: 'Bundle updated with price warning', message: response.data.price_warning.message })
+        addToast({ type: 'warning', title: 'Bundle updated: look at its price', message: response.data.price_warning.message })
       } else {
-        addToast({ type: 'success', title: 'Bundle updated' })
+        addToast({ type: 'success', title: whatWasDone('Bundle', data) })
       }
     },
     onError: (err: any) => {
-      addToast({ type: 'error', title: 'Failed to update bundle', message: apiReason(err, err.message) })
+      addToast({ type: 'error', title: 'Failed to update the bundle', message: apiReason(err, 'Try again.') })
     },
   })
 
@@ -72,7 +73,7 @@ export function useBundlesTabMutations({
       addToast({ type: 'success', title: 'Bundle deleted' })
     },
     onError: (error: unknown) => {
-      addToast({ type: 'error', title: 'Failed to delete bundle', message: apiReason(error, 'Unknown error') })
+      addToast({ type: 'error', title: 'Failed to delete the bundle', message: apiReason(error, 'Try again.') })
     },
   })
 
@@ -81,10 +82,10 @@ export function useBundlesTabMutations({
       marketingApi.uploadBundleImage(id, file),
     onSuccess: () => {
       refetchBundles()
-      addToast({ type: 'success', title: 'Bundle image uploaded' })
+      addToast({ type: 'success', title: 'Image uploaded' })
     },
     onError: (err: any) => {
-      addToast({ type: 'error', title: 'Failed to upload image', message: apiReason(err, err.message) })
+      addToast({ type: 'error', title: 'Failed to upload the image', message: apiReason(err, 'Try again.') })
     },
   })
 
@@ -92,7 +93,10 @@ export function useBundlesTabMutations({
     mutationFn: (id: string) => marketingApi.deleteBundleImage(id),
     onSuccess: () => {
       refetchBundles()
-      addToast({ type: 'success', title: 'Bundle image deleted' })
+      addToast({ type: 'success', title: 'Image removed' })
+    },
+    onError: (error: unknown) => {
+      addToast({ type: 'error', title: 'Failed to remove the image', message: apiReason(error, 'Try again.') })
     },
   })
 
@@ -106,21 +110,21 @@ export function useBundlesTabMutations({
       addToast({ type: 'success', title: 'Flash sale created' })
     },
     onError: (err: any) => {
-      addToast({ type: 'error', title: 'Failed to create flash sale', message: apiReason(err, err.message) })
+      addToast({ type: 'error', title: 'Failed to create the flash sale', message: apiReason(err, 'Try again.') })
     },
   })
 
   const updateFlashSaleMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: Parameters<typeof marketingApi.updateFlashSale>[1] }) =>
       marketingApi.updateFlashSale(id, data),
-    onSuccess: async () => {
+    onSuccess: async (_answer, { data }) => {
       await refetchFlashSales()
       queryClient.invalidateQueries({ queryKey: ['flashSales'] })
       setEditingFlashSale(null)
-      addToast({ type: 'success', title: 'Flash sale updated' })
+      addToast({ type: 'success', title: whatWasDone('Flash sale', data) })
     },
     onError: (err: any) => {
-      addToast({ type: 'error', title: 'Failed to update flash sale', message: apiReason(err, err.message) })
+      addToast({ type: 'error', title: 'Failed to update the flash sale', message: apiReason(err, 'Try again.') })
     },
   })
 
@@ -133,7 +137,7 @@ export function useBundlesTabMutations({
       addToast({ type: 'success', title: 'Flash sale deleted' })
     },
     onError: (error: unknown) => {
-      addToast({ type: 'error', title: 'Failed to delete flash sale', message: apiReason(error, 'Unknown error') })
+      addToast({ type: 'error', title: 'Failed to delete the flash sale', message: apiReason(error, 'Try again.') })
     },
   })
 

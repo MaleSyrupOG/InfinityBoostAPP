@@ -613,7 +613,7 @@ async def test_the_end_of_an_order_owes_what_was_not_kept(kept, owed, world, tol
 
     await _do(lambda w: w.admin.post(f"/orders/{w.id}/complete"), w)
 
-    note, = [one for one in told.of("admin-notice") if one["title"] == "Payouts to Send"]
+    note, = [one for one in told.of("admin-notice") if one["title"] == "Payouts to Start"]
     assert note["message"] == f"Order {w.number} is completed. To pay: Bruno 65,000g" + (f", and Ada {owed} as its advertiser." if owed else ".")
 
 
@@ -624,5 +624,5 @@ async def test_a_debt_of_before_is_not_left_to_pay(world, told, people):  # noqa
 
     await _do(lambda w: w.admin.post(f"/orders/{w.id}/complete"), w)
 
-    note, = [one for one in told.of("admin-notice") if one["title"] == "Payouts to Send"]
+    note, = [one for one in told.of("admin-notice") if one["title"] == "Payouts to Start"]
     assert note["message"] == f"Order {w.number} is completed. To pay: Bruno 65,000g."

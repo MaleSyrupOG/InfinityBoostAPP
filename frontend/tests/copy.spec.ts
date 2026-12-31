@@ -51,17 +51,18 @@ test('payout instructions point the advertiser to where they can confirm', async
   });
   await page.route('**/admin/advertiser-earnings', (route) => json(route, { advertisers: [MOCK_ADVERTISER] }));
   await page.route(/\/advertiser-payments(\?.*)?$/, (route) => json(route, { payments: [] }));
-  await page.route('**/advertiser-payments/initiate', (route) => json(route, { payment_code: 'ADV-TEST42' }));
+  await page.route('**/advertiser-payments/open', (route) => json(route, { total: 1, payments: [{
+    id: 'pay-1', advertiser_id: MOCK_ADVERTISER.id, advertiser_name: 'Seller', admin_id: 'admin-1', admin_name: 'Boss', amount: 5000, status: 'pending', created_at: '2026-12-26T10:00:00', sent_at: null, confirmed_at: null,
+  }] }));
+  await page.route('**/advertiser-payments/initiate', (route) => json(route, { id: 'pay-1', payment_code: 'ADV-TEST42' }));
 
   await page.goto('/admin/payments/advertiser');
-  await page.getByRole('button', { name: 'Pay Now' }).click();
-  await page.getByRole('button', { name: 'Generate Code' }).click();
+  await page.getByRole('button', { name: 'Start Payout' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Start Payout' }).click();
 
-  const instructions = page.getByRole('list').filter({ hasText: 'Trade the gold to the advertiser in-game' });
-  await expect(instructions).toContainText(
-    'Ask them to confirm it in their Advertiser Dashboard, under Payouts, with code ADV-TEST42',
-  );
+  const next = page.getByRole('dialog', { name: 'Payout Detail' });
+  await expect(next).toContainText('ADV-TEST42');
+  await expect(next).toContainText('Give the gold in the game once, and then mark it as sent. Give them the code: they confirm it in Payouts, in their Advertiser Dashboard.');
   // The bot has no such command; the only way to confirm is the dashboard.
-  await expect(instructions).not.toContainText('/confirm-payment');
-  await expect(instructions.getByRole('listitem')).toHaveCount(2);
+  await expect(next).not.toContainText('/confirm-payment');
 });

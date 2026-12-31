@@ -544,11 +544,11 @@ test('a game with services says why it cannot be deleted, and one without them a
 
   await remove(0).click();
   const refused = page.getByRole('alertdialog', { name: 'This Game Cannot Be Deleted' });
-  await expect(refused).toContainText('World of Warcraft has 3 services. Move them to another game or delete them first. Or disable it: it leaves the list of games, and its services stay as they are.');
-  await expect(refused.getByRole('button')).toHaveText(['Cancel', 'Disable']);  // as a service that was sold
+  await expect(refused).toContainText('World of Warcraft has 3 services. Move them to another game or delete them first. Or turn it off: it leaves the list of games, and its services stay as they are.');
+  await expect(refused.getByRole('button')).toHaveText(['Cancel', 'Turn Off']);  // as a service that was sold
   await refused.getByRole('button', { name: 'Cancel' }).click();
   await remove(2).click();
-  await expect(refused).toContainText('Old Game has 1 service. Move it to another game or delete it first. It is disabled already.');
+  await expect(refused).toContainText('Old Game has 1 service. Move it to another game or delete it first. It is off already.');
   await expect(refused.getByRole('button')).toHaveText(['Close']);
   await refused.getByRole('button', { name: 'Close' }).click();
 
@@ -575,7 +575,7 @@ test('each question says the name of what it deletes', async ({ page }) => {
   await main(page).getByRole('button', { name: 'Delete', exact: true }).first().click();
   await expect(question).toContainText('This deletes Mythic+ 10 for good.');
 
-  const refusal = 'This service was sold, and its orders take their name from it. Disable the service instead';
+  const refusal = 'This service was sold, and its orders take their name from it. Turn it off instead';
   await go(page, '/admin/catalog/services', { '/services/all': [service], '/services/s-1/delete-check': { refusal } });
   await main(page).getByRole('button', { name: 'Delete', exact: true }).first().click();
   await expect(page.getByRole('alertdialog', { name: 'This Service Cannot Be Deleted' })).toContainText(`Mythic+ 10: ${refusal}`);

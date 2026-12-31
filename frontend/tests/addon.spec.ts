@@ -237,8 +237,8 @@ for (const width of PHONE_AND_DESK) {
   for (const kind of ['booster', 'advertiser'] as const) {
     test(`the payouts of each ${kind} that are open go in a list, and its code marks them, at ${width} px`, async ({ page }) => {
       const server = await (kind === 'booster' ? boosters(page, 'clerk', [], [PAYOUT], width) : advertisers(page, 'clerk', [EARNER], [AD_PAYOUT], width));
-      const active = page.getByRole('region', { name: 'Payouts to Send' });
-      await expect(active).toContainText('1 payout is open and not sent.');
+      const active = page.getByRole('region', { name: 'Active Payouts' });
+      await expect(active).toContainText('1 payout waiting to be sent.');
 
       await active.getByRole('button', { name: 'Copy for the Addon' }).click();
       await expect(list(page)).toContainText('2 mails, 110,000g');
@@ -247,12 +247,12 @@ for (const width of PHONE_AND_DESK) {
 
       server.replies['/addon/sent'] = { says: '1 written down.', left: 'No payout that you opened is left to send.', rows: [{ what: 'Boris', gold: 65000, outcome: 'done', says: 'Its 65,000g is marked as sent.' }] };
       if (kind === 'booster') server.answers['/booster-payments/queue'] = { queue: [], active_payments: [{ ...PAYOUT, ...SENT_NOW }] };
-      else server.answers['/admin/owed'] = owes([{ ...AD_PAYOUT, ...SENT_NOW }]);
+      else server.answers['/advertiser-payments/open'] = { payments: [{ ...AD_PAYOUT, ...SENT_NOW }], total: 1 };
       await active.getByRole('button', { name: 'Paste the Addon Code' }).click();
       await paste(page).getByLabel('Code that the addon gave you').fill('[IBSent:1]abcd');
       await paste(page).getByRole('button', { name: 'Save It' }).click();
       await expect(paste(page)).toContainText('Boris 65,000g Its 65,000g is marked as sent.');
-      await expect(active).toContainText('No payout is open and not sent.');  // the page reads them again
+      await expect(active).toContainText('No payouts waiting to be sent.');  // the page reads them again
       await fits(page);
     });
   }
@@ -260,14 +260,14 @@ for (const width of PHONE_AND_DESK) {
 
 test('a payout of an advertiser that another admin takes the place of is not left to send', async ({ page }) => {
   const server = await advertisers(page, 'clerk', [EARNER], [AD_PAYOUT]);
-  const active = page.getByRole('region', { name: 'Payouts to Send' });
-  await expect(active).toContainText('1 payout is open and not sent.');
+  const active = page.getByRole('region', { name: 'Active Payouts' });
+  await expect(active).toContainText('1 payout waiting to be sent.');
   await expect.poll(() => server.socket !== undefined).toBe(true);
 
-  server.answers['/admin/owed'] = owes([{ ...AD_PAYOUT, status: 'cancelled' }]);
+  server.answers['/advertiser-payments/open'] = { payments: [], total: 0 };
   server.socket!.send(JSON.stringify({ type: 'payout_update', data: {} }));
 
-  await expect(active).toContainText('No payout is open and not sent.');
+  await expect(active).toContainText('No payouts waiting to be sent.');
 });
 
 test('a code can be pasted when nothing is open: the one of its payout can have run out', async ({ page }) => {
@@ -285,8 +285,8 @@ test('the payouts that were opened just now go in a list of their own', async ({
   ] };
 
   await page.getByRole('checkbox', { name: 'Select All' }).check();
-  await page.getByRole('button', { name: 'Initiate Selected (2)' }).click();
-  const results = page.getByRole('region', { name: 'Initiation Results' });
+  await page.getByRole('button', { name: 'Start Selected (2)' }).click();
+  const results = page.getByRole('region', { name: 'Selected Payouts' });
   await results.getByRole('button', { name: 'Copy for the Addon' }).click();
 
   await expect(list(page)).toContainText('2 mails, 110,000g');
@@ -297,8 +297,8 @@ test('and so do the ones of the advertisers', async ({ page }) => {
   const server = await advertisers(page, 'clerk', [EARNER], []);
   server.replies['/advertiser-payments/initiate-bulk'] = { results: [{ advertiser_id: 'dario', advertiser_name: 'Darío', success: true, payment_id: 'a-2', payment_code: 'PAY-X', error: null }] };
   await page.getByRole('checkbox', { name: 'Select All' }).check();
-  await page.getByRole('button', { name: 'Initiate Selected (1)' }).click();
-  await page.getByRole('region', { name: 'Initiation Results' }).getByRole('button', { name: 'Copy for the Addon' }).click();
+  await page.getByRole('button', { name: 'Start Selected (1)' }).click();
+  await page.getByRole('region', { name: 'Selected Payouts' }).getByRole('button', { name: 'Copy for the Addon' }).click();
   await expect.poll(() => server.asked).toContain('/addon/payouts/advertiser?ids=a-2');
 });
 
@@ -311,9 +311,9 @@ test('a booster who manages the payments reads that another admin pays them', as
   const server = await boosters(page, 'clerk', [hers, QUEUED], [{ ...PAYOUT, booster_id: 'clerk', booster_name: 'Clerk', admin_id: 'boss', admin_name: 'Boss' }]);
 
   await expect(page.getByText(ONESELF)).toHaveCount(1);
-  await expect(page.getByRole('button', { name: 'Pay Now' })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Start Payout' })).toHaveCount(1);
   await page.getByRole('checkbox', { name: 'Select All' }).check();
-  await page.getByRole('button', { name: 'Initiate Selected (1)' }).click();
+  await page.getByRole('button', { name: 'Start Selected (1)' }).click();
   await expect.poll(() => server.sent).toEqual([{ path: '/booster-payments/initiate-bulk', body: { items: [{ booster_id: 'boris', amount: 65000, order_ids: ['o-1'] }] } }]);
 
   await page.getByRole('button', { name: 'Manage' }).click();
@@ -326,13 +326,13 @@ test('and so does an advertiser', async ({ page }) => {
   await advertisers(page, 'clerk', [{ ...EARNER, id: 'clerk', discord_username: 'Clerk' }, EARNER], [{ ...AD_PAYOUT, advertiser_id: 'clerk', advertiser_name: 'Clerk' }]);
 
   await expect(page.getByText(ONESELF)).toHaveCount(1);
-  await expect(page.getByRole('button', { name: 'Pay Now' })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Start Payout' })).toHaveCount(1);
   await page.getByRole('checkbox', { name: 'Select All' }).check();
-  await expect(page.getByRole('button', { name: 'Initiate Selected (1)' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start Selected (1)' })).toBeVisible();
 
   await page.getByRole('row').filter({ hasText: 'Clerk' }).click();
   await expect(page.getByRole('dialog')).toContainText(ONESELF);
-  await expect(page.getByRole('button', { name: 'Pay Advertiser' })).toHaveCount(0);
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Start Payout' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Close' }).last().click();
   await page.getByRole('button', { name: 'Manage' }).click();  // the payout that is open. The press on their row opened the same panel again
   await expect(page.getByRole('dialog', { name: 'Payout Detail' })).toContainText(ONESELF);
@@ -361,7 +361,7 @@ for (const who of ['clerk', 'owner'] as const) {
 test('the owner of the website can pay themselves', async ({ page }) => {
   await boosters(page, 'owner', [{ ...QUEUED, booster_id: 'clerk', booster_name: 'Clerk' }], []);
 
-  await expect(page.getByRole('button', { name: 'Pay Now' })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Start Payout' })).toHaveCount(1);
   await expect(page.getByText(ONESELF)).toHaveCount(0);
 });
 

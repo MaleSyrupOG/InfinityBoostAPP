@@ -1,4 +1,3 @@
-import PageTitle from '../../../components/PageTitle'
 import { counted, formatDateTime, formatGold } from '../../../utils/format'
 import { useState, type ReactNode } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
@@ -7,12 +6,16 @@ import { everyPage } from '../../../utils/everyPage'
 import { useAuth } from '../../../context/AuthContext'
 import { hasRole } from '../../../services/api/auth'
 import { adminApi, type Transaction } from '../../../services/api'
-import { DataTable, type Column, SlidePanel } from '../../../components/admin/shared'
+import { DataTable, type Column, DetailRow, SlidePanel } from '../../../components/admin/shared'
 import OrderLink from '../../../components/admin/OrderLink'
-import QueryError from '../../../components/ui/QueryError'
+import PageHead from '../../../components/admin/PageHead'
+import BlockTitle from '../../../components/ui/BlockTitle'
+import { FailedQuery } from '../../../components/ui/QueryError'
+import StatCard, { StatCards } from '../../../components/ui/StatCard'
 import ArrivedMail from '../../../components/addon/ArrivedMail'
 import HandOverDecision, { type Deciding } from '../../../components/admin/HandOverDecision'
 import { ANOTHER_ADMIN_WRITES } from '../../../utils/permissions'
+import { nameOfKey } from '../../../utils/wow-constants'
 import RefundsToSend from './RefundsToSend'
 
 const typeStyles: Record<Transaction['type'], string> = {
@@ -39,7 +42,7 @@ const columns: Column<Transaction>[] = [
     header: 'Order',
     sortable: true,
     render: (row) => (
-      row.order_number ? <OrderLink number={row.order_number} id={row.order_id} /> : <span>-</span>
+      row.order_number ? <OrderLink number={row.order_number} id={row.order_id} /> : <span>—</span>
     ),
   },
   {
@@ -47,7 +50,7 @@ const columns: Column<Transaction>[] = [
     header: 'Type',
     sortable: true,
     render: (row) => (
-      <span className={`px-2 py-1 rounded text-xs whitespace-nowrap ${typeStyles[row.type]}`}>
+      <span className={`px-2 py-0.5 rounded text-xs font-medium whitespace-nowrap ${typeStyles[row.type]}`}>
         {row.type_name}
       </span>
     ),
@@ -76,30 +79,18 @@ const columns: Column<Transaction>[] = [
     key: 'payment_method',
     header: 'Method',
     render: (row) => (
-      <span className="text-gray-400 capitalize">{row.payment_method ?? '-'}</span>
+      <span className="text-gray-400">{row.payment_method ? nameOfKey(row.payment_method) : '—'}</span>
     ),
+    csvValue: (row) => (row.payment_method ? nameOfKey(row.payment_method) : ''),
   },
   {
     key: 'confirmed_by_discord_username',
     header: 'Confirmed By',
     render: (row) => (
-      <span className="text-gray-400">{row.confirmed_by_discord_username ?? '-'}</span>
+      <span className="text-gray-400">{row.confirmed_by_discord_username ?? '—'}</span>
     ),
   },
 ]
-
-function StatsCardSkeleton() {
-  return (
-    <div className="grid grid-cols-2 xl:grid-cols-5 gap-3 sm:gap-4">
-      {Array.from({ length: 5 }).map((_, i) => (
-        <div key={i} className="card p-4 sm:p-6">
-          <div className="h-7 w-24 bg-wow-accent/50 animate-pulse rounded mb-2" />
-          <div className="h-4 w-32 bg-wow-accent/30 animate-pulse rounded" />
-        </div>
-      ))}
-    </div>
-  )
-}
 
 export default function TransactionsTab() {
   const { user, isAuthenticated } = useAuth()
@@ -108,59 +99,82 @@ export default function TransactionsTab() {
 
   const { asked, forApi, ask } = useAsked()
 
-  const { data: transactionsData, isLoading: transactionsLoading, isLoadingError, error, refetch, isFetching, isPlaceholderData } = useQuery({
+  const transactionsQuery = useQuery({
     queryKey: ['admin-transactions', forApi],
     queryFn: () => adminApi.listTransactions(forApi),
     enabled: isAuthenticated && hasRole(user, 'admin'),
     placeholderData: keepPreviousData,
   })
+  const { data: transactionsData, isPlaceholderData } = transactionsQuery
 
-  const { data: transactionStatsData, isLoading: statsLoading } = useQuery({
+  const statsQuery = useQuery({
     queryKey: ['admin-transaction-stats'],
     queryFn: () => adminApi.getTransactionStats(),
     enabled: isAuthenticated && hasRole(user, 'admin'),
   })
 
-  const stats = transactionStatsData?.data
-  // Each one is the sum of its rows in the table
-  const figures = stats && [
-    { label: 'Payments Received', value: stats.total_payments_received, color: 'text-green-400' },
-    { label: 'Refunds', value: stats.total_refunds, color: 'text-red-400' },
-    { label: 'Booster Payouts', value: stats.total_payouts, color: 'text-blue-400' },
-    { label: 'Advertiser Payouts', value: stats.total_advertiser_payouts, color: 'text-purple-400' },
-    { label: 'Net Gold', value: stats.net_gold, color: 'text-wow-gold', of: stats.pending_refunds && `${formatGold(stats.pending_refunds)} of it goes back to customers` },
-  ]
+  const stats = statsQuery.data?.data
+  /** Gold, and white when there is none. */
+  const gold = (amount?: number | null) => ({ value: stats && formatGold(amount ?? 0), color: amount ? 'text-wow-gold' : undefined })
+  const receivers = stats?.top_receiving_characters ?? []
 
   return (
     <div className="space-y-4 sm:space-y-6">
-      <PageTitle />
+      <PageHead />
 
-      {statsLoading ? (
-        <StatsCardSkeleton />
-      ) : figures ? (
-        <div role="group" aria-label="The gold of the platform" className="grid grid-cols-2 xl:grid-cols-5 gap-3 sm:gap-4">
-          {figures.map((card) => (
-            <div key={card.label} className="card p-3 sm:p-5 last:col-span-2 xl:last:col-span-1">
-              <div className={`text-base sm:text-2xl xl:text-lg 2xl:text-2xl font-bold ${card.color}`}>
-                {formatGold(card.value ?? 0)}
-              </div>
-              <div className="text-gray-400 text-xs sm:text-sm">{card.label}</div>
-              {!!card.of && <div className="text-xs text-amber-300 mt-1">{card.of}</div>}
-            </div>
-          ))}
+      {/* Each one is the sum of its rows in the table */}
+      {statsQuery.isLoadingError ? <FailedQuery query={statsQuery} what="the gold totals" /> : (
+        <div role="group" aria-label="The gold of the platform">
+          <StatCards className="xl:grid-cols-5 max-xl:[&>:last-child]:col-span-2">
+            <StatCard label="Payments Received" {...gold(stats?.total_payments_received)} />
+            <StatCard label="Refunds" {...gold(stats?.total_refunds)} />
+            <StatCard label="Booster Payouts" {...gold(stats?.total_payouts)} />
+            <StatCard label="Advertiser Payouts" {...gold(stats?.total_advertiser_payouts)} />
+            <StatCard
+              label="Net Gold" {...gold(stats?.net_gold)}
+              note={(
+                <>
+                  {!!stats?.pending_refunds && <span className="block text-amber-300">{formatGold(stats.pending_refunds)} of it goes back to customers</span>}
+                  Includes unfinished orders and gold still owed, which Platform Earnings leaves out.
+                </>
+              )}
+            />
+          </StatCards>
         </div>
-      ) : null}
+      )}
 
-      <RefundsToSend isSettled={!statsLoading} />
+      <RefundsToSend isSettled={!statsQuery.isLoading} />
 
-      {/* Top Receiving Characters */}
-      {!!stats?.top_receiving_characters?.length && (
+      <div className="card p-4 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-x-3">
+          <BlockTitle>All Transactions</BlockTitle>
+          {/* What it opens needs the whole line */}
+          <div className="mb-4 has-[section]:w-full"><ArrivedMail /></div>
+        </div>
+        <DataTable
+          columns={columns}
+          data={transactionsData?.data?.transactions ?? []}
+          isLoading={transactionsQuery.isLoading}
+          from={{ query: transactionsQuery, what: 'the transactions' }}
+          searchPlaceholder="Search by order, person or type..."
+          searchKeys={['order_number', 'type_name', 'received_by', 'confirmed_by_discord_username']}
+          onRowClick={(row) => setSelectedTransaction(row)}
+          emptyMessage="No transactions yet"
+          exportFilename="transactions"
+          pages={{
+            asked, ask, total: transactionsData?.data?.total ?? 0, isOld: isPlaceholderData,
+            every: () => everyPage<Transaction>(100, (page) => adminApi.listTransactions({ ...forApi, page, page_size: 100 }).then(({ data }) => ({ rows: data.transactions, total: data.total }))),
+          }}
+        />
+      </div>
+
+      {receivers.length > 0 && (
         <div className="card p-4 sm:p-6">
-          <h3 className="text-base sm:text-lg font-bold mb-3">Top Receiving Characters</h3>
+          <BlockTitle>Top Receiving Characters</BlockTitle>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {stats.top_receiving_characters.map((char, i) => (
-              <div key={i} className="bg-wow-accent rounded p-3">
-                <div className="font-bold">{char.character}-{char.realm}</div>
+            {receivers.map((char) => (
+              <div key={`${char.character}-${char.realm}`} className="bg-wow-accent rounded-lg p-3">
+                <div className="font-bold break-words">{char.character}-{char.realm}</div>
                 <div className="text-wow-gold">{formatGold(char.total_gold)}</div>
                 <div className="text-xs text-gray-400">{counted(char.transaction_count, 'transaction')}</div>
               </div>
@@ -168,30 +182,6 @@ export default function TransactionsTab() {
           </div>
         </div>
       )}
-
-      {/* Transactions DataTable */}
-      <div className="card p-4 sm:p-6">
-        <div className="mb-4"><ArrivedMail /></div>
-        {isLoadingError ? (
-          <QueryError error={error} onRetry={() => refetch()} what="the transactions" retrying={isFetching} />
-        ) : (
-          <DataTable
-            columns={columns}
-            data={transactionsData?.data?.transactions ?? []}
-            isLoading={transactionsLoading}
-            searchPlaceholder="Search by order, person or type..."
-            searchKeys={['order_number', 'type_name', 'received_by', 'confirmed_by_discord_username']}
-            onRowClick={(row) => setSelectedTransaction(row)}
-            emptyMessage="No transactions recorded yet"
-            emptyDescription="Transactions will appear here once orders are processed"
-            exportFilename="transactions"
-            pages={{
-              asked, ask, total: transactionsData?.data?.total ?? 0, isOld: isPlaceholderData,
-              every: () => everyPage<Transaction>(100, (page) => adminApi.listTransactions({ ...forApi, page, page_size: 100 }).then(({ data }) => ({ rows: data.transactions, total: data.total }))),
-            }}
-          />
-        )}
-      </div>
 
       {/* Transaction Detail Panel */}
       <SlidePanel
@@ -209,7 +199,7 @@ export default function TransactionsTab() {
                   setDeciding({ what: 'undo', orderNumber: selectedTransaction.order_number!, customer: 'The customer', advertiser: 'its advertiser' })
                   setSelectedTransaction(null)
                 }}
-                className="mt-6 text-sm border border-orange-500 text-orange-400 hover:bg-orange-500/20 px-4 py-2 rounded font-medium transition-colors"
+                className="btn-danger mt-6 text-sm"
               >
                 This Was a Mistake
               </button>
@@ -224,18 +214,18 @@ export default function TransactionsTab() {
 }
 
 function TransactionDetail({ transaction }: { transaction: Transaction }) {
-  const fields: Array<{ label: string; value: ReactNode }> = [
-    { label: 'Order Number', value: transaction.order_number && <OrderLink number={transaction.order_number} id={transaction.order_id} /> },
-    { label: 'Date', value: formatDateTime(transaction.created_at) },
-    { label: 'Received By', value: transaction.received_by },
-    ...(transaction.received_with ? [{ label: 'With the Character', value: transaction.received_with }] : []),
-    { label: 'Payment Method', value: transaction.payment_method && <span className="capitalize">{transaction.payment_method}</span> },
-    { label: 'Confirmed By', value: transaction.confirmed_by_discord_username },
-    { label: 'Confirmed At', value: transaction.confirmed_at ? formatDateTime(transaction.confirmed_at) : null },
-    { label: 'Paid By (Character)', value: transaction.paid_by_character },
-    { label: 'Paid By (Realm)', value: transaction.paid_by_realm },
-    { label: 'Service', value: transaction.service_name },
-    { label: 'Notes', value: transaction.notes },
+  // What it does not have has no line
+  const fields: [name: string, value: ReactNode][] = [
+    ['Order', transaction.order_number && <OrderLink number={transaction.order_number} id={transaction.order_id} />],
+    ['Date', formatDateTime(transaction.created_at)],
+    ['Received By', transaction.received_by],
+    ['With the Character', transaction.received_with],
+    ['Method', transaction.payment_method && nameOfKey(transaction.payment_method)],
+    ['Confirmed By', transaction.confirmed_by_discord_username],
+    ['Confirmed', transaction.confirmed_at && formatDateTime(transaction.confirmed_at)],
+    ['Paid by the Character', transaction.paid_by_character && [transaction.paid_by_character, transaction.paid_by_realm].filter(Boolean).join('-')],
+    ['Service', transaction.service_name],
+    ['Notes', transaction.notes],
   ]
 
   return (
@@ -250,13 +240,9 @@ function TransactionDetail({ transaction }: { transaction: Transaction }) {
         </span>
       </div>
 
-      {/* Detail fields */}
       <div className="space-y-3">
-        {fields.map(({ label, value }) => (
-          <div key={label} className="flex justify-between items-start gap-4">
-            <span className="text-gray-400 text-sm shrink-0">{label}</span>
-            <span className="text-white text-sm text-right min-w-0 break-words">{value ?? '-'}</span>
-          </div>
+        {fields.filter(([, value]) => value).map(([name, value]) => (
+          <DetailRow key={name} label={name}><span className="text-white text-sm text-right min-w-0 break-words">{value}</span></DetailRow>
         ))}
       </div>
     </div>

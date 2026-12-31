@@ -1,5 +1,6 @@
 import Avatar from '../../../components/Avatar'
-import PageTitle from '../../../components/PageTitle'
+import EmptyState from '../../../components/EmptyState'
+import StarRating from '../../../components/StarRating'
 import { useEffect, useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAsked } from '../../../hooks/useAsked'
@@ -7,15 +8,27 @@ import { useAuth } from '../../../context/AuthContext'
 import { hasRole } from '../../../services/api/auth'
 import { adminApi, AdminReview } from '../../../services/api'
 import OrderLink from '../../../components/admin/OrderLink'
-import { ConfirmAction, Pages, SlidePanel, useToast } from '../../../components/admin/shared'
+import PageHead from '../../../components/admin/PageHead'
+import { ConfirmAction, DetailRow, Pages, SlidePanel, useToast } from '../../../components/admin/shared'
+import { DetailsButton } from '../../../components/admin/shared/DataTable'
 import { lastPage } from '../../../components/admin/shared/Pages'
+import BlockTitle from '../../../components/ui/BlockTitle'
 import { FailedQuery } from '../../../components/ui/QueryError'
+import { pressed } from '../../../components/ui/RowCard'
+import StatCard, { StatCards } from '../../../components/ui/StatCard'
 import StatusBadge from '../../../components/ui/StatusBadge'
 import { apiReason } from '../../../utils/apiError'
-import { formatDate, formatPercent } from '../../../utils/format'
+import { counted as howMany, formatDate, formatPercent } from '../../../utils/format'
 
 /** Who can read it. */
 const Visibility = ({ review: { hidden, is_public } }: { review: AdminReview }) => <StatusBadge kind="review" status={hidden ? 'hidden' : is_public ? 'public' : 'private'} />
+
+/** What was reviewed: "WOW-0026 · Mythic+ 10". */
+const Reviewed = ({ review: { order_number, order_id, service_name } }: { review: AdminReview }) => (
+  <>{order_number && <><OrderLink number={order_number} id={order_id} /> · </>}{service_name}</>
+)
+/** Whom it is about. In a team it is of all of them. */
+const ofWhom = ({ team_size }: AdminReview) => (team_size > 1 ? `Team of ${team_size}, led by` : 'Booster')
 
 /** What hiding a review changes, or showing it again. */
 function whatChanges({ hidden, is_public, comment, booster_name, customer_name, team_size }: AdminReview): string {
@@ -63,7 +76,7 @@ export default function ReviewsTab() {
       await queryClient.invalidateQueries({ queryKey: ['admin-reviews'] })
       addToast({ type: 'success', title: hidden ? 'Review shown' : 'Review hidden' })
     },
-    onError: (error) => addToast({ type: 'error', title: isHidden ? 'The review was not shown' : 'The review was not hidden', message: apiReason(error, 'Try again') }),
+    onError: (error) => addToast({ type: 'error', title: isHidden ? 'Failed to show the review' : 'Failed to hide the review', message: apiReason(error, 'Try again.') }),
     onSettled: () => setIsAsking(false),
   })
 
@@ -75,70 +88,30 @@ export default function ReviewsTab() {
 
   return (
     <div className="space-y-4 sm:space-y-6">
-      <PageTitle />
+      <PageHead />
 
-      {/* Review Stats */}
-      {reviewsLoading ? (
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
-          {[...Array(6)].map((_, i) => (
-            <div key={i} className="card p-4 sm:p-6 animate-pulse">
-              <div className="h-6 w-16 bg-wow-accent/50 rounded mb-2" />
-              <div className="h-4 w-20 bg-wow-accent/30 rounded" />
-            </div>
-          ))}
-        </div>
-      ) : stats ? (
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
-          <div className="card p-4 sm:p-6">
-            <div className="text-lg sm:text-2xl font-bold text-wow-gold">
-              {stats.total_reviews}
-            </div>
-            <div className="text-gray-400 text-xs sm:text-sm">Total Reviews</div>
-          </div>
-          <div className="card p-4 sm:p-6">
-            <div className="text-lg sm:text-2xl font-bold text-yellow-400">
-              {stats.average_rating?.toFixed(1) ?? '—'}
-            </div>
-            <div className="text-gray-400 text-xs sm:text-sm">Avg Rating</div>
-          </div>
-          <div className="card p-4 sm:p-6">
-            <div className="text-lg sm:text-2xl font-bold text-blue-400">
-              {stats.average_communication?.toFixed(1) ?? '—'}
-            </div>
-            <div className="text-gray-400 text-xs sm:text-sm">Communication</div>
-          </div>
-          <div className="card p-4 sm:p-6">
-            <div className="text-lg sm:text-2xl font-bold text-green-400">
-              {stats.average_speed?.toFixed(1) ?? '—'}
-            </div>
-            <div className="text-gray-400 text-xs sm:text-sm">Speed</div>
-          </div>
-          <div className="card p-4 sm:p-6">
-            <div className="text-lg sm:text-2xl font-bold text-purple-400">
-              {stats.average_skill?.toFixed(1) ?? '—'}
-            </div>
-            <div className="text-gray-400 text-xs sm:text-sm">Skill</div>
-          </div>
-          <div className="card p-4 sm:p-6">
-            <div className="text-lg sm:text-2xl font-bold text-green-400">
-              {stats.recommend_rate === null ? '—' : formatPercent(stats.recommend_rate)}
-            </div>
-            <div className="text-gray-400 text-xs sm:text-sm">Would Recommend</div>
-          </div>
-        </div>
-      ) : null}
+      {(reviewsLoading || stats) && (
+        <StatCards className="lg:grid-cols-3 2xl:grid-cols-6">
+          <StatCard label="Total Reviews" value={stats?.total_reviews} color="text-wow-gold" />
+          <StatCard label="Average Rating" value={stats?.average_rating?.toFixed(1)} color="text-wow-gold" />
+          <StatCard label="Communication" value={stats?.average_communication?.toFixed(1)} />
+          <StatCard label="Speed" value={stats?.average_speed?.toFixed(1)} />
+          <StatCard label="Skill" value={stats?.average_skill?.toFixed(1)} />
+          <StatCard label="Would Recommend" value={stats && stats.recommend_rate !== null ? formatPercent(stats.recommend_rate) : undefined} note="of those who answered" />
+        </StatCards>
+      )}
 
       {/* Rating Distribution */}
       {stats?.rating_distribution && (
         <div className="card p-4 sm:p-6">
-          <h3 className="text-base sm:text-lg font-bold mb-4">Rating Distribution</h3>
+          <BlockTitle>Rating Distribution</BlockTitle>
           <div className="space-y-2">
             {[5, 4, 3, 2, 1].map((rating) => {
               const count = stats.rating_distribution[rating] || 0
               const percentage = counted && (count / counted) * 100
               return (
                 <div key={rating} className="flex items-center gap-3">
-                  <div className="w-8 text-sm text-gray-400">{rating}</div>
+                  <div className="w-14 text-sm text-gray-400 whitespace-nowrap">{howMany(rating, 'star')}</div>
                   <div className="flex-1 bg-gray-700 rounded-full h-4">
                     <div
                       className="bg-wow-gold h-4 rounded-full transition-all"
@@ -174,40 +147,31 @@ export default function ReviewsTab() {
         ) : reviewsQuery.isLoadingError ? (
           <FailedQuery query={reviewsQuery} what="the reviews" />
         ) : reviews.length === 0 ? (
-          <div className="text-center py-8 text-gray-400">
-            No reviews yet
-          </div>
+          <EmptyState variant="generic" title="No Reviews Yet" />
         ) : (
           <div aria-busy={reviewsQuery.isPlaceholderData} className={`space-y-4 ${reviewsQuery.isPlaceholderData ? 'opacity-60 transition-opacity' : ''}`}>
             {reviews.map((review) => (
               <div
                 key={review.id}
                 className="bg-wow-accent rounded-lg p-4 cursor-pointer hover:bg-wow-accent/80 transition-colors"
-                onClick={() => setOpenId(review.id)}
+                onClick={pressed(() => setOpenId(review.id))}
               >
-                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 mb-3">
+                {/* On a tablet the menu of the panel takes a third of the screen: the stars go under the name, as on a phone */}
+                <div className="flex flex-col sm:flex-row md:flex-col lg:flex-row sm:items-start md:items-stretch lg:items-start justify-between gap-3 mb-3">
                   <div className="flex items-center gap-3 min-w-0">
                     <Avatar src={review.customer_avatar} name={review.customer_name} className="w-10 h-10" />
                     <div className="min-w-0 break-words">
                       <div className="font-medium">{review.customer_name}</div>
-                      <div className="text-xs text-gray-400">
-                        Order: {review.order_number ? <OrderLink number={review.order_number} id={review.order_id} /> : 'N/A'} | {review.service_name}
-                      </div>
+                      <div className="text-xs text-gray-400"><Reviewed review={review} /></div>
                     </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div className="flex">
-                      {[1, 2, 3, 4, 5].map((star) => (
-                        <span key={star} className="text-lg">
-                          {star <= review.rating ? '\u2B50' : '\u2606'}
-                        </span>
-                      ))}
+                  <div className="flex items-center justify-between gap-2 sm:shrink-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <StarRating rating={review.rating} />
+                      {review.updated_at && <StatusBadge kind="review" status="edited" />}
+                      <Visibility review={review} />
                     </div>
-                    <span className="text-xs px-2 py-1 rounded bg-green-500/10 text-green-400">
-                      Verified
-                    </span>
-                    {review.updated_at && <StatusBadge kind="review" status="edited" />}
-                    <Visibility review={review} />
+                    <DetailsButton onClick={() => setOpenId(review.id)} />
                   </div>
                 </div>
 
@@ -217,13 +181,13 @@ export default function ReviewsTab() {
                   </p>
                 )}
 
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-400">
                   <div className="flex items-center gap-2 min-w-0">
                     {review.booster_name && (
                       <>
-                        <span>{review.team_size > 1 ? `Team of ${review.team_size}, led by` : 'Booster'}:</span>
-                        <Avatar src={review.booster_avatar} name={review.booster_name} className="w-5 h-5 text-[10px]" />
-                        <span className="text-blue-400 min-w-0 break-words">{review.booster_name}</span>
+                        <span>{ofWhom(review)}</span>
+                        <Avatar src={review.booster_avatar} name={review.booster_name} className="w-6 h-6 text-xs" />
+                        <span className="text-white min-w-0 break-words">{review.booster_name}</span>
                       </>
                     )}
                   </div>
@@ -259,106 +223,42 @@ export default function ReviewsTab() {
               <Avatar src={selectedReview.customer_avatar} name={selectedReview.customer_name} className="w-12 h-12 text-lg" />
               <div className="min-w-0 break-words">
                 <div className="font-bold text-white">{selectedReview.customer_name}</div>
-                <div className="text-sm text-gray-400">
-                  Order: {selectedReview.order_number ? <OrderLink number={selectedReview.order_number} id={selectedReview.order_id} /> : 'N/A'} | {selectedReview.service_name}
-                </div>
+                <div className="text-sm text-gray-400"><Reviewed review={selectedReview} /></div>
               </div>
             </div>
 
-            {/* Overall Rating */}
-            <div className="bg-wow-accent/20 rounded-lg p-4 text-center">
-              <div className="flex justify-center mb-1">
-                {[1, 2, 3, 4, 5].map((star) => (
-                  <span key={star} className="text-2xl">
-                    {star <= selectedReview.rating ? '\u2B50' : '\u2606'}
+            <div className="space-y-3">
+              <DetailRow label="Overall Rating"><StarRating rating={selectedReview.rating} /></DetailRow>
+              {([['Communication', selectedReview.communication_rating], ['Speed', selectedReview.speed_rating], ['Skill', selectedReview.skill_rating]] as const).map(([name, rating]) => (
+                rating && <DetailRow key={name} label={name} value={`${rating} of 5`} />
+              ))}
+              {selectedReview.would_recommend !== null && <DetailRow label="Would Recommend" value={selectedReview.would_recommend ? 'Yes' : 'No'} />}
+              {selectedReview.booster_name && (
+                <DetailRow label={ofWhom(selectedReview)}>
+                  <span className="flex items-center gap-2 min-w-0 text-sm text-white">
+                    <Avatar src={selectedReview.booster_avatar} name={selectedReview.booster_name} className="w-6 h-6 text-xs" />
+                    <span className="min-w-0 break-words">{selectedReview.booster_name}</span>
                   </span>
-                ))}
-              </div>
-              <div className="text-sm text-gray-400">Overall Rating: {selectedReview.rating}/5</div>
+                </DetailRow>
+              )}
+              <DetailRow label="Visibility">
+                <span className="text-right">
+                  <Visibility review={selectedReview} />
+                  {selectedReview.hidden && (
+                    <span className="block mt-1 text-xs text-gray-400 break-words">by {selectedReview.hidden.by}, {formatDate(selectedReview.hidden.at)}</span>
+                  )}
+                </span>
+              </DetailRow>
+              <DetailRow label="Date" value={formatDate(selectedReview.created_at)} />
+              {selectedReview.updated_at && <DetailRow label="Last Edited" value={formatDate(selectedReview.updated_at)} />}
             </div>
 
-            {/* Detailed Ratings */}
-            {(selectedReview.communication_rating || selectedReview.speed_rating || selectedReview.skill_rating) && (
-              <div>
-                <div className="text-xs text-gray-500 uppercase mb-2">Detailed Ratings</div>
-                <div className="grid grid-cols-2 gap-3">
-                  {selectedReview.communication_rating && (
-                    <div className="bg-wow-accent/20 rounded p-3 text-center">
-                      <div className="text-lg font-bold text-blue-400">{selectedReview.communication_rating}/5</div>
-                      <div className="text-xs text-gray-400">Communication</div>
-                    </div>
-                  )}
-                  {selectedReview.speed_rating && (
-                    <div className="bg-wow-accent/20 rounded p-3 text-center">
-                      <div className="text-lg font-bold text-green-400">{selectedReview.speed_rating}/5</div>
-                      <div className="text-xs text-gray-400">Speed</div>
-                    </div>
-                  )}
-                  {selectedReview.skill_rating && (
-                    <div className="bg-wow-accent/20 rounded p-3 text-center">
-                      <div className="text-lg font-bold text-purple-400">{selectedReview.skill_rating}/5</div>
-                      <div className="text-xs text-gray-400">Skill</div>
-                    </div>
-                  )}
-                  {selectedReview.would_recommend !== null && (
-                    <div className="bg-wow-accent/20 rounded p-3 text-center">
-                      <div className={`text-lg font-bold ${selectedReview.would_recommend ? 'text-green-400' : 'text-red-400'}`}>
-                        {selectedReview.would_recommend ? 'Yes' : 'No'}
-                      </div>
-                      <div className="text-xs text-gray-400">Would Recommend</div>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* Comment */}
             {selectedReview.comment && (
               <div>
-                <div className="text-xs text-gray-500 uppercase mb-2">Comment</div>
-                <p className="text-gray-300 text-sm bg-midnight-void/50 rounded p-3">
-                  &ldquo;{selectedReview.comment}&rdquo;
-                </p>
+                <h3 className="text-sm text-gray-400 mb-1">Comment</h3>
+                <p className="text-gray-300 text-sm bg-midnight-deep rounded-lg p-3 break-words">&ldquo;{selectedReview.comment}&rdquo;</p>
               </div>
             )}
-
-            {/* Booster Info */}
-            {selectedReview.booster_name && (
-              <div>
-                <div className="text-xs text-gray-500 uppercase mb-2">
-                  {selectedReview.team_size > 1 ? `Team of ${selectedReview.team_size}, led by` : 'Booster'}
-                </div>
-                <div className="flex items-center gap-2">
-                  <Avatar src={selectedReview.booster_avatar} name={selectedReview.booster_name} />
-                  <span className="text-blue-400 min-w-0 break-words">{selectedReview.booster_name}</span>
-                </div>
-              </div>
-            )}
-
-            {/* Metadata */}
-            <div className="grid grid-cols-2 gap-4 text-sm">
-              <div>
-                <div className="text-xs text-gray-500 uppercase mb-1">Visibility</div>
-                <Visibility review={selectedReview} />
-                {selectedReview.hidden && (
-                  <div className="mt-1.5 text-xs text-gray-400 break-words">by {selectedReview.hidden.by}, {formatDate(selectedReview.hidden.at)}</div>
-                )}
-              </div>
-              <div>
-                <div className="text-xs text-gray-500 uppercase mb-1">Date</div>
-                <div className="text-gray-300">
-                  {formatDate(selectedReview.created_at)}
-                </div>
-              </div>
-              {selectedReview.updated_at && (
-                <div>
-                  <div className="text-xs text-gray-500 uppercase mb-1">Last Edited</div>
-                  <div className="text-yellow-400">
-                    {formatDate(selectedReview.updated_at)}
-                  </div>
-                </div>
-              )}
-            </div>
           </div>
         )}
       </SlidePanel>

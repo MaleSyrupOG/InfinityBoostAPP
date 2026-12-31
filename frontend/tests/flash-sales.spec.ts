@@ -319,7 +319,7 @@ test.describe('Admin Flash Sales Management', () => {
     await page.waitForLoadState('networkidle');
 
     await expect(page.getByText('Flash Sales')).toBeVisible();
-    await expect(page.getByText('+ Add Flash Sale')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Create Flash Sale' })).toBeVisible();
     expect(errors).toEqual([]);
   });
 
@@ -330,15 +330,15 @@ test.describe('Admin Flash Sales Management', () => {
     // Active sale card
     await expect(page.getByText('Weekend M+ Sale')).toBeVisible();
     await expect(page.getByText('20% off', { exact: true })).toBeVisible();
-    await expect(page.locator('.bg-wow-accent').filter({ hasText: 'Weekend M+ Sale' }).getByText('Active', { exact: true })).toBeVisible();
+    await expect(page.getByRole('article', { name: 'Weekend M+ Sale' }).getByText('On', { exact: true })).toBeVisible();
 
     // Upcoming sale card
     await expect(page.getByText('Holiday Raid Sale')).toBeVisible();
-    await expect(page.getByText('Upcoming')).toBeVisible();
+    await expect(page.getByText('Upcoming', { exact: true })).toBeVisible();
 
-    // Expired sale card
+    // One that is over
     await expect(page.getByText('Old Flash Sale')).toBeVisible();
-    await expect(page.getByText('Expired')).toBeVisible();
+    await expect(page.getByText('Over', { exact: true })).toBeVisible();
   });
 
   test('create form opens with required fields', async ({ page }) => {
@@ -347,7 +347,7 @@ test.describe('Admin Flash Sales Management', () => {
     await page.waitForLoadState('networkidle');
 
     // Click add button
-    await page.getByText('+ Add Flash Sale').click();
+    await page.getByRole('button', { name: 'Create Flash Sale' }).click();
 
     // Verify the form fields are visible
     await expect(page.getByRole('heading', { name: 'Create Flash Sale' })).toBeVisible();

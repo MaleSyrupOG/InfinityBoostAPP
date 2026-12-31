@@ -152,7 +152,7 @@ async def test_who_was_left_out_is_paid_too_by_the_platform(finished, started, n
     assert (await _line(admin_client, cruz))["total_unpaid_gold"] == share
     assert await _line(admin_client, ana) == before
     assert "You Finished" in (await heard(cruz))["bell"][-1]
-    assert [body["message"] for _, body in told if body.get("title") == "Payouts to Send"] == [f"{night['name']} is completed. To pay: Cruz {share:,}g."]
+    assert [body["message"] for _, body in told if body.get("title") == "Payouts to Start"] == [f"{night['name']} is completed. To pay: Cruz {share:,}g."]
     assert (await db_session.get(User, cruz.id, populate_existing=True)).total_completed == 1
     assert {order.required_boosters for order in await _orders(db_session, night)} == {4 - len(finished)}
     assert (await admin_client.post(path)).json()["detail"] == f"Cruz is paid for {night['name']} already"

@@ -80,7 +80,7 @@ Una demo nueva empieza con `RUN-1`, de *The Venomous Abyss Heroic · Local*, den
 
 **Una run entera en diez minutos**, con los perfiles de la demo:
 
-1. Como **Administrador**, pulsa **+ Schedule Run**. Pon la hora dentro de unos 50 minutos, 0,5 horas para cancelar y 0,25 para cerrar las ventas. Con los plazos normales no daría tiempo a comprar. Dos plazas, dos boosters, marca *VIP* y *Shared loot*, y elige a Local Booster como líder, por ejemplo paladín de protección.
+1. Como **Administrador**, pulsa **Schedule Run**. Pon la hora dentro de unos 50 minutos, 0,5 horas para cancelar y 0,25 para cerrar las ventas. Con los plazos normales no daría tiempo a comprar. Dos plazas, dos boosters, marca *VIP* y *Shared loot*, y elige a Local Booster como líder, por ejemplo paladín de protección.
 2. Como **Booster**, abre la run, pulsa **Add your character** y escribe tu personaje y su facción. Como **Booster 2**, apúntate. Vuelve a **Booster** y pulsa **Accept**.
 3. Como **Cliente**, compra la plaza *VIP*. Si eliges la otra facción, lees cómo entras en la raid antes de pagar. Pulsa **I Sent the Gold** y confirma con **Yes, I Sent It**. Como **Administrador**, confirma el pago: la plaza queda reservada.
 4. Como **Booster**, pulsa **Start the run**. Se puede desde una hora antes. Después rellena **How it went**: por ejemplo, 6 de 8 jefes.
@@ -110,7 +110,7 @@ La prueba automática de reasignación usa cuatro sesiones de navegador y comple
 
 ## Pagar al booster en la demo
 
-1. En **Admin → Booster Payouts → Payout Queue**, elige **Pay Now** o selecciona varios boosters para generar los códigos en lote. Al generar su código, cada participación completada queda reservada: el booster sigue en la cola, con **A payout is started and not sent** y **Manage** en lugar de **Pay Now**, hasta que marcas el oro como enviado.
+1. En **Admin → Booster Payouts → Payout Queue**, elige **Start Payout** y confírmalo en su formulario, o selecciona varios boosters y pulsa **Start Selected**. Al empezar el pago se genera su código y cada participación completada queda reservada: el booster sale de la cola y su pago está solo en **Active Payouts**, con los botones del addon.
 2. Si cierras el panel, vuelve a **Active Payouts → Manage**. El administrador que inició el pago puede recuperar el código con **View Code**. Mientras sea un borrador, **Cancel Payout** devuelve los pedidos a la cola. En esta demo simula la entrega, sin transferir oro real.
 3. Usa **Mark as Sent** una sola vez. Si el código caduca después, el administrador que inició el pago puede usar **Renew Code**. Solo cambia el código de recepción. No repitas la entrega. Un borrador caducado sin enviar sí vuelve a la cola.
 4. En **Booster → Earnings**, escribe el código con el perfil del destinatario: el formulario está arriba, con los pagos que esperan. Al confirmar, cada participación incluida se marca como pagada y se registra su movimiento de oro. Un perfil sin pagos por confirmar no tiene formulario, y la API rechaza el código de otra persona y lo conserva.

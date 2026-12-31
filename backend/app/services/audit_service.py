@@ -20,7 +20,7 @@ ACTION_NAMES = {action.value: name for action, name in {
     AuditAction.GOLD_OUT_OF_PLACE: "Gold Without a Payout", AuditAction.HAND_OVER: "Gold of an Advertiser", AuditAction.ORDER_FLAGGED_STUCK: "Order Stuck",
     AuditAction.ORDER_RECOVERY_FLAGGED: "Order Found After a Restart", AuditAction.OVERRIDE_STATUS: "Status Changed by Hand",
     AuditAction.PARTIAL_APPROVE: "Started With a Part of the Team", AuditAction.PAYOUT_STALE_ALERT: "Late Payout Alert",
-    AuditAction.SLA_ALERT_SENT: "Late Order Alert",
+    AuditAction.SERVICE_DISABLED: "Service Turned Off", AuditAction.SERVICE_ENABLED: "Service Turned On", AuditAction.SLA_ALERT_SENT: "Late Order Alert",
     AuditAction.USER_ROLE_CHANGE: "Role Changed",
 }.items()}
 # And to what: each kind of row that the app writes a line about

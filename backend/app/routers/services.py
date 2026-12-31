@@ -488,13 +488,13 @@ async def _why_not_deleted(db: AsyncSession, service_id: UUID) -> str | None:
     # The order of a bundle only keeps the first of its services.
     sold = or_(Order.service_id == service_id, Order.bundle_id.in_([bundle.id for bundle in bundles]))
     if await db.scalar(select(Order.id).where(sold).limit(1)):
-        return "This service was sold, and its orders take their name from it. Disable the service instead"
+        return "This service was sold, and its orders take their name from it. Turn it off instead"
     if runs := await runs_of(db, service_id):
-        return f"This raid has runs ({named(runs)}). Disable the service instead"
+        return f"This raid has runs ({named(runs)}). Turn it off instead"
     if bundles:
         # They would go on sale with less inside, at the same price.
         names = ", ".join(bundle.name for bundle in bundles)
-        return f"These bundles include this service: {names}. Take it out of them first, or disable the service instead"
+        return f"These bundles include this service: {names}. Take it out of them first, or turn it off instead"
     return None
 
 

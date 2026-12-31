@@ -92,7 +92,7 @@ for (const width of [390, 1440]) {
     await expect(item(page, 'Bankalt-Draenor')).toContainText('Shown to customers');
     await expect(item(page, 'Otherbank-Draenor')).toContainText('In reserve');
     await expect(place(page, 'US Alliance')).toContainText('No character. 3 unpaid orders wait for one');
-    await expect(place(page, 'KR Horde')).toContainText('No character. Its customers wait for an admin in their ticket');
+    await expect(place(page, 'KR Horde')).toContainText('No character');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
 }
@@ -107,10 +107,10 @@ test('the menu says how many orders wait for a character', async ({ page }) => {
 test('an admin adds a character, and the place shows it', async ({ page }) => {
   const server = await open(page);
 
-  await place(page, 'US Alliance').getByRole('button', { name: 'Add a character for US Alliance' }).click();
-  await page.getByLabel('Character name').fill('Mígüel');
+  await place(page, 'US Alliance').getByRole('button', { name: 'Add a Character for US Alliance' }).click();
+  await page.getByLabel('Character Name').fill('Mígüel');
   await page.getByLabel('Realm').fill("Kel'Thuzad");
-  await page.getByRole('button', { name: 'Add character', exact: true }).click();
+  await page.getByRole('button', { name: 'Add Character', exact: true }).click();
 
   await expect(item(page, "Mígüel-Kel'Thuzad")).toContainText('Shown to customers');
   expect(server.sent).toEqual([{
@@ -123,24 +123,24 @@ test('what the API refuses is read next to the form, and nothing is lost', async
   const server = await open(page);
   server.refuse = { status: 422, detail: [{ type: 'value_error', loc: ['body', 'character_name'], msg: 'Value error, The name of a character has 2 to 12 letters and nothing else. Its realm goes apart' }] };
 
-  await place(page, 'EU Horde').getByRole('button', { name: 'Add a character for EU Horde' }).click();
-  await page.getByLabel('Character name').fill('B@nk');
+  await place(page, 'EU Horde').getByRole('button', { name: 'Add a Character for EU Horde' }).click();
+  await page.getByLabel('Character Name').fill('B@nk');
   await page.getByLabel('Realm').fill('Draenor');
-  await page.getByRole('button', { name: 'Add character', exact: true }).click();
+  await page.getByRole('button', { name: 'Add Character', exact: true }).click();
 
   await expect(page.getByRole('alert')).toContainText('The name of a character has 2 to 12 letters and nothing else. Its realm goes apart');
-  await expect(page.getByLabel('Character name')).toHaveValue('B@nk');
+  await expect(page.getByLabel('Character Name')).toHaveValue('B@nk');
 });
 
 test('turning one off asks first, and the next one is shown', async ({ page }) => {
   const server = await open(page);
 
-  await item(page, 'Bankalt-Draenor').getByRole('button', { name: 'Turn off Bankalt-Draenor' }).click();
+  await item(page, 'Bankalt-Draenor').getByRole('button', { name: 'Turn Off Bankalt-Draenor' }).click();
   const dialog = page.getByRole('alertdialog');
   await expect(dialog).toContainText('New orders of EU Horde will be paid to Otherbank-Draenor.');
   await expect(dialog).toContainText('The orders that show it keep it');
   expect(server.sent).toEqual([]);
-  await dialog.getByRole('button', { name: 'Turn off', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Turn Off', exact: true }).click();
 
   await expect(item(page, 'Bankalt-Draenor')).toContainText('Off');
   await expect(item(page, 'Otherbank-Draenor')).toContainText('Shown to customers');
@@ -183,7 +183,7 @@ test('whoever opens its address without the payments reads why there is nothing'
   const server = await open(page, { ...ADMIN, is_owner: false, admin_permissions: ['MANAGE_ORDERS'] });
 
   await expect(page.getByRole('alert')).toContainText("You don't have permission to manage the gold receivers");
-  await expect(page.getByRole('button', { name: /Add a character/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Add a Character/ })).toHaveCount(0);
   expect(server.sent).toEqual([]);
 });
 

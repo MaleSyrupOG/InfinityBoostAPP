@@ -206,24 +206,24 @@ async function openToDelete(page: Page, refusal: string | null, service: object 
 }
 
 test.describe('Deleting a service', () => {
-  const SOLD = 'This service was sold, and its orders take their name from it. Disable the service instead';
+  const SOLD = 'This service was sold, and its orders take their name from it. Turn it off instead';
 
-  test('that was sold offers to disable it before anybody confirms', async ({ page }) => {
+  test('that was sold offers to turn it off before anybody confirms', async ({ page }) => {
     const asked = await openToDelete(page, SOLD);
     const question = page.getByRole('alertdialog', { name: 'This Service Cannot Be Deleted' });
     await expect(question).toContainText(SOLD);
     await expect(question.getByText('to confirm')).toHaveCount(0);  // it is easy to undo: nothing to type
 
-    await question.getByRole('button', { name: 'Disable' }).click();
+    await question.getByRole('button', { name: 'Turn Off' }).click();
 
     await expect(question).toHaveCount(0);
     expect(asked).toEqual(['PUT {"is_active":false}']);
   });
 
-  test('that was sold and is disabled only says it', async ({ page }) => {
+  test('that was sold and is off only says it', async ({ page }) => {
     const asked = await openToDelete(page, SOLD, { is_active: false });
     const question = page.getByRole('alertdialog', { name: 'This Service Cannot Be Deleted' });
-    await expect(question).toContainText('It is disabled already');
+    await expect(question).toContainText('It is off already');
 
     await expect(question.getByRole('button')).toHaveText(['Close']);
     await question.getByRole('button', { name: 'Close' }).click();
@@ -272,15 +272,15 @@ test.describe('Admin Services Tab (Story 1.5)', () => {
     expect(errors).toEqual([]);
   });
 
-  test('inactive service shows disabled indicator in admin view', async ({ page }) => {
+  test('a service that is off says so in the list of the admins', async ({ page }) => {
     await setupAdminAuth(page);
     await mockAdminApis(page);
 
     await page.goto('/admin/catalog/services');
     await page.waitForLoadState('networkidle');
 
-    // Should see "Inactive" badge for disabled service
-    await expect(page.getByText('Inactive').first()).toBeVisible({ timeout: 10000 });
+    // Should see the "Off" badge
+    await expect(page.getByRole('main').getByText('Off', { exact: true })).toBeVisible({ timeout: 10000 });
   });
 
   test('create form opens and has required fields', async ({ page }) => {
@@ -291,7 +291,7 @@ test.describe('Admin Services Tab (Story 1.5)', () => {
     await page.waitForLoadState('networkidle');
 
     // Click create service button
-    const createBtn = page.getByRole('button', { name: /add service/i });
+    const createBtn = page.getByRole('button', { name: /create service/i });
     await expect(createBtn).toBeVisible({ timeout: 10000 });
     await createBtn.click();
 
@@ -313,7 +313,7 @@ test.describe('Admin Services Tab (Story 1.5)', () => {
     await page.waitForLoadState('networkidle');
 
     // Open create form
-    const createBtn = page.getByRole('button', { name: /add service/i });
+    const createBtn = page.getByRole('button', { name: /create service/i });
     await expect(createBtn).toBeVisible({ timeout: 10000 });
     await createBtn.click();
 
@@ -322,33 +322,33 @@ test.describe('Admin Services Tab (Story 1.5)', () => {
     await page.locator('textarea[name="description"]').fill('Test description');
 
     // Submit the form
-    const submitBtn = page.getByRole('button', { name: /^create$/i });
+    const submitBtn = page.getByRole('dialog').getByRole('button', { name: /^create service$/i });
     await submitBtn.click();
 
     // Should show price validation toast
     await expect(page.getByText(/at least one regional price/i)).toBeVisible({ timeout: 5000 });
   });
 
-  test('disable button is visible for active services', async ({ page }) => {
+  test('a service that is on can be turned off', async ({ page }) => {
     await setupAdminAuth(page);
     await mockAdminApis(page);
 
     await page.goto('/admin/catalog/services');
     await page.waitForLoadState('networkidle');
 
-    // Should have a Disable button for the active service
-    await expect(page.getByRole('button', { name: /^disable$/i }).first()).toBeVisible({ timeout: 10000 });
+    // Should have a Turn Off button for the one that is on
+    await expect(page.getByRole('button', { name: /^turn off$/i }).first()).toBeVisible({ timeout: 10000 });
   });
 
-  test('enable button is visible for inactive services', async ({ page }) => {
+  test('a service that is off can be turned on', async ({ page }) => {
     await setupAdminAuth(page);
     await mockAdminApis(page);
 
     await page.goto('/admin/catalog/services');
     await page.waitForLoadState('networkidle');
 
-    // Should have an Enable button for the inactive service
-    await expect(page.getByRole('button', { name: /^enable$/i }).first()).toBeVisible({ timeout: 10000 });
+    // Should have a Turn On button for the one that is off
+    await expect(page.getByRole('button', { name: /^turn on$/i }).first()).toBeVisible({ timeout: 10000 });
   });
 });
 

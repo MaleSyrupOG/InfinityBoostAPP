@@ -70,7 +70,7 @@ export default function GoldCode({ order, gold, value, onChange }: GoldCodeProps
             onChange={(e) => onChange({ ...value, code: e.target.value })}
             disabled={value.without}
             maxLength={64}
-            placeholder="PAY-…"
+            placeholder="PAY-..."
             autoComplete="off"
             spellCheck={false}
             className="input w-full font-mono disabled:opacity-50"

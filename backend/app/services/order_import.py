@@ -37,16 +37,16 @@ MAX_MB = 1  # 500 rows with a long note each
 
 COLUMNS = [
     {"name": "service_name", "required": True, "description": "Name of an active service, as in the catalog"},
-    {"name": "character_name", "required": True, "description": "Character name"},
-    {"name": "character_realm", "required": True, "description": "Character realm/server"},
-    {"name": "region", "required": True, "description": "Region: eu, us, kr, or tw"},
-    {"name": "faction", "required": True, "description": "Faction: alliance or horde"},
+    {"name": "character_name", "required": True, "description": "Without its realm, as it is written in the game"},
+    {"name": "character_realm", "required": True, "description": "Its whole name, like Argent Dawn"},
+    {"name": "region", "required": True, "description": "eu, us, kr or tw"},
+    {"name": "faction", "required": True, "description": "alliance or horde"},
     {"name": "customer_discord_id", "required": True,
      "description": "Customer's Discord ID, 17 to 20 digits. In a spreadsheet, set this column to text"},
     {"name": "customer_name", "required": False, "description": "Name for a customer who is new here"},
-    {"name": "notes", "required": False, "description": "Additional order notes"},
+    {"name": "notes", "required": False, "description": "Anything else the booster should know"},
     {"name": "total_gold", "required": False,
-     "description": "Price in gold, digits only (if empty, what the service costs now in the region, with its sale)"},
+     "description": "Only digits. Empty: what the service costs now in the region, with its sale"},
 ]
 NAMES = [column["name"] for column in COLUMNS]
 REQUIRED = [column["name"] for column in COLUMNS if column["required"]]

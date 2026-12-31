@@ -190,15 +190,15 @@ test('Booster Payouts begins with what has to be paid now, and has three tabs to
     booster_totals: [{ booster_id: 'b-1', booster_name: LONG, booster_avatar: null, total_earnings: 5, total_paid: 0, total_unpaid: 5, pending_payout: 0, order_count: 1, unpaid_order_ids: [] }],
     orders: [{ order_id: 'o-9', order_booster_id: 'ob-9', order_number: 'WOW-0009', status: 'completed', service_name: 'Mythic+ 10', booster_id: 'b-1', booster_name: LONG, booster_avatar: null, gold_paid: 9, booster_earnings: 5, paid_out: 0, unpaid: 5, payment_status: 'unpaid', required_boosters: 1, created_at: '2026-12-26T10:00:00', completed_at: null }],
   } });
-  await expect.poll(() => blocks(page)).toEqual(['Payout Queue', 'Payouts to Send', 'Active Payouts', 'What to look at']);
+  await expect.poll(() => blocks(page)).toEqual(['Payout Queue', 'Active Payouts', 'What to look at']);
   const tab = (name: string) => page.getByRole('tab', { name }), panel = page.getByRole('tabpanel');
 
   await expect(tab('By Booster')).toHaveAttribute('aria-selected', 'true');
-  await expect(panel).toContainText('Ready to pay');
+  await expect(panel).toContainText('Unpaid5g');
   await tab('By Order').click();
   await expect(page).toHaveURL('/admin/payments/booster?tab=orders');
   await expect(panel.getByText('WOW-0009')).toBeVisible();
-  await expect(panel.getByText('Ready to pay')).toHaveCount(0);
+  await expect(panel.getByText('Unpaid5g')).toHaveCount(0);
   await tab('History').focus();  // and with the keyboard
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL('/admin/payments/booster?tab=history');
@@ -216,7 +216,7 @@ const open_ = (...payments: object[]) => ({ '/advertiser-payments/open': { payme
 
 test('Advertiser Payouts has the same order, and what was sent is in Active Payouts and not in the queue', async ({ page }) => {
   await go(page, '/admin/payments/advertiser', open_(PREPARED, SENT));
-  await expect.poll(() => blocks(page)).toEqual(['Payout Queue', 'Payouts to Send', 'Active Payouts', 'Gold With Advertisers', 'What to look at']);
+  await expect.poll(() => blocks(page)).toEqual(['Payout Queue', 'Active Payouts', 'Gold With Advertisers', 'What to look at']);
   const queue = page.getByRole('list', { name: 'Payout Queue' }), active = page.getByRole('region', { name: 'Active Payouts' });
 
   await expect(queue).not.toContainText('Eva');
@@ -226,11 +226,11 @@ test('Advertiser Payouts has the same order, and what was sent is in Active Payo
 
   // The history has its own filter, which changes nothing of the above. The earnings have none: they are of always
   const figures = main(page).locator('.grid').first(), before = await figures.textContent();
-  await expect(page.getByRole('tabpanel').getByRole('button', { name: 'All time' })).toHaveCount(0);
+  await expect(page.getByRole('tabpanel').getByRole('button', { name: 'All Time' })).toHaveCount(0);
   await page.getByRole('tab', { name: 'History' }).click();
   await expect(page).toHaveURL('/admin/payments/advertiser?tab=history');
-  await page.getByRole('tabpanel').getByRole('button', { name: 'Last 7 days' }).click();
-  await expect(page.getByRole('tabpanel').getByText('No results found')).toBeVisible();  // there are, but not of these days
+  await page.getByRole('tabpanel').getByRole('button', { name: 'Last 7 Days' }).click();
+  await expect(page.getByRole('tabpanel').getByText('No results match your filters')).toBeVisible();  // there are, but not of these days
   expect(await figures.textContent()).toBe(before);
   await expect(active.getByRole('button', { name: 'Manage' })).toHaveCount(2);
 });
@@ -296,7 +296,7 @@ test('Transactions has five figures, and each row says in words what it is and w
   await go(page, '/admin/payments/transactions', list(FIGURES));
   const figures = page.getByRole('group', { name: 'The gold of the platform' });
 
-  await expect(figures.locator(':scope > *')).toHaveText([/900,000g\s*Payments Received/, /40,000g\s*Refunds/, /500,000g\s*Booster Payouts/, /60,000g\s*Advertiser Payouts/, /^\s*300,000g\s*Net Gold\s*$/]);
+  await expect(figures.locator(':scope > * > *')).toHaveText([/Payments Received\s*900,000g/, /Refunds\s*40,000g/, /Booster Payouts\s*500,000g/, /Advertiser Payouts\s*60,000g/, /^Net Gold\s*300,000gIncludes unfinished orders/]);
   for (const [n, says] of [[1, ['Refund', LONG, 'Árthás-Argent Dawn']], [2, ['Booster Payout', 'Bea']], [3, ['Advertiser Payout', 'Bruno']], [4, ['Commission Kept', 'Bruno']], [5, ['Paid Back', 'The platform, from Bruno', '-5,000g']]] as const) {
     for (const what of says) await expect(rows(page).nth(n)).toContainText(what);
   }
@@ -315,7 +315,7 @@ test('Transactions has five figures, and each row says in words what it is and w
 
   // What is of the customers is still in the net gold, so it is said under it
   await go(page, '/admin/payments/transactions', list({ ...FIGURES, pending_refunds: 12000 }));
-  await expect(figures.locator(':scope > *').nth(4)).toContainText('12,000g of it goes back to customers');
+  await expect(figures.locator(':scope > * > *').nth(4)).toContainText('12,000g of it goes back to customers');
 });
 
 // ------------------------------------------------------------------------------------- the refunds
@@ -454,18 +454,18 @@ test('the notice of a refund opens it on the page itself too, also one that the 
 
 test('without refunds the page says so, and one that cannot be read does not look empty', async ({ page }) => {
   await open(page, '/admin/payments/transactions', { user: CLERK, answers: { ...nothingYet(), '/admin/refunds': { refunds: [] } } });
-  await expect(block(page)).toContainText('No customer waits for their gold');
+  await expect(block(page)).toContainText('No refunds to send');
 
   await go(page, '/admin/payments/transactions', { '/admin/refunds': () => ({ status: 500, json: {} }) }, CLERK);
   await expect(block(page)).toContainText("We couldn't load the refunds", { timeout: 15_000 });
-  await expect(block(page)).not.toContainText('No customer waits');
+  await expect(block(page)).not.toContainText('No refunds to send');
 });
 
 test('the page of an order says where its refund is written down to who cannot do it there', async ({ page }) => {
   const one = { ...order(1, { status: 'completed' }), gold_to_give: 20000 };
   await go(page, `/admin/orders/${one.id}`, withOne(one), { ...ADMIN, admin_permissions: ['MANAGE_ORDERS'] });
 
-  await expect(main(page)).toContainText('An admin of the payments writes it down in Transactions.');
+  await expect(main(page)).toContainText('An admin with Manage Payments records it in Transactions.');
   await expect(main(page)).not.toContainText('needs “Manage Orders” too');
 });
 
@@ -502,7 +502,9 @@ test('the file of Bulk Import is chosen with the keyboard too, and it is seen wh
   const box = page.getByLabel('Select CSV file');
   let opened = 0;
   page.on('filechooser', () => { opened += 1; });  // from the beginning: the browser takes a moment to give it to the test
-  await main(page).getByRole('heading', { name: 'Bulk Import' }).click();
+  const template = main(page).getByRole('button', { name: 'Download Template CSV' });  // it is before it: the file is that one, filled in
+  await expect(template).toBeEnabled();
+  await template.focus();
 
   await page.keyboard.press('Tab');
   await expect(box).toBeFocused();
@@ -518,21 +520,21 @@ test('the character of an advertiser has the region and the faction that somebod
   const { asked } = await go(page, '/admin/payments/receivers', {
     '/admin/gold-receivers': { receivers: [], missing: [], advertisers: [{ id: 'a-1', name: 'Bruno' }] }, 'POST /admin/gold-receivers': {},
   });
-  await page.getByRole('button', { name: 'Let an advertiser collect' }).click();
+  await page.getByRole('button', { name: 'Let an Advertiser Collect' }).click();
   const form = page.getByRole('region', { name: 'Advertisers Who Collect' });
   await expect(form.getByLabel('Region')).toHaveValue('');
   await expect(form.getByLabel('Faction')).toHaveValue('');
   await expect(form).toContainText('Choose the region');
   await expect(form).toContainText('Choose the faction');
 
-  await form.getByLabel('Advertiser', { exact: true }).selectOption('a-1');
-  await form.getByLabel('Character name').fill('Brunobank');
+  await form.getByRole('combobox', { name: 'Advertiser' }).selectOption('a-1');
+  await form.getByLabel('Character Name').fill('Brunobank');
   await form.getByLabel('Realm').fill('Ragnaros');
-  await form.getByRole('button', { name: 'Add character' }).click();  // the browser asks for the two
+  await form.getByRole('button', { name: 'Add Character' }).click();  // the browser asks for the two
   await expect(form.getByLabel('Region')).toBeFocused();
   await form.getByLabel('Region').selectOption('us');
   await form.getByLabel('Faction').selectOption('alliance');
-  await form.getByRole('button', { name: 'Add character' }).click();
+  await form.getByRole('button', { name: 'Add Character' }).click();
 
   await expect.poll(() => asked.filter(({ method }) => method === 'POST').map(({ body }) => body)).toEqual([
     { region: 'us', faction: 'alliance', character_name: 'Brunobank', character_realm: 'Ragnaros', advertiser_id: 'a-1' }]);

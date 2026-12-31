@@ -39,27 +39,27 @@ const CASES: { what: string; path: string; answers: object; call: string; press:
     press: (page) => page.getByRole('button', { name: 'Revoke' }).click(), says: ['Guild of Zoë', 'stops working at once', 'cannot be turned on again', 'go on'],
   },
   {
-    what: 'the picture of a game', path: '/admin/catalog/games', answers: { '/games/all': [GAME] }, call: 'DELETE /games/game-1/image', yes: 'Delete',
-    press: (page) => page.getByRole('button', { name: 'Delete the picture of Retail' }).click(), says: ['Retail', 'without a picture until you upload another one'],
+    what: 'the image of a game', path: '/admin/catalog/games', answers: { '/games/all': [GAME] }, call: 'DELETE /games/game-1/image', yes: 'Remove Image',
+    press: (page) => page.getByRole('button', { name: 'Remove the image of Retail' }).click(), says: ['Retail', 'without an image until you upload another one'],
   },
   {
-    what: 'the picture of a game, in its form', path: '/admin/catalog/games', answers: { '/games/all': [GAME] }, call: 'DELETE /games/game-1/image', yes: 'Delete',
-    press: async (page) => { await page.getByRole('button', { name: 'Edit' }).first().click(); await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click(); },
+    what: 'the image of a game, in its form', path: '/admin/catalog/games', answers: { '/games/all': [GAME] }, call: 'DELETE /games/game-1/image', yes: 'Remove Image',
+    press: async (page) => { await page.getByRole('button', { name: 'Edit' }).first().click(); await page.getByRole('dialog').getByRole('button', { name: 'Remove Image' }).click(); },
     says: ['Retail', 'at once'],
   },
   {
-    what: 'the picture of a service', path: '/admin/catalog/services', answers: services, call: `DELETE /services/${SERVICE.id}/image`, yes: 'Delete',
-    press: (page) => page.getByRole('button', { name: `Delete the picture of ${SERVICE.name}` }).click(), says: [SERVICE.name, 'without a picture until you upload another one'],
+    what: 'the image of a service', path: '/admin/catalog/services', answers: services, call: `DELETE /services/${SERVICE.id}/image`, yes: 'Remove Image',
+    press: (page) => page.getByRole('button', { name: `Remove the image of ${SERVICE.name}` }).click(), says: [SERVICE.name, 'without an image until you upload another one'],
   },
   {
     what: 'a payout of a booster', path: '/admin/payments/booster', answers: { '/booster-payments/queue': { queue: [], active_payments: [draft] } }, call: 'POST /booster-payments/payout-1/cancel',
     press: async (page) => { await page.getByRole('region', { name: 'Active Payouts' }).getByRole('button', { name: 'Manage' }).click(); await page.getByRole('button', { name: 'Cancel Payout' }).click(); },
-    says: ['Only cancel it if no gold was sent', '20,000g of Bea', 'back to the queue', 'code stops working'], yes: 'Cancel Payout',
+    says: ['Only cancel it if no gold was sent', '20,000g of Bea', 'waits in the queue again', 'code stops working'], yes: 'Cancel Payout',
   },
   {
     what: 'a payout of an advertiser', path: '/admin/payments/advertiser', answers: { '/advertiser-payments/open': { payments: [draft], total: 1 } }, call: 'POST /advertiser-payments/payout-1/cancel',
     press: async (page) => { await page.getByRole('region', { name: 'Active Payouts' }).getByRole('button', { name: 'Manage' }).click(); await page.getByRole('button', { name: 'Cancel Payout' }).click(); },
-    says: ['Only cancel it if no gold was sent', '20,000g of Bruno waits in the queue again', 'They hear it'], yes: 'Cancel Payout',
+    says: ['Only cancel it if no gold was sent', '20,000g of Bruno waits in the queue again', 'They are told'], yes: 'Cancel Payout',
   },
   {
     what: 'a payout of an advertiser whose gold was sent', path: '/admin/payments/advertiser', answers: { '/advertiser-payments/open': { payments: [sent], total: 1 } }, call: 'POST /advertiser-payments/payout-1/cancel',
@@ -84,7 +84,7 @@ const CASES: { what: string; path: string; answers: object; call: string; press:
   })),
   {
     what: 'an order that is done, in its page', path: `/admin/orders/${DOING.id}`, answers: doing, call: `POST /orders/${DOING.id}/complete`, yes: 'Complete Order',
-    press: (page) => page.getByRole('main').getByRole('button', { name: 'Complete', exact: true }).click(), says: ['Whoever boosted WOW-0001 is owed their gold', 'the customer hears it', 'cannot be undone'],
+    press: (page) => page.getByRole('main').getByRole('button', { name: 'Complete', exact: true }).click(), says: ['Whoever boosted WOW-0001 is owed their gold', 'the customer is told', 'cannot be undone'],
   },
 ];
 
@@ -108,7 +108,7 @@ for (const { what, path, answers, call, press, says, yes, body } of CASES) {
     await expect(page.getByRole('dialog')).toHaveCount(isInPanel);
     expect(calls()).toBe(0);
 
-    await (isInPanel ? page.getByRole('dialog').getByRole('button', { name: again[yes] ?? /^(Remove|Cancel Payout|Complete)$/ }).click() : press(page));
+    await (isInPanel ? page.getByRole('dialog').getByRole('button', { name: again[yes] ?? /^(Remove Image|Cancel Payout|Complete)$/ }).click() : press(page));
     await question(page).getByRole('button', { name: yes, exact: true }).click();
     await expect.poll(calls).toBe(1);
     if (body) expect(asked.find((one) => `${one.method} ${one.path}` === call)!.body).toEqual(body);
@@ -132,19 +132,22 @@ for (const [what, sold, says, never] of [
   });
 }
 
-test('the picture of a bundle asks in its form too, and stays if nobody says yes', async ({ page }) => {
-  const { asked } = await go(page, '/admin/catalog/bundles', { ...services, 'DELETE /marketing/bundles/bundle-1/image': {} });
+test('the image of a bundle asks in its form too, and stays if nobody says yes', async ({ page }) => {
+  let image_url: string | null = 'https://pictures.test/c.png';
+  const { asked } = await go(page, '/admin/catalog/bundles', {
+    ...services, '/marketing/bundles/all': () => ({ json: { bundles: [{ ...BUNDLE, image_url }] } }), 'DELETE /marketing/bundles/bundle-1/image': () => { image_url = null; return { json: {} }; },
+  });
   await page.getByText(BUNDLE.name).first().scrollIntoViewIfNeeded();
   await page.locator('div').filter({ hasText: BUNDLE.name }).getByRole('button', { name: 'Edit' }).last().click();
   const form = page.getByRole('dialog', { name: 'Edit Bundle' });
-  await form.getByRole('button', { name: 'Remove' }).first().click();
+  await form.getByRole('button', { name: 'Remove Image' }).click();
 
   await expect(question(page)).toContainText(BUNDLE.name);
   await question(page).getByRole('button', { name: 'Cancel' }).click();
   await expect(form.getByRole('img', { name: BUNDLE.name })).toBeVisible();
   expect(asked.filter(({ method }) => method === 'DELETE')).toEqual([]);
-  await form.getByRole('button', { name: 'Remove' }).first().click();
-  await question(page).getByRole('button', { name: 'Delete' }).click();
+  await form.getByRole('button', { name: 'Remove Image' }).click();
+  await question(page).getByRole('button', { name: 'Remove Image' }).click();
   await expect.poll(() => asked.filter(({ method }) => method === 'DELETE').map((one) => one.path)).toEqual(['/marketing/bundles/bundle-1/image']);
   await expect(form.getByRole('img', { name: BUNDLE.name })).toHaveCount(0);
 });
@@ -188,12 +191,12 @@ test('the question to reject goes with the application that it is about', async 
 
 test('a payout that was started a moment ago asks too before its gold is marked as sent', async ({ page }) => {
   const { asked } = await go(page, '/admin/payments/advertiser', {
-    '/admin/advertiser-earnings': { advertisers: [EARNER] }, '/advertiser-payments/open': { payments: [], total: 0 },
+    '/admin/advertiser-earnings': { advertisers: [EARNER] }, '/advertiser-payments/open': { payments: [{ ...draft, id: 'payout-9', advertiser_id: 'a-9', advertiser_name: 'Eva', amount: 30000 }], total: 1 },
     'POST /advertiser-payments/initiate': { id: 'payout-9', payment_code: 'PAY-NEW12345' }, 'POST /advertiser-payments/payout-9/mark-sent': {},
   });
-  await page.getByRole('main').getByRole('listitem').filter({ hasText: 'Eva' }).getByRole('button', { name: 'Pay Now' }).click();
-  const panel = page.getByRole('dialog', { name: 'Pay Advertiser: Eva' });
-  await panel.getByRole('button', { name: 'Generate Code' }).click();
+  await page.getByRole('list', { name: 'Payout Queue' }).getByRole('listitem').filter({ hasText: 'Eva' }).getByRole('button', { name: 'Start Payout' }).click();
+  await page.getByRole('dialog', { name: 'Start Payout: Eva' }).getByRole('button', { name: 'Start Payout' }).click();
+  const panel = page.getByRole('dialog', { name: 'Payout Detail' });
   await expect(panel).toContainText('PAY-NEW12345');
 
   await panel.getByRole('button', { name: 'Mark as Sent' }).click();

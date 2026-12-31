@@ -87,7 +87,7 @@ const TABS: Tab[] = [
     api: /\/admin\/audit-logs(\?.*)?$/,
     okBody: { logs: [AUDIT_LOG], total: 1 },
     what: 'the audit log',
-    emptyText: 'No audit logs found',
+    emptyText: 'Nothing in the log yet',
     loadedText: 'WOW-0077',
   },
   {
@@ -96,7 +96,7 @@ const TABS: Tab[] = [
     api: /\/transactions(\?.*)?$/,
     okBody: { transactions: [TRANSACTION], total: 1 },
     what: 'the transactions',
-    emptyText: 'No transactions recorded yet',
+    emptyText: 'No transactions yet',
     loadedText: 'WOW-0078',
   },
   {

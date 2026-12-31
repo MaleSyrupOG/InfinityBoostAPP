@@ -140,7 +140,7 @@ test('a refusal says why, and the review stays as it was', async ({ page }) => {
 test('the bars are of the ones that count, and with none of them there are no numbers', async ({ page }) => {
   const rows = [review(5), review(1), review(1, { id: 'review-9', comment: 'Opinion number 9', hidden: { by: 'Boss', at: '2026-12-30T10:00:00' } })];
   await reviews(page, rows);
-  const bars = page.getByRole('heading', { name: 'Rating Distribution' }).locator('..').locator('.bg-wow-gold');
+  const bars = page.locator('.card').filter({ has: page.getByRole('heading', { name: 'Rating Distribution' }) }).locator('.bg-wow-gold');
 
   await expect(bars).toHaveCount(5);
   await expect.poll(() => bars.evaluateAll((all) => all.map((bar) => (bar as HTMLElement).style.width))).toEqual(['50%', '0%', '0%', '0%', '50%']);

@@ -1,5 +1,5 @@
 import { CHART_COLORS } from './chartTheme'
-import { counted } from '../../../utils/format'
+import { counted, formatHour } from '../../../utils/format'
 
 interface HeatmapDataPoint {
   day: number
@@ -12,7 +12,8 @@ interface PeakHoursHeatmapProps {
   data: HeatmapDataPoint[]
 }
 
-const HOUR_LABELS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'))
+const HOURS = Array.from({ length: 24 }, (_, hour) => hour)
+const EACH = 3  // the hours that are named: all of them do not fit
 const DAY_ORDER = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 const DAY_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
@@ -40,7 +41,7 @@ export function PeakHoursHeatmap({ data }: PeakHoursHeatmapProps) {
   if (data.length === 0) {
     return (
       <div className="flex items-center justify-center h-[200px] text-gray-400">
-        No peak hours data
+        No orders in these days
       </div>
     )
   }
@@ -59,14 +60,8 @@ export function PeakHoursHeatmap({ data }: PeakHoursHeatmapProps) {
       >
         {/* Column headers: hours */}
         <div />
-        {HOUR_LABELS.map((label) => (
-          <div
-            key={`header-${label}`}
-            className="text-center text-[10px] pb-1"
-            style={{ color: CHART_COLORS.axisText }}
-          >
-            {label}
-          </div>
+        {HOURS.filter((hour) => hour % EACH === 0).map((hour) => (
+          <div key={hour} className="text-xs pb-1 pl-1" style={{ color: CHART_COLORS.axisText, gridColumn: `span ${EACH}` }}>{formatHour(hour, true)}</div>
         ))}
 
         {/* Rows: one per day */}
@@ -81,7 +76,7 @@ export function PeakHoursHeatmap({ data }: PeakHoursHeatmapProps) {
             </div>
 
             {/* 24 hour cells */}
-            {HOUR_LABELS.map((_, hour) => {
+            {HOURS.map((hour) => {
               const point = grid.get(`${dayName}-${hour}`)
               const orders = point?.orders ?? 0
               return (
@@ -89,7 +84,7 @@ export function PeakHoursHeatmap({ data }: PeakHoursHeatmapProps) {
                   key={`${dayName}-${hour}`}
                   className="aspect-square rounded-sm m-0.5 transition-opacity hover:opacity-80"
                   style={{ backgroundColor: getGoldIntensity(orders, maxOrders) }}
-                  title={`${dayName} ${String(hour).padStart(2, '0')}:00 - ${counted(orders, 'order')}`}
+                  title={`${dayName}, ${formatHour(hour)}: ${counted(orders, 'order')}`}
                 />
               )
             })}
@@ -98,7 +93,7 @@ export function PeakHoursHeatmap({ data }: PeakHoursHeatmapProps) {
       </div>
 
       {/* Legend */}
-      <div className="flex items-center justify-end gap-2 mt-3 text-[10px]" style={{ color: CHART_COLORS.axisText }}>
+      <div className="flex items-center justify-end gap-2 mt-3 text-xs" style={{ color: CHART_COLORS.axisText }}>
         <span>Fewer</span>
         <div className="flex gap-0.5">
           {[0, 0.2, 0.4, 0.6, 0.8, 1].map((intensity) => (

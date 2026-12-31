@@ -5,10 +5,10 @@ import { addonApi, type GoldList, type SentAnswer } from '../../services/api'
 import { apiReason } from '../../utils/apiError'
 import { copy } from '../../utils/copy'
 import { counted, formatGold, showTimes } from '../../utils/format'
+import Field from '../ui/Field'
 
-const button = 'text-xs px-3 py-2 rounded font-medium transition-colors disabled:opacity-50 min-h-[36px]'
-export const QUIET = `${button} bg-wow-accent hover:bg-gray-600`
-export const MAIN = `${button} bg-green-600 hover:bg-green-700 text-white`
+export const QUIET = 'btn-secondary text-sm'
+export const MAIN = 'btn-primary text-sm'
 export const BOX = 'mt-3 rounded-lg border border-gray-700/50 bg-black/20 p-3 space-y-3 text-sm text-gray-300 break-words'
 
 /** A code is long and nobody reads it: it is only to be pasted, or to be seen whole if the browser does not copy it. */
@@ -66,13 +66,14 @@ function Paste({ onSaid }: { onSaid: () => void }) {
   return (
     <section aria-label="The code of the addon" className={BOX}>
       <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); setAnswer(null); say.mutate() }}>
-        <label className="block">
-          <span className="block text-xs text-gray-400 mb-1">Code that the addon gave you</span>
-          <textarea
-            rows={3} value={code} onChange={(event) => setCode(event.target.value)} onFocus={(event) => event.target.select()}
-            placeholder="[IBSent:1]…" spellCheck={false} className={CODE}
-          />
-        </label>
+        <Field label="Code that the addon gave you" required>
+          {(control) => (
+            <textarea
+              {...control} rows={3} value={code} onChange={(event) => setCode(event.target.value)} onFocus={(event) => event.target.select()}
+              placeholder="[IBSent:1]..." spellCheck={false} className={CODE}
+            />
+          )}
+        </Field>
         <button type="submit" disabled={!code.trim() || say.isPending} className={MAIN}>{say.isPending ? 'Saving...' : 'Save It'}</button>
       </form>
       {say.isError && <p role="alert" className="text-red-400">{apiReason(say.error, 'It could not be saved. You can paste the same code again: nothing is said twice.')}</p>}

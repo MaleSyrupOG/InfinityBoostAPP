@@ -470,16 +470,16 @@ for (const width of WIDTHS) {
     const answers: Record<string, unknown> = { [RECEIVERS]: { receivers: [RECEIVER], missing: [], advertisers: [{ id: 'bruno', name: BRUNO }, { id: 'clara', name: 'Clara' }] } };
     const server = await open(page, 'admin', '/admin/payments/receivers', answers, width);
     const list = page.getByRole('region', { name: 'Advertisers Who Collect' });
-    await expect(list).toContainText('No advertiser collects gold.');
+    await expect(list).toContainText('No advertiser collects gold');
 
-    await list.getByRole('button', { name: 'Let an advertiser collect' }).click();
-    await list.getByLabel('Advertiser', { exact: true }).selectOption({ label: BRUNO });
+    await list.getByRole('button', { name: 'Let an Advertiser Collect' }).click();
+    await list.getByRole('combobox', { name: 'Advertiser' }).selectOption({ label: BRUNO });
     await list.getByLabel('Region').selectOption('eu');
     await list.getByLabel('Faction').selectOption('horde');
-    await list.getByLabel('Character name').fill(BANK);
+    await list.getByLabel('Character Name').fill(BANK);
     await list.getByLabel('Realm').fill(REALM);
     answers[RECEIVERS] = { receivers: [RECEIVER, THEIRS], missing: [], advertisers: [] };
-    await list.getByRole('button', { name: 'Add character' }).click();
+    await list.getByRole('button', { name: 'Add Character' }).click();
 
     await expect(list.getByRole('listitem')).toContainText([`${BRUNO} · EU Horde · Shown to their customers`]);
     expect(server.sent).toEqual([{ path: RECEIVERS, body: { ...EU_HORDE, character_name: BANK, character_realm: REALM, advertiser_id: 'bruno' } }]);
@@ -618,7 +618,7 @@ test('each form that is open has its own code', async ({ page }) => {
 
   await listed(page, 'WOW-0013').getByText('Code that came with the gold').click();
 
-  await expect(listed(page, 'WOW-0013').getByPlaceholder('PAY-…')).toBeFocused();
+  await expect(listed(page, 'WOW-0013').getByPlaceholder('PAY-...')).toBeFocused();
 });
 
 test('an order without a service says for how many boosters its roll opens', async ({ page }) => {
@@ -691,10 +691,10 @@ test('a part that arrived is not one that nobody paid', async ({ page }) => {
 
 test('an order that nobody can say any more is added with its number', async ({ page }) => {
   const server = await pays(page, [], []);
-  await expect(withThem(page)).toContainText('No advertiser has gold of a customer');
+  await expect(withThem(page)).toContainText('No gold with advertisers');
 
-  await withThem(page).getByRole('button', { name: 'Add an Order' }).click();
-  await page.getByLabel('Order number').fill('wow-0012');
+  await withThem(page).getByRole('button', { name: 'Add a Missing Payment' }).click();
+  await page.getByLabel('Order Number').fill('wow-0012');
   await page.getByRole('button', { name: 'Next' }).click();
   await expect(page.getByRole('alertdialog')).toContainText('The customer paid order WOW-0012 to its advertiser, who has to hand it over from now.');
   await page.getByLabel('Reason').fill('She shows a screenshot');
@@ -722,7 +722,7 @@ test('whoever is late is left out of Select All, and the admin decides', async (
 
   await expect(page.getByText(/^Has 100,000g of WOW-0012 since /)).toBeVisible();
   await page.getByRole('checkbox', { name: 'Select All' }).check();
-  await expect(page.getByRole('button', { name: 'Initiate Selected (1)' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start Selected (1)' })).toBeVisible();
   await expect(queued).toBeVisible();
 });
 
@@ -732,11 +732,11 @@ test('the gold that is brought back before the order ends is written down too', 
 
   await page.getByRole('row').filter({ hasText: BRUNO }).click();
   await page.getByRole('button', { name: 'Write Down Gold Paid Back' }).click();
-  await expect(page.getByText(`${BRUNO} owes nothing now. What is above that is commission that you pay them later.`)).toBeVisible();
+  await expect(page.getByText(`${BRUNO} owes nothing now. Anything above that is commission you pay them later.`)).toBeVisible();
   await page.getByRole('button', { name: 'Cancel' }).last().click();
 
   await page.getByRole('row').filter({ hasText: 'Clara' }).click();
-  await expect(page.getByRole('button', { name: 'Pay Advertiser' })).toBeVisible();
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Start Payout' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Write Down Gold Paid Back' })).toHaveCount(0);
 });
 
@@ -778,9 +778,9 @@ test('a debt is the first of the list, and the gold that is paid back is written
 
   await row.click();
   await page.getByRole('button', { name: 'Write Down Gold Paid Back' }).click();
-  await expect(page.getByText('Darío owes 20,000g. What is above that is commission that you pay them later.')).toBeVisible();
+  await expect(page.getByText('Darío owes 20,000g. Anything above that is commission you pay them later.')).toBeVisible();
   await expect(page.getByText(`They have 100,000g of ${ANA}. If this gold is of WOW-0012, write it down there.`)).toBeVisible();
-  await page.getByLabel('Gold that you have received').fill('20000');
+  await page.getByLabel('Gold that you received').fill('20000');
   await page.getByRole('button', { name: 'Write It Down' }).last().click();
 
   await expect(page.getByText('They owe nothing now.')).toBeVisible();
@@ -792,14 +792,14 @@ test('gold that another admin wrote down meanwhile is read before more is paid b
   const server = await pays(page, [], [debtor]);
   await page.getByRole('row').filter({ hasText: 'Darío' }).click();
   await page.getByRole('button', { name: 'Write Down Gold Paid Back' }).click();
-  const gold = page.getByLabel('Gold that you have received');
+  const gold = page.getByLabel('Gold that you received');
   await gold.fill('20000');
   Object.assign(debtor, { owes: 5000, had: 45000 });
   server.refuse = { status: 409, detail: 'Darío has had 45,000g in all now, and not 60,000g. Look at it again before you write more.' };
   await page.getByRole('button', { name: 'Write It Down' }).last().click();
 
   await expect(page.getByText('Look at it again before you write more.')).toBeVisible();
-  await expect(page.getByText('Darío owes 5,000g. What is above that is commission that you pay them later.')).toBeVisible();
+  await expect(page.getByText('Darío owes 5,000g. Anything above that is commission you pay them later.')).toBeVisible();
   await expect(gold).toHaveValue('');
   server.refuse = undefined;
   server.replies['/advertiser-payments/paid-back'] = { amount: 5000, owes: 0, unpaid: 0 };
@@ -816,13 +816,13 @@ test('nobody reads that gold was not paid back when its answer was lost', async 
   await loses(page, '/advertiser-payments/paid-back', () => { Object.assign(debtor, { owes: 5000, had: 45000 }); });
   await page.getByRole('row').filter({ hasText: 'Darío' }).click();
   await page.getByRole('button', { name: 'Write Down Gold Paid Back' }).click();
-  await page.getByLabel('Gold that you have received').fill('15000');
+  await page.getByLabel('Gold that you received').fill('15000');
   await page.getByRole('button', { name: 'Write It Down' }).last().click();
 
   await expect(page.getByText(LOST)).toBeVisible();
-  await expect(page.getByText('The gold was not written down')).toHaveCount(0);
+  await expect(page.getByText('Failed to write down the gold')).toHaveCount(0);
   await expect(page.getByText('Darío owes 5,000g.')).toBeVisible();
-  await expect(page.getByLabel('Gold that you have received')).toHaveValue('');
+  await expect(page.getByLabel('Gold that you received')).toHaveValue('');
 });
 
 // ------------------------------------------------------------------------------------ the order, and the ledger
@@ -934,7 +934,7 @@ test('a mistake is undone in the ledger, which says what was paid to the adverti
       total_payments_received: 100000, total_refunds: 0, total_payouts: 0, total_advertiser_payouts: 20000, net_gold: 80000, pending_refunds: 0, top_receiving_characters: [],
     },
   });
-  await expect(page.locator('.card').filter({ hasText: 'Advertiser Payouts' })).toContainText('20,000g');
+  await expect(page.getByRole('group', { name: 'The gold of the platform' })).toContainText('20,000g');
 
   await page.getByRole('row').filter({ hasText: BRUNO }).click();
   await expect(page.getByText('Kept by its advertiser as their commission')).toBeVisible();

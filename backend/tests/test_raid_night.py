@@ -597,7 +597,7 @@ async def test_an_admin_closes_it(side, started, night, reports, closes, ana, be
     assert (seat["returned"], seat["return_why"], seat["can_review"]) == (500_000, "The item did not drop, and 2 of 8 bosses were left", True)
     pays = [(await done(side, who, "GET", night, "crew"))["pay"] for who in (bea, ana)]
     assert [(pay["share"], pay["leader"], pay["is_final"]) for pay in pays] == [(370_500, None, True), (370_500, 409_500, True)]
-    owed = [body["message"] for _, body in told if body.get("title") == "Payouts to Send"]
+    owed = [body["message"] for _, body in told if body.get("title") == "Payouts to Start"]
     assert owed == [f"{night['name']} is completed. To pay: Ana 409,500g and Bea 370,500g."]
     assert [title for title, *_ in in_the_channel(told)].count("Gold to Give Back") == 1
 
@@ -756,7 +756,7 @@ async def test_a_server_that_stops_in_the_middle_closes_the_rest_once(started, n
     monkeypatch.setattr(raid_seats, "_follow", stops)
     assert (await closes()).status_code == 200
     assert [order.status.value for order in await _orders(db_session, night)] == ["completed", "in_progress"]
-    assert await heard(bea) == NOTHING and "Payouts to Send" not in [title for title, *_ in in_the_channel(told)]  # nobody is paid half of it
+    assert await heard(bea) == NOTHING and "Payouts to Start" not in [title for title, *_ in in_the_channel(told)]  # nobody is paid half of it
     half = (await done("web", bea, "GET", night, "crew"))["pay"]  # nor reads it as what they are paid
 
     monkeypatch.setattr(raid_seats, "_follow", follow)
@@ -767,7 +767,7 @@ async def test_a_server_that_stops_in_the_middle_closes_the_rest_once(started, n
     assert [(order.status.value, order.total_gold, len(await _shares(db_session, order))) for order in (first, second)] == [
         ("completed", 1_100_000, 3), ("completed", 300_000, 3)]
     assert (await heard(bea), await heard(eva)) == (hears(f"{night['name']} Is Over"),) * 2
-    assert [title for title, *_ in in_the_channel(told)].count("Payouts to Send") == 1
+    assert [title for title, *_ in in_the_channel(told)].count("Payouts to Start") == 1
     assert (await db_session.get(User, bea.id, populate_existing=True)).total_completed == 1
     whole = (await done("web", bea, "GET", night, "crew"))["pay"]
     assert (whole["share"], half) == ((await _shares(db_session, first))["Bea"][2] + (await _shares(db_session, second))["Bea"][2], {**whole, "is_final": False})

@@ -61,8 +61,8 @@ test('the admins read who led the team of a review', async ({ page }) => {
     },
   } } });
 
-  await expect(page.getByText('Team of 5, led by:')).toHaveCount(1);
-  await expect(page.getByText('Booster:', { exact: true })).toHaveCount(1);
+  await expect(page.getByText('Team of 5, led by')).toHaveCount(1);
+  await expect(page.getByText('Booster', { exact: true })).toHaveCount(1);
   await page.getByText('All of them were great').click();
   await expect(page.getByRole('dialog').getByText('Team of 5, led by')).toBeVisible();
 });

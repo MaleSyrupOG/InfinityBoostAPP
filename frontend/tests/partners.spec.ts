@@ -41,10 +41,10 @@ test('a new partner can have 20, or what the owner writes', async ({ page }) => 
   const sent = await open(page);
   for (const [written, saved] of [[null, 20], ['7', 7]] as const) {
     await page.getByRole('button', { name: 'Create Partner' }).first().click();
-    const form = page.getByRole('dialog', { name: 'Create API Partner' });
+    const form = page.getByRole('dialog', { name: 'Create Partner' });
     await form.getByPlaceholder('e.g., Community XYZ').fill('New guild');
     await expect(form.getByLabel('Unpaid Orders at Once')).toHaveValue('20');
-    await expect(form.getByText('Each one has a payment ticket in Discord, whose category takes 50 from everybody.')).toBeVisible();
+    await expect(form.getByText('Each one opens a payment ticket in Discord, which has room for 50 in total.')).toBeVisible();
     if (written) await form.getByLabel('Unpaid Orders at Once').fill(written);
     await form.getByRole('button', { name: 'Create Partner' }).click();
     await form.getByRole('button', { name: 'Done' }).click();
@@ -72,8 +72,8 @@ test('a change of something else does not send the number, which another admin c
   const form = page.getByRole('dialog', { name: 'Edit: Guild' });
 
   await form.getByRole('textbox').first().fill('Old guild');
-  await form.getByLabel('orders:read').check();
-  await form.getByLabel('orders:create').uncheck();
+  await form.getByLabel('Read orders').check();
+  await form.getByLabel('Create orders').uncheck();
   await form.getByRole('button', { name: 'Save Changes' }).click();
 
   await expect(page.getByText('Partner updated')).toBeVisible();
