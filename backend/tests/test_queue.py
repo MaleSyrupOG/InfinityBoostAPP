@@ -204,26 +204,44 @@ class TestQueueEndpoint:
         newer_idx = ids.index(str(newer.id))
         assert older_idx < newer_idx
 
-    async def test_an_order_that_is_open_for_a_roll_says_what_it_said_in_the_queue(
+    async def test_an_order_says_the_same_before_during_and_after_its_roll(
         self, booster_client, db_session, customer_user, booster_user, test_service
     ):
-        """How long it lasts, its kind and the roles that are left: they went away just when the booster decides."""
+        """What a booster decides with: how long it lasts, its kind, the roles that are left, for when it is and what its customer asks for. Some of
+        it went away when the roll opened, or once they had won it."""
         order = await _create_order_in_db(
             db_session, customer_user.id, test_service.id, status=OrderStatus.CONFIRMED, total_gold=100000, required_boosters=3,
         )
         order.role_template_override = {"tank": 1, "healer": 1, "mdps": 1}
-        db_session.add(OrderBooster(
-            order_id=order.id, booster_id=booster_user.id, role=BoosterRole.HEALER, game_role="healer", status=OrderBoosterStatus.ACCEPTED,
-        ))
+        order.character_class, order.notes, order.scheduled_for = "mage", "Any evening", datetime(2126, 12, 30, 20)
+        theirs = OrderBooster(
+            order_id=order.id, booster_id=booster_user.id, role=BoosterRole.HEALER, status=OrderBoosterStatus.ACCEPTED,
+        )
+        db_session.add(theirs)
         await db_session.commit()
-        facts = ("service_name", "service_category", "estimated_minutes", "required_roles", "filled_roles", "required_boosters")
+        facts = {
+            "service_name": test_service.name, "service_category": test_service.category.value, "estimated_minutes": test_service.estimated_minutes,
+            "required_boosters": 3, "character_class": "mage", "notes": "Any evening", "scheduled_for": "2126-12-30T20:00:00",
+        }
+        places = {"required_roles": {"tank": 1, "healer": 1, "mdps": 1}, "free_roles": {"tank": 1, "mdps": 1}, "places_taken": 1}
 
-        waiting, = [one for one in (await booster_client.get("/orders/queue")).json() if one["id"] == str(order.id)]
+        async def says(path: str, names: dict, inside: str | None = None) -> dict:
+            read = (await booster_client.get(path)).json()
+            one, = [one for one in (read[inside] if inside else read) if one["id"] == str(order.id)]
+            return {name: one[name] for name in names}
+
+        assert await says("/orders/queue", facts | places) == facts | places
         order.status = OrderStatus.ROLLING
         await db_session.commit()
-        rolling, = [one for one in (await booster_client.get("/orders/rolling/active")).json() if one["id"] == str(order.id)]
-
-        assert {name: rolling[name] for name in facts} == {name: waiting[name] for name in facts} == {
-            "service_name": test_service.name, "service_category": test_service.category.value, "estimated_minutes": test_service.estimated_minutes,
-            "required_roles": {"tank": 1, "healer": 1, "mdps": 1}, "filled_roles": {"healer": 1}, "required_boosters": 3,
-        }
+        assert await says("/orders/rolling/active", facts | places) == facts | places
+        order.status, order.booster_id, theirs.status = OrderStatus.CONFIRMED, booster_user.id, OrderBoosterStatus.INVITED
+        await db_session.commit()
+        # Nobody has said yes, and the place that is kept for them is not free: the leader reads the same in the panel of the team
+        kept = places | {"places_taken": 0, "my_role": "healer"}
+        assert await says("/orders/assigned", facts | kept) == facts | kept
+        order.status, theirs.status = OrderStatus.IN_PROGRESS, OrderBoosterStatus.ACTIVE
+        await db_session.commit()
+        facts["my_role"] = "healer"  # the places are in the panel of the team
+        assert await says("/orders/?booster_orders=true", facts, "orders") == facts
+        page = (await booster_client.get(f"/orders/{order.id}")).json()
+        assert (page["my_role"], page["service"]["estimated_minutes"]) == ("healer", test_service.estimated_minutes)

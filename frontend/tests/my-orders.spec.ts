@@ -303,7 +303,7 @@ for (const [size, viewport] of Object.entries(SCREENS)) {
     }));
     const { tells } = await open(page, '/', { answers: { '/notifications': (_, query) => ({ json: { notifications: all.slice(0, Number(query.get('page_size'))), total: all.length, unread_count: 0 } }) } });
     await page.getByRole('button', { name: 'Notifications' }).click();
-    const more = page.getByRole('button', { name: 'Show more' });
+    const more = page.getByRole('button', { name: 'Show More', exact: true });
     await expect(page.getByText(/^Notice \d+$/)).toHaveCount(10);
     const bell = page.getByRole('heading', { name: 'Notifications' }).locator('../..');
     await expect(bell.getByRole('link')).toHaveCount(0);
@@ -341,7 +341,7 @@ test('notices that cannot be read leave the ones that were there', async ({ page
   await page.getByRole('button', { name: 'Try again', exact: true }).click();
   await expect(notices).toHaveCount(10);
 
-  await page.getByRole('button', { name: 'Show more' }).click();
+  await page.getByRole('button', { name: 'Show More' }).click();
   const again = page.getByRole('button', { name: "We couldn't load more. Try again" });
   await expect(again).toBeVisible();
   await expect(notices).toHaveCount(10);
@@ -349,5 +349,5 @@ test('notices that cannot be read leave the ones that were there', async ({ page
   works = [10, 30];
   await again.click();
   await expect(notices).toHaveCount(30);
-  await expect(page.getByRole('button', { name: 'Show more' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Show More' })).toBeVisible();
 });

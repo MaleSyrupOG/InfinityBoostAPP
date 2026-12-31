@@ -381,9 +381,9 @@ test('a part of a seat goes back with its receipt once the run is closed', async
   const refund = region(page, 'Order refund');
   await expect(refund).toContainText('500,000g');
   await page.waitForTimeout(1000);  // the window that asks for an opinion opens by itself before this, and it would be over the code
-  await refund.getByLabel('Refund code').fill('REF-ABCDEF123456');
+  await refund.getByLabel(/^Refund Code/).fill('REF-ABCDEF123456');
   await refund.getByRole('checkbox').check();
-  await refund.getByRole('button', { name: 'Confirm refund' }).click();
+  await refund.getByRole('button', { name: 'Confirm Refund' }).click();
   await expect(seat).toContainText('You got 500,000g back.');
   expect(server.sent[0]).toEqual({ method: 'POST', path: '/orders/o-1/refund/confirm', body: { code: 'REF-ABCDEF123456' } });
   // A seat has no team, and its opinion is of who boosted in the run

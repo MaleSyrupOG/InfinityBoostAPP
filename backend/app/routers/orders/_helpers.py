@@ -36,8 +36,7 @@ from app.services.customer_tier_service import (
 from app.services.customer_milestone_service import apply_milestone_reward, check_and_award_milestones
 from app.services.notification_service import notify_booster_assigned, notify_order_status_change, notify_person
 from app.services.push_service import push_soon
-from app.services.recommendation_service import _compute_filled_roles
-from app.services.assembly_service import SAID_YES, booster_share
+from app.services.assembly_service import SAID_YES, booster_share, filled_team_slots, free_roles
 from app.services.team_sync import tell_customer, tell_leader
 from app.wording import percent
 
@@ -493,30 +492,42 @@ async def _fetch_queue_orders(db: AsyncSession) -> list[Order]:
     return list(result.scalars().all())
 
 
-def my_share(order: Order, user_id: UUID) -> int | None:
-    """What this booster earns in the order, for their own screens. None if they are not in it."""
-    # Whoever declined or was replaced has nothing here, unless a share was locked for them.
-    slot = next((
+def _place_of(order: Order, user_id: UUID) -> OrderBooster | None:
+    """The place of this booster. Whoever declined or was replaced has none, unless a share was locked for them."""
+    return next((
         ob for ob in order.order_boosters
         if ob.booster_id == user_id
         and (ob.payout_amount is not None or ob.status not in FORMER_BOOSTER_STATUSES)
     ), None)
+
+
+def my_role(order: Order, user_id: UUID) -> str | None:
+    """What this booster plays in the order, for their own screens. None if they are not in it, or nobody asked it when they rolled."""
+    slot = _place_of(order, user_id)
+    return slot.plays if slot else None
+
+
+def my_share(order: Order, user_id: UUID) -> int | None:
+    """What this booster earns in the order, for their own screens. None if they are not in it."""
+    slot = _place_of(order, user_id)
     if slot is None and order.booster_id != user_id:
         return None
     return booster_share(order, slot.payout_amount if slot else None)
 
 
 def what_it_takes(order: Order) -> dict:
-    """What a booster looks at before they take an order, the same while it waits and while it is open for a roll. The order comes with its
-    service and with its places."""
-    # The roles of the order, not the ones that its service has today: whoever invites only looks at the order
-    required_roles = order.role_template_override
+    """What a booster looks at before they take an order, the same while it waits, while it is open for a roll and once they have won it. The
+    order comes with its service and with its places."""
+    places = order.order_boosters or []
     return {
         "service_name": order.sold_as(order.service),
         "service_category": order.service.category.value if order.service else None,
         "estimated_minutes": order.service.estimated_minutes if order.service else None,
-        "required_roles": required_roles,
-        "filled_roles": _compute_filled_roles(order.order_boosters or []) if required_roles else None,
+        # The roles of the order, not the ones that its service has today: whoever invites only looks at the order
+        "required_roles": order.role_template_override,
+        # The panel of the team counts them with it too: a place that is kept for somebody who has not answered yet is not free
+        "free_roles": free_roles(order, places),
+        "places_taken": filled_team_slots(places),
     }
 
 
@@ -532,9 +543,12 @@ def _build_queue_fields(order: Order) -> dict:
         "paid_with_balance": order.paid_with_balance,
         "character_name": order.character_name,
         "character_realm": order.character_realm,
+        "character_class": order.character_class,
         "faction": order.faction,
         "region": order.region,
+        "notes": order.notes,
         "created_at": order.created_at,
+        "scheduled_for": order.scheduled_for,
         "required_boosters": order.required_boosters,
         "assembly_status": order.assembly_status,
         "roll_ends_at": order.roll_ends_at,

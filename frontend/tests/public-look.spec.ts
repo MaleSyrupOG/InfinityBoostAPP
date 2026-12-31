@@ -127,7 +127,7 @@ test('the menu of Book Order says that the services are loading', async ({ page 
   const held = new Promise<void>((done) => { give = done; });
   await page.route(/:8000\/services(\?|$)/, async (route) => { await held; await route.fulfill({ json: [KEY] }); });
   await page.getByRole('navigation').getByRole('link', { name: 'Book Order' }).first().click();
-  await page.getByLabel('Region').selectOption('eu');
+  await page.getByRole('radio', { name: 'EU', exact: true }).check();
 
   const first = page.getByLabel(/^Service or Bundle/).locator('option').first();
   await expect(first).toHaveText('Loading the services...');

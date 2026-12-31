@@ -767,7 +767,7 @@ async def get_my_history(
     if not (has_role(user, "booster") or has_role(user, "admin")):
         raise HTTPException(status_code=403, detail="Only boosters can view their payouts")
 
-    # The date that its row shows (EarningsPage.tsx): when it was confirmed, or its code ran out. Nobody writes down when one is cancelled
+    # The date that its row shows (MyPayouts.tsx): when it was confirmed, or its code ran out. Nobody writes down when one is cancelled
     shown = case(
         (BoosterPayment.status == PaymentStatus.CONFIRMED, func.coalesce(BoosterPayment.confirmed_at, BoosterPayment.created_at)),
         (BoosterPayment.status == PaymentStatus.CANCELLED, BoosterPayment.created_at),

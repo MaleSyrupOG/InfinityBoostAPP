@@ -128,9 +128,9 @@ test.describe('QueuePage', () => {
 
     // Check first order card — total gold + payout gold + region
     await expect(page.getByText('Mythic+ 10 Carry')).toBeVisible();
-    await expect(page.getByText('100,000g')).toBeVisible(); // total_gold
+    await expect(page.getByText('100,000g')).toHaveCount(0); // what the customer pays is in the order, with its name
     await expect(page.getByText('65,000g')).toBeVisible();  // payout_gold
-    await expect(page.getByText(/^eu$/i)).toBeVisible();
+    await expect(page.getByText('Testchar-Silvermoon (EU)')).toBeVisible();
 
     // Check second order card
     await expect(page.getByText('Raid Carry')).toBeVisible();
@@ -147,7 +147,7 @@ test.describe('QueuePage', () => {
     await expect(page.getByRole('heading', { name: 'Available Orders', exact: true })).toBeVisible();
 
     await expect(page.getByRole('heading', { name: 'No Orders Available' })).toBeVisible();
-    await expect(page.getByText('No orders available right now')).toBeVisible();
+    await expect(page.getByText('The ones that open for a roll are shown here and in Discord.')).toBeVisible();
 
     expect(errors).toEqual([]);
   });
@@ -204,7 +204,7 @@ test.describe('QueuePage', () => {
 
     // Detail panel should show order info
     await expect(page.getByRole('heading', { name: 'WOW-0090' })).toBeVisible();
-    await expect(page.getByText('Your Payout:', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText('Your Payout', { exact: true }).first()).toBeVisible();
     await expect(page.getByText('Confirmed', { exact: true }).first()).toBeVisible();
 
     expect(errors).toEqual([]);

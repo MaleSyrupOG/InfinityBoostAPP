@@ -97,7 +97,7 @@ test.describe('PerformancePage — Performance', () => {
     await expect(page.getByText('23 reviews')).toBeVisible();
 
     await expect(page.getByText('~3 min')).toBeVisible();
-    await expect(page.getByText('Avg Response Time')).toBeVisible();
+    await expect(page.getByText('Response Time')).toBeVisible();
 
     await expect(page.getByText('92%')).toBeVisible();
     await expect(page.getByText('Acceptance Rate')).toBeVisible();
@@ -113,7 +113,7 @@ test.describe('PerformancePage — Performance', () => {
     await expect(page.getByRole('heading', { name: 'Performance', exact: true })).toBeVisible();
 
     // Rating should show "4.7" with one decimal precision
-    const ratingCard = page.locator('text=Average Rating').locator('..');
+    const ratingCard = page.locator('text=Average Rating').locator('../..');
     await expect(ratingCard).toContainText('4.7');
 
     expect(errors).toEqual([]);

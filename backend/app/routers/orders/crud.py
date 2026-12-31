@@ -66,6 +66,7 @@ from app.routers.orders._helpers import (
     announce_new_order,
     for_a_booster,
     has_taken,
+    my_role,
     my_share,
     reads_who_bought_it,
     refuse_unless_opens,
@@ -193,7 +194,9 @@ async def list_orders(
         if include_roster and o.required_boosters > 1:
             resp.order_boosters = [OrderBoosterResponse.model_validate(ob) for ob in o.order_boosters]
         if booster_orders:
-            resp.my_payout = my_share(o, user.id)
+            resp.my_payout, resp.my_role = my_share(o, user.id), my_role(o, user.id)
+            if o.service:
+                resp.service_category, resp.estimated_minutes = o.service.category.value, o.service.estimated_minutes
         if o.customer:
             resp.customer_discord_username = o.customer.discord_username
             resp.customer_discord_avatar = o.customer.discord_avatar
@@ -248,7 +251,7 @@ async def get_order(
         view = OrderCustomerDetail if order.customer_id == user.id else OrderMemberDetail
 
     resp = view.model_validate(order)
-    resp.my_payout = my_share(order, user.id)
+    resp.my_payout, resp.my_role = my_share(order, user.id), my_role(order, user.id)
     if view is OrderDetailResponse:
         resp.gold_to_give = (await gold_to_give(db, order)).get(order.id, 0)
     await say_who_collects(db, user, (order, resp))

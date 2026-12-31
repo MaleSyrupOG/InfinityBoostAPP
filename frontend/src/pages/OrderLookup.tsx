@@ -3,12 +3,15 @@ import { COSTS_NOTHING, formatGold, goldPaid, hasGoldToPay, isPaidWithBalance, o
 import { isCollected, isWhole, refreshHandOvers } from '../utils/handOver'
 import { formatLocalTime } from '../utils/orderTime'
 import { whatComesBack } from '../utils/comesBack'
+import { copy } from '../utils/copy'
+import { discountName } from '../utils/price'
 import { isBundleOrder } from '../utils/bundle'
 import { apiReason, isNotThere } from '../utils/apiError'
 import { useState, useEffect, useRef, type ComponentProps } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Navigate, useLocation, useSearchParams } from 'react-router'
 import { useLenis } from 'lenis/react'
+import { Copy } from 'lucide-react'
 import { toast } from 'sonner'
 import { ordersApi, customerApi, Order, OrderTransitionHistory } from '../services/api'
 import HandOver from '../components/HandOver'
@@ -24,6 +27,7 @@ import FeedbackSurvey from '../components/FeedbackSurvey'
 import SaveAsFavorite from '../components/SaveAsFavorite'
 import TradeStep from '../components/TradeStep'
 import BackLink from '../components/ui/BackLink'
+import Fact, { FACTS } from '../components/ui/Fact'
 import Meter from '../components/ui/Meter'
 import QueryError from '../components/ui/QueryError'
 import { ROUTES } from '../constants/routes'
@@ -65,7 +69,6 @@ function OrderLookup() {
   const [searchParams] = useSearchParams()
   const { key: visit } = useLocation()
   const [order, setOrder] = useState<Order | null>(null)
-  const [codeCopied, setCodeCopied] = useState(false)
   // Whom they say that they paid, while they are asked if they did
   const [confirming, setConfirming] = useState<'advertiser' | 'platform' | null>(null)
   const [paymentError, setPaymentError] = useState<string | null>(null)
@@ -312,7 +315,7 @@ function OrderLookup() {
               gold={order.total_gold - order.gold_paid} payTo={order.pay_to} hasTicket={!!order.discord_channel_id}
               advertiser={isCollected(order) ? who?.name : undefined}
             />
-            <li>Whisper your verification code <span className="font-mono text-wow-gold whitespace-nowrap">{order.verification_code}</span> during the trade</li>
+            <li>Whisper your payment code <span className="font-mono text-wow-gold whitespace-nowrap">{order.verification_code}</span> during the trade</li>
             <li>Press <strong>{SENT_THE_GOLD}</strong> below. A screenshot is optional</li>
           </ol>
           {who && isCollected(order) && (
@@ -444,134 +447,51 @@ function OrderLookup() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
               <div>
                 <h3 className="text-base sm:text-lg font-bold mb-3 sm:mb-4">Order Details</h3>
-                <dl className="space-y-2">
+                <dl className={FACTS}>
                   {/* Nobody does an order that was cancelled. A team has its own part, and the boosters of a seat are the ones of its run */}
-                  {!order.seat && !isTeam(order) && !isCancelled && (
-                    <div className="flex justify-between gap-3">
-                      <dt className="text-gray-400">Booster</dt>
-                      <dd className="min-w-0 break-words text-right">{order.booster_names?.[0] ?? NOBODY_YET}</dd>
-                    </div>
-                  )}
+                  {!order.seat && !isTeam(order) && !isCancelled && <Fact name="Booster">{order.booster_names?.[0] ?? NOBODY_YET}</Fact>}
                   {order.verification_code && hasGoldToPay(order) && (
-                    <div className="flex justify-between items-center" aria-label="Payment verification code">
-                      <dt className="text-gray-400">Verification Code</dt>
-                      <dd className="flex items-center gap-1.5">
+                    <Fact name="Payment Code">
+                      <span className="inline-flex items-center gap-1.5 -my-2.5">
                         <span className="font-mono text-wow-gold tracking-wider whitespace-nowrap">{order.verification_code}</span>
                         <button
-                          onClick={async () => {
-                            try {
-                              await navigator.clipboard.writeText(order.verification_code)
-                              setCodeCopied(true)
-                              setTimeout(() => setCodeCopied(false), 2000)
-                            } catch {
-                              // Clipboard API unavailable — user can still manually select the code
-                            }
-                          }}
-                          className="p-1 rounded hover:bg-wow-bg/50 transition-colors min-w-[44px] min-h-[44px] flex items-center justify-center"
-                          aria-label="Copy verification code"
-                          title={codeCopied ? 'Copied!' : 'Copy to clipboard'}
+                          type="button" onClick={() => copy('Code', order.verification_code)} aria-label="Copy payment code" title="Copy to clipboard"
+                          className="rounded text-gray-400 hover:text-white transition-colors min-w-[44px] min-h-[44px] -mr-3.5 flex items-center justify-center"
                         >
-                          {codeCopied ? (
-                            <svg className="w-4 h-4 text-green-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                            </svg>
-                          ) : (
-                            <svg className="w-4 h-4 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
-                            </svg>
-                          )}
+                          <Copy size={16} aria-hidden="true" />
                         </button>
-                        <span className="sr-only" aria-live="polite">
-                          {codeCopied ? 'Copied to clipboard' : ''}
-                        </span>
-                      </dd>
-                    </div>
+                      </span>
+                    </Fact>
                   )}
-                  <div className="flex justify-between">
-                    <dt className="text-gray-400">Total Price</dt>
-                    <dd className={`font-bold ${order.needs_price ? 'text-purple-400' : 'text-wow-gold'}`}>
-                      {orderPrice(order)}
-                    </dd>
-                  </div>
-                  {order.loyalty_discount_display && (
-                    <div className="flex justify-between">
-                      <dt className="text-gray-400">Loyalty Discount</dt>
-                      <dd className="text-green-400">{order.loyalty_discount_display}</dd>
-                    </div>
+                  {/* As in the window where they bought it: first what comes off, and then the Total, which has it taken off */}
+                  {!!order.loyalty_discount_gold && order.loyalty_tier_at_creation && (
+                    <Fact name={discountName(nameOfKey(order.loyalty_tier_at_creation), order.loyalty_discount_percentage ?? 0)}>−{formatGold(order.loyalty_discount_gold)}</Fact>
                   )}
                   {([['Affiliate balance', order.affiliate_balance_used], ['Milestone balance', order.loyalty_balance_used]] as const).map(([name, used]) => !!used && (
-                    <div key={name} className="flex justify-between gap-3">
-                      <dt className="text-gray-400">{name}</dt>
+                    <Fact key={name} name={name}>
                       {/* The one of an affiliate pays first what they owe, so it can be in no account */}
-                      {isCancelled
-                        ? <dd className="text-right">{formatGold(used)}, {isCustomer && name === 'Milestone balance' ? 'back in your account' : 'given back'}</dd>
-                        : <dd>-{formatGold(used)}</dd>}
-                    </div>
+                      {isCancelled ? `${formatGold(used)}, ${isCustomer && name === 'Milestone balance' ? 'back in your account' : 'given back'}` : `−${formatGold(used)}`}
+                    </Fact>
                   ))}
-                  {hasGoldToPay(order) && (
-                    <div className="flex justify-between">
-                      <dt className="text-gray-400">Gold Paid</dt>
-                      <dd className="text-yellow-400">{goldPaid(order)}</dd>
-                    </div>
-                  )}
-                  {givenBack > 0 && (
-                    <div className="flex justify-between">
-                      <dt className="text-gray-400">Given Back</dt>
-                      <dd className="text-gray-300">{formatGold(givenBack)}</dd>
-                    </div>
-                  )}
-                  <div className="flex justify-between">
-                    <dt className="text-gray-400">Region</dt>
-                    <dd>{order.region.toUpperCase()}</dd>
-                  </div>
-                  <div className="flex justify-between">
-                    <dt className="text-gray-400">Created</dt>
-                    <dd>{formatLocalTime(order.created_at)}</dd>
-                  </div>
-                  {order.scheduled_for && (
-                    <div className="flex justify-between gap-3">
-                      <dt className="text-gray-400">Requested Time</dt>
-                      <dd className="text-right">{formatLocalTime(order.scheduled_for)}</dd>
-                    </div>
-                  )}
-                  {order.completed_at && (
-                    <div className="flex justify-between">
-                      <dt className="text-gray-400">Completed</dt>
-                      <dd>{formatLocalTime(order.completed_at)}</dd>
-                    </div>
-                  )}
+                  <Fact name="Total"><span className={`font-bold ${order.needs_price ? 'text-purple-400' : 'text-wow-gold'}`}>{orderPrice(order)}</span></Fact>
+                  {hasGoldToPay(order) && <Fact name="Gold Paid"><span className="text-wow-gold">{goldPaid(order)}</span></Fact>}
+                  {givenBack > 0 && <Fact name="Given Back">{formatGold(givenBack)}</Fact>}
+                  <Fact name="Region">{order.region.toUpperCase()}</Fact>
+                  <Fact name="Created">{formatLocalTime(order.created_at)}</Fact>
+                  {order.scheduled_for && <Fact name="Requested Time">{formatLocalTime(order.scheduled_for)}</Fact>}
+                  {order.completed_at && <Fact name="Completed">{formatLocalTime(order.completed_at)}</Fact>}
                 </dl>
               </div>
 
               <div>
                 <h3 className="text-base sm:text-lg font-bold mb-3 sm:mb-4">Character</h3>
-                <dl className="space-y-2 text-sm sm:text-base">
-                  <div className="flex justify-between gap-3">
-                    <dt className="text-gray-400">Name</dt>
-                    <dd className="min-w-0 break-words text-right">{order.character_name}</dd>
-                  </div>
-                  <div className="flex justify-between gap-3">
-                    <dt className="text-gray-400">Realm</dt>
-                    <dd className="min-w-0 break-words text-right">{order.character_realm}</dd>
-                  </div>
-                  {order.character_class && (
-                    <div className="flex justify-between">
-                      <dt className="text-gray-400">Class</dt>
-                      <dd>{nameOfKey(order.character_class)}</dd>
-                    </div>
-                  )}
-                  <div className="flex justify-between">
-                    <dt className="text-gray-400">Faction</dt>
-                    <dd
-                      className={
-                        order.faction === 'alliance'
-                          ? 'text-blue-400'
-                          : 'text-red-400'
-                      }
-                    >
-                      {order.faction.charAt(0).toUpperCase() + order.faction.slice(1)}
-                    </dd>
-                  </div>
+                <dl className={FACTS}>
+                  <Fact name="Name">{order.character_name}</Fact>
+                  <Fact name="Realm">{order.character_realm}</Fact>
+                  {order.character_class && <Fact name="Class">{nameOfKey(order.character_class)}</Fact>}
+                  <Fact name="Faction">
+                    <span className={order.faction === 'alliance' ? 'text-blue-400' : 'text-red-400'}>{nameOfKey(order.faction)}</span>
+                  </Fact>
                 </dl>
               </div>
             </div>

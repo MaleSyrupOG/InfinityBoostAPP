@@ -125,7 +125,7 @@ test('an order that the balance pays whole asks for no gold', async ({ page }) =
 
   await expect(page).toHaveURL('/lookup?order=WOW-0100');
   await expect(page.getByText('Paid with balance', { exact: true })).toBeVisible();
-  await expect(page.getByText('-100,000g')).toBeVisible();
+  await expect(page.getByText('−100,000g')).toBeVisible();
   await expect(page.getByText(/How to Pay|Amount Due|PAY-ABC123/)).toHaveCount(0);
   await expect(page.getByText('Payment Confirmed', { exact: true }).first()).toBeVisible();
 });
@@ -224,8 +224,9 @@ test('an offered order says that it is paid', async ({ page }) => {
 
 test('the queue does not call a paid order one without a price', async ({ page }) => {
   await open(page, 'booster', '/booster/queue', {
-    '/orders/queue': [{ ...ORDER, status: 'confirmed', payout_gold: 65000, required_roles: null, filled_roles: null }],
+    '/orders/queue': [{ ...ORDER, status: 'confirmed', payout_gold: 65000, required_roles: null, free_roles: null }],
   });
+  await page.getByText('Heroic Raid Carry').click();
   await expect(page.getByText('Paid with balance').first()).toBeVisible();
   await expect(page.getByText('65,000g').first()).toBeVisible();
   await expect(page.getByText('TBD')).toHaveCount(0);

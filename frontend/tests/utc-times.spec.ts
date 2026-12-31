@@ -122,7 +122,7 @@ test('a notification says how long ago it came', async ({ page }) => {
 
 test('the queue says how long an order has waited', async ({ page }) => {
   await mockApi(page, 'booster', {
-    '/orders/queue': [{ ...ORDER, payout_gold: 65000, service_category: 'RAID', estimated_minutes: 60, required_roles: null, filled_roles: null }],
+    '/orders/queue': [{ ...ORDER, payout_gold: 65000, service_category: 'RAID', estimated_minutes: 60, required_roles: null, free_roles: null }],
   });
   await page.goto('/booster/queue');
 
@@ -186,8 +186,8 @@ for (const { name, role, path, answers, says, first } of [
   { name: 'the dashboard', role: 'customer', path: '/dashboard', answers: { '/orders/': { orders: [DONE], total: 1, page: 1, page_size: 25 }, '/customer/tier': LEVEL }, says: 'Dec 27, 12:30 AM' },
   { name: 'the page of an order', role: 'customer', path: '/lookup?order=WOW-0500', answers: { '/orders/lookup/WOW-0500': DONE }, says: 'Dec 27, 2026, 12:30 AM' },
   {
-    name: 'an order of the queue', role: 'booster', path: '/booster/queue', says: 'Dec 27, 12:30 AM', first: 'WOW-0500',
-    answers: { '/orders/queue': [{ ...ORDER, created_at: LATE, payout_gold: 65000, service_category: 'RAID', estimated_minutes: 60, required_roles: null, filled_roles: null }] },
+    name: 'an order of the queue', role: 'booster', path: '/booster/queue', says: 'Dec 27, 2026, 12:30 AM', first: 'WOW-0500',
+    answers: { '/orders/queue': [{ ...ORDER, created_at: LATE, payout_gold: 65000, service_category: 'RAID', estimated_minutes: 60, required_roles: null, free_roles: null }] },
   },
   { name: 'the payouts of a booster', role: 'booster', path: '/booster/earnings', answers: { '/booster-payments/my-history': { payments: [PAYOUT], total: 1 } }, says: 'Dec 27, 2026' },
   { name: 'the disputes', role: 'customer', path: '/disputes', answers: { '/operations/disputes/my': { disputes: [DISPUTE] } }, says: 'Dec 27, 2026' },

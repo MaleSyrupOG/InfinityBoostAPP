@@ -80,7 +80,7 @@ test('Reassign an active order across open sessions and queue one payout', { tag
   for (const stage of ['Preparing', 'Boosting', 'Final Stage', 'Wrapping Up', 'Waiting for Completion']) {
     await second.page.getByRole('button', { name: 'Advance to: ' + stage }).click();
   }
-  await second.page.getByRole('dialog').getByRole('button', { name: 'Confirm', exact: true }).click();
+  await second.page.getByRole('alertdialog', { name: 'Mark as Ready?' }).getByRole('button', { name: 'Mark as Ready' }).click();
   await second.page.getByRole('button', { name: 'Mark Order Complete' }).click();
   const completed = second.page.waitForResponse(r => r.url().endsWith(path + '/complete'));
   await second.page.getByRole('button', { name: 'Complete Order', exact: true }).click();
@@ -131,7 +131,7 @@ test('Reassign an active order across open sessions and queue one payout', { tag
     await second.page.goto('/booster/earnings');
     await second.page.getByPlaceholder(/^e\.g\., PAY-/).fill(payment_code);
     const confirmation = second.page.waitForResponse(r => r.url().endsWith('/booster-payments/confirm'));
-    await second.page.getByRole('button', { name: 'Confirm', exact: true }).click();
+    await second.page.getByRole('button', { name: 'Confirm Payout' }).click();
     expect((await confirmation).status()).toBe(200);
     await panel.bringToFront();
     await expect(active).not.toContainText(order.order_number, { timeout: 15_000 });

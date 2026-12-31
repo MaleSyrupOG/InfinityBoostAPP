@@ -9,15 +9,9 @@ import { apiReason } from '../../utils/apiError'
 import { BALANCE_KEYS } from '../../utils/balance'
 import { isOnItsWay, whatComesBack } from '../../utils/comesBack'
 import { formatDuration, formatGold, formatMoment, utcDate } from '../../utils/format'
+import Fact, { FACTS } from '../ui/Fact'
 import NotRight from './NotRight'
 import { CANCEL_SEAT, CANNOT_COME, SALES_ARE_CLOSED, WAIT_FOR_A_SEAT } from '../../utils/status'
-
-const Fact = ({ name, children }: { name: string; children: React.ReactNode }) => (
-  <div className="flex flex-col sm:flex-row sm:justify-between gap-x-4 py-2 border-b border-midnight-void/40 last:border-0">
-    <dt className="text-gray-400 shrink-0">{name}</dt>
-    <dd className="sm:text-right break-words min-w-0">{children}</dd>
-  </div>
-)
 
 /** Until when a seat is cancelled for its gold, for whatever shows one. */
 export const untilWhen = ({ cancel_until }: Pick<Seat, 'cancel_until'>): string =>
@@ -97,11 +91,11 @@ export default function SeatOfOrder({ order, seat, isTheirs, onChange }: {
     <section ref={section} tabIndex={-1} aria-label="Your seat" className="min-w-0 outline-none">
       <h3 className="text-base sm:text-lg font-bold">Your seat in <Link to={ROUTES.raidRun(seat.run_number)} className="text-wow-gold hover:underline">{seat.run_name}</Link></h3>
       <p aria-live="polite" className={`mt-1 break-words ${seat.hold || seat.no_seat_left ? 'text-yellow-400' : 'text-gray-300'}`}>{howItIs(order, seat)}</p>
-      <dl className="mt-3 text-sm sm:text-base">
+      <dl className={`mt-3 ${FACTS}`}>
         <Fact name="Raid">{seat.raid}</Fact>
         <Fact name="Seat">{seat.seat}{seat.item && ` with ${seat.item}`}</Fact>
         <Fact name="Starts">{formatMoment(seat.start_at)}</Fact>
-        {seat.estimated_minutes != null && <Fact name="Lasts about">{formatDuration(seat.estimated_minutes)}</Fact>}
+        {seat.estimated_minutes != null && <Fact name="Lasts">{formatDuration(seat.estimated_minutes)}</Fact>}
         <Fact name="Leader">{whoInvites(order, seat)}</Fact>
         {['pending', 'confirmed'].includes(order.status) && seat.run_status === 'scheduled' && <Fact name="Cancel for your gold">{untilWhen(seat)}</Fact>}
       </dl>

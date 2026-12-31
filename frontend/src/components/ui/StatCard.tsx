@@ -35,7 +35,8 @@ interface StatCardProps {
   help?: string
 }
 
-/** A figure with its name over it. It opens nothing, so it does not move under the mouse. */
+/** A figure with its name over it. It opens nothing, so it does not move under the mouse. The names of a row are level, also when only some of the
+ *  figures have a note. */
 export default function StatCard({ label, value, icon: Icon, color = 'text-white', change, note, help }: StatCardProps) {
   return (
     <div className="min-w-0 h-full flex items-start gap-4 rounded-xl border border-midnight-purple/30 bg-midnight-deep px-3 py-2.5 sm:p-4">
@@ -54,6 +55,9 @@ export default function StatCard({ label, value, icon: Icon, color = 'text-white
     </div>
   )
 }
+
+/** For three of them in a panel: its menu leaves no room for three amounts of gold on a tablet. */
+export const THREE = 'sm:grid-cols-3 md:max-lg:grid-cols-2 md:max-lg:[&>:last-child]:col-span-2'
 
 /** Some figures together. Two in each row on a phone, and the last one of an odd number has the whole line. `className` says how many from there on. */
 export function StatCards({ children, className = '' }: { children: ReactNode; className?: string }) {

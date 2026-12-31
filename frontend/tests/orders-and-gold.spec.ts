@@ -349,7 +349,7 @@ test('who only manages the payments gives the gold back from the list, and gets 
   await expect(first.getByRole('link')).toHaveCount(0);  // the page of an order is not for them
   await first.getByRole('button', { name: 'Give It Back' }).click();
   await first.getByRole('checkbox').check();
-  await first.getByRole('button', { name: 'Generate refund code' }).click();
+  await first.getByRole('button', { name: 'Generate Refund Code' }).click();
   await expect(first.getByText('REF-ABCDEF123456')).toBeVisible();
   await expect(first).toContainText('Awaiting Confirmation');
   await expect(block(page).getByRole('listitem').first()).toContainText('WOW-0101');  // it stays where it was: the code is only there once
@@ -404,14 +404,14 @@ for (const [size, viewport] of Object.entries(SCREENS)) {
     await page.setViewportSize(viewport);
     const refunds = Array.from({ length: 9 }, (_, i) => refund(i + 1, 'receipt', i > 6 ? { seat: SEAT } : {}));
     await go(page, '/admin/payments/transactions?refund=WOW-0106', { '/admin/refunds': { refunds } }, CLERK);
-    await isOnTheScreen(rowOf(page, 'WOW-0106').getByRole('button', { name: 'Generate refund code' }));
-    await expect(block(page).getByRole('button', { name: 'Generate refund code' })).toHaveCount(1);
+    await isOnTheScreen(rowOf(page, 'WOW-0106').getByRole('button', { name: 'Generate Refund Code' }));
+    await expect(block(page).getByRole('button', { name: 'Generate Refund Code' })).toHaveCount(1);
     expect(await fitsTheScreen(page)).toBe(true);
 
     // The one of a run has several, and one that was given is not there any more
     await go(page, '/admin/payments/transactions?refund=RUN-12', { '/admin/refunds': { refunds } }, CLERK);
     await expect(rowOf(page, 'WOW-0108')).toBeInViewport();
-    await expect(block(page).getByRole('button', { name: 'Generate refund code' })).toHaveCount(0);
+    await expect(block(page).getByRole('button', { name: 'Generate Refund Code' })).toHaveCount(0);
     await go(page, '/admin/payments/transactions?refund=WOW-0099', { '/admin/refunds': { refunds } }, CLERK);
     await expect(block(page)).toContainText('WOW-0099 does not wait for a refund any more.');
   });
@@ -431,9 +431,9 @@ test('the notice of a refund opens it on the page itself too, also one that the 
     await page.locator(`a[href$="refund=${which}"]`).click();
     await expect(page).toHaveURL(`/admin/payments/transactions?refund=${which}`);
   };
-  const gives = (number: string) => rowOf(page, number).getByRole('button', { name: 'Generate refund code' });
+  const gives = (number: string) => rowOf(page, number).getByRole('button', { name: 'Generate Refund Code' });
   await expect(rowOf(page, 'WOW-0102')).toBeVisible();
-  await expect(block(page).getByRole('button', { name: 'Generate refund code' })).toHaveCount(0);
+  await expect(block(page).getByRole('button', { name: 'Generate Refund Code' })).toHaveCount(0);
 
   await presses('WOW-0102');
   await isOnTheScreen(gives('WOW-0102'));

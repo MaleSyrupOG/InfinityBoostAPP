@@ -1,5 +1,6 @@
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { sayWhere } from './shop';
 
 /** An advertiser collects the gold of their customer and hands it over to an admin, less their commission: what each one reads and
  *  presses. The API is mocked. Its rules are in backend/tests/test_advertiser_collects.py. */
@@ -343,12 +344,10 @@ const booking = (page: Page, collects_in: object[], width?: number) => open(page
 const collector = (page: Page, name: string) => page.getByRole('group', { name: 'Who collects the gold?' }).getByRole('radio', { name: new RegExp(`^${name}`) });
 
 async function book(page: Page) {
-  await page.getByPlaceholder('123456789012345678').fill('900000000000000001');
-  await page.getByLabel('Region *').selectOption('eu');
-  await page.getByLabel('Faction *').selectOption('horde');
-  const texts = page.locator('form input[type="text"]');
-  await texts.nth(2).fill('Ánnabél');
-  await texts.nth(3).fill('Draenor');
+  await page.getByLabel(/^Customer Discord ID/).fill('900000000000000001');
+  await sayWhere(page, { faction: 'Horde' });
+  await page.getByLabel(/^Character Name/).fill('Ánnabél');
+  await page.getByLabel(/^Realm/).fill('Draenor');
   await page.getByRole('spinbutton').fill('100000');
 }
 
@@ -375,7 +374,7 @@ test('in a place where they may not, an admin collects it', async ({ page }) => 
   await book(page);
   await collector(page, 'Me').check();
 
-  await page.getByLabel('Region *').selectOption('us');
+  await page.getByRole('radio', { name: 'US', exact: true }).check();
 
   await expect(collector(page, 'Me')).toBeDisabled();
   await expect(collector(page, 'An admin')).toBeChecked();
@@ -415,7 +414,7 @@ test('the list of their orders says what to do with the gold', async ({ page }) 
   await expect(row('WOW-0013')).toContainText('Being checked');
   await expect(row('WOW-0014')).toContainText('Kept 20,000g');
   await expect(row('WOW-0015').getByRole('link')).toHaveText(['WOW-0015']); // nothing to do: only its number, which opens it
-  await expect(page.getByText('To Hand Over')).toBeVisible();
+  await expect(page.getByText('To hand over')).toBeVisible();
   await expect(page.getByText('80,000g, 1 order')).toBeVisible();
 });
 
@@ -432,12 +431,12 @@ for (const width of WIDTHS) {
       '/advertiser/earnings': { ...EARNINGS, owes: 15000, pay_back_to: TO_VAULT },
     }, width);
 
-    await expect(page.getByText('Kept from WOW-0012, which was cancelled')).toBeVisible();
-    await expect(page.getByText('Paid back', { exact: true })).toBeVisible();
-    await expect(page.getByText('-5,000g')).toBeVisible();
-    await expect(page.getByText('Paid back, kept from WOW-0014', { exact: true })).toBeVisible();
+    await expect(page.getByText('kept from WOW-0012, which was cancelled')).toBeVisible();
+    await expect(page.getByText('paid back', { exact: true })).toBeVisible();
+    await expect(page.getByText('−5,000g')).toBeVisible();
+    await expect(page.getByText('paid back, kept from WOW-0014', { exact: true })).toBeVisible();
     await expect(page.getByText(`You owe 15,000g in all. It comes off your next commissions. To pay it back now, trade or mail it to ${VAULT}-${REALM}`)).toBeVisible();
-    await expect(page.getByText('You Owe', { exact: true })).toBeVisible();
+    await expect(page.getByText('You owe', { exact: true })).toBeVisible();
     await expect(page.getByText('Waiting to be paid', { exact: true })).toHaveCount(0);
     await fits(page);
   });
@@ -456,7 +455,7 @@ test('what an admin writes down shows by itself in the pages of the advertiser',
   server.socket!.send(JSON.stringify({ type: 'order_update', data: { order_id: 'order-1', order_number: 'WOW-0012' } }));
 
   await expect(page.getByText('Kept 20,000g')).toBeVisible();
-  await expect(page.getByText('To Hand Over')).toHaveCount(0);
+  await expect(page.getByText('To hand over')).toHaveCount(0);
 });
 
 // ------------------------------------------------------------------------------------------------ Gold Receivers
@@ -712,7 +711,7 @@ test('the refund of a cancelled one is given back there too', async ({ page }) =
   await expect(listed(page)).toContainText(`${BRUNO} kept 20,000g of it, and the customer gets all of it back. They owe 20,000g now in all.`);
   await expect(listed(page).getByRole('button', { name: 'Record Payment' })).toHaveCount(0);
   await listed(page).getByRole('checkbox').check();
-  await listed(page).getByRole('button', { name: 'Generate refund code' }).click();
+  await listed(page).getByRole('button', { name: 'Generate Refund Code' }).click();
   await expect(listed(page)).toContainText('REF-ABC123');
 });
 
@@ -916,7 +915,7 @@ test('gold that arrives for a cancelled one says who gave it', async ({ page }) 
   await ofAdmin(page, STATES['it was cancelled with the gold'].what);
 
   await expect(page.getByText(`${BRUNO} still has 100,000g of the customer.`)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Generate refund code' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Generate Refund Code' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Record Payment' }).click();
   await expect(page.getByRole('form', { name: 'Record Payment' })).toContainText(`${BRUNO} hands over all 100,000g. If they keep 20,000g, they owe them.`);
 });

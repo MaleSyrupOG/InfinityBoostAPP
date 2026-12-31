@@ -163,7 +163,7 @@ async def test_solo_and_team_deadlines_come_from_their_own_setting(
         ("customer", (403, "Not eligible for this roll")),
         ("advertiser", (403, "Not eligible for this roll")),
         ("duplicate", (400, "You have already rolled on this order")),
-        ("expired", (400, "Roll period has ended")),
+        ("expired", (400, "The roll has ended")),
         ("not_rolling", (400, "Order is not open for rolling")),
     ],
 )

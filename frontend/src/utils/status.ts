@@ -201,7 +201,7 @@ const OTHERS: Record<StateOf, Record<string, StatusStyle>> = {
     left: { label: 'Left', className: 'bg-red-500/20 text-red-400' },
     finished: { label: 'Finished', className: 'bg-green-500/20 text-green-400' },
   },
-  // With the words of GroupComposition.tsx
+  // A booster in a team
   place: {
     invited: { label: 'Invited', className: 'bg-yellow-500/20 text-yellow-400' },
     accepted: { label: 'Accepted', className: 'bg-green-500/20 text-green-400' },

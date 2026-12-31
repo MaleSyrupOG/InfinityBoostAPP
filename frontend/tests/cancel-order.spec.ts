@@ -144,9 +144,9 @@ test.describe('Cancel order (Story 2.8)', () => {
       await route.fulfill({ json: refund });
     });
     await lookupOrder(page);
-    const confirm = page.getByRole('button', { name: 'Confirm refund' });
+    const confirm = page.getByRole('button', { name: 'Confirm Refund' });
     await expect(confirm).toBeDisabled();
-    const code = page.getByLabel('Refund code', { exact: true });
+    const code = page.getByLabel(/^Refund Code/);
     await code.fill('REF-INVALID');
     await expect(confirm).toBeDisabled();
     await page.getByRole('checkbox', { name: /I received/ }).check();

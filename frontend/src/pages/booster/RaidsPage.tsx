@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { crewApi, type RunForBooster } from '../../services/api'
 import { QUERY_KEYS } from '../../constants/queryKeys'
 import { ROUTES } from '../../constants/routes'
-import { SEO } from '../../components/SEO'
+import PageTitle from '../../components/PageTitle'
 import { FailedQuery } from '../../components/ui/QueryError'
 import StatusBadge from '../../components/ui/StatusBadge'
 import { about, paysThem, theirPay } from '../../components/raids/RunFacts'
@@ -67,9 +67,8 @@ export default function BoosterRaidsPage() {
   const runs = query.data?.data ?? []
   return (
     <div className="space-y-4 sm:space-y-6">
-      <SEO title="Raid Runs" description="The raid runs that need boosters." keywords="" noIndex />
       <div>
-        <h1 className="text-2xl font-bold">Raid Runs</h1>
+        <PageTitle />
         <p className="text-sm text-gray-400 mt-1">Sign up with what you play, and the leader of each run chooses who goes. The times are on your clock.</p>
       </div>
       {query.isLoading ? (

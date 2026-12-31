@@ -52,7 +52,7 @@ test('its booster reads how it goes, and nothing of what was paid', async ({ pag
     await open(page, PATH, { user: booster, answers: { [LOOKUP]: { ...order, ...more, booster_id: 'b-1', booster_names: ['Zoë'] } } });
 
     await expect(page.getByRole('heading', { name: 'WOW-0100', level: 1 })).toBeVisible();
-    await expect(fact(page, 'Total Price')).toHaveText('80,000g');
+    await expect(fact(page, 'Total')).toHaveText('80,000g');
     await expect(page.getByText(/Gold Paid|Given Back|NaN|undefined/)).toHaveCount(0);
     await expect(page.getByRole('link', { name: '← My Orders' })).toHaveAttribute('href', '/booster/orders');
   }
@@ -213,7 +213,7 @@ test('an order without anything to pay shows no payment code', async ({ page }) 
   await lookup(page, { total_gold: 0 });
 
   await expect(page.getByText('Nothing to pay:')).toBeVisible();
-  await expect(page.getByText(/Verification Code|PAY-/)).toHaveCount(0);
+  await expect(page.getByText(/Payment Code|PAY-/)).toHaveCount(0);
 });
 
 test('long names stay next to what they are, on a phone', async ({ page }) => {
@@ -447,18 +447,18 @@ for (const [size, viewport] of Object.entries(SCREENS)) {
 
     await expect(page.getByText('Reason: Nobody could do it')).toBeVisible();
     await expect(page.getByRole('main').getByText(/cancelled/i)).toHaveCount(1);
-    await expect(page.getByText(/PAY-|Verification Code|Gold Paid/)).toHaveCount(0);
+    await expect(page.getByText(/PAY-|Payment Code|Gold Paid/)).toHaveCount(0);
   });
 }
 
 test('the code and what was paid are there while there is something to pay', async ({ page }) => {
   await lookup(page, { gold_paid: 30_000 });
-  await expect(fact(page, 'Verification Code')).toContainText('PAY-ABC123XY');
+  await expect(fact(page, 'Payment Code')).toContainText('PAY-ABC123XY');
   await expect(fact(page, 'Gold Paid')).toHaveText('30,000g');
 
   await lookup(page, PAID);
   await expect(now(page)).toHaveText('Payment Confirmed');
-  await expect(page.getByText(/PAY-|Verification Code|Gold Paid/)).toHaveCount(0);
+  await expect(page.getByText(/PAY-|Payment Code|Gold Paid/)).toHaveCount(0);
 });
 
 test('an order that was given back says what went back', async ({ page }) => {
@@ -494,7 +494,7 @@ test('what went back before stays the same when its customer confirms the rest',
   const box = page.getByRole('region', { name: 'Order refund' });
   await box.getByRole('textbox').fill('REF-ABCDEF123456');
   await box.getByRole('checkbox').check();
-  await box.getByRole('button', { name: 'Confirm refund' }).click();
+  await box.getByRole('button', { name: 'Confirm Refund', exact: true }).click();
 
   await expect(page.getByText(/^You got 60,000g back on /)).toBeVisible();
   await expect(fact(page, 'Given Back')).toHaveText('20,000g');
@@ -525,11 +525,14 @@ test('the button to pay and its question are the ones of Discord', async ({ page
 });
 
 test('what the balance paid of an order is on its page', async ({ page }) => {
-  await lookup(page, { affiliate_balance_used: 40000, loyalty_balance_used: 5000, loyalty_discount_display: '5% Silver tier discount (-4,000g)' });
+  await lookup(page, { affiliate_balance_used: 40000, loyalty_balance_used: 5000, loyalty_discount_gold: 4000, loyalty_discount_percentage: 5, loyalty_tier_at_creation: 'silver', loyalty_discount_display: '5% Silver tier discount (-4,000g)' });
 
-  await expect(fact(page, 'Affiliate balance')).toHaveText('-40,000g');
-  await expect(fact(page, 'Milestone balance')).toHaveText('-5,000g');
-  await expect(fact(page, 'Loyalty Discount')).toContainText('-4,000g');
+  await expect(fact(page, 'Affiliate balance')).toHaveText('−40,000g');
+  await expect(fact(page, 'Milestone balance')).toHaveText('−5,000g');
+  await expect(fact(page, 'Silver discount (5%)')).toHaveText('−4,000g');
+  // Before the Total, which has all of it taken off already
+  expect((await page.getByRole('main').getByRole('term').allTextContents()).filter((name) => /discount|balance|Total/.test(name))).toEqual(['Silver discount (5%)', 'Affiliate balance', 'Milestone balance', 'Total']);
+  await expect(page.getByText(/tier discount|Loyalty Discount/)).toHaveCount(0);
 });
 
 test('My Orders says what each order is and who does it with the same words', async ({ page }) => {
@@ -544,4 +547,45 @@ test('My Orders says what each order is and who does it with the same words', as
   }
   // What was bought too: this one is a request that was written on the web
   await expect(page.getByRole('row').filter({ hasText: 'WOW-0004' }).getByRole('cell').nth(1)).toHaveText('Custom Order');
+});
+
+for (const [size, viewport] of Object.entries(SCREENS)) {
+  test(`the three lists of facts have one size, with the value at the right, on ${size}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    const seat = {
+      run_number: 12, run_name: 'RUN-12', run_status: 'scheduled', raid: 'The Abyss', start_at: RUN.start_at, estimated_minutes: 60, cancel_until: RUN.cancel_until, sales_close_at: RUN.sales_close_at, seat: 'VIP',
+      description: null, item: null, item_description: null, leader: 'Ana', leader_character: null, can_cancel: true, can_say_absent: false, is_absent: false, can_pay: true, hold: false, no_seat_left: null,
+    };
+    await lookup(page, { ...PAID, seat, character_class: 'mage' });
+    const lists = page.getByRole('main').locator('dl');
+    await expect(lists).toHaveCount(3);
+
+    const looks = await lists.evaluateAll((all) => all.map((list) => [...list.children].map((line) => {
+      const [name, says] = [...line.children].map((one) => ({ size: getComputedStyle(one).fontSize, box: one.getBoundingClientRect() }));
+      return { sizes: `${name.size} ${says.size}`, isBeside: says.box.top < name.box.bottom, toTheEdge: Math.round(list.getBoundingClientRect().right - says.box.right) };
+    })));
+    expect(new Set(looks.flat().map(({ sizes }) => sizes)).size).toBe(1);
+    expect(looks.flat().filter(({ isBeside, toTheEdge }) => !isBeside || toTheEdge > 1)).toEqual([]);
+    await expect(fact(page, 'Lasts')).toHaveText('~1h');
+    await expect(page.getByText(/Lasts about/)).toHaveCount(0);
+  });
+}
+
+test('the refund says what it is, who sends it and what to do, as the payouts', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const box = page.getByRole('region', { name: 'Order refund' });
+  const refund = { status: 'awaiting_confirmation', amount: 12_345_678, sent_at: '2026-12-27T10:00:00', expires_at: '2126-12-28T10:00:00', confirmed_at: null };
+  await lookup(page, { status: 'cancelled', gold_paid: 12_345_678, refund });
+  await expect(box.getByRole('heading', { name: 'Refund', exact: true })).toBeVisible();
+  // Its gold is at the other end of the line of its title, also with a long state
+  const [title, gold] = [box.getByRole('heading', { name: 'Refund', exact: true }), box.getByText('12,345,678g', { exact: true })].map((what) => what.boundingBox());
+  expect((await gold)!.y).toBeLessThan((await title)!.y + (await title)!.height);
+  await expect(box.getByLabel(/^Refund Code/)).toHaveClass(/\binput\b/);
+  await expect(box.getByRole('button')).toHaveText(['Confirm Refund']);
+
+  await lookup(page, { status: 'cancelled', gold_paid: 80_000, refund: { ...refund, status: 'expired', expires_at: '2026-12-28T10:00:00' } });
+  await expect(box).toContainText('Its gold was sent. Ask an admin for a new code.');
+  await lookup(page, { status: 'cancelled', gold_paid: 80_000, refund: { ...refund, status: 'pending', sent_at: null, expires_at: null } });
+  await expect(box).toContainText('An admin gives this gold back in the game, and then a code confirms it.');
+  await expect(box.getByText(/administrator|in-game|receipt/)).toHaveCount(0);
 });

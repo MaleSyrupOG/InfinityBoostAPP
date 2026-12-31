@@ -96,7 +96,7 @@ async def test_the_click_is_answered_before_the_api_is_asked(make_order, make_ro
 
     async def slow_roll(*args):
         order_of_events.append("api")
-        return {"error": "Roll period has ended"}
+        return {"error": "The roll has ended"}
 
     fake_api.roll_on_order = slow_roll
     event = Click(booster_member, None)

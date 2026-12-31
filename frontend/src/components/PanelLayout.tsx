@@ -1,5 +1,5 @@
-import { useState, Suspense, type ComponentType, type ReactNode } from 'react'
-import { Outlet } from 'react-router'
+import { useLayoutEffect, useRef, useState, Suspense, type ComponentType, type ReactNode } from 'react'
+import { Outlet, useLocation } from 'react-router'
 import { useAuth } from '../context/AuthContext'
 import { WebSocketProvider } from '../context/WebSocketContext'
 import { canOpenPanel } from '../utils/panels'
@@ -18,14 +18,23 @@ interface PanelLayoutProps {
   skeleton: ReactNode
   /** Between the header and the page. */
   bar?: ReactNode
-  /** Before each page, and never hidden while one comes. */
-  before?: ReactNode
   onStartGuide?: () => void
   children?: ReactNode
 }
 
+/** Another page begins at its top, and not where the one of before was. It goes before the page, which can have its own place (useListPlace). */
+function TopOfPage() {
+  const { pathname } = useLocation()
+  const here = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const main = here.current?.closest('main')
+    if (main) main.scrollTop = 0
+  }, [pathname])
+  return <div ref={here} hidden />
+}
+
 /** The base of the three panels: who can open it, its header, its menu and its page. */
-export default function PanelLayout({ home, name, Menu, skeleton, bar, before, onStartGuide, children = <Outlet /> }: PanelLayoutProps) {
+export default function PanelLayout({ home, name, Menu, skeleton, bar, onStartGuide, children = <Outlet /> }: PanelLayoutProps) {
   const { user, isLoading } = useAuth()
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false)
@@ -55,7 +64,7 @@ export default function PanelLayout({ home, name, Menu, skeleton, bar, before, o
 
           <main className="flex-1 overflow-y-auto p-6" data-lenis-prevent="true">
             <SectionErrorBoundary sectionName={name}>
-              {before}
+              <TopOfPage />
               <Suspense fallback={skeleton}>{children}</Suspense>
             </SectionErrorBoundary>
           </main>

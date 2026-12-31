@@ -629,11 +629,11 @@ test('the page of a cancelled order says once that its gold is back, and when', 
 
 test('who hears the page is told that the gold is back once they say so', async ({ page }) => {
   await lookup(page, { status: 'cancelled', refund: refund('awaiting_confirmation') }, { [`/orders/${ORDER.id}/refund/confirm`]: refund('refunded') });
-  await back(page).getByLabel('Refund code').fill('REF-1');
+  await back(page).getByLabel(/^Refund Code/).fill('REF-1');
   await back(page).getByRole('checkbox').check();
   await markWhatIsReadAloud(page);
 
-  await back(page).getByRole('button', { name: 'Confirm refund' }).click();
+  await back(page).getByRole('button', { name: 'Confirm Refund' }).click();
 
   const says = page.getByText(/^You got 80,000g back on /);
   await expect(says).toBeVisible();
@@ -1192,7 +1192,7 @@ const FINGERS: [string, (page: Page) => Promise<unknown>, (string | RegExp)[]][]
     { ...BOOKED, hand_over: { state: 'to_hand_over', is_cancelled: false, kept: 0, left: 85_000 } }, { ...BOOKED, id: 'o-2', order_number: 'WOW-0002', hand_over: { state: 'to_collect', is_cancelled: false, kept: 0, left: 1 } },
   ]) } }), ['Hand Over 85,000g', 'You collect it']],
   ['a payout of a booster', async (page) => { await open(page, '/booster/earnings', { user: BOOSTER, answers: { ...OF_BOOSTER, '/booster-payments/my-payments': { pending: [{ ...PAYOUT, status: 'awaiting_confirmation', payment_code: null }], confirmed: [] } } }); await page.getByRole('button', { name: /Wrong/ }).click(); }, ['Cancel', 'Send']],
-  ['the team of a booster', async (page) => { await open(page, '/booster/orders', { user: BOOSTER, answers: { ...OF_BOOSTER, 'GET /orders/': (_: unknown, asked: URLSearchParams) => ({ json: listOf(asked.get('status') === 'confirmed' ? [TEAMED] : []) }), '/orders/o-7/team': TEAM } }); await page.getByRole('button', { name: /WOW-0007/ }).click(); }, ['Revoke']],
+  ['the team of a booster', async (page) => { await open(page, '/booster/orders', { user: BOOSTER, answers: { ...OF_BOOSTER, 'GET /orders/': (_: unknown, asked: URLSearchParams) => ({ json: listOf(asked.get('status') === 'confirmed' ? [TEAMED] : []) }), '/orders/o-7/team': TEAM } }); await page.getByRole('button', { name: /WOW-0007/ }).click(); }, ['Withdraw']],
   ['the dates of a booster', (page) => open(page, '/booster/performance?tab=trends', { user: BOOSTER, answers: { ...OF_BOOSTER, '/orders/my-performance': { ...NOTHING_MEASURED, total_completions: 4 }, '/orders/my-performance/trends': { data: [], comparison: {}, start_date: AT, end_date: AT, granularity: 'week' } } }), ['Last 4 Weeks', 'Year to Date', 'Weekly', 'Monthly']],
   ['the question of what they boost', (page) => open(page, '/booster/queue', { user: { ...BOOSTER, said_specialties: null }, answers: OF_BOOSTER }), ['I would rather not say it']],
 ];

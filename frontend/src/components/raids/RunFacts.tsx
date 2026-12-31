@@ -2,16 +2,14 @@ import type { ReactNode, RefObject } from 'react'
 import { Link } from 'react-router'
 import type { CrewMember, RunCrew, RunForBooster, SeatForAdmins } from '../../services/api'
 import { REGION_LABELS } from '../../types/region'
-import { formatDuration, formatGold, formatMoment, formatPercent } from '../../utils/format'
+import { characterOf, formatDuration, formatGold, formatMoment, formatPercent } from '../../utils/format'
 import { ITEM_RESULTS, onlyFaction } from '../../utils/status'
 import { GAME_ROLE_LABELS, nameOfKey } from '../../utils/wow-constants'
 
 /** "Fire Mage". */
 export const plays = ({ character_class, spec }: { character_class: string; spec: string }) => `${nameOfKey(spec)} ${nameOfKey(character_class)}`
 
-/** Their character as it is found in the game. Null: they have not written it. */
-export const characterOf = ({ character_name, character_realm }: { character_name: string | null; character_realm: string | null }) =>
-  character_name && `${character_name}-${character_realm}`
+export { characterOf }  // where the pages of the raids look for it
 
 /** Who had a spot when it started, or since then: the report has a line for each of them. */
 export const WENT = ['accepted', 'finished', 'absent', 'left']

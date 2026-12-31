@@ -215,13 +215,13 @@ test('a raid run with eight customers and twenty boosters, from the calendar to 
   await admin.goto(`/admin/orders/${orders.customer.id}`);
   const back = region(admin, 'Order refund');
   await back.getByRole('checkbox').check();
-  await back.getByRole('button', { name: 'Generate refund code' }).click();
+  await back.getByRole('button', { name: 'Generate Refund Code' }).click();
   const receipt = (await back.locator('code').textContent())!;
   await customer.reload();
   const received = region(customer, 'Order refund');
-  await received.getByLabel('Refund code').fill(receipt);
+  await received.getByLabel(/^Refund Code/).fill(receipt);
   await received.getByRole('checkbox').check();
-  await received.getByRole('button', { name: 'Confirm refund' }).click();
+  await received.getByRole('button', { name: 'Confirm Refund' }).click();
   await expect(seat).toContainText('You got 300,000g back.');
   for (const [key, { id }] of Object.entries(orders)) {
     if (key === 'customer') continue;
@@ -269,7 +269,7 @@ test('a raid run with eight customers and twenty boosters, from the calendar to 
     }
     await adela.goto('/booster/earnings');
     await adela.getByPlaceholder(/^e\.g\., PAY-/).fill(payment_code);
-    await adela.getByRole('button', { name: 'Confirm', exact: true }).click();
+    await adela.getByRole('button', { name: 'Confirm Payout' }).click();
     await expect(adela.getByText(gold(EACH), { exact: true }).first()).toBeVisible();
   }
   const { queue, active_payments } = await as('admin', 'GET', '/booster-payments/queue');

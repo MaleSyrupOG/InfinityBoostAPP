@@ -235,7 +235,7 @@ async def test_a_web_notice_that_fails_does_not_undo_the_closure(
 
 
 @pytest.mark.parametrize("action, status, seconds, detail", [
-    ("roll", OrderStatus.ROLLING, -60, "Roll period has ended"),
+    ("roll", OrderStatus.ROLLING, -60, "The roll has ended"),
     ("roll", OrderStatus.CONFIRMED, 300, "Order is not open for rolling"),
     ("end-roll", OrderStatus.CONFIRMED, 300, "Order is not in rolling state"),
 ])

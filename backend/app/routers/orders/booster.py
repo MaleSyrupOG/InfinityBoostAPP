@@ -45,6 +45,7 @@ from app.routers.orders._helpers import (
     _compute_delta,
     for_a_booster,
     notify_bot_assignment,
+    what_it_takes,
 )
 
 logger = logging.getLogger(__name__)
@@ -112,7 +113,6 @@ async def get_assigned_orders(
 
     responses = []
     for order in orders:
-        svc = order.service
         # Find the INVITED OrderBooster from eager-loaded relationship (no extra query)
         ob = next(
             (ob for ob in order.order_boosters
@@ -139,13 +139,13 @@ async def get_assigned_orders(
                 region=order.region,
                 notes=order.notes,
                 created_at=order.created_at,
+                scheduled_for=order.scheduled_for,
                 required_boosters=order.required_boosters,
                 selected_options=order.selected_options,
-                service_name=order.sold_as(svc),
-                service_category=svc.category.value if svc else None,
-                estimated_minutes=svc.estimated_minutes if svc else None,
                 payout_amount=payout,
+                my_role=ob.plays if ob else None,
                 invitation_expires_at=ob.invitation_expires_at if ob else None,
+                **what_it_takes(order),
             )
         )
 

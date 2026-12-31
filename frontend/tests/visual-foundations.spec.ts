@@ -100,9 +100,7 @@ test('nobody uses a colour that the design does not have: it paints nothing', ()
 
   expect(ours).toContain('wow-gold');
   expect(files.length).toBeGreaterThan(100);
-  // The ones from before, which only become fewer
-  const left = ['pages/booster/shared/OrderDetailPanel.tsx'];
-  expect(found.filter((name) => !left.includes(name))).toEqual([]);
+  expect(found).toEqual([]);
 });
 
 test('an icon of the web is drawn, and no emoji that each device draws in its own way', () => {
@@ -121,7 +119,24 @@ test('an icon of the web is drawn, and no emoji that each device draws in its ow
   const byHand = files.filter((name) => readFileSync(join('src', name), 'utf8').includes('<svg'));
   const ofOurs = ['components/InfinityLoader.tsx', 'components/JoinDiscord.tsx'];
   const still = [
-    'components/EmptyState.tsx', 'components/GroupComposition.tsx', 'components/ScreenshotGrid.tsx', 'pages/OrderLookup.tsx', 'pages/admin/tabs/OperationsTab.tsx',
+    'components/EmptyState.tsx', 'components/ScreenshotGrid.tsx', 'pages/admin/tabs/OperationsTab.tsx',
   ];
   expect(byHand.filter((name) => ![...ofOurs, ...still].includes(name))).toEqual([]);
+});
+
+/** The panels of the boosters and of the advertisers, with what they share with nobody else. */
+const PANELS = ['pages/booster', 'pages/advertiser', 'components/booster', 'components/advertiser', 'components/MyPayouts.tsx'];
+
+test('in the panels of the boosters and of the advertisers the buttons and the boxes are the ones of the design, and a date is not one of the API', () => {
+  const files = readdirSync('src', { recursive: true, encoding: 'utf8' }).filter((name) => /\.tsx$/.test(name)).map((name) => name.replace(/\\/g, '/')).filter((name) => PANELS.some((one) => name.startsWith(one)));
+  const wrong = files.flatMap((name) => {
+    const code = readFileSync(join('src', name), 'utf8');
+    return [
+      ['a button with a colour of its own', /bg-(?:green|emerald|yellow|orange|blue|purple)-\d00(?!\/)/], ['a box that is grey', /<(?:input|select|textarea)[^>]*bg-(?:gray|wow)-|bg-(?:gray-700|wow-accent)(?:\/50)? border border-gray-600/s],
+      ['the date of the API', /dataKey="period"|\{point\.period\}/], ['three points in one sign', /…/],
+    ].filter(([, pattern]) => (pattern as RegExp).test(code)).map(([what]) => `${name}: ${what}`);
+  });
+
+  expect(files.length).toBeGreaterThan(25);
+  expect(wrong).toEqual([]);
 });

@@ -85,6 +85,8 @@ export interface CollectedBy {
 
 export interface Order {
   my_payout?: number | null
+  /** What the booster who reads it plays in it. Null: from before the roll asked for it. */
+  my_role?: GameRole | null
   id: string
   order_number: string
   verification_code: string
@@ -154,6 +156,10 @@ export interface Order {
   /** The names of who does it, the leader first. Only its page has them. */
   booster_names?: string[]
   order_boosters?: OrderBooster[]
+  /** The kind of service and how long it lasts. The lists of a booster have both in the order, and its own page in its service. */
+  service_category?: string | null
+  estimated_minutes?: number | null
+  service?: { category: string; estimated_minutes: number | null } | null
   // Optimistic concurrency control
   version: number
   // One-click reorder tracking
@@ -164,13 +170,19 @@ export interface Order {
   loyalty_discount_percentage?: number | null
   loyalty_tier_at_creation?: string | null
   loyalty_discount_gold?: number | null
-  loyalty_discount_display?: string | null
   /** What it bought in the run of a raid. Null: it is any other order. */
   seat?: SeatOfOrder | null
 }
 
+/** What the API says of an order besides, until a booster has it: the roles of its team, the ones that nobody has and the places that somebody has. */
+export interface TeamNeeded {
+  required_roles: Record<string, number> | null
+  free_roles: Record<string, number> | null
+  places_taken: number
+}
+
 /** An order that is open for a roll, with what the one of the queue says: who is about to roll reads the same. */
-export interface RollingOrder extends Order, Pick<QueueOrder, 'service_category' | 'estimated_minutes' | 'required_roles' | 'filled_roles'> {}
+export interface RollingOrder extends Order, TeamNeeded {}
 
 export type TransitionType = 'status' | 'step'
 export type ActorType = 'customer' | 'booster' | 'advertiser' | 'partner' | 'admin' | 'system'
@@ -191,7 +203,7 @@ export interface OrderTransitionHistory {
   is_override?: boolean
 }
 
-export interface QueueOrder {
+export interface QueueOrder extends TeamNeeded {
   id: string
   order_number: string
   status: string
@@ -201,9 +213,12 @@ export interface QueueOrder {
   payout_gold: number
   character_name: string
   character_realm: string
+  character_class: string | null
   faction: 'alliance' | 'horde'
   region: 'eu' | 'us' | 'kr' | 'tw'
+  notes: string | null
   created_at: string
+  scheduled_for: string | null
   required_boosters: number
   assembly_status: string | null
   service_name: string | null
@@ -211,8 +226,6 @@ export interface QueueOrder {
   estimated_minutes: number | null
   selected_options: Record<string, unknown> | null
   roll_ends_at: string | null
-  required_roles: Record<string, number> | null
-  filled_roles: Record<string, number> | null
 }
 
 export interface OrderRoll {
@@ -232,7 +245,8 @@ export interface RollResult {
   roll_ends_at: string | null
 }
 
-export interface AssignedOrder {
+export interface AssignedOrder extends TeamNeeded {
+  my_role: GameRole | null
   invitation_id?: string
   invitation_role?: string
   invited_by?: string | null
@@ -249,6 +263,7 @@ export interface AssignedOrder {
   region: 'eu' | 'us' | 'kr' | 'tw'
   notes: string | null
   created_at: string
+  scheduled_for: string | null
   required_boosters: number
   selected_options: Record<string, unknown> | null
   service_name: string | null
@@ -331,28 +346,8 @@ export interface BoosterPlaces {
   acceptance_rate: BoosterPlace | null
 }
 
-export interface RecommendedOrder {
-  id: string
-  order_number: string
-  status: string
-  total_gold: number
-  needs_price: boolean
-  paid_with_balance: boolean
-  payout_gold: number
-  character_name: string
-  character_realm: string
-  faction: 'alliance' | 'horde'
-  region: 'eu' | 'us' | 'kr' | 'tw'
-  created_at: string
-  required_boosters: number
-  assembly_status: string | null
-  service_name: string | null
-  service_category: string | null
-  estimated_minutes: number | null
-  selected_options: Record<string, unknown> | null
-  roll_ends_at: string | null
-  required_roles: Record<string, number> | null
-  filled_roles: Record<string, number> | null
+/** One of the queue that suits this booster: how much, in percent, and why. */
+export interface RecommendedOrder extends QueueOrder {
   match_score: number
   reasons: string[]
 }

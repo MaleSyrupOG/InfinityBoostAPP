@@ -84,3 +84,9 @@ export async function isOnTheScreen(what: Locator) {
     return !!there && (element.contains(there) || there.contains(element));
   })).toBe(true);
 }
+
+/** Nothing popped up. It is looked at once, a moment later: a pop-up goes away by itself, and to wait for none would always be right. */
+export async function hasNoPopUp(page: Page) {
+  await page.waitForTimeout(500);
+  expect(await page.locator('[data-sonner-toast]').count()).toBe(0);
+}

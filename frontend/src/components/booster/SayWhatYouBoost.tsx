@@ -25,7 +25,7 @@ export default function SayWhatYouBoost({ className = '' }: { className?: string
 
   return (
     <section aria-labelledby="say-what-you-boost" className={`card p-4 ${className}`}>
-      <h2 id="say-what-you-boost" className="font-semibold text-white">Say what you boost</h2>
+      <h2 id="say-what-you-boost" className="text-lg sm:text-xl font-bold">Say What You Boost</h2>
       <p className="mt-1 text-sm text-gray-400">{ABOUT_SPECIALTIES}</p>
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
         <Link to={`${ROUTES.settings}#specialties`} className="btn-primary text-sm">Choose</Link>

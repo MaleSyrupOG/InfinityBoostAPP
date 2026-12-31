@@ -290,6 +290,7 @@ async def test_an_email_shows_what_people_write_as_text(send, mails):
     (address, content), = mails
     assert address == "o'neill@example.com" and SAVED in content
     assert "<script" not in content and "<img" not in content and "&amp;amp;" not in content
+    assert "Total Price" not in content  # the page of the order, which its button opens, says Total
 
 
 async def test_every_email_is_sent_by_somebody():

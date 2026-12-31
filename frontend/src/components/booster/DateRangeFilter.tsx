@@ -1,5 +1,5 @@
-import { Calendar } from 'lucide-react'
 import { dayOf } from '../../utils/format'
+import Field from '../ui/Field'
 
 interface DateRangeFilterProps {
   startDate: string
@@ -46,62 +46,40 @@ function DateRangeFilter({
   const presets = getPresets()
 
   return (
-    <div className="bg-wow-accent rounded-lg p-4 space-y-3">
+    <div className="card p-4 sm:p-6 space-y-4">
       <div className="flex flex-wrap gap-2">
-        {presets.map((preset) => (
-          <button
-            key={preset.label}
-            onClick={() => onApplyPreset(preset.start, preset.end)}
-            className={`px-3 py-1.5 max-md:min-h-[44px] text-xs font-medium rounded transition-colors ${
-              startDate === preset.start && endDate === preset.end
-                ? 'bg-wow-gold text-black'
-                : 'bg-gray-700/50 text-gray-300 hover:bg-gray-700'
-            }`}
-          >
-            {preset.label}
-          </button>
-        ))}
+        {presets.map((preset) => {
+          const isChosen = startDate === preset.start && endDate === preset.end
+          return (
+            <button
+              key={preset.label} type="button" aria-pressed={isChosen} onClick={() => onApplyPreset(preset.start, preset.end)}
+              className={`px-3 py-1.5 max-md:min-h-[44px] text-xs font-medium rounded transition-colors ${
+                isChosen ? 'bg-wow-gold text-black' : 'bg-gray-700/50 text-gray-300 hover:bg-gray-700'
+              }`}
+            >
+              {preset.label}
+            </button>
+          )
+        })}
       </div>
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="flex flex-wrap items-center gap-2 min-w-0">
-          <Calendar size={14} className="text-gray-500" />
-          <input
-            type="date"
-            aria-label="From"
-            value={startDate}
-            onChange={(e) => onStartDateChange(e.target.value)}
-            className="input w-auto px-2 py-1 max-md:min-h-[44px] text-xs"
-          />
-          <span className="text-gray-500 text-xs">to</span>
-          <input
-            type="date"
-            aria-label="To"
-            value={endDate}
-            onChange={(e) => onEndDateChange(e.target.value)}
-            className="input w-auto px-2 py-1 max-md:min-h-[44px] text-xs"
-          />
-        </div>
-        <div className="flex items-center gap-1 bg-gray-800 rounded overflow-hidden">
-          <button
-            onClick={() => onGranularityChange('week')}
-            className={`px-3 py-1 max-md:min-h-[44px] text-xs font-medium transition-colors ${
-              granularity === 'week'
-                ? 'bg-wow-gold text-black'
-                : 'text-gray-400 hover:text-gray-200'
-            }`}
-          >
-            Weekly
-          </button>
-          <button
-            onClick={() => onGranularityChange('month')}
-            className={`px-3 py-1 max-md:min-h-[44px] text-xs font-medium transition-colors ${
-              granularity === 'month'
-                ? 'bg-wow-gold text-black'
-                : 'text-gray-400 hover:text-gray-200'
-            }`}
-          >
-            Monthly
-          </button>
+      <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-end gap-3">
+        <Field label="From">
+          {(control) => <input {...control} type="date" value={startDate} onChange={(e) => onStartDateChange(e.target.value)} className="input text-sm px-3" />}
+        </Field>
+        <Field label="To">
+          {(control) => <input {...control} type="date" value={endDate} onChange={(e) => onEndDateChange(e.target.value)} className="input text-sm px-3" />}
+        </Field>
+        <div className="flex w-fit bg-gray-800 rounded-lg overflow-hidden">
+          {([['week', 'Weekly'], ['month', 'Monthly']] as const).map(([value, name]) => (
+            <button
+              key={value} type="button" aria-pressed={granularity === value} onClick={() => onGranularityChange(value)}
+              className={`px-3 py-2.5 max-md:min-h-[44px] text-sm font-medium transition-colors ${
+                granularity === value ? 'bg-wow-gold text-black' : 'text-gray-400 hover:text-gray-200'
+              }`}
+            >
+              {name}
+            </button>
+          ))}
         </div>
       </div>
     </div>

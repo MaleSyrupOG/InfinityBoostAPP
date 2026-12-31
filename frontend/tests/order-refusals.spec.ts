@@ -65,17 +65,14 @@ async function open(page: Page, path: string, answer: object) {
   return broken;
 }
 
-const field = (page: Page, label: string) => page.locator('div').filter({ has: page.locator(`> label:text-is("${label}")`) }).locator('input').first();
+const field = (page: Page, label: string) => page.getByLabel(label, { exact: true });
 
 /** Where the character of the customer plays. Nothing is chosen before. */
-const says = async (page: Page) => {
-  await page.getByLabel('Region *').selectOption('eu');
-  await page.getByLabel('Faction *').selectOption('horde');
-};
+const says = (page: Page) => sayWhere(page, { faction: 'Horde' });
 
 test('an advertiser reads what is wrong with the customer', async ({ page }) => {
   const broken = await open(page, '/advertiser/create', refusal(ID, NAME));
-  await field(page, 'Customer Discord ID *').fill('somebody');
+  await field(page, 'Customer Discord ID *').fill('900000000000000555');
   await says(page);
   await field(page, 'Character Name *').fill('Thr@ll');
   await field(page, 'Realm *').fill('Draenor');

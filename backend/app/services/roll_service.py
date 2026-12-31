@@ -245,7 +245,7 @@ async def add_roll(db: AsyncSession, order: Order, user: User, role: GameRole) -
 
     now = _utc_now_naive()
     if order.roll_ends_at and now > order.roll_ends_at:
-        raise HTTPException(status_code=400, detail="Roll period has ended")
+        raise HTTPException(status_code=400, detail="The roll has ended")
 
     rolled = (
         await db.scalars(select(OrderRoll.booster_id).where(OrderRoll.order_id == order.id))

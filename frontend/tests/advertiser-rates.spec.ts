@@ -85,18 +85,6 @@ test('nobody is told to do anything to keep a tier', async ({ page }) => {
   await expect(card(page).getByRole('alert')).toHaveCount(0);
 });
 
-test('an advertiser reads the name of the state of what they are paid', async ({ page }) => {
-  const payment = { amount: 5000, admin_name: 'Boss', created_at: '2026-12-26T10:00:00', confirmed_at: null, expires_at: '2126-12-27T18:30:00' };
-  await open(page, '/advertiser/earnings', { '/advertiser-payments/my-payments': {
-    total_earned: 5000, pending: [{ ...payment, id: 'p-1', status: 'awaiting_confirmation' }, { ...payment, id: 'p-2', status: 'pending' }],
-    confirmed: [{ ...payment, id: 'p-3', status: 'confirmed' }],
-  } });
-
-  for (const [name, colour] of [['Awaiting Confirmation', 'yellow'], ['Code Ready', 'blue'], ['Confirmed', 'green']]) {
-    await expect(page.locator('main').getByText(name, { exact: true })).toHaveClass(new RegExp(`bg-${colour}-500/20 text-${colour}-400`));
-  }
-});
-
 test('the form of an order says what the advertiser earns with the rate of their tier', async ({ page }) => {
   await open(page, '/advertiser/create', {
     '/advertiser/earnings': { current_rate: 0.29, current_rate_display: '29%', current_tier: 'Platinum' },

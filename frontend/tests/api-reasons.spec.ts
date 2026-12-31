@@ -70,7 +70,7 @@ async function open(page: Page, path: string, order: { status: string }) {
     const answers: Record<string, unknown> = {
       '/auth/me': USER, '/orders/': { orders, total: orders.length, page: 1, page_size: 20 }, '/orders/rolling/active': [order],
       '/orders/lookup/WOW-7': order, [`/orders/${ORDER.id}`]: order, '/operations/disputes/my': { disputes: [] },
-      '/advertiser-payments/my-payments': { pending: [], confirmed: [], total_earned: 0 }, '/admin/partners': [],
+      '/advertiser-payments/my-payments': { pending: [{ id: 'p-1', amount: 1, status: 'awaiting_confirmation', admin_name: 'Boss', created_at: ORDER.created_at, expires_at: ORDER.created_at }], confirmed: [], total_earned: 0 }, '/admin/partners': [],
       [`/orders/${ORDER.id}/rolls`]: [], [`/orders/${ORDER.id}/history`]: [], [`/orders/${ORDER.id}/screenshots`]: [],
       [`/orders/${ORDER.id}/tracking`]: {
         order_id: ORDER.id, order_number: 'WOW-7', current_step: 'waiting_completion', step_name: 'Waiting for Completion',
@@ -96,7 +96,7 @@ for (const { name, path, order, act } of [
   } },
   { name: 'a payout that an advertiser confirms', path: '/advertiser/earnings', order: SOLO, act: async (page: Page) => {
     await page.getByPlaceholder(/^e\.g\., PAY-/).fill('PAY-1');
-    await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm Payout' }).click();
   } },
   { name: 'a new partner', path: '/admin/system/partners', order: SOLO, act: async (page: Page) => {
     await page.getByRole('button', { name: /partner/i }).first().click();

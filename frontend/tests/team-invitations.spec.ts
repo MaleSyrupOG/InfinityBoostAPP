@@ -69,13 +69,14 @@ test.describe('Whoever is invited to a team', () => {
   test('reads in My Orders who invites them, and answers there', async ({ page }) => {
     const assigned = {
       ...ORDER, payout_amount: 13000, service_category: 'raid', estimated_minutes: 90, invitation_id: 'place-2',
-      invitation_role: 'mdps', invited_by: 'Ana', invitation_expires_at: inMinutes(25),
+      invitation_role: 'mdps', my_role: 'mdps', invited_by: 'Ana', invitation_expires_at: inMinutes(25),
     };
     const { sent } = await open(page, 'booster', '/booster/orders', { answers: { '/orders/assigned': [assigned], '/orders/': { orders: [], total: 0, page: 1, page_size: 100 } } });
 
     await page.getByText('WOW-7', { exact: true }).click();
 
-    await expect(page.getByText('Ana invites you as Melee DPS · 5 boosters').first()).toBeVisible();
+    await expect(page.getByText('Ana invites you to the team.')).toBeVisible();
+    await expect(page.locator('dl > div').filter({ hasText: 'Your Role' })).toHaveText('Your RoleMelee DPS');
     await page.getByRole('button', { name: 'Accept Invitation' }).first().click();
     await expect.poll(() => sent.map(({ path }) => path)).toEqual([`${TEAM_PATH}/place-2/accept`]);
   });
@@ -98,7 +99,9 @@ test.describe('The panel of the team', () => {
     const { sent } = await open(page, 'booster', '/booster/orders');
     const section = await panel(page);
 
-    await expect(section).toContainText('1/5');
+    await expect(section.getByRole('heading', { name: 'Team', exact: true })).toBeVisible();
+    await expect(section.getByText('1 of 5 places taken', { exact: true })).toBeVisible();
+    await expect(section.getByRole('heading', { name: 'Invite a Booster' })).toBeVisible();
     await expect(section).toContainText('Leader · Tank');
     await expect(section).toContainText('Still free: 1 Healer, 2 Melee DPS, 1 Ranged DPS');
     expect(await section.getByRole('combobox', { name: 'Role', exact: true }).locator('option').allTextContents())
@@ -148,11 +151,11 @@ test.describe('The panel of the team', () => {
 
       await expect(section.getByText(text, { exact: true })).toBeVisible();
 
-      await section.getByRole('button', { name: 'Revoke' }).click();
-      const question = page.getByRole('alertdialog', { name: 'Revoke Invitation' });
-      await expect(question).toContainText('Take back the invitation of Bea?');
+      await section.getByRole('button', { name: 'Withdraw' }).click();
+      const question = page.getByRole('alertdialog', { name: 'Withdraw Invitation' });
+      await expect(question).toContainText('Withdraw the invitation of Bea?');
       expect(sent).toEqual([]);
-      await question.getByRole('button', { name: 'Revoke' }).click();
+      await question.getByRole('button', { name: 'Withdraw' }).click();
       await expect.poll(() => sent.map(({ path }) => path)).toEqual([`${TEAM_PATH}/place-2/remove`]);
     });
   }
@@ -176,7 +179,7 @@ test.describe('The panel of the team', () => {
 
     await expect(section).toContainText('Bea');
     await expect(section).not.toContainText('Discord yet');
-    await expect(section.getByRole('button', { name: /Revoke|Send Invitation/ })).toHaveCount(0);
+    await expect(section.getByRole('button', { name: /Withdraw|Send Invitation/ })).toHaveCount(0);
   });
 
   test('fits on a phone', async ({ page }) => {
@@ -213,7 +216,7 @@ test.describe('An admin, from the page of the order', () => {
     await page.getByRole('alertdialog', { name: 'Remove Booster' }).getByRole('button', { name: 'Remove' }).click();
     await expect.poll(() => sent[sent.length - 1]?.path).toBe(`${TEAM_PATH}/place-2/remove`);
     // One list of the team, not two.
-    await expect(page.getByRole('heading', { name: 'Team', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Team', exact: true })).toHaveCount(1);
   });
 
   test('does not start the team for its leader', async ({ page }) => {

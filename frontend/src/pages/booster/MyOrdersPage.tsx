@@ -1,4 +1,3 @@
-import PageTitle from '../../components/PageTitle'
 import { formatDate, formatGold, payoutEach } from '../../utils/format'
 import { useEffect, useState } from 'react'
 import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -7,6 +6,7 @@ import { hasRole } from '../../services/api/auth'
 import { ordersApi, AssignedOrder, CompletedJob, Order } from '../../services/api'
 import { toast } from 'sonner'
 import { ROUTES } from '../../constants/routes'
+import { characterInRow } from './shared/boosterHelpers'
 import ListAndDetail from './shared/ListAndDetail'
 import OrderDetailPanel from './shared/OrderDetailPanel'
 import { GreyRows, OrderGroup, OrderRow, type Tone } from './shared/OrderRow'
@@ -27,8 +27,6 @@ const MOST_COMPLETED = 1000
 
 /** One of the orders of the page: it waits for their answer, it is theirs, or they completed it. */
 interface Listed { order_number: string; waiting?: AssignedOrder; order?: Order; job?: CompletedJob }
-
-const placeOf = ({ character_name, character_realm }: { character_name: string | null; character_realm: string | null }) => `${character_name}-${character_realm}`
 
 /** The orders of a booster: the ones that wait for their answer, the ones that they do now and the ones that they completed. */
 export default function MyOrdersPage() {
@@ -93,26 +91,24 @@ export default function MyOrdersPage() {
 
   const failed = lists.find((list) => list.isLoadingError)
   const isLoading = lists.some((list) => list.isLoading)
-  const isEmpty = waitingOrders.length + confirmedOrders.length + playingOrders.length + jobs.length === 0
+  const count = waitingOrders.length + confirmedOrders.length + playingOrders.length + jobs.length, isEmpty = count === 0
   const order = opened?.order ?? (opened?.job && finished.data?.data as Order | undefined)
 
   const rowOf = (one: Order, tone: Tone) => (
     <OrderRow
-      key={one.id} number={one.order_number} name={soldAs(one)} about={`${placeOf(one)} (${one.region.toUpperCase()})`}
+      key={one.id} number={one.order_number} name={soldAs(one)} about={characterInRow(one)}
       gold={payoutEach(one.my_payout ?? 0, one.required_boosters)} tone={tone} isOpen={number === one.order_number} onOpen={() => open(one.order_number)}
-      corner={one.status === 'confirmed' && (one.required_boosters > 1
-        ? <StatusBadge kind="assembly" status={one.assembly_status ?? 'assembling'} />
-        : <StatusBadge status={one.status} />)}
+      corner={one.status === 'confirmed' && one.required_boosters > 1 && <StatusBadge kind="assembly" status={one.assembly_status ?? 'assembling'} />}
     />
   )
 
   return (
     <ListAndDetail
       opened={number}
+      count={isLoading && isEmpty ? undefined : count}
       onBack={close}
       list={
         <div className="card p-4">
-          <PageTitle className="mb-4" />
           {isLoading && isEmpty && <GreyRows />}
           {failed ? <FailedQuery query={failed} what="your orders" /> : !isLoading && isEmpty && (
             <EmptyState
@@ -145,12 +141,12 @@ export default function MyOrdersPage() {
                 {jobs.map((job) => (
                   <OrderRow
                     key={job.order_number} number={job.order_number} name={job.service_name}
-                    about={!job.run_number && placeOf(job)}
+                    about={!job.run_number && characterInRow(job)}
                     gold={`+${formatGold(job.gold_amount)}`} tone="green" isOpen={number === job.order_number}
                     {...(job.run_number ? { to: ROUTES.boosterRaidRun(job.run_number) } : { onOpen: () => open(job.order_number) })}
                     corner={<StatusBadge kind="earning" status={job.status} />}
                   >
-                    <span className="flex items-center justify-between gap-2 text-xs text-gray-500 mt-2">
+                    <span className="flex items-center justify-between gap-2 text-xs text-gray-400 mt-2">
                       <span>{job.completed_at && formatDate(job.completed_at)}</span>
                       {job.rating !== null && <StarRating rating={job.rating} size={12} />}
                     </span>
@@ -163,7 +159,7 @@ export default function MyOrdersPage() {
                     disabled={completed.isPlaceholderData}
                     className="w-full min-h-[44px] text-sm text-gray-400 hover:text-white transition-colors disabled:opacity-50"
                   >
-                    {completed.isPlaceholderData ? 'Loading...' : 'Show more'}
+                    {completed.isPlaceholderData ? 'Loading...' : 'Show More'}
                   </button>
                 )}
               </OrderGroup>
@@ -189,7 +185,7 @@ function StartOrder({ order }: { order: Order }) {
   const queryClient = useQueryClient()
   const startOrder = useMutation({
     mutationFn: () => ordersApi.acceptAssignment(order.id),
-    onError: (error) => toast.error(apiReason(error, 'Could not start this order.')),
+    onError: (error) => toast.error(apiReason(error, 'Failed to start this order')),
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['booster-orders'] })
       queryClient.invalidateQueries({ queryKey: ['orders', 'assigned'] })
@@ -198,15 +194,15 @@ function StartOrder({ order }: { order: Order }) {
   return (
     <div className="card mb-4 p-4 flex flex-wrap gap-3 justify-between items-center">
       <div>
-        <h3 className="font-semibold text-wow-gold">Ready to start</h3>
+        <h3 className="font-semibold">Ready to Start</h3>
         <p className="text-sm text-gray-400">Start this order to begin tracking your progress.</p>
       </div>
       <button
-        className="btn-primary disabled:opacity-50"
+        className="btn-primary"
         onClick={() => startOrder.mutate()}
         disabled={startOrder.isPending}
       >
-        {startOrder.isPending ? 'Starting…' : 'Start Order'}
+        {startOrder.isPending ? 'Starting...' : 'Start Order'}
       </button>
     </div>
   )

@@ -98,9 +98,7 @@ const WINDOWS = {
   'the window of the catalogue': orderWindow('/services?game=game-1', (page) => orderCard(page, SERVICE.name)),
 };
 
-const field = (page: Page, label: string) => (
-  page.locator('div').filter({ has: page.locator(`> label:text-is("${label}")`) }).locator('input').first()
-);
+const field = (page: Page, label: string) => page.getByLabel(label, { exact: true });
 
 interface Form {
   path: string;
@@ -127,8 +125,7 @@ const FORMS: Record<string, Form> = {
     user: SELLER,
     fill: async (page) => {
       await field(page, 'Customer Discord ID *').fill('900000000000000555');
-      await page.getByLabel('Region *').selectOption('eu');
-      await page.getByLabel('Faction *').selectOption('horde');
+      await sayWhere(page, { faction: 'Horde' });
       await field(page, 'Character Name *').fill('Arthas');
       await field(page, 'Realm *').fill('Silvermoon');
       await field(page, 'Total Gold *').fill('70000');

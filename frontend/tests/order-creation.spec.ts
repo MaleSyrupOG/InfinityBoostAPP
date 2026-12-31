@@ -442,15 +442,15 @@ test.describe('Payment verification code display (Story 2.3)', () => {
     await expect(page.getByText('WOW-0099')).toBeVisible();
 
     // Verify verification code is displayed
-    const codeSection = page.getByLabel('Payment verification code');
+    const codeSection = page.locator('dl > div').filter({ hasText: 'Payment Code' });
     await expect(codeSection).toBeVisible();
     await expect(codeSection.getByText('PAY-TK7HW3')).toBeVisible();
 
     // Click copy button and verify clipboard content
-    const copyButton = codeSection.getByRole('button', { name: 'Copy verification code' });
+    const copyButton = codeSection.getByRole('button', { name: 'Copy payment code' });
     await copyButton.click();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('PAY-TK7HW3');
-    await expect(copyButton).toHaveAttribute('title', 'Copied!');
+    await expect(page.locator('[data-sonner-toast]')).toContainText('Code copied');
   });
 });
 
@@ -524,8 +524,8 @@ test.describe('Payment submission (Story 2.4)', () => {
 
     // Verify payment instructions are displayed
     await expect(page.getByText('How to Pay:')).toBeVisible();
-    await expect(page.getByText('Verification Code', { exact: true })).toBeVisible();
-    await expect(page.getByLabel('Payment verification code').getByText('PAY-ABC123')).toBeVisible();
+    await expect(page.getByText('Payment Code', { exact: true })).toBeVisible();
+    await expect(page.locator('dl > div').filter({ hasText: 'Payment Code' }).getByText('PAY-ABC123')).toBeVisible();
     await expect(page.getByText('80,000g', { exact: true }).first()).toBeVisible();
 
     // Verify the submit button is present

@@ -116,7 +116,7 @@ async def test_roll_announcements_never_ping_whoever_a_name_mentions(
 
 
 @pytest.mark.parametrize("answer, shown", [
-    ({"error": "Roll period has ended"}, "Roll period has ended"),
+    ({"error": "The roll has ended"}, "The roll has ended"),
     (None, "Your roll was not saved. The server does not answer. Try again, or use the website."),
 ])
 async def test_a_refused_roll_is_only_told_to_the_booster(

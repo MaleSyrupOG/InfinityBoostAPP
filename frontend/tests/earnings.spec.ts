@@ -129,7 +129,7 @@ test.describe('EarningsPage — Earnings', () => {
     }] });
     await page.goto('/booster/earnings');
 
-    const confirm = page.getByRole('button', { name: 'Confirm', exact: true });
+    const confirm = page.getByRole('button', { name: 'Confirm Payout' });
     const place = (await confirm.boundingBox())!, card = (await page.locator('.card', { has: confirm }).boundingBox())!;
     expect(place.x + place.width).toBeLessThanOrEqual(card.x + card.width);
   });

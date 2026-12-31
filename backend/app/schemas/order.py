@@ -345,6 +345,7 @@ class OrderResponse(OrderBase):
     roll_count: int = 0
     roll_winner_id: UUID | None = None
     my_payout: int | None = None
+    my_role: str | None = None  # what this booster plays in it
     # Multi-booster assembly fields
     assembly_status: AssemblyStatus | None = None
     assembly_timeout_at: datetime | None = None
@@ -372,7 +373,8 @@ class RollingOrderResponse(OrderResponse):
     service_category: str | None = None
     estimated_minutes: int | None = None
     required_roles: dict[str, int] | None = None
-    filled_roles: dict[str, int] | None = None
+    free_roles: dict[str, int] | None = None
+    places_taken: int = 0
 
 
 class OrderOwnerResponse(CustomerMoney, OrderResponse):
@@ -463,6 +465,8 @@ class OrderListEntry(OrderOwnerResponse):
     screenshot_count: int = 0  # only in the orders of a customer
     open_dispute_id: UUID | None = None  # the same: the one that they can add to, so they do not open another
     hand_over: HandOverSummary | None = None  # only for the admins
+    service_category: str | None = None  # only in the orders of a booster, who read both before they took it
+    estimated_minutes: int | None = None
 
 
 class OrderListResponse(BaseModel):
@@ -517,9 +521,12 @@ class QueueOrderResponse(BaseModel):
     paid_with_balance: bool = False
     character_name: str
     character_realm: str
+    character_class: str | None = None
     faction: Faction
     region: Region
+    notes: str | None = None
     created_at: datetime
+    scheduled_for: datetime | None = None
     required_boosters: int
     assembly_status: AssemblyStatus | None = None
     roll_ends_at: datetime | None = None
@@ -529,7 +536,8 @@ class QueueOrderResponse(BaseModel):
     estimated_minutes: int | None = None
     payout_gold: int = 0
     required_roles: dict[str, int] | None = None
-    filled_roles: dict[str, int] | None = None
+    free_roles: dict[str, int] | None = None
+    places_taken: int = 0
 
 
 class AssignedOrderResponse(BaseModel):
@@ -552,12 +560,17 @@ class AssignedOrderResponse(BaseModel):
     region: Region
     notes: str | None = None
     created_at: datetime
+    scheduled_for: datetime | None = None
     required_boosters: int
     selected_options: dict | None = None
     service_name: str | None = None
     service_category: str | None = None
     estimated_minutes: int | None = None
+    required_roles: dict[str, int] | None = None
+    free_roles: dict[str, int] | None = None
+    places_taken: int = 0
     payout_amount: int = 0
+    my_role: str | None = None
     invitation_expires_at: datetime | None = None
 
 
@@ -640,30 +653,7 @@ class BoosterPlacesResponse(BaseModel):
     acceptance_rate: PlaceResponse | None = None
 
 
-class RecommendedOrderResponse(BaseModel):
+class RecommendedOrderResponse(QueueOrderResponse):
     """A queue order augmented with recommendation scoring data."""
-    model_config = ConfigDict(from_attributes=True)
-
-    id: UUID
-    order_number: str
-    status: OrderStatus
-    total_gold: int
-    needs_price: bool = False
-    paid_with_balance: bool = False
-    character_name: str
-    character_realm: str
-    faction: Faction
-    region: Region
-    created_at: datetime
-    required_boosters: int
-    assembly_status: AssemblyStatus | None = None
-    roll_ends_at: datetime | None = None
-    selected_options: dict | None = None
-    service_name: str | None = None
-    service_category: str | None = None
-    estimated_minutes: int | None = None
-    payout_gold: int = 0
-    required_roles: dict[str, int] | None = None
-    filled_roles: dict[str, int] | None = None
     match_score: int  # 0-100 percentage
     reasons: list[str]

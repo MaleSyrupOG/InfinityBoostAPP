@@ -127,11 +127,11 @@ export default function TeamPanel({ order, showGold = false }: { order: Order; s
   const askToLeave = (m: Team['members'][number]) => {
     const isInvited = m.status === 'invited'
     setQuestion({
-      title: m.mine ? 'Leave Team' : isInvited ? 'Revoke Invitation' : 'Remove Booster',
-      label: m.mine ? 'Leave' : isInvited ? 'Revoke' : 'Remove',
+      title: m.mine ? 'Leave Team' : isInvited ? 'Withdraw Invitation' : 'Remove Booster',
+      label: m.mine ? 'Leave' : isInvited ? 'Withdraw' : 'Remove',
       message: m.mine ? 'Your place will be free for another booster.'
         : playing ? `Remove ${m.name}? They are not paid for this order. It goes back to building its team, and starts again when somebody takes their place.`
-          : `${isInvited ? 'Take back the invitation of' : 'Remove'} ${m.name}? Their place will be free, and Discord takes them out too.`,
+          : `${isInvited ? 'Withdraw the invitation of' : 'Remove'} ${m.name}? Their place will be free, and Discord takes them out too.`,
       change: { send: act(m.id + (m.mine ? '/leave' : '/remove')) },
     })
   }
@@ -153,9 +153,12 @@ export default function TeamPanel({ order, showGold = false }: { order: Order; s
   }
   return (
     <section aria-label="Order team" className="space-y-4">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="font-bold flex items-center gap-2"><Users size={18} /> Team · {count}/{team.required}</h3>
-        {status && <StatusBadge kind={order.status === 'confirmed' ? 'assembly' : 'order'} status={status} />}
+      <div>
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="font-bold flex items-center gap-2"><Users size={18} className="shrink-0" aria-hidden="true" /> Team</h3>
+          {status && <StatusBadge kind={order.status === 'confirmed' ? 'assembly' : 'order'} status={status} />}
+        </div>
+        <p className="mt-1 text-sm text-gray-400">{count} of {team.required} places taken</p>
       </div>
       {isLate && (
         <p className="rounded-lg border border-amber-500/50 bg-amber-900/40 p-3 text-sm text-amber-300">
@@ -181,7 +184,7 @@ export default function TeamPanel({ order, showGold = false }: { order: Order; s
               <span>{[m.role === 'lead' && 'Leader', m.plays && GAME_ROLE_LABELS[m.plays], stateOf('place', m.status).label].filter(Boolean).join(' · ')}</span>
               {m.role !== 'lead' && (editing && (team.manager || m.mine) || playing && team.admin && !m.mine) && (
                 <button type="button" disabled={busy} className="max-md:min-h-[44px] text-red-300 underline" onClick={() => askToLeave(m)}>
-                  {m.mine ? 'Leave' : m.status === 'invited' ? 'Revoke' : 'Remove'}
+                  {m.mine ? 'Leave' : m.status === 'invited' ? 'Withdraw' : 'Remove'}
                 </button>
               )}
             </div>
@@ -199,7 +202,7 @@ export default function TeamPanel({ order, showGold = false }: { order: Order; s
       </div>
       {canInvite && (
         <div className="space-y-3">
-          <h4 className="text-wow-gold font-medium">Invite a booster</h4>
+          <h4 className="font-medium">Invite a Booster</h4>
           {team.free && <p className="text-sm text-gray-400">Still free: {rolesText(team.free)}</p>}
           <Field label="Search Boosters">
             {control => (

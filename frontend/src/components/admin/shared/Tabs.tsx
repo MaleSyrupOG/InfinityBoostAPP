@@ -23,7 +23,7 @@ export function Tabs<Id extends string>({ label, tabs, open, onOpen, panel }: Ta
           aria-selected={open === id}
           aria-controls={panel}
           onClick={() => onOpen(id)}
-          className={`flex flex-1 flex-col sm:flex-row items-center justify-center gap-x-2 gap-y-1 px-4 py-2 text-sm font-medium whitespace-nowrap transition-colors ${
+          className={`flex flex-1 flex-col sm:flex-row items-center justify-center gap-x-2 gap-y-1 max-md:min-h-[44px] px-4 py-2 text-sm font-medium whitespace-nowrap transition-colors ${
             open === id ? 'bg-wow-gold text-black' : 'text-gray-400 hover:text-gray-200'
           }`}
         >

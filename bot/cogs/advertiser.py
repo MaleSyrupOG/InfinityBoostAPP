@@ -51,7 +51,7 @@ class BookOrderModal(discord.ui.Modal, title="Book Order for Customer"):
 
     service_description = discord.ui.TextInput(
         label="Service Description",
-        placeholder="e.g., Mythic+ 20, a PvP rating of 2100...",
+        placeholder="e.g., Mythic+ 10, Arena 2v2",
         required=True,
         style=discord.TextStyle.paragraph,
         max_length=300

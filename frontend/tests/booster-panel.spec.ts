@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { ordinal } from '../src/utils/format';
-import { SCREENS, fitsTheScreen, isOnTheScreen, open } from './shop';
+import { SCREENS, fitsTheScreen, hasNoPopUp, isOnTheScreen, open } from './shop';
 
 /** The panel of the boosters: one page for the orders that they can take, one for theirs, and their gold. On a narrow screen an order opens in the
  *  place of the list, and going back finds the list where it was. The API is mocked. */
@@ -15,16 +15,16 @@ const AT = '2026-12-26T18:30:00';
 const inMinutes = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
 
 const order = (n: number, status: string, more: object = {}) => ({
-  id: `o-${n}`, order_number: `WOW-${String(n).padStart(4, '0')}`, status, service_name: 'Mythic+ 10', total_gold: 100_000, needs_price: false, paid_with_balance: false, my_payout: 65_000,
+  id: `o-${n}`, order_number: `WOW-${String(n).padStart(4, '0')}`, status, service_name: 'Mythic+ 10', service_category: 'mythic_plus', estimated_minutes: 30, total_gold: 100_000, needs_price: false, paid_with_balance: false, my_payout: 65_000,
   character_name: 'Árthás', character_realm: 'Argent Dawn', region: 'eu', faction: 'horde', created_at: AT, updated_at: AT, completed_at: null, notes: null, booster_id: BOOSTER.id,
-  required_boosters: 1, assembly_status: null, role_template_override: null, roll_ends_at: null, roll_count: 0, order_boosters: [], ...more,
+  required_boosters: 1, assembly_status: null, role_template_override: null, roll_ends_at: null, roll_count: 0, order_boosters: [], character_class: null, scheduled_for: null, my_role: null, ...more,
 });
 const rolling = (n: number, more: object = {}) => order(n, 'rolling', { booster_id: null, roll_ends_at: inMinutes(4), ...more });
 const next = (n: number, more: object = {}) => ({
-  ...order(n, 'confirmed'), payout_gold: 65_000, service_category: 'mythic_plus', estimated_minutes: 30, selected_options: null, required_roles: null, filled_roles: null, ...more,
+  ...order(n, 'confirmed'), payout_gold: 65_000, selected_options: null, required_roles: null, free_roles: null, places_taken: 0, ...more,
 });
 const waiting = (n: number, more: object = {}) => ({
-  ...order(n, 'confirmed'), character_class: 'mage', payout_amount: 65_000, service_category: 'mythic_plus', estimated_minutes: 30, invitation_expires_at: inMinutes(25), ...more,
+  ...order(n, 'confirmed'), character_class: 'mage', payout_amount: 65_000, invitation_expires_at: inMinutes(25), ...more,
 });
 const job = (n: number, more: object = {}) => ({
   order_id: `o-${n}`, order_number: `WOW-${String(n).padStart(4, '0')}`, run_number: null, service_name: 'Mythic+ 10', character_name: 'Árthás', character_realm: 'Argent Dawn',
@@ -143,7 +143,66 @@ test('without any order each group says so in one line, or the page once', async
 
   await asBooster(page, '/booster/queue');
   await expect(main(page).getByRole('heading', { name: 'No Orders Available' })).toHaveCount(1);
+  await expect(main(page).getByText('The ones that open for a roll are shown here and in Discord.')).toBeVisible();
   for (const name of ['Open for roll', 'Coming next']) await expect(group(page, name)).toHaveCount(0);
+});
+
+for (const [path, says, said] of [['/booster/queue', 'No Orders Available', { next: [next(1)] }], ['/booster/orders', 'No Orders Yet', { playing: [order(1, 'in_progress')] }]] as [string, string, Said][]) {
+  test(`with nothing in ${path} nobody is asked to select an order, and the list has the whole width`, async ({ page }) => {
+    await page.setViewportSize(LAPTOP);
+    await asBooster(page, path);
+    await expect(main(page).getByRole('heading', { name: says })).toBeVisible();
+    await expect(page.getByText('Select an Order')).toHaveCount(0);
+    const width = async () => (await main(page).locator('.card').first().boundingBox())!.width, room = (await main(page).boundingBox())!.width - 48;
+    expect(await width()).toBeGreaterThan(room - 20);
+
+    await asBooster(page, path, said);
+    await expect(row(page, 1)).toBeVisible();
+    await expect(page.getByText('Select an Order')).toBeVisible();
+    expect(await width()).toBeLessThan(room / 2);
+  });
+}
+
+test('the orders that suit a booster go first in the ones that come next, once, and say why', async ({ page }) => {
+  const suits = (n: number, match_score: number, reasons: string[]) => ({ ...next(n), match_score, reasons });
+  await asBooster(page, '/booster/queue', { next: [next(1), next(2), next(3)], answers: { '/orders/recommended': [suits(3, 87, ['Specialist in Mythic+', 'Top Rated']), suits(2, 60, ['Fast Responder'])] } });
+
+  await expect(group(page, 'Coming next').getByRole('button')).toHaveText([/WOW-0003/, /WOW-0002/, /WOW-0001/]);
+  await expect(row(page, 3)).toContainText('Recommended for you, 87% match: Specialist in Mythic+, Top Rated');
+  await expect(row(page, 1)).not.toContainText('match');
+  await expect(main(page).getByText(/Recommended For You/)).toHaveCount(0);
+  await expect(main(page).getByRole('heading', { level: 2 })).toHaveText([/Open for roll/i, /Coming next \(3\)/i]);
+});
+
+// ------------------------------------------------------------------------------------ what every page has first
+
+for (const [path, name] of [['/booster/queue', 'Available Orders'], ['/booster/orders', 'My Orders'], ['/booster/raids', 'Raid Runs'], ['/booster/earnings', 'Earnings'], ['/booster/performance', 'Performance']]) {
+  test(`the title of ${name} is over everything, and in no card`, async ({ page }) => {
+    await asBooster(page, path, { next: [next(1)], playing: [order(2, 'in_progress')], answers: { ...PERFORMANCE, '/auth/me': { ...BOOSTER, said_specialties: null } } });
+    const title = main(page).getByRole('heading', { level: 1 });
+    await expect(title).toHaveText(name);
+    await page.waitForTimeout(300);
+
+    await expect(main(page).locator('.card').getByRole('heading', { level: 1 })).toHaveCount(0);
+    for (const one of await main(page).locator('.card').filter({ visible: true }).all()) expect(await top(one)).toBeGreaterThan(await top(title));
+    if (path === '/booster/queue') await expect(page.getByRole('region', { name: 'Say What You Boost' })).toBeVisible();
+    if (path === '/booster/raids') await expect(main(page)).toContainText('Sign up with what you play, and the leader of each run chooses who goes.');
+  });
+}
+
+test('another page of the panel begins at its top', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 500 });
+  await asBooster(page, '/booster/orders', { completed: Array.from({ length: 10 }, (_, n) => job(90 - n)), answers: { ...PERFORMANCE, ...EARNED } });
+  await expect(row(page, 81)).toBeVisible();
+  await page.goto('/booster/performance?tab=trends');
+  await expect(main(page).getByRole('region', { name: 'Your Rankings' })).toBeVisible();
+  await main(page).evaluate((element) => { element.scrollTop = 400; });
+  await expect.poll(() => scrolled(page)).toBeGreaterThan(200);
+
+  await inMenu(page, 'Earnings').click();
+
+  await expect(main(page).getByRole('heading', { level: 1 })).toHaveText('Earnings');
+  expect(await scrolled(page)).toBe(0);
 });
 
 for (const [lost, there, n] of [['/orders/queue', 'Open for roll', 1], ['/orders/rolling/active', 'Coming next', 3]] as const) {
@@ -258,24 +317,24 @@ test('an answer that is refused says why, and the lists are read again', async (
   await expect(detail(page, 1)).toHaveCount(0);
 });
 
-test('it says how many are completed really, and Show more brings the rest', async ({ page }) => {
+test('it says how many are completed really, and Show More brings the rest', async ({ page }) => {
   const { asked } = await asBooster(page, '/booster/orders', { completed: Array.from({ length: 23 }, (_, n) => job(100 - n)) });
   const completed = group(page, 'Completed');
 
   await expect(completed).toContainText('Completed (23)');
   await expect(completed.getByRole('button', { name: /WOW-/ })).toHaveCount(10);
-  await completed.getByRole('button', { name: 'Show more' }).click();
+  await completed.getByRole('button', { name: 'Show More' }).click();
   await expect(completed.getByRole('button', { name: /WOW-/ })).toHaveCount(20);
-  await completed.getByRole('button', { name: 'Show more' }).click();
+  await completed.getByRole('button', { name: 'Show More' }).click();
   await expect(completed.getByRole('button', { name: /WOW-/ })).toHaveCount(23);
-  await expect(completed.getByRole('button', { name: 'Show more' })).toHaveCount(0);
+  await expect(completed.getByRole('button', { name: 'Show More' })).toHaveCount(0);
 
   await row(page, 78).click();
   await expect(detail(page, 78)).toBeVisible();
   expect(asked.filter(({ path }) => path === '/orders/o-78')).not.toHaveLength(0);  // the whole order is read when somebody opens it
 });
 
-const showMore = (page: Page) => group(page, 'Completed').getByRole('button', { name: 'Show more' });
+const showMore = (page: Page) => group(page, 'Completed').getByRole('button', { name: 'Show More', exact: true });
 const completedRows = (page: Page) => group(page, 'Completed').getByRole('button', { name: /WOW-/ });
 
 test('something that changes reads the completed orders that are there with one request', async ({ page }) => {
@@ -372,13 +431,157 @@ test('what each booster of a team gets is said once, and it is not a total to sh
   await expect(main(page).getByRole('region', { name: 'Order WOW-0001' }).getByText(/65,000g/)).toHaveText(['65,000g']);
 });
 
+const FACTS = ['Your Payout', 'Total', 'Category', 'Lasts', 'Team', 'Roles', 'Still Free', 'Character', 'Class', 'Requested Time', 'Created', 'Notes'];
+const TEAM_OF_4 = {
+  required_boosters: 4, my_payout: 29_250, payout_gold: 29_250, payout_amount: 29_250, required_roles: { tank: 1, healer: 1, mdps: 2 }, role_template_override: { tank: 1, healer: 1, mdps: 2 },
+  free_roles: { healer: 1, mdps: 2 }, places_taken: 1, character_class: 'mage', scheduled_for: '2126-12-30T20:00:00', notes: 'Any evening, please.',
+};
+const panelOf = (page: Page, n: number) => main(page).getByRole('region', { name: `Order WOW-${String(n).padStart(4, '0')}` });
+const fact = (page: Page, n: number, name: string) => panelOf(page, n).getByRole('definition').and(panelOf(page, n).locator(`dt:text-is("${name}") + dd`));
+
+test('an order says the same, in the same order, before its roll, while it is open and once somebody has won it', async ({ page }) => {
+  const said: Said = { rolling: [rolling(1, TEAM_OF_4)], next: [next(2, TEAM_OF_4)], waiting: [waiting(3, { ...TEAM_OF_4, invitation_id: 'p-1', invitation_role: 'healer', invited_by: 'Ana', my_role: 'healer', free_roles: { mdps: 2 } })] };
+  for (const [path, n] of [['/booster/queue', 2], ['/booster/queue', 1], ['/booster/orders', 3]] as const) {
+    await asBooster(page, path, said);
+    await row(page, n).click();
+
+    await expect(panelOf(page, n).getByRole('term')).toHaveText(n === 3 ? [...FACTS.slice(0, 7), 'Your Role', ...FACTS.slice(7)] : FACTS);
+    for (const [name, says] of [
+      ['Your Payout', '29,250g each'], ['Total', '100,000g'], ['Category', 'Mythic+'], ['Lasts', '~30 min'], ['Team', '1 of 4 places taken'], ['Roles', '1 Tank, 1 Healer, 2 Melee DPS'],
+      ['Still Free', n === 3 ? '2 Melee DPS' : '1 Healer, 2 Melee DPS'],  // their own place is kept for them, as the leader reads it
+      ['Character', 'Árthás-Argent Dawn (EU Horde)'], ['Class', 'Mage'], ['Notes', 'Any evening, please.'],
+    ]) await expect(fact(page, n, name)).toHaveText(says);
+    // A number does not stay without its role at the end of a line
+    expect(await fact(page, n, 'Roles').textContent()).toBe('1\u00a0Tank, 1\u00a0Healer, 2\u00a0Melee\u00a0DPS');
+    for (const name of ['Requested Time', 'Created']) await expect(fact(page, n, name)).toHaveText(/^Dec \d{2}, 2\d26, \d{2}:\d{2}\s[AP]M$/);
+    await expect(panelOf(page, n).getByText(/slots|filled|Est\. Duration|Boosters Needed|Tank x1/)).toHaveCount(0);
+  }
+});
+
+test('an order that they do alone says their role with the rest, and not their own name in a box', async ({ page }) => {
+  const place = { id: 'p-1', booster_id: BOOSTER.id, role: 'lead', plays: 'tank', status: 'active', booster_discord_username: BOOSTER.discord_username };
+  await asBooster(page, '/booster/orders', { playing: [order(1, 'in_progress', { my_role: 'tank' })], completed: [job(2)], answers: {
+    '/orders/o-1/tracking': { current_step: 'preparing', step_updated_at: AT }, '/orders/o-1/screenshots': [],
+    '/orders/o-2': { ...order(2, 'completed', { completed_at: AT, my_role: 'tank', order_boosters: [place] }), service_category: undefined, estimated_minutes: undefined, service: { category: 'mythic_plus', estimated_minutes: 30 } },
+  } });
+  for (const n of [1, 2]) {
+    await row(page, n).click();
+    await expect(panelOf(page, n).getByRole('term')).toHaveText(['Your Payout', 'Total', 'Category', 'Lasts', 'Your Role', 'Character', 'Created']);
+    await expect(fact(page, n, 'Your Role')).toHaveText('Tank');
+    await expect(panelOf(page, n).getByRole('heading', { name: 'Booster', exact: true })).toHaveCount(0);
+    await expect(panelOf(page, n).getByText(BOOSTER.discord_username, { exact: true })).toHaveCount(0);
+  }
+});
+
+test('a row says whose character it is with its region, and only what the booster gets', async ({ page }) => {
+  await asBooster(page, '/booster/queue', { rolling: [rolling(1)], next: [next(2)] });
+  for (const n of [1, 2]) {
+    await expect(row(page, n)).toContainText('Árthás-Argent Dawn (EU)');
+    await expect(row(page, n).getByText(/^[\d,]+g/)).toHaveText(['65,000g']);
+    await expect(row(page, n).getByText(/^[HA]$/)).toHaveCount(0);
+  }
+
+  await asBooster(page, '/booster/orders', { waiting: [waiting(3)], confirmed: [order(4, 'confirmed'), order(5, 'confirmed', { required_boosters: 4, assembly_status: 'assembling' })] });
+  await expect(row(page, 3)).toContainText('Árthás-Argent Dawn (EU)');
+  // The name of the group says it. A team says something else: how it goes
+  await expect(row(page, 4).getByText('Confirmed')).toHaveCount(0);
+  await expect(row(page, 5)).toContainText('Assembling');
+  await row(page, 4).click();
+  await expect(panelOf(page, 4).getByText('Ready to Start', { exact: true })).toBeVisible();
+  await expect(panelOf(page, 4).getByText('Confirmed', { exact: true })).toHaveCount(0);
+});
+
+test('a time of more than an hour is said with its hours, and a roll that is over says so once', async ({ page }) => {
+  await page.clock.install();
+  await asBooster(page, '/booster/orders', { waiting: [waiting(1, { invitation_expires_at: inMinutes(119.5) }), waiting(2, { invitation_expires_at: inMinutes(25.5) })] });
+  await expect(row(page, 1)).toContainText(/1:59:\d\d/);
+  await expect(row(page, 2)).toContainText(/\D25:\d\d/);
+
+  await asBooster(page, '/booster/queue', { rolling: [rolling(1, { roll_ends_at: inMinutes(2) })] });
+  await row(page, 1).click();
+  for (const where of [row(page, 1), panelOf(page, 1)]) await expect(where).toContainText(/Time left: 1:\d\d|Time left: 2:00/);
+  await page.clock.fastForward(125_000);
+
+  for (const where of [row(page, 1), panelOf(page, 1)]) await expect(where.getByText('The roll has ended.')).toHaveCount(1);
+  await expect(main(page).getByText(/Ended|has ended$|Time left|Open for Roll$/)).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'Roll as' })).toHaveCount(0);
+});
+
+// ------------------------------------------------------------------------------------ what they say of an order
+
+/** An order that they do, at this stage. */
+const playing = (page: Page, current_step: string, answers: object = {}) => asBooster(page, '/booster/orders?order=WOW-0001', {
+  playing: [order(1, 'in_progress')], answers: { '/orders/o-1/tracking': { current_step, step_updated_at: AT }, '/orders/o-1/screenshots': [], ...answers },
+});
+
+test('the question of the last stage says who hears it, and that the booster completes the order', async ({ page }) => {
+  let step = 'wrapping_up';
+  const { asked } = await playing(page, step, {
+    '/orders/o-1/tracking': () => ({ json: { current_step: step, step_updated_at: AT } }),
+    'PATCH /orders/o-1/tracking': (body: { step: string }) => { step = body.step; return { json: { current_step: step } }; },
+  });
+  const opens = main(page).getByRole('button', { name: 'Advance to: Waiting for Completion' });
+  await opens.click();
+  const question = page.getByRole('alertdialog');
+
+  await expect(question).toContainText('WOW-0001');
+  await expect(question).toContainText('The admins are told');
+  await expect(question).toContainText('you complete it with the next button, Mark Order Complete');
+  await expect(question).not.toContainText(/admin review|signals/i);
+  await expect(question.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(question).toHaveCount(0);
+  await expect(opens).toBeFocused();
+  expect(asked.filter(({ method }) => method !== 'GET')).toEqual([]);
+
+  await opens.click();
+  await question.getByRole('button', { name: 'Mark as Ready' }).click();
+  await expect(question).toHaveCount(0);
+  await expect(main(page).getByRole('button', { name: 'Mark Order Complete' })).toBeVisible();
+});
+
+test('to complete an order asks once, with who is told and where the payout is', async ({ page }) => {
+  const { asked } = await playing(page, 'waiting_completion', { 'POST /orders/o-1/complete': order(1, 'completed') });
+  await expect(main(page).getByText(/admin processing|queue/i)).toHaveCount(0);
+  await main(page).getByRole('button', { name: 'Mark Order Complete' }).click();
+  const question = page.getByRole('alertdialog', { name: 'Complete This Order?' });
+
+  await expect(question).toContainText('The customer of WOW-0001 is told, and your payout is in Earnings until an admin pays it.');
+  await question.getByRole('button', { name: 'Complete Order' }).click();
+
+  await expect(page.locator('[data-sonner-toast]')).toHaveText(/^\s*Order completed\s*$/);
+  await expect(question).toHaveCount(0);
+  expect(asked.filter(({ method }) => method === 'POST').map(({ path }) => path)).toEqual(['/orders/o-1/complete']);
+});
+
+test('the main button is the gold one, the roles are the second one, and none is green or purple by hand', async ({ page }) => {
+  const looks = async (...buttons: Locator[]) => { for (const one of buttons) expect(await one.getAttribute('class'), await one.innerText()).not.toMatch(/bg-(green|emerald|purple|yellow|blue|orange)-/); };
+  await asBooster(page, '/booster/queue', { rolling: [rolling(1)] });
+  await row(page, 1).click();
+  for (const role of await page.getByRole('group', { name: 'Roll as' }).getByRole('button').all()) await expect(role).toHaveClass(/btn-secondary/);
+
+  await asBooster(page, '/booster/orders', { waiting: [waiting(1)] });
+  await row(page, 1).click();
+  const accept = main(page).getByRole('button', { name: 'Accept Order' }), decline = main(page).getByRole('button', { name: 'Decline', exact: true });
+  await expect(accept).toHaveClass(/btn-primary/);
+  await expect(decline).toHaveClass(/btn-danger/);
+  expect((await accept.boundingBox())!.x).toBeGreaterThan((await decline.boundingBox())!.x);
+  await looks(accept, decline);
+
+  for (const [step, name] of [['waiting', 'Advance to: Preparing'], ['waiting_completion', 'Mark Order Complete']]) {
+    await playing(page, step);
+    await expect(main(page).getByRole('button', { name })).toHaveClass(/btn-primary/);
+  }
+});
+
 // ------------------------------------------------------------------------------------------------- Earnings
 
 const payout = (n: number, status: string, more: object = {}) => ({
   id: `p-${n}`, amount: 1000 + n, status, admin_name: `By ${n}`, payment_code: null, created_at: '2026-12-20T12:00:00', sent_at: null, confirmed_at: null, expires_at: '2026-12-21T12:00:00', is_expired: false, ...more,
 });
 const EARNED = { '/orders/my-earnings': { pending_earnings: 100_000, on_its_way: 40_000, confirmed_earnings: 250_000, lifetime_earnings: 350_000 } };
-const figure = (page: Page, name: string) => main(page).getByText(name, { exact: true }).locator('..');
+/** A figure, with its name over it. */
+const figure = (page: Page, name: string) => main(page).getByText(name, { exact: true }).locator('../..');
 
 test('the payouts that wait for them are first, with the code to enter, and then three numbers', async ({ page }) => {
   await asBooster(page, '/booster/earnings', { answers: {
@@ -392,9 +595,9 @@ test('the payouts that wait for them are first, with the code to enter, and then
   for (const place of places) tops.push(await top(place));
   expect(tops).toEqual([...tops].sort((a, b) => a - b));
 
-  await expect(figure(page, 'Not paid yet')).toHaveText('100,000gNot paid yet40,000g of it is on its way');
-  await expect(figure(page, 'Paid')).toHaveText('250,000gPaid');
-  await expect(figure(page, 'Total')).toHaveText('350,000gTotal');
+  await expect(figure(page, 'Not paid yet')).toHaveText('Not paid yet100,000g40,000g of it is on its way');
+  await expect(figure(page, 'Paid')).toHaveText('Paid250,000g');
+  await expect(figure(page, 'Total')).toHaveText('Total350,000g');
   await expect(main(page).getByText(/^[\d,]+g$/).filter({ hasText: /^(100|250|350),000g$/ })).toHaveCount(3);  // there was another row of them
   await expect(waits.getByText('1,001g')).toHaveCount(1);
   await expect(main(page).getByText('WOW-', { exact: false })).toHaveCount(0);  // the orders are in My Orders
@@ -405,7 +608,7 @@ test('without a payout that waits for its code there is nowhere to write one', a
     await asBooster(page, '/booster/earnings', { answers: { ...EARNED, '/booster-payments/my-payments': { pending, confirmed: [], total_earned: 0 } } });
     await expect(figure(page, 'Total')).toBeVisible();
     await expect(main(page).getByRole('region', { name: 'Active Payouts' })).toHaveCount(pending.length);
-    await expect(main(page).getByRole('button', { name: 'Confirm', exact: true })).toHaveCount(0);
+    await expect(main(page).getByRole('button', { name: 'Confirm Payout' })).toHaveCount(0);
   }
 });
 
@@ -419,24 +622,78 @@ test('a payout that is confirmed leaves the ones that wait, and says that it is'
     },
   } });
   await page.getByPlaceholder(/^e\.g\., PAY-/).fill('pay-7k3mqw9x');
-  await main(page).getByRole('button', { name: 'Confirm', exact: true }).click();
+  await main(page).getByRole('button', { name: 'Confirm Payout' }).click();
 
-  await expect(main(page).getByText('Payout of 1,001g confirmed!')).toBeVisible();
+  await expect(page.locator('[data-sonner-toast]')).toHaveText(/^\s*Payout of 1,001g confirmed\s*$/);
   await expect(main(page).getByText('Awaiting Confirmation')).toHaveCount(0);
-  await expect(main(page).getByRole('button', { name: 'Confirm', exact: true })).toHaveCount(0);
+  await expect(main(page).getByRole('button', { name: 'Confirm Payout' })).toHaveCount(0);
   expect(asked.find(({ path }) => path.endsWith('/confirm'))?.body).toEqual({ payment_code: 'PAY-7K3MQW9X' });
+});
+
+test('a code that is wrong says why next to its box, until it is written again', async ({ page }) => {
+  await asBooster(page, '/booster/earnings', { answers: {
+    ...EARNED, '/booster-payments/my-payments': { pending: [payout(1, 'awaiting_confirmation', { sent_at: AT, expires_at: '2126-12-27T18:30:00' })], confirmed: [], total_earned: 0 },
+    'POST /booster-payments/confirm': () => ({ status: 404, json: { detail: 'Invalid payout code' } }),
+  } });
+  const waits = main(page).getByRole('region', { name: 'Active Payouts' }), code = waits.getByLabel(/^Payout Code/);
+  await expect(code).toHaveAttribute('aria-required', 'true');
+  await expect(waits).toContainText('From By 1');
+  await expect(waits).toContainText(/Expires Dec 27, 2126, \d{2}:\d{2}\s[AP]M/);
+  await code.fill('PAY-WRONG');
+  await waits.getByRole('button', { name: 'Confirm Payout' }).click();
+
+  await expect(waits.getByRole('alert')).toHaveText('Invalid payout code');
+  await expect(code).toHaveAttribute('aria-invalid', 'true');
+  await hasNoPopUp(page);
+  await code.fill('PAY-WRONG2');
+  await expect(waits.getByRole('alert')).toHaveCount(0);
+});
+
+test('what was not sent of a wrong amount is forgotten when they cancel, and when they write again', async ({ page }) => {
+  await asBooster(page, '/booster/earnings', { answers: {
+    ...EARNED, '/booster-payments/my-payments': { pending: [payout(1, 'awaiting_confirmation', { sent_at: AT })], confirmed: [], total_earned: 0 },
+    'POST /booster-payments/p-1/flag-amount': () => ({ status: 409, json: { detail: 'This payout is confirmed already' } }),
+  } });
+  const waits = main(page).getByRole('region', { name: 'Active Payouts' }), opens = waits.getByRole('button', { name: 'Amount Is Wrong' }), what = waits.getByLabel(/^What did you get\?/);
+  await opens.click();
+  await expect(what).toHaveAttribute('aria-required', 'true');
+  for (const end of [() => what.fill('Less'), async () => { await waits.getByRole('button', { name: 'Cancel' }).click(); await opens.click(); }]) {
+    await what.fill('I got 900g');
+    await waits.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(waits.getByRole('alert')).toHaveText('This payout is confirmed already');
+    await end();
+    await expect(what).toBeVisible();
+    await expect(waits.getByRole('alert')).toHaveCount(0);
+  }
+});
+
+test('the history has its boxes with their names, From next to To on a phone, and its pages as every list', async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  const { asked } = await asBooster(page, '/booster/earnings', { answers: { ...EARNED, '/booster-payments/my-history': { payments: [payout(1, 'confirmed', { confirmed_at: AT })], total: 43 } } });
+  for (const name of ['Search by Code', 'From', 'To']) {
+    await expect(main(page).locator('label').filter({ hasText: new RegExp(`^${name}$`) })).toBeVisible();
+    await expect(main(page).getByLabel(name, { exact: true })).toHaveClass(/\binput\b/);
+  }
+  const [from, to] = [await top(main(page).getByLabel('From', { exact: true })), await top(main(page).getByLabel('To', { exact: true }))];
+  expect(from).toBe(to);
+
+  await expect(main(page).getByText('Page 1 of 3, 43 payouts')).toBeVisible();
+  await expect(main(page).getByText(/in all/)).toHaveCount(0);
+  await main(page).getByRole('button', { name: 'Next' }).click();
+  await expect(main(page).getByText('Page 2 of 3, 43 payouts')).toBeVisible();
+  expect(asked.filter(({ path }) => path.endsWith('/my-history')).length).toBeGreaterThan(1);
 });
 
 test('each payout that ended has one date, and it says what it is', async ({ page }) => {
   const rows: [object, string, RegExp][] = [
-    [payout(1, 'confirmed', { sent_at: '2026-12-22T12:00:00', confirmed_at: '2026-12-23T12:00:00', payment_code: 'PAY-7K3MQW9X' }), 'By 1', /Confirmed Dec 23, 2026/],
-    [payout(2, 'expired'), 'By 2', /Expired Dec 21, 2026/], [payout(3, 'cancelled'), 'By 3', /Opened Dec 20, 2026/],
+    [payout(1, 'confirmed', { sent_at: '2026-12-22T12:00:00', confirmed_at: '2026-12-23T12:00:00', payment_code: 'PAY-7K3MQW9X' }), 'By 1', /^\+1,001g\s*from By 1\s*PAY-7K3MQW9X\s*Confirmed Dec 23, 2026$/],
+    [payout(2, 'expired'), 'By 2', /^1,002g\s*from By 2\s*Expired\s*Dec 21, 2026$/], [payout(3, 'cancelled'), 'By 3', /^1,003g\s*from By 3\s*Cancelled\s*Started Dec 20, 2026$/],
   ];
   await asBooster(page, '/booster/earnings', { answers: { ...EARNED, '/booster-payments/my-history': { payments: rows.map(([one]) => one), total: 3 } } });
 
   for (const [, by, date] of rows) {
     const line = main(page).getByRole('listitem').filter({ hasText: by });
-    await expect(line).toContainText(date);
+    await expect(line).toHaveText(date);  // and each word once
     expect((await line.innerText()).match(/\w{3} \d{1,2}, 2026/g)).toHaveLength(1);
   }
 });
@@ -456,7 +713,7 @@ test('the place of a booster is said, and not a percentage of the others', async
   await asBooster(page, '/booster/performance?tab=trends', { answers: PERFORMANCE });
   const card = main(page).getByRole('region', { name: 'Your Rankings' });
 
-  await expect(card.getByRole('listitem')).toHaveText([/^Completed Orders\s*3rd of 4$/, /^Average Rating\s*N\/A$/, /^Response Time\s*2nd of 2$/, /^Acceptance Rate\s*1st of 4$/]);
+  await expect(card.getByRole('listitem')).toHaveText([/^Completed Orders\s*3rd of 4$/, /^Average Rating\s*—$/, /^Response Time\s*2nd of 2$/, /^Acceptance Rate\s*1st of 4$/]);
   await expect(main(page).getByText(/Top \d+%|Completion Rate|Total Completions/)).toHaveCount(0);
   await expect(main(page).getByRole('heading', { name: 'Completed Orders' })).toBeVisible();
 });
@@ -472,8 +729,51 @@ test('the axis of the response time begins at zero', async ({ page }) => {
 test('Performance has the numbers, and the orders are in My Orders', async ({ page }) => {
   await asBooster(page, '/booster/performance', { answers: PERFORMANCE });
 
-  await expect(main(page).getByText('Completed Orders').locator('..')).toHaveText('47Completed Orders');
+  await expect(figure(page, 'Completed Orders')).toHaveText('Completed Orders47');
+  await expect(figure(page, 'Average Rating')).toHaveText('Average Rating4.723 reviews');
+  await expect(figure(page, 'Response Time')).toHaveText('Response Time~3 minto answer an order');
+  await expect(figure(page, 'Acceptance Rate')).toHaveText('Acceptance Rate100%of the orders offered to you');
   await expect(main(page).getByText(/Recent Completions|no review/)).toHaveCount(0);
+});
+
+for (const [size, viewport] of [['a tablet', TABLET], ['a laptop', LAPTOP]] as const) {
+  test(`the figures of a row begin at the same height, also when only some have a line under them, on ${size}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    for (const [path, names] of [['/booster/performance', ['Completed Orders', 'Average Rating']], ['/booster/earnings', ['Not paid yet', 'Paid']]] as const) {
+      await asBooster(page, path, { answers: { ...PERFORMANCE, ...EARNED } });
+      await expect(figure(page, names[0])).toHaveText(/\d/);
+      const [one, other] = await Promise.all(names.map((name) => top(main(page).getByText(name, { exact: true }))));
+      expect(one, path).toBe(other);
+    }
+  });
+}
+
+test('the two parts of Performance are tabs, and what they open is in the address', async ({ page }) => {
+  await asBooster(page, '/booster/performance', { answers: PERFORMANCE });
+  const tabs = main(page).getByRole('tablist').getByRole('tab');
+  await expect(tabs).toHaveText(['Overview', 'Trends']);
+  await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
+
+  await tabs.last().click();
+
+  await expect(page).toHaveURL(/tab=trends/);
+  await expect(main(page).getByRole('tabpanel', { name: 'Trends' }).getByRole('heading', { level: 2 })).toHaveText(['Completed Orders', 'Average Rating', 'Response Time', 'Earnings', 'Your Rankings']);
+  for (const name of ['From', 'To']) await expect(main(page).locator('label').filter({ hasText: new RegExp(`^${name}$`) })).toBeVisible();
+});
+
+test('the charts say a week and a month as people do', async ({ page }) => {
+  await asBooster(page, '/booster/performance?tab=trends', { answers: PERFORMANCE });
+  const chart = main(page).locator('.recharts-wrapper').first(), axis = chart.locator('.recharts-xAxis-tick-labels');
+  await expect(axis).toContainText('Dec 14');
+  await expect(main(page).getByText(/\d{4}-\d{2}-\d{2}/)).toHaveCount(0);
+  await page.waitForTimeout(600);
+  await chart.hover({ position: { x: 90, y: 100 } });
+  await expect(chart).toContainText('Week of Dec 14, 2026');
+
+  await asBooster(page, '/booster/performance?tab=trends&granularity=month', { answers: { ...PERFORMANCE, '/orders/my-performance/trends': {
+    ...PERFORMANCE['/orders/my-performance/trends'], granularity: 'month', data: [{ period: '2025-11-01', completions: 5, avg_rating: 4.6, avg_response_time_minutes: 3.5, earnings: 12000 }, { period: '2025-12-01', completions: 8, avg_rating: 4.8, avg_response_time_minutes: 2.9, earnings: 18500 }],
+  } } });
+  await expect(axis).toContainText('December 2025');
 });
 
 test('a place is written as it is said', () => {
@@ -559,6 +859,22 @@ test('on a laptop the list and the order are side by side, and going back leaves
   await expect(page).toHaveURL('/booster/earnings');
 });
 
+test('each page begins at the same place under its title, and one with a long list is no longer than the screen', async ({ page }) => {
+  await page.setViewportSize(LAPTOP);
+  const under = async () => {
+    const title = (await main(page).getByRole('heading', { level: 1 }).boundingBox())!;
+    return Math.round(await top(main(page).locator('.card').first()) - title.y - title.height);
+  };
+  for (const path of ['/booster/queue', '/booster/orders', '/booster/earnings']) {
+    await asBooster(page, path, { ...MANY, next: Array.from({ length: 12 }, (_, n) => next(20 + n)), answers: {
+      ...MANY.answers, '/booster-payments/my-payments': { pending: [payout(1, 'awaiting_confirmation', { sent_at: AT })], confirmed: [], total_earned: 0 },
+    } });
+    await expect(path === '/booster/queue' ? row(page, 31) : path === '/booster/orders' ? row(page, 81) : main(page).getByRole('region', { name: 'Active Payouts' })).toBeVisible();
+    expect(await under(), path).toBe(24);
+    if (path !== '/booster/earnings') expect(await main(page).evaluate((element) => element.scrollHeight - element.clientHeight), path).toBe(0);
+  }
+});
+
 test('an order that is open is still open when the page is loaded again', async ({ page }) => {
   await page.setViewportSize(PHONE);
   await asBooster(page, '/booster/orders', MANY);
@@ -580,24 +896,24 @@ for (const [size, viewport] of [['a phone', PHONE], ['a tablet', TABLET], ['a la
     await page.setViewportSize(viewport);
     const long = { service_name: SERVICE.repeat(2), character_name: LONG, character_realm: 'Aggra (Português)', total_gold: 123_456_789_012, my_payout: 123_456_789_012, payout_gold: 123_456_789_012, payout_amount: 123_456_789_012, required_boosters: 4, notes: `Look at https://example.test/${'a'.repeat(150)}` };
     const said: Said = {
-      ...MANY, playing: [order(2, 'in_progress', { ...long, required_boosters: 1 })], rolling: [rolling(1, long)], next: [next(3, { ...long, required_roles: { tank: 1, healer: 1, mdps: 1, rdps: 1 }, filled_roles: {} }), next(4)],
+      ...MANY, playing: [order(2, 'in_progress', { ...long, required_boosters: 1 })], rolling: [rolling(1, long)], next: [next(3, { ...long, required_roles: { tank: 1, healer: 1, mdps: 1, rdps: 1 }, free_roles: { tank: 1, healer: 1, mdps: 1, rdps: 1 } }), next(4)],
       waiting: [waiting(5, { ...long, invitation_id: 'p-1', invitation_role: 'rdps', invited_by: LONG.repeat(2) })], completed: [job(6, { ...long, gold_amount: 123_456_789_012, rating: 5, status: 'pending' }), job(7)],
       answers: {
-        ...MANY.answers, ...PERFORMANCE, ...EARNED, '/orders/recommended': [{ ...next(3, long), match_score: 90, reasons: ['You do these often'] }],
+        ...MANY.answers, ...PERFORMANCE, '/orders/my-earnings': { pending_earnings: 1_100_000, on_its_way: 40_000, confirmed_earnings: 12_250_000, lifetime_earnings: 13_350_000 }, '/orders/recommended': [{ ...next(3, long), match_score: 90, reasons: ['You do these often'] }],
         '/booster-payments/my-payments': { pending: [payout(1, 'awaiting_confirmation', { sent_at: AT, amount: 123_456_789_012, admin_name: LONG.repeat(2) })], confirmed: [], total_earned: 0 },
         '/booster-payments/my-history': { payments: [payout(2, 'confirmed', { confirmed_at: AT, amount: 123_456_789_012, admin_name: LONG.repeat(2), payment_code: 'PAY-7K3MQW9X' })], total: 1 },
       },
     };
     await asBooster(page, path, said);
     if (opens) {
-      if (name === 'next') await expect(row(page, opens)).toHaveCount(2);  // a recommended one is there twice, and the two lists come one by one
+      if (name === 'next') await expect(row(page, opens)).toContainText('You do these often');  // the two lists come one by one
       await row(page, opens).last().click();
       await isOnTheScreen(detail(page, opens));
     }
     await page.waitForTimeout(600);  // the charts and what comes in slowly
     expect(await fitsTheScreen(page)).toBe(true);
     if (name === 'earnings') {  // a number that breaks reads as two
-      for (const says of ['100,000g', '250,000g', '350,000g']) expect((await main(page).getByText(says, { exact: true }).boundingBox())!.height, says).toBeLessThan(45);
+      for (const says of ['1,100,000g', '12,250,000g', '13,350,000g']) expect((await main(page).getByText(says, { exact: true }).boundingBox())!.height, says).toBeLessThan(35);
     }
     // Nor over its own card: main cuts what does not fit, and the page does not grow
     expect(await main(page).evaluate((element) => [...element.querySelectorAll('.card *, .card')].filter((one) => {
@@ -613,17 +929,18 @@ for (const [size, viewport] of [['a phone', PHONE], ['a tablet', TABLET], ['a la
 test('on a phone the button that confirms a code is under it, and the dates and the tabs of Performance are whole', async ({ page }) => {
   await page.setViewportSize(PHONE);
   await asBooster(page, '/booster/earnings', { answers: { ...EARNED, '/booster-payments/my-payments': { pending: [payout(1, 'awaiting_confirmation', { sent_at: AT })], confirmed: [], total_earned: 0 } } });
-  const code = page.getByPlaceholder(/^e\.g\., PAY-/), confirm = main(page).getByRole('button', { name: 'Confirm', exact: true });
+  const code = page.getByPlaceholder(/^e\.g\., PAY-/), confirm = main(page).getByRole('button', { name: 'Confirm Payout' });
   await confirm.scrollIntoViewIfNeeded();
   await isOnTheScreen(confirm);
   expect(await top(confirm)).toBeGreaterThanOrEqual(await top(code) + (await code.boundingBox())!.height);
 
   await asBooster(page, '/booster/performance?tab=trends', { answers: PERFORMANCE });
-  const card = (await page.locator('.card').first().boundingBox())!;
-  for (const what of [...await page.locator('input[type="date"]').all(), page.getByRole('button', { name: 'Overview' }), page.getByRole('button', { name: 'Trends' })]) {
+  await expect(page.locator('input[type="date"]')).toHaveCount(2);
+  for (const tab of await page.getByRole('tab').all()) expect((await tab.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  for (const what of [...await page.locator('input[type="date"]').all(), page.getByRole('tab', { name: 'Overview' }), page.getByRole('tab', { name: 'Trends' })]) {
     await isOnTheScreen(what);
     const box = (await what.boundingBox())!;
-    expect(box.x + box.width).toBeLessThanOrEqual(card.x + card.width - 24);
+    expect(box.x + box.width).toBeLessThanOrEqual(PHONE.width - 24);
     expect(await what.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
   }
 });

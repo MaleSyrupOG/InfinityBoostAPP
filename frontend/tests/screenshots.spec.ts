@@ -135,7 +135,7 @@ for (const [name, path] of [['My Orders', '/booster/orders'], ['the orders open 
 
     const send = async () => {
       await page.locator('#screenshot-upload').setInputFiles(PNG);
-      await page.getByPlaceholder('e.g. Boss kill screenshot').fill('Last boss');
+      await page.getByLabel(/^Caption/).fill('Last boss');
       await page.getByRole('button', { name: 'Upload', exact: true }).click();
     };
     files.refusal = [400, 'Maximum 20 screenshots per order'];

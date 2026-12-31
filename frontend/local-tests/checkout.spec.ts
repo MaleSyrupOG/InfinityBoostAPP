@@ -56,7 +56,7 @@ test('Customer receives the same payment code as the order API', async ({ page }
     await expect(page.getByText('How to Pay:')).toBeInViewport();
     await expect(page.getByText('Mythic+ 10 · Local', { exact: true })).toBeVisible();
     await expect(page.getByText('Not assigned yet')).toBeVisible();
-    await expect(page.getByLabel("Payment verification code").getByText(order.verification_code, { exact: true })).toBeVisible();
+    await expect(page.locator("dl > div").filter({ hasText: "Payment Code" }).getByText(order.verification_code, { exact: true })).toBeVisible();
   } finally {
     const cancelled = await page.evaluate(async id => {
       const result = await fetch('/api/orders/' + id + '/cancel', {

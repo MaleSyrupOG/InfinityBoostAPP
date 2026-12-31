@@ -1,5 +1,5 @@
 import StatusBadge from '../../../components/ui/StatusBadge'
-import { counted, orderPrice, payoutEach } from '../../../utils/format'
+import { counted } from '../../../utils/format'
 import { useRef, useState } from 'react'
 import { Camera, Circle, CircleCheck, CircleDot, Dices, ListChecks, Upload } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -7,16 +7,17 @@ import { toast } from 'sonner'
 import TeamPanel from './TeamPanel'
 import { useUpdateStage } from './useUpdateStage'
 import { useScreenshots, useUploadScreenshot } from '../../../hooks/useScreenshots'
+import { ConfirmAction } from '../../../components/admin/shared'
+import Field from '../../../components/ui/Field'
 import { FailedQuery } from '../../../components/ui/QueryError'
 import { apiReason } from '../../../utils/apiError'
 import { customerExperienceApi, ordersApi, Order, OrderRoll, LiveTracking } from '../../../services/api'
-import GroupComposition from '../../../components/GroupComposition'
 import { BOOST_STEPS } from './boosterHelpers'
 import { formatLocalTime } from '../../../utils/orderTime'
-import RollCountdown, { deadline } from './RollCountdown'
+import OrderFacts, { OrderHeading } from './OrderFacts'
+import { RollTimeLeft, useIsOver } from './RollCountdown'
 import ScreenshotGrid from '../../../components/ScreenshotGrid'
 import { GAME_ROLES, GAME_ROLE_LABELS, GameRole } from '../../../utils/wow-constants'
-import { soldAs } from '../../../utils/status'
 
 const MAX_SCREENSHOT_SIZE = 10 * 1024 * 1024
 
@@ -41,7 +42,7 @@ export default function OrderDetailPanel({ selectedOrder, userId }: OrderDetailP
   const { mutate: roll, isPending: isRolling } = useMutation({
     mutationFn: (role: GameRole) => ordersApi.roll(selectedOrder.id, role),
     onSuccess: (response, role) => {
-      toast.success(`You rolled ${response.data.roll_value} as ${GAME_ROLE_LABELS[role]}!`)
+      toast.success(`You rolled ${response.data.roll_value} as ${GAME_ROLE_LABELS[role]}`)
       // The answer has the whole list: if the next one fails, the buttons must not come back for a second roll.
       queryClient.setQueryData(['rolls', selectedOrder.id], { ...response, data: response.data.current_rolls })
       queryClient.invalidateQueries({ queryKey: ['rolls', selectedOrder.id] })
@@ -59,24 +60,26 @@ export default function OrderDetailPanel({ selectedOrder, userId }: OrderDetailP
   const { screenshots, renew: renewScreenshots } = useScreenshots(selectedOrder.id, isPlaying)
   const updateTrackingMutation = useUpdateStage()
   const uploadScreenshotMutation = useUploadScreenshot()
+  const [asks, setAsks] = useState<'ready' | 'complete' | null>(null)
   const { mutate: complete, isPending: completePending } = useMutation({
     mutationFn: () => ordersApi.complete(selectedOrder.id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['booster-orders'] })
       queryClient.invalidateQueries({ queryKey: ['tracking', selectedOrder.id] })
-      toast.success('Order marked as completed! Payout has been queued.')
+      toast.success('Order completed')
     },
     onError: (error) => toast.error(apiReason(error, 'Failed to complete order')),
+    onSettled: () => setAsks(null),
   })
 
   const fileInputRef = useRef<HTMLInputElement>(null)
-  const completeButtonRef = useRef<HTMLButtonElement>(null)
-  const [showStepConfirm, setShowStepConfirm] = useState(false)
-  const [showCompleteConfirm, setShowCompleteConfirm] = useState(false)
   const [pendingUpload, setPendingUpload] = useState<{ orderId: string; file: File } | null>(null)
   const [captionInput, setCaptionInput] = useState('')
   // The rest of the team reads the stages and adds screenshots.
   const movesStages = selectedOrder.booster_id === userId
+  const isOpenForRoll = selectedOrder.status === 'rolling', isTeam = selectedOrder.required_boosters > 1
+  // Without its end it is not open
+  const rollIsOver = useIsOver(selectedOrder.roll_ends_at) || !selectedOrder.roll_ends_at
 
   const handleFileUpload = (orderId: string, file: File) => {
     if (file.size > MAX_SCREENSHOT_SIZE) {
@@ -101,129 +104,51 @@ export default function OrderDetailPanel({ selectedOrder, userId }: OrderDetailP
   return (
     <div className="space-y-6">
       {/* Order Info Card */}
-      <div className="card p-6">
-        <div className="flex items-start justify-between gap-4 mb-4">
-          <div className="min-w-0 break-words">
-            <h2 className="text-xl font-bold text-wow-gold">{selectedOrder.order_number}</h2>
-            <p className="text-gray-400">{soldAs(selectedOrder)}</p>
-          </div>
-          <StatusBadge status={selectedOrder.status} size="md" />
-        </div>
+      <div className="card p-4 sm:p-6">
+        <OrderHeading order={selectedOrder}>
+          {/* One that an admin gave them is in the group of the assigned ones, with its button to start over this */}
+          {(selectedOrder.status !== 'confirmed' || isTeam) && <StatusBadge status={selectedOrder.status} size="md" />}
+        </OrderHeading>
+        <OrderFacts order={selectedOrder} payout={selectedOrder.my_payout ?? 0} hasTeamPanel={isTeam && !isOpenForRoll} />
 
-        <div className="grid grid-cols-2 gap-4 text-sm [&_.font-medium]:break-words">
-          <div>
-            <span className="text-gray-500">Character:</span>
-            <div className="font-medium">{selectedOrder.character_name}</div>
-          </div>
-          <div>
-            <span className="text-gray-500">Realm:</span>
-            <div className="font-medium">{selectedOrder.character_realm}</div>
-          </div>
-          <div>
-            <span className="text-gray-500">Region:</span>
-            <div className="font-medium">{selectedOrder.region.toUpperCase()}</div>
-          </div>
-          <div>
-            <span className="text-gray-500">Faction:</span>
-            <div className="font-medium capitalize">{selectedOrder.faction}</div>
-          </div>
-          <div>
-            <span className="text-gray-500">Total Gold:</span>
-            <div className="font-medium text-wow-gold">{orderPrice(selectedOrder)}</div>
-          </div>
-          <div>
-            <span className="text-gray-500">Your Payout:</span>
-            <div className="font-medium text-green-400">
-              {payoutEach(selectedOrder.my_payout ?? 0, selectedOrder.required_boosters)}
-            </div>
-          </div>
-          {selectedOrder.roll_ends_at && selectedOrder.status === 'rolling' && (
-            <div className="col-span-2">
-              <span className="text-gray-500">Roll Ends In:</span>
-              <div className="font-medium text-2xl">
-                <RollCountdown endTime={selectedOrder.roll_ends_at} />
-              </div>
-            </div>
-          )}
-          <div className="col-span-2">
-            <span className="text-gray-500">Created:</span>
-            <div className="font-medium">{formatLocalTime(selectedOrder.created_at)}</div>
-          </div>
-          {selectedOrder.notes && (
-            <div className="col-span-2">
-              <span className="text-gray-500">Notes:</span>
-              <div className="mt-1 p-3 bg-midnight-void/50 rounded text-gray-300 break-words">
-                {selectedOrder.notes}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* The team, or the booster */}
-        <div className="mt-6 pt-4 border-t border-gray-700">
-          {selectedOrder.required_boosters > 1 && selectedOrder.status !== 'rolling' ? (
-            <TeamPanel key={selectedOrder.id} order={selectedOrder} />
-          ) : selectedOrder.status !== 'rolling' ? <GroupComposition
-            orderBoosters={selectedOrder.order_boosters || []}
-            fallbackBoosterName={selectedOrder.booster_id ? 'You' : null}
-          /> : null}
-        </div>
+        {isTeam && !isOpenForRoll && (
+          <div className="mt-6 pt-4 border-t border-gray-700"><TeamPanel key={selectedOrder.id} order={selectedOrder} /></div>
+        )}
 
         {/* Roll Section for Rolling Orders */}
-        {selectedOrder.status === 'rolling' && (
+        {isOpenForRoll && (
           <div className="mt-6 p-4 bg-purple-500/10 border border-purple-500/30 rounded-lg">
-            <h3 className="text-lg font-bold text-purple-400 mb-4 flex items-center gap-2">
-              <Dices size={20} aria-hidden="true" /> Order Open for Roll
-            </h3>
+            {rollIsOver ? <p className="mb-4 text-center text-gray-300">The roll has ended.</p> : (
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 mb-4">
+                <h3 className="text-lg font-bold flex items-center gap-2">
+                  <Dices size={20} className="text-gray-400" aria-hidden="true" /> Order Open for Roll
+                </h3>
+                <p className="text-gray-300"><RollTimeLeft endTime={selectedOrder.roll_ends_at!} /></p>
+              </div>
+            )}
 
             {/* Roll Button / Result */}
-            {(() => {
-              const rollExpired = selectedOrder.roll_ends_at
-                ? deadline(selectedOrder.roll_ends_at) < new Date()
-                : true
-
-              if (myRoll) {
-                return (
-                  <div className="text-center mb-4" data-testid="your-roll">
-                    <div className="text-sm text-gray-400 mb-1">You Rolled</div>
-                    <div className="text-4xl font-bold text-wow-gold">{myRoll.roll_value}</div>
-                    {myRoll.role && <div className="text-sm font-medium mt-1">as {GAME_ROLE_LABELS[myRoll.role]}</div>}
-                    <p className="text-sm text-gray-400 mt-2">Waiting for roll period to end...</p>
-                  </div>
-                )
-              }
-
-              if (rollExpired) {
-                return (
-                  <div className="text-center mb-4">
-                    <p className="text-gray-400">Roll period has ended</p>
-                  </div>
-                )
-              }
-
-              return (
-                <div role="group" aria-labelledby="roll-as" className="text-center mb-4">
-                  <div id="roll-as" className="text-sm text-gray-400 mb-2">
-                    {isRolling ? 'Rolling...' : 'Roll as'}
-                  </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    {/* The leader takes a place of the team: the API refuses a role that it does not need. */}
-                    {GAME_ROLES.filter(({ value }) => !selectedOrder.role_template_override || selectedOrder.role_template_override[value]).map(({ value, label }) => (
-                      <button
-                        key={value}
-                        type="button"
-                        onClick={() => roll(value)}
-                        disabled={isRolling}
-                        className="py-3 px-2 rounded-lg font-bold transition-all
-                          bg-purple-600 hover:bg-purple-500 disabled:opacity-50 disabled:cursor-not-allowed"
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
+            {myRoll ? (
+              <div className="text-center mb-4" data-testid="your-roll">
+                <div className="text-sm text-gray-400 mb-1">You Rolled</div>
+                <div className="text-4xl font-bold text-wow-gold">{myRoll.roll_value}</div>
+                {myRoll.role && <div className="text-sm font-medium mt-1">as {GAME_ROLE_LABELS[myRoll.role]}</div>}
+              </div>
+            ) : !rollIsOver && (
+              <div role="group" aria-labelledby="roll-as" className="text-center mb-4">
+                <div id="roll-as" className="text-sm text-gray-400 mb-2">
+                  {isRolling ? 'Rolling...' : 'Roll as'}
                 </div>
-              )
-            })()}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {/* The leader takes a place of the team: the API refuses a role that it does not need. */}
+                  {GAME_ROLES.filter(({ value }) => !selectedOrder.role_template_override || selectedOrder.role_template_override[value]).map(({ value, label }) => (
+                    <button key={value} type="button" onClick={() => roll(value)} disabled={isRolling} className="btn-secondary px-2">
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Rolls Leaderboard */}
             {rollsQuery.isLoading && (
@@ -274,7 +199,7 @@ export default function OrderDetailPanel({ selectedOrder, userId }: OrderDetailP
 
       {/* Tracking Update Section - Only for assigned orders */}
       {selectedOrder.status === 'in_progress' && (
-        <div className="card p-6">
+        <div className="card p-4 sm:p-6">
           <h3 className="text-lg font-bold mb-4 flex items-center gap-2">
             <ListChecks size={20} className="text-gray-400" aria-hidden="true" /> {movesStages ? 'Update Progress' : 'Progress'}
           </h3>
@@ -312,7 +237,7 @@ export default function OrderDetailPanel({ selectedOrder, userId }: OrderDetailP
                             {/* The colour and the drawing say it to who sees them */}
                             {isCompleted && <span className="sr-only">Done: </span>}{step.label}
                           </div>
-                          <div className="text-xs text-gray-500">{step.description}</div>
+                          <div className="text-xs text-gray-400">{step.description}</div>
                         </div>
                         {isCurrent && (
                           <span className="text-xs bg-wow-gold text-black px-2 py-1 rounded font-bold">CURRENT</span>
@@ -325,15 +250,13 @@ export default function OrderDetailPanel({ selectedOrder, userId }: OrderDetailP
                 {/* Advance Button */}
                 {showAdvance && (
                   <button
+                    type="button"
                     onClick={() => {
-                      if (nextStep.value === 'waiting_completion') {
-                        setShowStepConfirm(true)
-                      } else {
-                        updateTrackingMutation.mutate({ orderId: selectedOrder.id, step: nextStep.value })
-                      }
+                      if (nextStep.value === 'waiting_completion') setAsks('ready')
+                      else updateTrackingMutation.mutate({ orderId: selectedOrder.id, step: nextStep.value })
                     }}
                     disabled={updateTrackingMutation.isPending}
-                    className="w-full py-3 px-6 rounded-lg font-bold text-lg bg-wow-gold/90 hover:bg-wow-gold text-black transition-colors disabled:opacity-50"
+                    className="btn-primary w-full"
                   >
                     {updateTrackingMutation.isPending ? 'Updating...' : `Advance to: ${nextStep.label}`}
                   </button>
@@ -354,24 +277,16 @@ export default function OrderDetailPanel({ selectedOrder, userId }: OrderDetailP
       {tracking?.current_step === 'waiting_completion' &&
         selectedOrder.status === 'in_progress' &&
         movesStages && (
-        <div className="card p-6">
-          <button
-            ref={completeButtonRef}
-            onClick={() => setShowCompleteConfirm(true)}
-            disabled={completePending}
-            className="w-full py-4 px-6 rounded-lg font-bold text-lg bg-emerald-600 hover:bg-emerald-500 text-white transition-colors disabled:opacity-50"
-          >
+        <div className="card p-4 sm:p-6">
+          <button type="button" onClick={() => setAsks('complete')} disabled={completePending} className="btn-primary w-full">
             {completePending ? 'Completing...' : 'Mark Order Complete'}
           </button>
-          <p className="text-xs text-gray-500 mt-2 text-center">
-            This will notify the customer and queue your payout for admin processing.
-          </p>
         </div>
       )}
 
       {/* Screenshot Upload Section */}
       {selectedOrder.status === 'in_progress' && (
-        <div className="card p-6">
+        <div className="card p-4 sm:p-6">
           <h3 className="text-lg font-bold mb-4 flex items-center gap-2">
             <Camera size={20} className="text-gray-400" aria-hidden="true" /> Screenshots ({screenshots.length}/20)
           </h3>
@@ -411,27 +326,23 @@ export default function OrderDetailPanel({ selectedOrder, userId }: OrderDetailP
 
           {/* Caption input for pending upload */}
           {pendingUpload && (
-            <div className="mb-4 p-3 bg-midnight-light rounded-lg border border-midnight-purple/30">
-              <p className="text-sm text-gray-300 mb-2">Add a caption (optional):</p>
-              <input
-                type="text"
-                value={captionInput}
-                onChange={(e) => setCaptionInput(e.target.value)}
-                placeholder="e.g. Boss kill screenshot"
-                className="w-full px-3 py-2 bg-midnight-deep rounded border border-midnight-purple/20 text-white text-sm mb-2"
-                maxLength={200}
-                onKeyDown={(e) => { if (e.key === 'Enter') submitUpload() }}
-                autoFocus
-              />
-              <div className="flex gap-2">
-                <button onClick={submitUpload} className="btn-primary text-sm px-4 py-1.5">
-                  Upload
-                </button>
-                <button onClick={() => setPendingUpload(null)} className="btn-secondary text-sm px-4 py-1.5">
-                  Cancel
-                </button>
+            <form
+              onSubmit={(event) => { event.preventDefault(); submitUpload() }}
+              className="mb-4 p-3 bg-midnight-deep rounded-lg border border-midnight-purple/30 space-y-3"
+            >
+              <Field label="Caption" optional>
+                {(control) => (
+                  <input
+                    {...control} type="text" className="input" value={captionInput} onChange={(e) => setCaptionInput(e.target.value)}
+                    placeholder="e.g., The last boss" maxLength={200} autoFocus
+                  />
+                )}
+              </Field>
+              <div className="flex justify-end gap-3">
+                <button type="button" onClick={() => setPendingUpload(null)} className="btn-secondary text-sm">Cancel</button>
+                <button type="submit" className="btn-primary text-sm">Upload</button>
               </div>
-            </div>
+            </form>
           )}
 
           {/* Screenshots Grid */}
@@ -447,88 +358,26 @@ export default function OrderDetailPanel({ selectedOrder, userId }: OrderDetailP
         </div>
       )}
 
-      {/* Order Completion Confirmation Dialog */}
-      {showCompleteConfirm && (
-        <div
-          className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4"
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') {
-              setShowCompleteConfirm(false)
-              completeButtonRef.current?.focus()
-            }
-          }}
-          role="dialog"
-          aria-modal="true"
-          tabIndex={-1}
-          ref={(el) => el?.focus()}
-        >
-          <div className="card p-6 max-w-md w-full">
-            <h3 className="text-lg font-bold text-emerald-400 mb-3">Complete This Order?</h3>
-            <p className="text-sm text-gray-300 mb-6">
-              The customer will be notified and your payout will be queued for admin processing.
-              This action cannot be undone.
-            </p>
-            <div className="flex gap-3">
-              <button
-                onClick={() => {
-                  setShowCompleteConfirm(false)
-                  completeButtonRef.current?.focus()
-                }}
-                className="flex-1 py-2 px-4 rounded-lg border border-gray-600 text-gray-300 hover:bg-gray-700 transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => {
-                  setShowCompleteConfirm(false)
-                  complete()
-                }}
-                className="flex-1 py-2 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium transition-colors"
-              >
-                Complete Order
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Step Completion Confirmation Dialog */}
-      {showStepConfirm && (
-        <div
-          className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4"
-          onKeyDown={(e) => { if (e.key === 'Escape') setShowStepConfirm(false) }}
-          role="dialog"
-          aria-modal="true"
-          tabIndex={-1}
-          ref={(el) => el?.focus()}
-        >
-          <div className="card p-6 max-w-md w-full">
-            <h3 className="text-lg font-bold text-wow-gold mb-3">Mark as Ready for Completion?</h3>
-            <p className="text-sm text-gray-300 mb-6">
-              This signals that the boost is finished and ready for admin review.
-              Make sure all objectives are completed before proceeding.
-            </p>
-            <div className="flex gap-3">
-              <button
-                onClick={() => setShowStepConfirm(false)}
-                className="flex-1 py-2 px-4 rounded-lg border border-gray-600 text-gray-300 hover:bg-gray-700 transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => {
-                  updateTrackingMutation.mutate({ orderId: selectedOrder.id, step: 'waiting_completion' })
-                  setShowStepConfirm(false)
-                }}
-                disabled={updateTrackingMutation.isPending}
-                className="flex-1 py-2 px-4 rounded-lg bg-wow-gold/90 hover:bg-wow-gold text-black font-medium transition-colors disabled:opacity-50"
-              >
-                {updateTrackingMutation.isPending ? 'Updating...' : 'Confirm'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmAction
+        isOpen={asks === 'ready'}
+        title="Mark as Ready?"
+        message={`The admins are told that ${selectedOrder.order_number} is ready. It is not over yet: you complete it with the next button, Mark Order Complete.`}
+        confirmLabel="Mark as Ready"
+        variant="warning"
+        isPending={updateTrackingMutation.isPending}
+        onConfirm={() => updateTrackingMutation.mutate({ orderId: selectedOrder.id, step: 'waiting_completion' }, { onSettled: () => setAsks(null) })}
+        onCancel={() => setAsks(null)}
+      />
+      <ConfirmAction
+        isOpen={asks === 'complete'}
+        title="Complete This Order?"
+        message={`The customer of ${selectedOrder.order_number} is told, and your payout is in Earnings until an admin pays it. This cannot be undone.`}
+        confirmLabel="Complete Order"
+        variant="warning"
+        isPending={completePending}
+        onConfirm={() => complete()}
+        onCancel={() => setAsks(null)}
+      />
     </div>
   )
 }

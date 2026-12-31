@@ -27,7 +27,7 @@ export type {
 
 // Orders
 export { ordersApi } from './api/orders'
-export type { Order, PayTo, CollectedBy, HandOver, HandOverState, HandOverSummary, OrderBooster, OrderRoll, RollResult, QueueOrder, AssignedOrder, CreateOrderData, UpdateOrderData, TransitionType, ActorType, OrderTransitionHistory, CompletedJob, BoosterEarnings, BoosterPerformance, PerformanceTrendPoint, PeriodComparison, PerformanceTrendsResponse, BoosterPlace, BoosterPlaces, RecommendedOrder, RollingOrder } from './api/orders'
+export type { Order, PayTo, CollectedBy, HandOver, HandOverState, HandOverSummary, OrderBooster, OrderRoll, RollResult, QueueOrder, AssignedOrder, CreateOrderData, UpdateOrderData, TransitionType, ActorType, OrderTransitionHistory, CompletedJob, BoosterEarnings, BoosterPerformance, PerformanceTrendPoint, PeriodComparison, PerformanceTrendsResponse, BoosterPlace, BoosterPlaces, RecommendedOrder, RollingOrder, TeamNeeded } from './api/orders'
 
 // Admin
 export { adminApi } from './api/admin'
@@ -66,7 +66,7 @@ export type { Arrived, ArrivedAnswer, ArrivedMail, Giver, GoldList, SentAnswer, 
 
 // Payments
 export { boosterPaymentsApi, advertiserPaymentsApi } from './api/payments'
-export type { AdvertiserPayment, PayoutQueueItem, BulkInitiateResult, AdvertiserBulkInitiateResult } from './api/payments'
+export type { AdvertiserPayment, MyPayout, PayoutQueueItem, BulkInitiateResult, AdvertiserBulkInitiateResult } from './api/payments'
 
 // Applications
 export { applicationsApi, boosterApplicationsApi, advertiserApplicationsApi } from './api/applications'

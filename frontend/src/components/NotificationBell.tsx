@@ -234,7 +234,7 @@ function Bell() {
                 disabled={isPlaceholderData}
                 className="w-full min-h-[44px] text-sm text-wow-gold hover:underline disabled:opacity-50"
               >
-                {isPlaceholderData ? 'Loading...' : isMoreMissing ? "We couldn't load more. Try again" : 'Show more'}
+                {isPlaceholderData ? 'Loading...' : isMoreMissing ? "We couldn't load more. Try again" : 'Show More'}
               </button>
             )}
           </div>

@@ -1,8 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
-import { SCREENS, fitsTheScreen, open } from './shop';
+import { SCREENS, fitsTheScreen, hasNoPopUp, open } from './shop';
 
 /** The panels of the boosters and of the advertisers start with what they came for: no page has the numbers of the others over it.
- *  What an advertiser owes, and that their tier changed, is said wherever they are. The API is mocked. */
+ *  What an advertiser owes is said wherever they are, and a new tier has the notice of the bell. The API is mocked. */
 
 const PERSON = { id: 'p-1', discord_id: '1', discord_avatar: null, is_guild_member: true, has_seen_walkthrough: true };
 const BOOSTER = { ...PERSON, discord_username: 'Bruno', role: 'booster', roles: ['customer', 'booster'] };
@@ -70,7 +70,7 @@ for (const path of PAGES) {
     const line = page.getByRole('region', { name: 'Your commission', exact: true });
 
     // My Orders has it with the other two totals
-    await expect(line).toHaveText(path === '/advertiser/orders' ? /^Silver\s*18%$/ : /^Silver\s*18%\s*Waiting to be paid\s*72,000g$/);
+    await expect(line).toHaveText(path === '/advertiser/orders' ? /^Silver\s*18% commission$/ : /^Silver\s*18% commission\s*Waiting to be paid\s*72,000g$/);
     await expect(page.getByRole('region', { name: 'Your tier status' })).toHaveCount(path.endsWith('/tier/history') ? 1 : 0);
     for (const name of ['Total Orders', 'Completed', 'Earnings']) await expect(line.getByText(name, { exact: true })).toHaveCount(0);
     await expect(debts(page)).toHaveCount(0);
@@ -79,7 +79,7 @@ for (const path of PAGES) {
   test(`what an advertiser owes is said in every page, and each thing opens the page that ends it: ${path}`, async ({ page }) => {
     await open(page, path, { user: SELLER, answers: { ...FOR_SELLERS, '/advertiser/earnings': { ...EARNINGS, unpaid: 0, owes: 5_000, to_hand_over: { gold: 1_082_000, orders: 2 } } } });
 
-    await expect(debts(page)).toHaveText([/^You Owe\s*5,000g$/, /^To Hand Over\s*1,082,000g, 2 orders$/]);
+    await expect(debts(page)).toHaveText([/^You owe\s*5,000g$/, /^To hand over\s*1,082,000g, 2 orders$/]);
     await expect(page.getByRole('region', { name: 'Your commission', exact: true }).getByText('Waiting to be paid')).toHaveCount(0);
 
     await debts(page).nth(0).getByRole('link').click();
@@ -89,24 +89,27 @@ for (const path of PAGES) {
   });
 }
 
-for (const [before, after, says] of [[1, 2, "Congratulations! You've been promoted to Gold!"], [1, 0, 'Your tier has been updated to Bronze.']] as const) {
-  test(`a tier that changes is said wherever they are, and once: ${says}`, async ({ page }) => {
-    await page.clock.install();
-    let now = before as number;
-    await open(page, '/advertiser/create', { user: SELLER, answers: { ...FOR_SELLERS, '/advertiser/tier': () => ({ json: tier(now) }) } });
-    await expect(page.getByRole('region', { name: 'Your commission', exact: true })).toContainText(TIERS[before][1]);
-    await page.locator('aside').getByRole('link', { name: 'Payouts' }).filter({ visible: true }).click();
-    await expect(page.getByText(says)).toHaveCount(0);  // going to another page is not a change
+test('what they owe is pressed with a finger on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, '/advertiser/create', { user: SELLER, answers: { ...FOR_SELLERS, '/advertiser/earnings': { ...EARNINGS, owes: 5_000, to_hand_over: { gold: 1_082_000, orders: 2 } } } });
+  await expect(debts(page)).toHaveCount(2);
+  for (const link of await debts(page).getByRole('link').all()) expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+});
 
-    now = after;
-    await page.clock.runFor(31_000);
+test('a tier that changes has one notice, the one of the bell: the bar only says the new one', async ({ page }) => {
+  await page.clock.install();
+  let now = 1;
+  await open(page, '/advertiser/create', { user: SELLER, answers: { ...FOR_SELLERS, '/advertiser/tier': () => ({ json: tier(now) }) } });
+  const bar = page.getByRole('region', { name: 'Your commission', exact: true });
+  await expect(bar).toContainText(TIERS[1][1]);
 
-    await expect(page.getByText(says)).toBeVisible();
-    await page.locator('aside').getByRole('link', { name: 'Tier Progress' }).filter({ visible: true }).click();
-    await expect(page.getByRole('region', { name: 'Your tier status' })).toContainText(TIERS[after][1]);
-    await expect(page.getByText(says)).toHaveCount(1);
-  });
-}
+  now = 2;
+  await page.clock.runFor(31_000);
+
+  await expect(bar).toContainText(TIERS[2][1]);
+  await page.clock.runFor(500);  // what pops up comes a moment later
+  await hasNoPopUp(page);
+});
 
 test('the progress of a tier says what is needed, and not a part of a percentage', async ({ page }) => {
   await open(page, '/advertiser/tier/history', { user: SELLER, answers: FOR_SELLERS });

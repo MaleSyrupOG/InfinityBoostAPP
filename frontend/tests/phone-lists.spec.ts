@@ -173,7 +173,7 @@ test('the orders of an advertiser are cards on a phone, with what is to hand ove
   const one = card(page, 'WOW-0001'), two = card(page, 'WOW-0002');
 
   await expect(page.getByRole('main').getByRole('table')).toHaveCount(0);
-  for (const says of [SERVICE, LONG, 'Áççentüatêdn - Argent Dawn', '125,000,000g', '22,500,000g', '18%', 'Not done yet', 'Pending']) await expect(one).toContainText(says);
+  for (const says of [SERVICE, LONG, 'Áççentüatêdn-Argent Dawn', '125,000,000g', '22,500,000g', '18%', 'Not done yet', 'Pending Payment']) await expect(one).toContainText(says);
   await isOnTheScreen(await seen(one.getByRole('link', { name: 'Hand over 102,500,000g' })));
   await expect(two).toContainText('In Progress');
   for (const what of [one, two]) await isWhole(what);

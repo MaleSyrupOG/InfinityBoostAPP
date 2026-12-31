@@ -265,7 +265,7 @@ test.describe('Order Progress Tracker (Story 2.6)', () => {
       await route.fulfill({ json: { refund, code: 'REF-00000000000' + requests.length } });
     });
     await page.goto('/admin/orders/' + ORDER_ID);
-    const send = page.getByRole('button', { name: 'Generate refund code' });
+    const send = page.getByRole('button', { name: 'Generate Refund Code' });
     await expect(send).toBeDisabled();
     await page.getByRole('checkbox', { name: /I returned/ }).check();
     await send.click();
@@ -274,7 +274,7 @@ test.describe('Order Progress Tracker (Story 2.6)', () => {
     await page.reload();
     await expect(page.getByText('REF-000000000001')).toHaveCount(0);
     await page.getByRole('checkbox', { name: /Invalidate/ }).check();
-    await page.getByRole('button', { name: 'Replace code' }).click();
+    await page.getByRole('button', { name: 'Renew Code' }).click();
     await expect(page.getByText('REF-000000000002')).toBeVisible();
     expect(requests).toEqual([{ amount: 50000, reissue: false }, { amount: 50000, reissue: true }]);
     // The customer confirms on another device without a WebSocket notification.

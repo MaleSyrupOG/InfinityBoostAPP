@@ -480,6 +480,9 @@ class TestRecommendedEndpoint:
 
         data = resp.json()
         assert len(data) >= 2
+        # All that the queue says of each one, and why it suits them
+        queue = {row["id"]: row for row in (await client.get("/orders/queue")).json()}
+        assert [{name: said for name, said in rec.items() if name not in ("match_score", "reasons")} for rec in data] == [queue[rec["id"]] for rec in data]
 
         # Verify each recommendation has required fields
         for rec in data:
@@ -644,7 +647,7 @@ class TestRecommendedEndpoint:
     async def test_required_roles_in_queue_response(
         self, test_app, db_session, customer_user, _seed_data,
     ):
-        """Queue response includes required_roles and filled_roles for group orders."""
+        """Queue response includes required_roles and free_roles for group orders."""
         svc = await _make_service(db_session, category=ServiceCategory.MYTHIC_PLUS)
         booster = await _make_booster(db_session, total_completed=5, is_available=True)
 
@@ -662,13 +665,13 @@ class TestRecommendedEndpoint:
         assert len(matching) == 1
         order_data = matching[0]
         assert order_data["required_roles"] == {"tank": 1, "healer": 1, "mdps": 3}
-        assert order_data["filled_roles"] == {}
+        assert order_data["free_roles"] == {"tank": 1, "healer": 1, "mdps": 3}
         await client.aclose()
 
     async def test_non_group_order_roles_null(
         self, test_app, db_session, customer_user, _seed_data,
     ):
-        """Non-group orders have null required_roles/filled_roles.
+        """Non-group orders have null required_roles/free_roles.
 
         Also implicitly validates AC1/AC4: non-group orders receive
         role_match=1.0 (neutral) — covered by unit test
@@ -688,7 +691,7 @@ class TestRecommendedEndpoint:
         # At least one order should have null roles
         non_group = [o for o in data if o["required_roles"] is None]
         assert len(non_group) >= 1
-        assert non_group[0]["filled_roles"] is None
+        assert non_group[0]["free_roles"] is None
         await client.aclose()
 
 

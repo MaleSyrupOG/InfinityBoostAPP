@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { CheckCircle, Copy, RotateCcw } from 'lucide-react'
+import { Copy } from 'lucide-react'
 import { ordersApi, type Refund, type Order } from '../services/api/orders'
 import { formatLocalTime } from '../utils/orderTime'
 import { formatGold } from '../utils/format'
 import { ADVERTISER_KEYS, isWhole } from '../utils/handOver'
 import { apiReason } from '../utils/apiError'
+import { copy } from '../utils/copy'
+import Field from './ui/Field'
 import { RefundBadge } from './ui/StatusBadge'
 
 export { RefundBadge }  // where the lists of orders look for it
@@ -24,7 +26,6 @@ export default function OrderRefund({ order, admin, onConfirmed }: Props) {
   const [issued, setIssued] = useState<{ refund: Refund; code: string }>()
   const [wasRead, setWasRead] = useState(false)
   const [error, setError] = useState('')
-  const [copied, setCopied] = useState(false)
   const refund = order.refund
   // The order knows of the code that was made here. From then on, a pending refund is another one: more gold arrived.
   const isKnown = !!issued && !!refund && (refund.status === 'refunded' || issued.refund.expires_at === refund.expires_at)
@@ -69,7 +70,6 @@ export default function OrderRefund({ order, admin, onConfirmed }: Props) {
         const { data } = await ordersApi.sendRefund(order.id, refund.amount, reissue)
         setIssued(data)
         setWasRead(false)
-        setCopied(false)
       } else if (allowConfirm && code.trim()) {
         const { data } = await ordersApi.confirmRefund(order.id, code.trim())
         onConfirmed?.(data)
@@ -91,11 +91,9 @@ export default function OrderRefund({ order, admin, onConfirmed }: Props) {
     {isBack}
     <section aria-label="Order refund" className={`rounded-lg border p-4 space-y-3 text-sm ${done
       ? 'border-emerald-500/30 bg-emerald-500/5' : 'border-wow-gold/30 bg-wow-gold/5'}`}>
-      <div className="flex items-center justify-between flex-wrap gap-2">
-        <div className="flex items-center gap-2">
-          {done ? <CheckCircle size={16} className="text-emerald-400" /> : <RotateCcw size={16} className="text-wow-gold" />}
-          {/* What a dispute, and a refusal of the API, call it */}
-          {admin && <h3 className="text-base font-bold">Refund</h3>}
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0 flex flex-wrap items-center gap-2">
+          <h3 className="text-base font-bold text-white">Refund</h3>
           {/* The box is of the gold that went back */}
           <RefundBadge order={{ status: order.status, refund: currentCode?.refund ?? refund }} />
         </div>
@@ -106,14 +104,14 @@ export default function OrderRefund({ order, admin, onConfirmed }: Props) {
       ) : currentCode ? (
         <div className="space-y-2" role="status">
           <p>Share this one-time code privately with the customer. It is only shown here once.</p>
-          <div className="flex items-center justify-between gap-2 rounded bg-black/30 p-3">
+          <div className="flex items-center justify-between gap-2 rounded bg-black/30 pl-3">
             <code className="font-bold text-base break-all select-all">{currentCode.code}</code>
-            <button type="button" aria-label="Copy refund code" className="text-wow-gold p-1" onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(currentCode.code)
-                setCopied(true)
-              } catch { setError('Select the code and copy it manually.') }
-            }}>{copied ? 'Copied' : <Copy size={18} />}</button>
+            <button
+              type="button" aria-label="Copy refund code" title="Copy to clipboard" onClick={() => copy('Code', currentCode.code)}
+              className="text-wow-gold min-w-[44px] min-h-[44px] flex items-center justify-center"
+            >
+              <Copy size={18} aria-hidden="true" />
+            </button>
           </div>
           {currentCode.refund.expires_at && <p className="text-xs text-gray-400">Expires {formatLocalTime(currentCode.refund.expires_at)}</p>}
         </div>
@@ -121,7 +119,7 @@ export default function OrderRefund({ order, admin, onConfirmed }: Props) {
         <>
           {isPart && order.seat?.return_why && <p className="text-gray-300 break-words">It is a part of this seat. {order.seat.return_why}.</p>}
           <p className="text-gray-300">{reissue
-            ? 'The return was already recorded. Replace the code only if needed. Do not send gold again.'
+            ? 'The return was already recorded. Renew the code only if it is needed. Do not send the gold again.'
             : 'Return the gold in-game before generating a code. This button only records the return.'}</p>
           {!!order.hand_over?.kept && (
             <p className="text-amber-300 break-words">
@@ -129,32 +127,34 @@ export default function OrderRefund({ order, admin, onConfirmed }: Props) {
               {isWhole(order.hand_over) && order.hand_over.owes > 0 && ` They owe ${formatGold(order.hand_over.owes)} now in all.`}
             </p>
           )}
-          {refund.expires_at && <p className="text-xs text-gray-400">Code expiry · {formatLocalTime(refund.expires_at)}</p>}
+          {refund.expires_at && <p className="text-xs text-gray-400">{expired ? 'Expired' : 'Expires'} {formatLocalTime(refund.expires_at)}</p>}
           <label className="flex items-start gap-2">
             <input className="mt-1 accent-wow-gold" type="checkbox" checked={accepted} onChange={e => setAccepted(e.target.checked)} />
             {reissue ? 'Invalidate the previous code' : `I returned ${amount} for ${order.order_number}`}
           </label>
-          <button type="button" className="btn-primary w-full disabled:opacity-50" onClick={submit} disabled={!accepted || busy}>
-            {busy ? 'Saving…' : reissue ? 'Replace code' : 'Generate refund code'}
+          <button type="button" className="btn-primary w-full" onClick={submit} disabled={!accepted || busy}>
+            {busy ? 'Saving...' : reissue ? 'Renew Code' : 'Generate Refund Code'}
           </button>
         </>
       ) : allowConfirm ? (
         <>
           <p className="text-gray-300">Only confirm once you have received the gold. Use the private code here or in Discord under /my-status.</p>
-          <label className="block">Refund code
-            <input className="input w-full mt-1 font-mono" autoComplete="off" maxLength={64} placeholder="REF-…" value={code}
-              onChange={e => setCode(e.target.value.toUpperCase())} />
-          </label>
+          <Field label="Refund Code" required>
+            {control => (
+              <input {...control} type="text" className="input font-mono" autoComplete="off" maxLength={64} placeholder="REF-..." value={code}
+                onChange={e => setCode(e.target.value.toUpperCase())} />
+            )}
+          </Field>
           <label className="flex items-start gap-2">
             <input className="mt-1 accent-wow-gold" type="checkbox" checked={accepted} onChange={e => setAccepted(e.target.checked)} />
             I received {amount} for {order.order_number}
           </label>
-          <button type="button" className="btn-primary w-full disabled:opacity-50" onClick={submit} disabled={!accepted || !code.trim() || busy}>
-            {busy ? 'Confirming…' : 'Confirm refund'}
+          <button type="button" className="btn-primary w-full" onClick={submit} disabled={!accepted || !code.trim() || busy}>
+            {busy ? 'Confirming...' : 'Confirm Refund'}
           </button>
         </>
       ) : (
-        <p className="text-gray-300">{expired ? 'Ask the administrator for a replacement code.' : 'Waiting for the in-game refund and receipt code.'}</p>
+        <p className="text-gray-300">{expired ? 'Its gold was sent. Ask an admin for a new code.' : 'An admin gives this gold back in the game, and then a code confirms it.'}</p>
       )}
       {!done && error && <p role="alert" className="text-red-400">{error}</p>}
     </section>

@@ -1,19 +1,23 @@
 import PageTitle from '../../components/PageTitle'
-import { formatGold, receiverName, regionAndFaction } from '../../utils/format'
+import { counted, formatGold, receiverName, regionAndFaction } from '../../utils/format'
 import { characterName } from '../../utils/handOver'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
 import { advertiserApi, servicesApi, marketingApi } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
 import { useOrderId } from '../../hooks/useOrderId'
-import { parseDiscordRoles } from '../../utils/discord'
+import { DISCORD_ID, parseDiscordRoles } from '../../utils/discord'
 import { apiReason } from '../../utils/apiError'
 import { saleOf, salePrice } from '../../utils/price'
+import Choice, { FACTIONS, regionOptions, StillToChoose } from '../../components/Choice'
+import Field from '../../components/ui/Field'
 import { FailedQuery } from '../../components/ui/QueryError'
+import { ROUTES } from '../../constants/routes'
 import { hasPermission, hasRole } from '../../services/api/auth'
 import { whoGives } from '../../utils/permissions'
+import { CUSTOM_ORDER } from '../../utils/status'
 import type { Service, Bundle, CreateAdvertiserOrderData } from '../../services/api'
 
 /** Nobody has said the region nor the faction yet: who receives the gold, and who can invite the customer in the game, depend on both. */
@@ -30,7 +34,9 @@ const EMPTY = {
   total_gold: 0,
   notes: '',
 }
-const LABEL = 'block text-sm text-gray-400 mb-1', FIELD = 'w-full bg-gray-700 border border-gray-600 rounded px-3 py-2'
+/** What the menu gives the API for a bundle, before its name. */
+const BUNDLE = '[BUNDLE] '
+const COLLECTOR = 'flex items-start gap-3 bg-midnight-deep border border-midnight-purple/30 rounded-lg p-3'
 
 function CreateOrderPage() {
   const { isAuthenticated, user } = useAuth()
@@ -50,6 +56,8 @@ function CreateOrderPage() {
   // Whoever books an order for somebody else says each time who collects its gold
   const [wantsToCollect, setWantsToCollect] = useState(false)
   const [booked, setBooked] = useState<string | null>(null)
+  const [hasLeftId, setHasLeftId] = useState(false)  // until then they are still writing it
+  const notice = useRef<HTMLDivElement>(null)
 
   const servicesQuery = useQuery({
     queryKey: ['services'],
@@ -101,7 +109,7 @@ function CreateOrderPage() {
   const chosenIsGone = createForm.bundle_id ? !createForm.region || (!!bundlesData && !bundle) : !!createForm.service_id && !service
   useEffect(() => {
     if (!chosenIsGone) return
-    const name = everyService.find(({ id }) => id === createForm.service_id)?.name ?? createForm.service_name.replace('[BUNDLE] ', '')
+    const name = everyService.find(({ id }) => id === createForm.service_id)?.name ?? createForm.service_name.replace(BUNDLE, '')
     if (createForm.region) toast.error(`${name} is not for sale in ${createForm.region.toUpperCase()}`)
     setCreateForm((form) => ({ ...form, service_id: '', bundle_id: '', service_name: '', total_gold: 0 }))
     setIsAgreed(false)
@@ -117,7 +125,7 @@ function CreateOrderPage() {
     const pack = bundles.find(({ id }) => value === `bundle:${id}`), one = services.find(({ id }) => id === value)
     setIsAgreed(false)
     setCreateForm({
-      ...createForm, service_id: one?.id ?? '', bundle_id: pack?.id ?? '', service_name: pack ? `[BUNDLE] ${pack.name}` : '',
+      ...createForm, service_id: one?.id ?? '', bundle_id: pack?.id ?? '', service_name: pack ? BUNDLE + pack.name : '',
       total_gold: pack?.price ?? (one ? priceOf(one) : isAgreed ? createForm.total_gold : 0),
     })
   }
@@ -134,10 +142,9 @@ function CreateOrderPage() {
       queryClient.invalidateQueries({ queryKey: ['bundles'] })
       setCreateForm(EMPTY)
       setIsAgreed(false)
-      toast.success('Order created successfully!')
+      setHasLeftId(false)
     },
     onError: (error: any) => {
-      toast.error(apiReason(error, 'Failed to create order'))
       // The bundle may have ended or been sold out since the page was opened.
       if (error.response?.status === 400) queryClient.invalidateQueries({ queryKey: ['bundles'] })
       // And so may the sale of a service, or its price
@@ -145,16 +152,31 @@ function CreateOrderPage() {
     },
   })
 
+  // The form is empty again, and its button is at the end of it: what was booked is said at the top of the page
+  useEffect(() => {
+    if (!booked) return
+    const main = notice.current!.closest('main')
+    if (main) main.scrollTop = 0
+    notice.current!.focus({ preventScroll: true })
+  }, [booked])
+
+  const isIdRight = DISCORD_ID.test(customer.trim())
+  // How one is written is under the box already
+  const whyNot = /^\d*$/.test(customer.trim()) ? `This one has ${counted(customer.trim().length, 'digit')}` : 'It can only have digits'
+  const left = [
+    !isIdRight && 'Customer Discord ID', !createForm.region && 'Region', !createForm.faction && 'Faction', !createForm.character_name && 'Character Name',
+    !createForm.character_realm && 'Realm', createForm.total_gold <= 0 && 'Total Gold',
+  ].filter((name) => name !== false)
+  /** The menu says Custom Order, and nothing else says what it is. */
+  const isCustom = !!createForm.region && !servicesQuery.isLoading && !service_id && !bundle_id
+
   const handleCreateOrder = (e: React.FormEvent) => {
     e.preventDefault()
     const { region, faction } = createForm
-    if (!createForm.customer_discord_id || !createForm.character_name || !createForm.character_realm || !region || !faction || createForm.total_gold <= 0) {
-      toast.error('Please fill in all required fields')
-      return
-    }
+    if (left.length > 0 || !region || !faction) return
     setBooked(null)
     createOrderMutation.mutate({
-      customer_discord_id: createForm.customer_discord_id,
+      customer_discord_id: customer.trim(),
       service_id: createForm.service_id || undefined,
       service_name: createForm.service_name || undefined,
       bundle_id: createForm.bundle_id || undefined,
@@ -171,85 +193,57 @@ function CreateOrderPage() {
   }
 
   return (
-    <div>
-      <PageTitle className="mb-4" />
+    <div className="space-y-6 max-w-2xl">
+      <PageTitle />
       {asAdmin && (
-        <p className={`text-sm mb-4 ${cannotBook ? 'text-red-400' : 'text-gray-400'}`}>
+        <p className={`text-sm ${cannotBook ? 'text-red-400' : 'text-gray-400'}`}>
           {cannotBook ? `You don't have permission to manage the orders. ${whoGives('MANAGE_ORDERS')}`
             : 'You book it as an admin, so nobody earns a commission.'}
         </p>
       )}
-      {booked && (
-        <p role="status" className="text-sm mb-4 text-green-400">
-          Order <Link to={`/lookup?order=${booked}`} className="font-mono text-wow-gold hover:underline">{booked}</Link> was created. Open it to see
-          how it goes.
-        </p>
-      )}
-      <form onSubmit={handleCreateOrder} className="space-y-4 max-w-2xl">
-        <div>
-          <label htmlFor="book-customer" className={LABEL}>Customer Discord ID *</label>
-          <input
-            id="book-customer"
-            type="text"
-            value={createForm.customer_discord_id}
-            onChange={(e) => setCreateForm({ ...createForm, customer_discord_id: e.target.value })}
-            placeholder="123456789012345678"
-            className={FIELD}
-            required
+      {/* It takes the focus of the button, so it is read aloud too */}
+      <div ref={notice} role="status" tabIndex={-1} className="outline-none empty:hidden">
+        {booked && (
+          <p className="rounded-lg border border-green-500/30 bg-green-500/10 p-4 text-gray-200">
+            Order <Link to={ROUTES.order(booked)} className="font-mono text-wow-gold hover:underline">{booked}</Link> is booked. Now your customer has to pay it.
+          </p>
+        )}
+      </div>
+      <form onSubmit={handleCreateOrder} noValidate className="card p-4 sm:p-6 space-y-4">
+        <Field
+          label="Customer Discord ID" required error={hasLeftId && customer.trim() && !isIdRight ? whyNot : undefined}
+          hint={'In Discord, right-click the person and choose Copy User ID. If it is not there, turn on Developer Mode in User Settings > Advanced. '
+            + 'Your customer has to be in our server, and the ID has 17 to 20 digits.'}
+        >
+          {(control) => (
+            <input
+              {...control} type="text" inputMode="numeric" value={createForm.customer_discord_id} placeholder="e.g., 123456789012345678" className="input"
+              onChange={(e) => setCreateForm({ ...createForm, customer_discord_id: e.target.value })} onBlur={() => setHasLeftId(true)}
+            />
+          )}
+        </Field>
+
+        {/* Before what they buy: its price is the one of the region. On a tablet the menu leaves no room for the four regions in a half */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <Choice
+            id="book-region" name="Region" options={regionOptions()} value={createForm.region}
+            onChange={(region) => setCreateForm({  // without the price of the region of before, until the one of this is read
+              ...createForm, region, total_gold: isAgreed ? createForm.total_gold : 0,
+            })}
           />
-          <p className="text-xs text-gray-500 mt-1">Right-click user in Discord, Copy User ID</p>
+          <Choice id="book-faction" name="Faction" options={FACTIONS} value={createForm.faction} onChange={(faction) => setCreateForm({ ...createForm, faction })} />
         </div>
 
-        {/* Before what they buy: its price is the one of the region */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label htmlFor="book-region" className={LABEL}>Region *</label>
+        <Field label="Service or Bundle" optional>
+          {(control) => (
             <select
-              id="book-region"
-              value={createForm.region}
-              onChange={(e) => setCreateForm({  // without the price of the region of before, until the one of this is read
-                ...createForm, region: e.target.value as typeof createForm.region, total_gold: isAgreed ? createForm.total_gold : 0,
-              })}
-              className={FIELD}
-              required
+              {...control} value={createForm.bundle_id ? `bundle:${createForm.bundle_id}` : createForm.service_id} onChange={(e) => choose(e.target.value)}
+              className="select disabled:opacity-60" disabled={!createForm.region}
             >
-              <option value="">Choose the region</option>
-              <option value="eu">EU</option>
-              <option value="us">US</option>
-              <option value="kr">KR</option>
-              <option value="tw">TW</option>
-            </select>
-          </div>
-          <div>
-            <label htmlFor="book-faction" className={LABEL}>Faction *</label>
-            <select
-              id="book-faction"
-              value={createForm.faction}
-              onChange={(e) => setCreateForm({ ...createForm, faction: e.target.value as typeof createForm.faction })}
-              className={FIELD}
-              required
-            >
-              <option value="">Choose the faction</option>
-              <option value="horde">Horde</option>
-              <option value="alliance">Alliance</option>
-            </select>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label htmlFor="book-service" className={LABEL}>Service or Bundle (optional)</label>
-            <select
-              id="book-service"
-              value={createForm.bundle_id ? `bundle:${createForm.bundle_id}` : createForm.service_id}
-              onChange={(e) => choose(e.target.value)}
-              className={`${FIELD} disabled:opacity-60`}
-              disabled={!createForm.region}
-            >
-              <option value="">{!createForm.region ? 'Choose the region first' : servicesQuery.isLoading ? 'Loading the services...' : 'Custom Order'}</option>
+              <option value="">{!createForm.region ? 'Choose the region first' : servicesQuery.isLoading ? 'Loading the services...' : CUSTOM_ORDER}</option>
               {/* What they chose, until the bundles of another region are read */}
               {createForm.bundle_id && !bundle && (
-                <option value={`bundle:${createForm.bundle_id}`}>{createForm.service_name.replace('[BUNDLE] ', '')}</option>
+                <option value={`bundle:${createForm.bundle_id}`}>{createForm.service_name.replace(BUNDLE, '')}</option>
               )}
               {services.length > 0 && (
                 <optgroup label="Services">
@@ -268,70 +262,52 @@ function CreateOrderPage() {
                 </optgroup>
               )}
             </select>
-          </div>
-          <div>
-            <label htmlFor="book-custom" className={LABEL}>Custom Service Name</label>
-            <input
-              id="book-custom"
-              type="text"
-              value={createForm.service_name}
-              onChange={(e) => setCreateForm({ ...createForm, service_name: e.target.value })}
-              placeholder="e.g., Heroic Raid Clear"
-              maxLength={200}
-              className={FIELD}
-              disabled={!!createForm.service_id || !!createForm.bundle_id}
-            />
-          </div>
-        </div>
+          )}
+        </Field>
+        {isCustom && (
+          <Field label="Custom Service Name" optional>
+            {(control) => (
+              <input
+                {...control} type="text" value={createForm.service_name} onChange={(e) => setCreateForm({ ...createForm, service_name: e.target.value })}
+                placeholder="e.g., Mythic+ 10, Arena 2v2" maxLength={200} className="input"
+              />
+            )}
+          </Field>
+        )}
 
         {servicesQuery.isLoadingError && <FailedQuery query={servicesQuery} what="the services" />}
         {bundlesQuery.isLoadingError && <FailedQuery query={bundlesQuery} what="the bundles of this region" />}
 
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <label htmlFor="book-character" className={LABEL}>Character Name *</label>
-            <input
-              id="book-character"
-              type="text"
-              value={createForm.character_name}
-              onChange={(e) => setCreateForm({ ...createForm, character_name: e.target.value })}
-              className={FIELD}
-              required
-            />
-          </div>
-          <div>
-            <label htmlFor="book-realm" className={LABEL}>Realm *</label>
-            <input
-              id="book-realm"
-              type="text"
-              value={createForm.character_realm}
-              onChange={(e) => setCreateForm({ ...createForm, character_realm: e.target.value })}
-              className={FIELD}
-              required
-            />
-          </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <Field label="Character Name" required>
+            {(control) => (
+              <input {...control} type="text" value={createForm.character_name} onChange={(e) => setCreateForm({ ...createForm, character_name: e.target.value })} className="input" />
+            )}
+          </Field>
+          <Field label="Realm" required>
+            {(control) => (
+              <input
+                {...control} type="text" value={createForm.character_realm} onChange={(e) => setCreateForm({ ...createForm, character_realm: e.target.value })}
+                placeholder="e.g., Illidan, Ragnaros" className="input"
+              />
+            )}
+          </Field>
         </div>
 
-        <div>
-          <label htmlFor="book-gold" className={LABEL}>Total Gold *</label>
-          <input
-            id="book-gold"
-            type="number"
-            value={createForm.total_gold || ''}
-            onChange={(e) => { setIsAgreed(true); setCreateForm({ ...createForm, total_gold: parseInt(e.target.value) || 0 }) }}
-            className={FIELD}
-            min="1"
-            required
-          />
-        </div>
+        <Field label="Total Gold" required>
+          {(control) => (
+            <input
+              {...control} type="number" value={createForm.total_gold || ''} min="1" className="input"
+              onChange={(e) => { setIsAgreed(true); setCreateForm({ ...createForm, total_gold: parseInt(e.target.value) || 0 }) }}
+            />
+          )}
+        </Field>
 
         {collectsIn.length > 0 && (
           <fieldset className="space-y-2">
-            <legend className="block text-sm text-gray-400 mb-1">Who collects the gold?</legend>
-            <label className="flex items-start gap-3 bg-gray-700/50 border border-gray-600 rounded p-3 cursor-pointer">
-              <input
-                type="radio" name="collects" className="mt-1 accent-wow-gold" checked={!collects} onChange={() => setWantsToCollect(false)}
-              />
+            <legend className="block text-sm font-medium mb-1">Who collects the gold?</legend>
+            <label className={`${COLLECTOR} cursor-pointer`}>
+              <input type="radio" name="collects" className="mt-1" checked={!collects} onChange={() => setWantsToCollect(false)} />
               <span className="min-w-0 text-sm">
                 <span className="block font-medium text-white">An admin</span>
                 <span className="block text-gray-400">
@@ -340,11 +316,8 @@ function CreateOrderPage() {
                 </span>
               </span>
             </label>
-            <label className={`flex items-start gap-3 bg-gray-700/50 border border-gray-600 rounded p-3 ${theirs ? 'cursor-pointer' : 'opacity-60'}`}>
-              <input
-                type="radio" name="collects" className="mt-1 accent-wow-gold" checked={collects} disabled={!theirs}
-                onChange={() => setWantsToCollect(true)}
-              />
+            <label className={`${COLLECTOR} ${theirs ? 'cursor-pointer' : 'opacity-60'}`}>
+              <input type="radio" name="collects" className="mt-1" checked={collects} disabled={!theirs} onChange={() => setWantsToCollect(true)} />
               <span className="min-w-0 text-sm break-words">
                 <span className="block font-medium text-white">Me</span>
                 <span className="block text-gray-400">
@@ -359,28 +332,29 @@ function CreateOrderPage() {
           </fieldset>
         )}
 
-        <div>
-          <label htmlFor="book-notes" className={LABEL}>Notes (optional)</label>
-          <textarea
-            id="book-notes"
-            value={createForm.notes}
-            onChange={(e) => setCreateForm({ ...createForm, notes: e.target.value })}
-            className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2 h-24"
-            placeholder="Any additional details..."
-          />
-        </div>
+        <Field label="Notes" optional>
+          {(control) => (
+            <textarea
+              {...control} value={createForm.notes} onChange={(e) => setCreateForm({ ...createForm, notes: e.target.value })} className="input h-24"
+              placeholder="Any additional details..."
+            />
+          )}
+        </Field>
 
-        <div className="pt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
+        {createOrderMutation.isError && (
+          <p role="alert" className="bg-red-500/20 border border-red-500 rounded p-3 text-red-400 text-sm break-words">{apiReason(createOrderMutation.error, 'Failed to book the order')}</p>
+        )}
+        <StillToChoose id="book-left" names={left} />
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <button
-            type="submit"
-            disabled={createOrderMutation.isPending || cannotBook}
-            className="bg-wow-gold text-black font-bold px-6 py-2 rounded hover:bg-yellow-500 disabled:opacity-50"
+            type="submit" disabled={createOrderMutation.isPending || cannotBook || left.length > 0} aria-describedby={left.length > 0 ? 'book-left' : undefined}
+            className="btn-primary max-sm:w-full"
           >
             {createOrderMutation.isPending ? 'Booking...' : 'Book Order'}
           </button>
           {createForm.total_gold > 0 && earnings && (
             <span className="text-gray-400">
-              Your commission: <span className="text-green-400 font-bold">{formatGold(commission)}</span> ({earnings.current_rate_display}, {earnings.current_tier})
+              Your commission: <span className="text-wow-gold font-bold">{formatGold(commission)}</span> ({earnings.current_rate_display}, {earnings.current_tier})
             </span>
           )}
         </div>

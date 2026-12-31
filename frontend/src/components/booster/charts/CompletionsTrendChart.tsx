@@ -9,17 +9,19 @@ import {
 } from 'recharts'
 import type { PerformanceTrendPoint } from '../../../services/api'
 import ChartTooltip from './ChartTooltip'
+import { periodAxis, type Granularity } from './periods'
 import { counted } from '../../../utils/format'
 
 interface CompletionsTrendChartProps {
   data: PerformanceTrendPoint[]
+  granularity: Granularity
 }
 
 function renderValue(point: PerformanceTrendPoint) {
   return { text: counted(point.completions, 'completed order'), color: 'text-wow-gold' }
 }
 
-function CompletionsTrendChart({ data }: CompletionsTrendChartProps) {
+function CompletionsTrendChart({ data, granularity }: CompletionsTrendChartProps) {
   if (data.length === 0) {
     return (
       <div className="flex items-center justify-center h-full text-gray-500 text-sm">
@@ -38,19 +40,14 @@ function CompletionsTrendChart({ data }: CompletionsTrendChartProps) {
           </linearGradient>
         </defs>
         <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.1)" vertical={false} />
-        <XAxis
-          dataKey="period"
-          tick={{ fill: '#9CA3AF', fontSize: 11 }}
-          tickLine={false}
-          axisLine={false}
-        />
+        <XAxis {...periodAxis(granularity)} />
         <YAxis
           allowDecimals={false}
-          tick={{ fill: '#9CA3AF', fontSize: 11 }}
+          tick={{ fill: '#9CA3AF', fontSize: 12 }}
           tickLine={false}
           axisLine={false}
         />
-        <Tooltip content={(props) => <ChartTooltip {...props} renderValue={renderValue} />} cursor={{ stroke: 'rgba(255,215,0,0.3)' }} />
+        <Tooltip content={(props) => <ChartTooltip {...props} granularity={granularity} renderValue={renderValue} />} cursor={{ stroke: 'rgba(255,215,0,0.3)' }} />
         <Area
           type="monotone"
           dataKey="completions"

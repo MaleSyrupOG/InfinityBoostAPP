@@ -78,7 +78,7 @@ test('Active Orders elects a leader who recruits three boosters', { tag: '@team'
   await lead.page.goto('/booster/orders');
   await lead.page.getByText(order.order_number, { exact: true }).first().click();
   const team = lead.page.getByRole('region', { name: 'Order team' });
-  await expect(team).toContainText('1/4');
+  await expect(team).toContainText('1 of 4 places taken');
   await expect(lead.page.getByText('8,125g each', { exact: true }).first()).toBeVisible();
   const guests = boosters.filter(b => b.id !== lead.id);
   for (const [i, guest] of guests.entries()) {
@@ -96,7 +96,7 @@ test('Active Orders elects a leader who recruits three boosters', { tag: '@team'
     expect((await accepted).status()).toBe(200);
     await guest.page.goto('/api/local/profiles');
     await lead.page.bringToFront();
-    await expect(team).toContainText((i + 2) + '/4', { timeout: 15000 });
+    await expect(team).toContainText((i + 2) + ' of 4 places taken', { timeout: 15000 });
   }
   const starting = lead.page.waitForResponse(r => r.url().endsWith('/team/start'));
   await team.getByRole('button', { name: 'Start Team' }).click();
@@ -104,7 +104,7 @@ test('Active Orders elects a leader who recruits three boosters', { tag: '@team'
   for (const stage of ['Preparing', 'Boosting', 'Final Stage', 'Wrapping Up', 'Waiting for Completion']) {
     await lead.page.getByRole('button', { name: 'Advance to: ' + stage }).click();
   }
-  await lead.page.getByRole('dialog').getByRole('button', { name: 'Confirm', exact: true }).click();
+  await lead.page.getByRole('alertdialog', { name: 'Mark as Ready?' }).getByRole('button', { name: 'Mark as Ready' }).click();
   await lead.page.getByRole('button', { name: 'Mark Order Complete' }).click();
   const completed = lead.page.waitForResponse(r => r.url().endsWith(path + '/complete'));
   await lead.page.getByRole('button', { name: 'Complete Order', exact: true }).click();
@@ -120,7 +120,7 @@ test('Active Orders elects a leader who recruits three boosters', { tag: '@team'
     }
     await guest.page.goto('/booster/orders');
     await guest.page.getByText(order.order_number, { exact: true }).first().click();
-    await expect(guest.page.getByRole('region', { name: 'Order team' })).toContainText('4/4');
+    await expect(guest.page.getByRole('region', { name: 'Order team' })).toContainText('4 of 4 places taken');
     await expect(guest.page.getByText('8,125g each', { exact: true }).first()).toBeVisible();
     await guest.page.close();
   }

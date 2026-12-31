@@ -4,7 +4,6 @@ import { Link, useLocation } from 'react-router'
 import { advertiserApi } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
 import TierBadge from './TierBadge'
-import { useTierNotice } from './useTierNotice'
 import { parseDiscordRoles } from '../../utils/discord'
 import { hasRole } from '../../services/api/auth'
 import { ROUTES } from '../../constants/routes'
@@ -37,15 +36,14 @@ function AdvertiserStatsBar() {
   const tier = tierData?.data
   // Only the first time: one that failed is asked for again every half a minute, and the page would jump each time
   const isFirstLoad = isLoading && !isFetched
-  useTierNotice(tier)
 
   const owes = earnings?.owes ?? 0
   // The gold of their customers that no admin has yet
   const { gold, orders } = earnings?.to_hand_over ?? { gold: 0, orders: 0 }
   // Each one opens the page that says what to do
   const debts = [
-    ...(owes > 0 ? [{ name: 'You Owe', what: formatGold(owes), to: ROUTES.advertiserEarnings }] : []),
-    ...(orders > 0 ? [{ name: 'To Hand Over', what: `${formatGold(gold)}, ${counted(orders, 'order')}`, to: ROUTES.advertiserOrders }] : []),
+    ...(owes > 0 ? [{ name: 'You owe', what: formatGold(owes), to: ROUTES.advertiserEarnings }] : []),
+    ...(orders > 0 ? [{ name: 'To hand over', what: `${formatGold(gold)}, ${counted(orders, 'order')}`, to: ROUTES.advertiserOrders }] : []),
   ]
 
   // My Orders has it with the other two totals
@@ -59,7 +57,7 @@ function AdvertiserStatsBar() {
         {tier ? (
           <>
             <TierBadge tier={tier.current_tier_display} color={tier.current_color} size="sm" />
-            <span>{tier.current_rate_display}</span>
+            <span>{tier.current_rate_display} commission</span>
           </>
         ) : isFirstLoad && <span className="h-6 w-32 rounded bg-wow-accent animate-pulse" aria-hidden="true" />}
         {waits && (
@@ -70,7 +68,7 @@ function AdvertiserStatsBar() {
         <ul aria-label="What you owe" className="flex flex-wrap items-center gap-2">
           {debts.map(({ name, what, to }) => (
             <li key={name}>
-              <Link to={to} className="inline-block rounded border border-red-500/50 bg-red-500/10 px-2 py-0.5 text-red-400 hover:bg-red-500/20 transition-colors">
+              <Link to={to} className="inline-flex items-center gap-1 max-md:min-h-[44px] rounded border border-red-500/50 bg-red-500/10 px-2 py-0.5 text-red-400 hover:bg-red-500/20 transition-colors">
                 <span>{name}</span> <span className="font-bold">{what}</span>
               </Link>
             </li>

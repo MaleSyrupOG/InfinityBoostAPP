@@ -209,7 +209,7 @@ for (const permissions of [['MANAGE_ORDERS'], ['MANAGE_ORDERS', 'MANAGE_PAYMENTS
     await expect(page.getByText('80,000g').first()).toBeVisible();
     const refund = page.getByRole('region', { name: 'Order refund' });
     await expect(refund).toContainText('Pending Refund');
-    await expect(refund.getByRole('button', { name: 'Generate refund code' })).toHaveCount(pays ? 1 : 0);
+    await expect(refund.getByRole('button', { name: 'Generate Refund Code' })).toHaveCount(pays ? 1 : 0);
     expect(refused).toEqual([]);
   });
 }
@@ -479,10 +479,16 @@ const RATE = { '/advertiser/earnings': { current_rate: 0.15, current_rate_displa
 test.describe('the form of the advertisers', () => {
   const gold = (page: Page) => page.locator('input[type="number"]');
   const send = (page: Page) => page.getByRole('button', { name: 'Book Order' });
+  const fill = async (page: Page) => {
+    await page.getByLabel(/^Customer Discord ID/).fill('900000000000000001');
+    for (const name of ['EU', 'Horde']) await page.getByRole('radio', { name, exact: true }).check();
+    for (const name of [/^Character Name/, /^Realm/]) await page.getByLabel(name).fill('Thrall');
+    await gold(page).fill('70000');
+  };
 
   test('says to an admin that they earn nothing', async ({ page }) => {
     await open(page, '/advertiser/create', ['MANAGE_ORDERS'], RATE);
-    await gold(page).fill('70000');
+    await fill(page);
 
     await expect(page.getByText('You book it as an admin, so nobody earns a commission')).toBeVisible();
     await expect(page.getByText('Your commission:')).toHaveCount(0);
@@ -491,6 +497,7 @@ test.describe('the form of the advertisers', () => {
 
   test('is not for an admin without the orders', async ({ page }) => {
     await open(page, '/advertiser/create', ['MANAGE_USERS'], RATE);
+    await fill(page);
 
     await expect(page.getByText("You don't have permission to manage the orders. The owner of the website can give you “Manage Orders” in Users.")).toBeVisible();
     await expect(send(page)).toBeDisabled();
@@ -498,7 +505,7 @@ test.describe('the form of the advertisers', () => {
 
   test('says to an advertiser what they earn, also if they are an admin', async ({ page }) => {
     await open(page, '/advertiser/create', ['MANAGE_USERS'], RATE, { ...ADMIN, roles: ['customer', 'advertiser', 'admin'] });
-    await gold(page).fill('70000');
+    await fill(page);
 
     await expect(page.getByText('Your commission: 10,500g (15%, Bronze)')).toBeVisible();
     await expect(send(page)).toBeEnabled();

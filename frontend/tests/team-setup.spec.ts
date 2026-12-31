@@ -467,15 +467,14 @@ test.describe('A customer reads that a team does it before paying', () => {
 test('An advertiser who sells a bundle says which one, so that the order gets its team', async ({ page }) => {
   const sent = await open(page, '/advertiser/create', { user: { ...CUSTOMER, role: 'advertiser', roles: ['customer', 'advertiser'] } });
   const what = page.getByLabel('Service or Bundle (optional)');
-  const name = page.getByPlaceholder('e.g., Heroic Raid Clear');
+  const name = page.getByLabel(/^Custom Service Name/);
   const where = async () => {
-    await page.getByLabel('Region *').selectOption('eu');
-    await page.getByLabel('Faction *').selectOption('horde');
+    await sayWhere(page, { faction: 'Horde' });
   };
   const book = async () => {
-    await page.getByPlaceholder('123456789012345678').fill('123456789012345678');
-    await page.locator('form input[required]').nth(1).fill('Thrall');
-    await page.locator('form input[required]').nth(2).fill('Illidan');
+    await page.getByLabel(/^Customer Discord ID/).fill('123456789012345678');
+    await page.getByLabel(/^Character Name/).fill('Thrall');
+    await page.getByLabel(/^Realm/).fill('Illidan');
     await page.locator('form input[type="number"]').fill('700000');
     await page.getByRole('button', { name: 'Book Order' }).click();
     await expect(what).toBeDisabled();  // the form is empty again
@@ -484,18 +483,17 @@ test('An advertiser who sells a bundle says which one, so that the order gets it
   await where();
   await what.selectOption('bundle:bundle-1');
   await expect(what).toHaveValue('bundle:bundle-1');
-  await expect(name).toHaveValue('[BUNDLE] Weekly Pack');
-  await expect(name).toBeDisabled();
+  await expect(name).toHaveCount(0);  // it has its own name
   await book();
 
   await where();
   await what.selectOption('bundle:bundle-1');
   await what.selectOption('');  // and it can go back to something else
-  await name.fill('Heroic Raid Clear');
+  await name.fill('Arena 2v2');
   await book();
 
   expect(sent.map(({ path, body }) => [path, body.bundle_id, body.service_id, body.service_name, body.total_gold])).toEqual([
     ['/advertiser/orders', 'bundle-1', undefined, '[BUNDLE] Weekly Pack', 700000],
-    ['/advertiser/orders', undefined, undefined, 'Heroic Raid Clear', 700000],
+    ['/advertiser/orders', undefined, undefined, 'Arena 2v2', 700000],
   ]);
 });

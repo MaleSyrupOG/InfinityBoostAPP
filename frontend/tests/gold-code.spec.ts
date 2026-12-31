@@ -260,7 +260,7 @@ test('gold that arrives for a cancelled order is written down and then given bac
   } }]);
   const refund = page.getByRole('region', { name: 'Order refund' });
   await expect(refund).toContainText('45,000g');
-  await expect(refund.getByRole('button', { name: 'Generate refund code' })).toBeVisible();
+  await expect(refund.getByRole('button', { name: 'Generate Refund Code' })).toBeVisible();
 });
 
 for (const answer of ['is lost', 'is an error of the server']) {
@@ -334,7 +334,7 @@ for (const [name, seen] of [['', ['refunded']], [' that it did not see end', []]
     const shown = page.getByRole('region', { name: 'Order refund' });
     const give = async () => {
       await shown.getByRole('checkbox').check();
-      await shown.getByRole('button', { name: 'Generate refund code' }).click();
+      await shown.getByRole('button', { name: 'Generate Refund Code' }).click();
     };
     /** The order changes somewhere else, and the page reads it when it is told. */
     const changes = async (order: Record<string, unknown>, says: string) => {
@@ -428,7 +428,7 @@ for (const [name, channel, says] of [
 /** The words of the API, which refuses all of it (backend/tests/test_gold_of_ones_own_order.py). */
 const ANOTHER = readFileSync('../backend/app/permissions.py', 'utf8').match(/^GOLD_OF_YOUR_OWN = "(.+?)"/m)![1];
 const BUYER = { ...ADMIN, admin_permissions: ['MANAGE_ORDERS', 'MANAGE_PAYMENTS'] };
-const GOLD_BUTTONS = /Confirm Payment|Reject Payment|Record Payment|Generate refund code|Replace code/;
+const GOLD_BUTTONS = /Confirm Payment|Reject Payment|Record Payment|Generate Refund Code|Renew Code/;
 
 for (const [name, order] of [
   ['waits for its payment', { ...ORDER, payment_submitted_at: null }], ['says that it was sent', ORDER], ['is cancelled', CANCELLED],

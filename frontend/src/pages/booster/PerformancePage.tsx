@@ -1,5 +1,5 @@
 import PageTitle from '../../components/PageTitle'
-import { counted, dayBegins, dayEnds, dayOf, formatDuration, formatPercent } from '../../utils/format'
+import { counted, dayBegins, dayEnds, dayOf, formatCount, formatDuration, formatPercent } from '../../utils/format'
 import { useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
 import { motion, type Variants } from 'framer-motion'
@@ -13,29 +13,12 @@ import ResponseTimeTrendChart from '../../components/booster/charts/ResponseTime
 import EarningsTrendChart from '../../components/booster/charts/EarningsTrendChart'
 import RankingCard from '../../components/booster/RankingCard'
 import DateRangeFilter from '../../components/booster/DateRangeFilter'
+import { Tabs, tabPanel } from '../../components/admin/shared'
 import EmptyState from '../../components/EmptyState'
+import BlockTitle from '../../components/ui/BlockTitle'
+import StatCard, { StatCards } from '../../components/ui/StatCard'
 import { ROUTES } from '../../constants/routes'
 import { FailedQuery } from '../../components/ui/QueryError'
-
-interface MetricCardProps {
-  label: string
-  value: string
-  subtitle?: string
-  color: string
-}
-
-function MetricCard({ label, value, subtitle, color }: MetricCardProps) {
-  return (
-    <motion.div
-      whileHover={{ y: -2, scale: 1.01 }}
-      className="bg-wow-accent rounded-lg p-4 text-center"
-    >
-      <div className={`text-3xl font-bold ${color}`}>{value}</div>
-      <div className="text-gray-400 mt-1">{label}</div>
-      {subtitle && <div className="text-xs text-gray-500 mt-0.5">{subtitle}</div>}
-    </motion.div>
-  )
-}
 
 interface DeltaBadgeProps {
   delta: number | null
@@ -86,17 +69,19 @@ interface ChartCardProps {
 
 function ChartCard({ title, delta, invertDeltaColor, children }: ChartCardProps) {
   return (
-    <motion.div variants={itemVariants} className="bg-wow-accent rounded-lg p-4">
-      <div className="flex items-center justify-between mb-2">
-        <h4 className="text-sm font-semibold text-gray-300">{title}</h4>
+    <motion.section variants={itemVariants} aria-label={title} className="card p-4 sm:p-6 min-w-0">
+      <div className="flex items-baseline justify-between gap-3">
+        <BlockTitle>{title}</BlockTitle>
         <DeltaBadge delta={delta} invertColor={invertDeltaColor} />
       </div>
       <div className="h-[250px]">
         {children}
       </div>
-    </motion.div>
+    </motion.section>
   )
 }
+
+const TABS = [{ id: 'overview', name: 'Overview' }, { id: 'trends', name: 'Trends' }] as const
 
 const NO_FIGURES = (
   <EmptyState
@@ -109,11 +94,11 @@ export default function PerformancePage() {
   const { isAuthenticated, user } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
 
-  const activeTab = searchParams.get('tab') || 'overview'
+  const activeTab = searchParams.get('tab') === 'trends' ? 'trends' : 'overview'
   const defaults = getDefaultDates()
   const startDate = searchParams.get('start') || defaults.start
   const endDate = searchParams.get('end') || defaults.end
-  const granularity = (searchParams.get('granularity') as 'week' | 'month') || 'week'
+  const granularity = searchParams.get('granularity') === 'month' ? 'month' : 'week'
 
   const enabled = isAuthenticated && (hasRole(user, 'booster') || hasRole(user, 'admin'))
 
@@ -144,8 +129,7 @@ export default function PerformancePage() {
   const trends = trendsQuery.data?.data
   const comparison = trends?.comparison
   const places = placesData?.data
-  const hasData = perf && perf.total_completions > 0
-  const hasNone = !!perf && !hasData  // no dates would have anything
+  const hasNone = !!perf && !perf.total_completions  // no dates would have anything
 
   function setTab(tab: string) {
     const params = new URLSearchParams(searchParams)
@@ -168,83 +152,20 @@ export default function PerformancePage() {
 
   return (
     <div className="space-y-6">
-      <div className="card p-4 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-          <PageTitle />
-          <div className="flex bg-gray-800 rounded-lg overflow-hidden">
-            <button
-              onClick={() => setTab('overview')}
-              className={`px-4 py-2 text-sm font-medium transition-colors ${
-                activeTab === 'overview'
-                  ? 'bg-wow-gold text-black'
-                  : 'text-gray-400 hover:text-gray-200'
-              }`}
-            >
-              Overview
-            </button>
-            <button
-              onClick={() => setTab('trends')}
-              className={`px-4 py-2 text-sm font-medium transition-colors ${
-                activeTab === 'trends'
-                  ? 'bg-wow-gold text-black'
-                  : 'text-gray-400 hover:text-gray-200'
-              }`}
-            >
-              Trends
-            </button>
-          </div>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <PageTitle />
+        <Tabs label="What to look at" tabs={TABS} open={activeTab} onOpen={setTab} panel="performance" />
+      </div>
 
-        {activeTab === 'overview' && (
-          <>
-            {performanceQuery.isLoading ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                {[...Array(4)].map((_, i) => (
-                  <div key={i} className="bg-wow-accent rounded-lg p-4 h-20 animate-pulse" />
-                ))}
-              </div>
-            ) : performanceQuery.isLoadingError ? (
-              <FailedQuery query={performanceQuery} what="your performance" />
-            ) : !hasData ? NO_FIGURES : (
-              <motion.div
-                variants={containerVariants}
-                initial="hidden"
-                animate="visible"
-                className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
-              >
-                <motion.div variants={itemVariants}>
-                  <MetricCard
-                    label="Completed Orders"
-                    value={String(perf.total_completions)}
-                    color="text-wow-gold"
-                  />
-                </motion.div>
-                <motion.div variants={itemVariants}>
-                  <MetricCard
-                    label="Average Rating"
-                    value={perf.average_rating !== null ? `${perf.average_rating.toFixed(1)}` : '\u2014'}
-                    subtitle={perf.review_count > 0 ? counted(perf.review_count, 'review') : undefined}
-                    color="text-yellow-400"
-                  />
-                </motion.div>
-                <motion.div variants={itemVariants}>
-                  <MetricCard
-                    label="Avg Response Time"
-                    value={perf.avg_response_time_minutes !== null ? formatDuration(perf.avg_response_time_minutes) : '\u2014'}
-                    color="text-blue-400"
-                  />
-                </motion.div>
-                <motion.div variants={itemVariants}>
-                  <MetricCard
-                    label="Acceptance Rate"
-                    value={perf.acceptance_rate !== null ? formatPercent(perf.acceptance_rate * 100) : '\u2014'}
-                    color="text-green-400"
-                  />
-                </motion.div>
-              </motion.div>
-            )}
-          </>
-        )}
+      <div {...tabPanel('performance', activeTab)}>
+        {activeTab === 'overview' && (performanceQuery.isLoadingError ? <FailedQuery query={performanceQuery} what="your performance" /> : hasNone ? NO_FIGURES : (
+          <StatCards className="lg:grid-cols-4">
+            <StatCard label="Completed Orders" value={perf && formatCount(perf.total_completions)} />
+            <StatCard label="Average Rating" value={perf?.average_rating?.toFixed(1)} note={!!perf?.review_count && counted(perf.review_count, 'review')} />
+            <StatCard label="Response Time" value={perf?.avg_response_time_minutes != null ? formatDuration(perf.avg_response_time_minutes) : null} note="to answer an order" />
+            <StatCard label="Acceptance Rate" value={perf?.acceptance_rate != null ? formatPercent(perf.acceptance_rate * 100) : null} note="of the orders offered to you" />
+          </StatCards>
+        ))}
 
         {activeTab === 'trends' && hasNone && NO_FIGURES}
         {activeTab === 'trends' && !hasNone && (
@@ -269,7 +190,7 @@ export default function PerformancePage() {
             {trendsQuery.isLoading ? (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 {[...Array(4)].map((_, i) => (
-                  <div key={i} className="bg-wow-accent rounded-lg p-4 h-[300px] animate-pulse" />
+                  <div key={i} className="card h-[300px] animate-pulse" />
                 ))}
               </div>
             ) : trendsQuery.isLoadingError ? (
@@ -285,21 +206,21 @@ export default function PerformancePage() {
                   className="grid grid-cols-1 lg:grid-cols-2 gap-4"
                 >
                   <ChartCard title="Completed Orders" delta={comparison?.completions_delta ?? null}>
-                    <CompletionsTrendChart data={trends?.data ?? []} />
+                    <CompletionsTrendChart data={trends?.data ?? []} granularity={granularity} />
                   </ChartCard>
                   <ChartCard title="Average Rating" delta={comparison?.rating_delta ?? null}>
-                    <RatingTrendChart data={trends?.data ?? []} />
+                    <RatingTrendChart data={trends?.data ?? []} granularity={granularity} />
                   </ChartCard>
                   <ChartCard title="Response Time" delta={comparison?.response_time_delta ?? null} invertDeltaColor>
-                    <ResponseTimeTrendChart data={trends?.data ?? []} />
+                    <ResponseTimeTrendChart data={trends?.data ?? []} granularity={granularity} />
                   </ChartCard>
                   <ChartCard title="Earnings" delta={comparison?.earnings_delta ?? null}>
-                    <EarningsTrendChart data={trends?.data ?? []} />
+                    <EarningsTrendChart data={trends?.data ?? []} granularity={granularity} />
                   </ChartCard>
                 </motion.div>
 
                 {placesLoading ? (
-                  <div className="bg-wow-accent rounded-lg p-5 h-[180px] animate-pulse" />
+                  <div className="card h-[180px] animate-pulse" />
                 ) : places ? (
                   <motion.div variants={itemVariants}>
                     <RankingCard places={places} />

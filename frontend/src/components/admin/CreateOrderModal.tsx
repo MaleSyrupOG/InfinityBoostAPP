@@ -14,8 +14,7 @@ import { useAuth } from '../../context/AuthContext'
 import { ANOTHER_ADMIN_WRITES } from '../../utils/permissions'
 import { SOLO, teamProblem, teamToSave } from '../../utils/team'
 import { apiReason } from '../../utils/apiError'
-
-const DISCORD_ID = /^\d{17,20}$/  // as the API checks it
+import { DISCORD_ID } from '../../utils/discord'
 
 interface CreateOrderModalProps {
   isOpen: boolean

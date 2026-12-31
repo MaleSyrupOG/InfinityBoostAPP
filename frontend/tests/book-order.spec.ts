@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { SCREENS, fitsTheScreen, open } from './shop';
+import { SCREENS, fitsTheScreen, hasNoPopUp, isOnTheScreen, open } from './shop';
 
 /** Book Order, as `/book-order`: an advertiser says where the character of their customer plays before what they buy, because its price
  *  depends on it. Nothing is chosen for them. The API is mocked. */
@@ -28,7 +29,10 @@ async function openForm(page: Page, more: Parameters<typeof open>[2] = {}) {
 
 const box = (page: Page, label: string | RegExp) => page.getByRole('main').getByLabel(label);
 const what = (page: Page) => box(page, /^Service or Bundle/), gold = (page: Page) => box(page, 'Total Gold *');
-const region = (page: Page) => box(page, 'Region *'), faction = (page: Page) => box(page, 'Faction *');
+/** Where the character of the customer plays: the options are in sight, as in the form of the customers. */
+const one = (page: Page, name: string) => page.getByRole('main').getByRole('radio', { name, exact: true });
+const inRegion = (page: Page, name: string) => one(page, name).check(), ofFaction = inRegion;
+const missing = (page: Page) => page.getByRole('main').getByText(/^Still to choose:/);
 const send = (page: Page) => page.getByRole('main').getByRole('button', { name: 'Book Order' });
 
 async function fillCustomer(page: Page) {
@@ -43,16 +47,20 @@ for (const [size, viewport] of Object.entries({ ...SCREENS, 'a tablet': { width:
     await openForm(page);
 
     await expect(page).toHaveTitle('Book Order | Infinity Boost');
-    for (const [one, says] of [[region(page), 'Choose the region'], [faction(page), 'Choose the faction']] as const) {
-      await expect(one).toHaveValue('');
-      await expect(one.locator('option:checked')).toHaveText(says);
+    const options = page.getByRole('main').getByRole('group').getByRole('radio');
+    await expect(options).toHaveCount(6);
+    for (const [name, all] of [['Region *', ['EU', 'US', 'KR', 'TW']], ['Faction *', ['Alliance', 'Horde']]] as const) {
+      const labels = page.getByRole('group', { name }).locator('label');
+      await expect(labels).toHaveText([...all]);
+      expect(new Set(await labels.evaluateAll((each) => each.map((label) => label.getBoundingClientRect().top))).size, `${name} in one line`).toBe(1);
     }
+    await expect(page.getByRole('main').getByRole('radio', { checked: true })).toHaveCount(0);
     await expect(what(page)).toBeDisabled();
     await expect(what(page).locator('option:checked')).toHaveText('Choose the region first');
-    expect((await region(page).boundingBox())!.y).toBeLessThan((await what(page).boundingBox())!.y);
+    expect((await one(page, 'EU').boundingBox())!.y).toBeLessThan((await what(page).boundingBox())!.y);
     expect(await fitsTheScreen(page)).toBe(true);
 
-    await region(page).selectOption('eu');
+    await inRegion(page, 'EU');
 
     await expect(what(page).locator('option')).toHaveText(['Custom Order', 'Mythic+ 10 (80,000g)', 'Áççentüated Raid (500,000g)', 'Weekly Pack (120,000g)']);
     await expect(what(page)).toBeEnabled();
@@ -62,8 +70,8 @@ for (const [size, viewport] of Object.entries({ ...SCREENS, 'a tablet': { width:
 test('a service writes its price as a pack does, and it can still be changed', async ({ page }) => {
   const { booked } = await openForm(page);
   await fillCustomer(page);
-  await region(page).selectOption('eu');
-  await faction(page).selectOption('alliance');
+  await inRegion(page, 'EU');
+  await ofFaction(page, 'Alliance');
 
   await what(page).selectOption(KEY);
   await expect(gold(page)).toHaveValue('80000');
@@ -81,16 +89,16 @@ test('a service writes its price as a pack does, and it can still be changed', a
 
 test('another region has other prices: the one that they agreed stays, and the one of the list follows it', async ({ page }) => {
   await openForm(page);
-  await region(page).selectOption('eu');
+  await inRegion(page, 'EU');
   await what(page).selectOption(KEY);
 
-  await region(page).selectOption('us');
+  await inRegion(page, 'US');
   await expect(what(page).locator('option:checked')).toHaveText('Mythic+ 10 (75,000g)');
   await expect(gold(page)).toHaveValue('75000');
   await expect(what(page).locator('option')).toHaveText(['Custom Order', 'Mythic+ 10 (75,000g)', 'Weekly Pack (108,000g)']);  // the raid is not sold there
 
   await gold(page).fill('60000');
-  await region(page).selectOption('eu');
+  await inRegion(page, 'EU');
   await expect(what(page).locator('option:checked')).toHaveText('Mythic+ 10 (80,000g)');
   await expect(gold(page)).toHaveValue('60000');
 });
@@ -103,16 +111,17 @@ test('a pack is not sent with the price of the region of before, also if the one
       : { json: { bundles: [{ id: 'pack-1', name: 'Weekly Pack', price: PACKS[region] ?? 0, items: [], is_available: true }] } };
   } } });
   await fillCustomer(page);
-  await faction(page).selectOption('horde');
-  await region(page).selectOption('eu');
+  await ofFaction(page, 'Horde');
+  await inRegion(page, 'EU');
   await what(page).selectOption('bundle:pack-1');
   await expect(gold(page)).toHaveValue('120000');
 
-  await region(page).selectOption('us');
+  await inRegion(page, 'US');
 
   await expect(gold(page)).toHaveValue('');
   await expect(what(page).locator('option:checked')).toHaveText('Weekly Pack');  // it is still what they chose
-  await send(page).click();
+  await expect(missing(page)).toHaveText('Still to choose: Total Gold');
+  await expect(send(page)).toBeDisabled();
   await expect(page.getByText("We couldn't load the bundles of this region.")).toBeVisible();
   await expect(gold(page)).toHaveValue('');
   expect(booked()).toEqual([]);
@@ -128,11 +137,11 @@ test('a pack is not sent with the price of the region of before, also if the one
 
 test('the same price in the two regions is written too', async ({ page }) => {
   await openForm(page, { answers: { '/services': [service(KEY, 'Mythic+ 10', [80_000, 80_000, 0, 0])] } });
-  await region(page).selectOption('eu');
+  await inRegion(page, 'EU');
   await what(page).selectOption(KEY);
   await expect(gold(page)).toHaveValue('80000');
 
-  await region(page).selectOption('us');
+  await inRegion(page, 'US');
 
   await expect(gold(page)).toHaveValue('80000');
 });
@@ -143,7 +152,7 @@ test('a service that is on sale has the price of the website', async ({ page }) 
     ends_at: '2126-01-01T00:00:00', is_active: true,
   };
   await openForm(page, { answers: { '/marketing/flash-sales': { flash_sales: [{ ...sale, id: 'sale-0', service_ids: null, applies_to: 'all', ends_at: '2026-01-02T00:00:00' }, sale] } } });
-  await region(page).selectOption('eu');
+  await inRegion(page, 'EU');
 
   await expect(what(page).locator('option')).toHaveText(['Custom Order', 'Mythic+ 10 (60,000g)', 'Áççentüated Raid (500,000g)', 'Weekly Pack (120,000g)']);
   await what(page).selectOption(KEY);
@@ -166,8 +175,8 @@ test('a sale that ended while they booked says it, and its service has its whole
     },
   } });
   await fillCustomer(page);
-  await region(page).selectOption('eu');
-  await faction(page).selectOption('horde');
+  await inRegion(page, 'EU');
+  await ofFaction(page, 'Horde');
   await what(page).selectOption(KEY);
   await expect(gold(page)).toHaveValue('60000');
   await send(page).click();
@@ -181,33 +190,114 @@ test('a sale that ended while they booked says it, and its service has its whole
 
 test('what is not sold in the new region is taken off', async ({ page }) => {
   await openForm(page);
-  await region(page).selectOption('eu');
+  await inRegion(page, 'EU');
   await what(page).selectOption(ONLY_EU);
 
-  await region(page).selectOption('us');
+  await inRegion(page, 'US');
 
   await expect(page.getByText('Áççentüated Raid is not for sale in US')).toBeVisible();
   await expect(what(page)).toHaveValue('');
   await expect(gold(page)).toHaveValue('');
 });
 
-test('without the region or the faction nothing is sent, and after an order it asks for them again', async ({ page }) => {
+test('what is missing is said over the button, which waits for it, and after an order it asks for all of it again', async ({ page }) => {
   const { booked } = await openForm(page);
+  await expect(missing(page)).toHaveText('Still to choose: Customer Discord ID, Region, Faction, Character Name, Realm, Total Gold');
   await fillCustomer(page);
   await gold(page).fill('50000');
-  await send(page).click();
-  await expect(region(page)).toBeFocused();
-  await region(page).selectOption('kr');
-  await send(page).click();
-  await expect(faction(page)).toBeFocused();
-  expect(booked()).toEqual([]);
-
-  await faction(page).selectOption('horde');
-  await box(page, 'Custom Service Name').fill('A heroic raid');
+  await expect(missing(page)).toHaveText('Still to choose: Region, Faction');
+  await expect(send(page)).toBeDisabled();
+  await inRegion(page, 'KR');
+  await ofFaction(page, 'Horde');
+  await expect(missing(page)).toHaveCount(0);
+  await box(page, /^Custom Service Name/).fill('A level');
   await send(page).click();
 
   await expect(page.getByRole('status')).toContainText('WOW-0077');
-  expect(booked()).toEqual([expect.objectContaining({ service_name: 'A heroic raid', region: 'kr', faction: 'horde', total_gold: 50_000 })]);
-  for (const one of [region(page), faction(page), gold(page), box(page, 'Character Name *'), box(page, 'Custom Service Name')]) await expect(one).toHaveValue('');
+  expect(booked()).toEqual([expect.objectContaining({ service_name: 'A level', region: 'kr', faction: 'horde', total_gold: 50_000 })]);
+  for (const what of [box(page, 'Customer Discord ID *'), gold(page), box(page, 'Character Name *')]) await expect(what).toHaveValue('');
+  await expect(page.getByRole('main').getByRole('radio', { checked: true })).toHaveCount(0);
   await expect(what(page)).toBeDisabled();
+});
+
+test('a custom order has a box for its name, and what is in the list has none', async ({ page }) => {
+  const { booked } = await openForm(page);
+  const name = box(page, /^Custom Service Name/);
+  await expect(name).toHaveCount(0);  // the menu waits for the region
+  await inRegion(page, 'EU');
+  const example = 'e.g., Mythic+ 10, Arena 2v2';  // a raid is only sold in its runs
+  await expect(name).toHaveAttribute('placeholder', example);
+  // And /book-order asks for it with the same one
+  expect(readFileSync('../bot/cogs/advertiser.py', 'utf8').match(/label="Service Description",\s+placeholder="(.+?)"/)![1]).toBe(example);
+
+  for (const id of [KEY, 'bundle:pack-1']) {
+    await what(page).selectOption(id);
+    await expect(name).toHaveCount(0);
+  }
+  await expect(page.getByRole('main')).not.toContainText('[BUNDLE]');
+  await fillCustomer(page);
+  await ofFaction(page, 'Horde');
+  await send(page).click();
+  await expect(page.getByRole('status')).toContainText('WOW-0077');
+  expect(booked()).toEqual([expect.objectContaining({ bundle_id: 'pack-1', service_name: '[BUNDLE] Weekly Pack' })]);
+});
+
+test('the ID of a customer says where it is, who can have an order and how it is written', async ({ page }) => {
+  await openForm(page);
+  const id = box(page, 'Customer Discord ID *'), hint = page.locator(`[id="${await id.getAttribute('aria-describedby')}"]`);
+  await expect(hint).toContainText('In Discord, right-click the person and choose Copy User ID.');
+  await expect(hint).toContainText('turn on Developer Mode in User Settings > Advanced');
+  await expect(hint).toContainText('in our server');
+  await expect(hint).toContainText('17 to 20 digits');
+
+  await id.fill('12345');
+  await expect(page.getByRole('main').getByRole('alert')).toHaveCount(0);  // they are still writing it
+  await id.blur();
+  // What is wrong with this one: how one is written is under the box already
+  await expect(page.getByRole('main').getByRole('alert')).toHaveText('This one has 5 digits');
+  await id.fill('Thräll');
+  await expect(page.getByRole('main').getByRole('alert')).toHaveText('It can only have digits');
+  await expect(missing(page)).toContainText('Customer Discord ID');
+  await id.fill('900000000000000555');
+  await expect(page.getByRole('main').getByRole('alert')).toHaveCount(0);
+  await expect(missing(page)).not.toContainText('Customer Discord ID');
+});
+
+for (const [size, viewport] of Object.entries(SCREENS)) {
+  test(`what was booked is said once, at the top of the page, with who has to pay it, on ${size}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await openForm(page);
+    await fillCustomer(page);
+    await inRegion(page, 'EU');
+    await ofFaction(page, 'Alliance');
+    await what(page).selectOption(KEY);
+    await send(page).click();
+
+    const says = page.getByRole('status');
+    await expect(says).toHaveText('Order WOW-0077 is booked. Now your customer has to pay it.');
+    await isOnTheScreen(says.getByRole('link', { name: 'WOW-0077' }));
+    await isOnTheScreen(page.getByRole('heading', { name: 'Book Order', level: 1 }));
+    await expect(says.getByRole('link')).toHaveAttribute('href', '/lookup?order=WOW-0077');
+    await hasNoPopUp(page);
+  });
+}
+
+test('why an order was not booked stays next to the button, with what they wrote', async ({ page }) => {
+  await openForm(page, { answers: { 'POST /advertiser/orders': () => ({ status: 400, json: { detail: 'Your customer is not in our Discord server' } }) } });
+  await fillCustomer(page);
+  await inRegion(page, 'EU');
+  await ofFaction(page, 'Alliance');
+  await gold(page).fill('50000');
+  await send(page).click();
+
+  await expect(page.getByRole('main').getByRole('alert')).toHaveText('Your customer is not in our Discord server');
+  await expect(box(page, 'Character Name *')).toHaveValue('Thräll');
+  await hasNoPopUp(page);
+});
+
+test('every box is one of the design', async ({ page }) => {
+  await openForm(page);
+  await inRegion(page, 'EU');
+  for (const it of await page.getByRole('main').locator('form').locator('input:not([type="radio"]), select, textarea').all()) await expect(it).toHaveClass(/(^|\s)(input|select)(\s|$)/);
+  await expect(send(page)).toHaveClass(/btn-primary/);
 });

@@ -232,7 +232,7 @@ test.describe('Available Orders — the role of a roll', () => {
     const relisted = page.waitForResponse(r => r.url().endsWith('/rolls'));
     round.answer();
     await relisted;
-    await expect(page.getByText('You rolled 73 as Healer!')).toBeVisible();
+    await expect(page.getByText('You rolled 73 as Healer', { exact: true })).toBeVisible();
     // The answer to the roll has the list too. Without it the buttons would be back, for a roll that is stored.
     await expect(page.getByTestId('your-roll')).toContainText('as Healer');
     await expect(page.getByTestId('roll-row')).toHaveText(['#1TestBoosterHealer73']);
@@ -274,7 +274,7 @@ test.describe('Available Orders — the role of a roll', () => {
     await page.getByText('Mythic+ 10 Carry').click();
 
     await expect(page.getByTestId('roll-row')).toHaveText(['#1OtherBoosterMelee DPS87', '#2TestBooster42']);
-    await expect(page.getByTestId('your-roll')).toHaveText('You Rolled42Waiting for roll period to end...');
+    await expect(page.getByTestId('your-roll')).toHaveText('You Rolled42');
     // Only the rank and the name: no empty element that would leave a gap.
     await expect(page.getByTestId('roll-row').nth(1).locator('span')).toHaveCount(3);
   });
@@ -330,7 +330,7 @@ test.describe('Available Orders — Roll UI', () => {
     await page.getByText('Mythic+ 10 Carry').click();
 
     // Payout should be visible before they roll: the API sends it
-    await expect(page.getByText('Your Payout:', { exact: true }).locator('..')).toContainText('65,000g');
+    await expect(page.getByText('Your Payout', { exact: true }).locator('..')).toContainText('65,000g');
     await expect(roleButtons(page)).toHaveCount(4);
 
     expect(errors).toEqual([]);

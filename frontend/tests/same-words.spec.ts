@@ -56,7 +56,7 @@ test('gold is no kind of service', () => {
 test('what is late is late, an admin helps, and an order has no sign before its number', () => {
   // The pages of the admins that still say SLA take these words with their own change
   const before = /\bSLA\b|\bBREACHED\b|\b[Oo]rder #|\b(?:[Tt]he|by an?) administrator\b|\b[Cc]ontact (?:an admin|support)\b|[Aa]dmins? of the payments|Paste the Code of the Addon/;
-  const later = /pages.admin.|components.admin.(?!shared)|OrderRefund\.tsx/;
+  const later = /pages.admin.|components.admin.(?!shared)/;
   const shared = SOURCES.filter((file) => !later.test(file));
   expect(shared.length).toBeGreaterThan(100);
   expect(shared.flatMap((file) => said(file).filter((words) => before.test(words)).map((words) => `${file}: ${words}`))).toEqual([]);
@@ -70,8 +70,8 @@ test('one signs in and signs out, and joins Discord: each of the three has one n
 
 test('a payment is what a customer sends, and a payout what the platform sends', () => {
   // The pages of what the platform sends: none of their texts calls it a payment
-  const payouts = SOURCES.filter((file) => /(EarningsPage|PaymentsPage|BoosterPays\w*|AdvertiserPaysTab|PayoutPanel|PayoutQueue|PayoutFigures|ActivePayouts|StartPayoutPanel|EarningDetailPanel|BoosterEarningsSummary)\.tsx$/.test(file));
-  expect(payouts.length).toBe(12);
+  const payouts = SOURCES.filter((file) => /(MyPayouts|EarningsPage|PaymentsPage|BoosterPays\w*|AdvertiserPaysTab|PayoutPanel|PayoutQueue|PayoutFigures|ActivePayouts|StartPayoutPanel|EarningDetailPanel|BoosterEarningsSummary)\.tsx$/.test(file));
+  expect(payouts.length).toBe(13);
   expect(payouts.flatMap((file) => said(file).filter((words) => /\bpayments?\b/i.test(words)).map((words) => `${file}: ${words}`))).toEqual([]);
 
   // And no page has the names of before
@@ -96,7 +96,8 @@ test('the state of a payout has one name, for a booster, for an advertiser and f
     '/booster-payments/my-payments': { total_earned: 0, pending: rows.filter(({ status }) => status !== 'confirmed' && status !== 'cancelled'), confirmed: [] },
     '/booster-payments/my-history': { payments: rows.filter(({ status }) => ended.includes(status)), total: 3 },
   } });
-  for (const status of ended) await reads(page.getByText(`from By ${status}`, { exact: true }).locator('../..'), stateOf('payout', status).label, colourOf(status));
+  await expect(page.getByRole('listitem').filter({ hasText: 'from By confirmed' })).toContainText(/Confirmed Dec \d+, 2026$/);  // most of them are: only another end has a badge
+  for (const status of ended.filter((one) => one !== 'confirmed')) await reads(page.getByText(`from By ${status}`, { exact: true }).locator('../..'), stateOf('payout', status).label, colourOf(status));
   // The ones that wait for them are said in the same words, also the one whose code ran out
   const waiting = page.locator('.card').filter({ has: page.getByRole('heading', { name: 'Active Payouts' }) });
   for (const status of ['pending', 'awaiting_confirmation', 'expired']) await reads(waiting, stateOf('payout', status).label, colourOf(status));
@@ -105,7 +106,8 @@ test('the state of a payout has one name, for a booster, for an advertiser and f
   await open(page, 'advertiser', '/advertiser/earnings', { answers: { '/advertiser-payments/my-payments': {
     total_earned: 5000, pending: rows.slice(0, 2), confirmed: [{ ...rows[2], confirmed_at: at }],
   } } });
-  for (const status of states.slice(0, 3)) await reads(page.locator('main'), stateOf('payout', status).label, colourOf(status));
+  for (const status of states.slice(0, 2)) await reads(page.locator('main'), stateOf('payout', status).label, colourOf(status));
+  await expect(page.getByRole('listitem').filter({ hasText: 'from By confirmed' })).toContainText(/Confirmed Dec \d+, 2026$/);
 
   for (const kind of ['booster', 'advertiser']) {
     await open(page, 'admin', `/admin/payments/${kind}?tab=history`, { answers: {
@@ -139,7 +141,7 @@ test('the example of a code is as long as a real one', async ({ page }) => {
   for (const [role, path] of [['booster', '/booster/earnings'], ['advertiser', '/advertiser/earnings']]) {
     const waits = { id: 'p-1', amount: 5000, admin_name: 'Boss', status: 'awaiting_confirmation', created_at: ORDER.created_at, sent_at: ORDER.created_at, confirmed_at: null, expires_at: '2126-12-27T18:30:00' };
     await open(page, role, path, { answers: {
-      '/advertiser-payments/my-payments': { total_earned: 0, pending: [], confirmed: [] }, '/booster-payments/my-payments': { total_earned: 0, pending: [waits], confirmed: [] },
+      '/advertiser-payments/my-payments': { total_earned: 0, pending: [waits], confirmed: [] }, '/booster-payments/my-payments': { total_earned: 0, pending: [waits], confirmed: [] },
     } });
     await expect(page.getByPlaceholder(/^e\.g\., PAY-[A-HJKMNP-Z2-9]{8}$/)).toBeVisible();
   }
@@ -305,8 +307,10 @@ test('a booster reads the name of the state of their orders', async ({ page }) =
   ]) });
 
   for (const [number, { label }, colour] of [
-    ['WOW-A', assemblyStatus('assembling'), 'yellow'], ['WOW-B', assemblyStatus('ready'), 'blue'], ['WOW-C', orderStatus('confirmed'), 'blue'],
+    ['WOW-A', assemblyStatus('assembling'), 'yellow'], ['WOW-B', assemblyStatus('ready'), 'blue'],
   ] as const) await reads(page.getByText(number, { exact: true }).locator('../..'), label, colour);
+  // The one of one booster is under Assigned, and that says it
+  await expect(page.getByRole('region', { name: 'Assigned' }).getByRole('button', { name: /WOW-C/ })).not.toContainText(orderStatus('confirmed').label);
 });
 
 test('a customer chooses the order of a dispute with the name of its state', async ({ page }) => {

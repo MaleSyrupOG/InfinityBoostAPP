@@ -152,8 +152,8 @@ test('an order sends what it showed and its page keeps it', async ({ page }) => 
   // The balance is spent now. What this order took from it does not change.
   Object.assign(has, { affiliate: 0, milestones: 0 });
   hear('balance_update');
-  await expect(page.getByText('Affiliate balance', { exact: true }).locator('..')).toContainText('-40,000g');
-  await expect(page.getByText('Milestone balance', { exact: true }).locator('..')).toContainText('-20,000g');
+  await expect(page.getByText('Affiliate balance', { exact: true }).locator('..')).toContainText('−40,000g');
+  await expect(page.getByText('Milestone balance', { exact: true }).locator('..')).toContainText('−20,000g');
 });
 
 test('an order refused because the balance changed shows the new figures', async ({ page }) => {

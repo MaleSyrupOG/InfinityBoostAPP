@@ -46,6 +46,10 @@ export function orderPrice(order: Priced): string {
 export const regionAndFaction = ({ region, faction }: { region: string; faction: string }) =>
   `${region.toUpperCase()} ${faction.charAt(0).toUpperCase()}${faction.slice(1)}`
 
+/** "Localtest-Silvermoon". Null: nobody has written it. */
+export const characterOf = ({ character_name, character_realm }: { character_name: string | null; character_realm: string | null }) =>
+  character_name && `${character_name}-${character_realm}`
+
 /** A character, as it is found in the game: "Localtest-Silvermoon (EU Alliance)". */
 export const characterIn = ({ name, realm, ...where }: { name: string; realm: string; region: string; faction: string }) =>
   `${name}-${realm} (${regionAndFaction(where)})`

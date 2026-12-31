@@ -3,7 +3,8 @@ import { api } from './client'
 // Revalidate even when the browser still holds a response from an older server.
 const historyHeaders = { 'Cache-Control': 'no-cache' }
 
-export interface AdvertiserPayment {
+/** A payout for whoever gets it. */
+export interface MyPayout {
   id: string
   amount: number
   status: string
@@ -13,6 +14,11 @@ export interface AdvertiserPayment {
   confirmed_at: string | null
   expires_at: string
   is_expired: boolean
+  /** Only the history of a booster has it, of the ones that they confirmed. */
+  payment_code?: string | null
+}
+
+export interface AdvertiserPayment extends MyPayout {
   /** "kept": what they took of an order that they collected. "paid_back": what they gave back, and its amount is below 0. */
   kind?: 'payout' | 'kept' | 'paid_back'
   /** The order whose commission it is, if they kept it or paid it back before the order ended. */
@@ -82,11 +88,11 @@ export const boosterPaymentsApi = {
     api.post<{ results: BulkInitiateResult[] }>('/booster-payments/initiate-bulk', { items }),
 
   // Booster endpoints
-  getMyPayments: () => api.get('/booster-payments/my-payments'),
+  getMyPayments: () => api.get<{ pending: MyPayout[]; confirmed: MyPayout[]; total_earned: number }>('/booster-payments/my-payments'),
   getMyHistory: (params?: { page?: number; page_size?: number; search?: string; from_date?: string; to_date?: string }) =>
-    api.get('/booster-payments/my-history', { params }),
+    api.get<{ payments: MyPayout[]; total: number }>('/booster-payments/my-history', { params }),
   confirm: (paymentCode: string) =>
-    api.post('/booster-payments/confirm', { payment_code: paymentCode }),
+    api.post<{ amount: number }>('/booster-payments/confirm', { payment_code: paymentCode }),
   flagAmount: (paymentId: string, reason: string) =>
     api.post(`/booster-payments/${paymentId}/flag-amount`, { reason }),
 }
@@ -122,7 +128,7 @@ export const advertiserPaymentsApi = {
   getMyPayments: () =>
     api.get<{ pending: AdvertiserPayment[]; confirmed: AdvertiserPayment[]; total_earned: number }>('/advertiser-payments/my-payments'),
   confirm: (paymentCode: string) =>
-    api.post('/advertiser-payments/confirm', { payment_code: paymentCode }),
+    api.post<{ amount: number }>('/advertiser-payments/confirm', { payment_code: paymentCode }),
 
   // Admin endpoints
   initiate: (data: { advertiser_id: string; amount: number; notes?: string; order_ids?: string[] }) =>

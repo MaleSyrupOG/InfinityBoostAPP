@@ -293,12 +293,12 @@ test.describe('Step Tracking — Progress Timeline & Advance', () => {
 
     // Click it — confirmation dialog should appear
     await advanceBtn.click();
-    await expect(page.getByText('Mark as Ready for Completion?')).toBeVisible();
-    await expect(page.getByText('boost is finished and ready for admin review')).toBeVisible();
+    await expect(page.getByText('Mark as Ready?')).toBeVisible();
+    await expect(page.getByText('The admins are told that')).toBeVisible();
 
     // Cancel closes dialog
     await page.getByRole('button', { name: 'Cancel' }).click();
-    await expect(page.getByText('Mark as Ready for Completion?')).not.toBeVisible();
+    await expect(page.getByText('Mark as Ready?')).not.toBeVisible();
 
     expect(errors).toEqual([]);
   });
@@ -422,7 +422,7 @@ test.describe('Story 3.5 — Mark Order Complete', () => {
 
     await page.getByRole('button', { name: 'Mark Order Complete' }).click();
     await expect(page.getByText('Complete This Order?')).toBeVisible();
-    await expect(page.getByText('payout will be queued for admin processing')).toBeVisible();
+    await expect(page.getByText('your payout is in Earnings until an admin pays it')).toBeVisible();
     expect(errors).toEqual([]);
   });
 

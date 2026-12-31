@@ -38,7 +38,7 @@ async function asBooster(page: Page, path: string, said: string[] | null | undef
   );
 }
 const section = (page: Page) => page.getByRole('region', { name: 'What You Boost', exact: true });  // the question has these words too
-const question = (page: Page) => page.getByRole('region', { name: 'Say what you boost' });
+const question = (page: Page) => page.getByRole('region', { name: 'Say What You Boost' });
 const chosen = (page: Page) => section(page).getByRole('checkbox', { checked: true });
 
 // ------------------------------------------------------------------------------------------------ Settings
@@ -58,6 +58,12 @@ test('Settings has what they said already chosen, and saves what they choose', a
   for (const name of ['Mythic+', 'Raids']) await section(page).getByText(name).click();
   await page.getByRole('button', { name: 'Save Changes' }).click();
   await expect.poll(saved).toEqual([{ specialties: ['raid', 'mythic_plus'] }, { specialties: [] }]);
+});
+
+test('Settings has the four roles of a booster, with theirs already chosen', async ({ page }) => {
+  await asBooster(page, '/settings', [], { user: { ...BOOSTER, wow_roles: ['tank', 'healer'] } });
+  await expect(page.getByRole('heading', { name: 'WoW Roles' })).toBeVisible();
+  for (const [name, checked] of [['Tank', true], ['Healer', true], ['Melee DPS', false], ['Ranged DPS', false]] as const) await expect(page.getByRole('checkbox', { name })).toBeChecked({ checked });
 });
 
 for (const [who, said, user] of [

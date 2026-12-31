@@ -208,7 +208,7 @@ test('nor how to pay it: it says what its ticket in Discord says', async ({ page
   await expect(page.getByText('The total is 0g: there is no gold to trade now. An admin will review your order.')).toBeVisible();
   await expect(page.getByText('0g', { exact: true }).first()).toBeVisible(); // its total
   await expect(page.getByText('Pending', { exact: true }).first()).toBeVisible(); // its status
-  await expect(page.getByText(/How to Pay|Amount Due|Verification Code|PAY-ABC123|Whisper|Trade|Pending Payment/)).toHaveCount(0);
+  await expect(page.getByText(/How to Pay|Amount Due|Payment Code|PAY-ABC123|Whisper|Trade|Pending Payment/)).toHaveCount(0);
 });
 
 test('an order with a price still says how to pay it, with its code', async ({ page }) => {

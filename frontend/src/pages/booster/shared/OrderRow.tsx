@@ -58,10 +58,10 @@ export function OrderRow({ number, name, about, gold, corner, children, tone, is
         <span className="flex-1 min-w-0">
           <span className="block font-bold text-wow-gold">{number}</span>
           <span className="block text-sm text-gray-300 truncate">{name}</span>
-          {about && <span className="block text-xs text-gray-500 mt-1 break-words">{about}</span>}
+          {about && <span className="block text-xs text-gray-400 mt-1 break-words">{about}</span>}
         </span>
         <span className="flex flex-col items-end gap-1 shrink-0 text-right">
-          <span className="text-sm font-medium text-green-400">{gold}</span>
+          <span className="text-sm font-medium text-wow-gold">{gold}</span>
           {corner}
         </span>
       </span>

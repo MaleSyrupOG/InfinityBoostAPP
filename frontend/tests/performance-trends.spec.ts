@@ -161,7 +161,7 @@ test.describe('PerformancePage — Trends Tab', () => {
     await setupTrendsMocks(page, { trends: { ...MOCK_TRENDS, data } });
     await page.goto('/booster/performance?tab=trends');
 
-    const times = page.getByRole('heading', { name: 'Response Time' }).locator('../..').getByText(/^~\d+ min$/);
+    const times = page.getByRole('region', { name: 'Response Time' }).getByText(/^~\d+ min$/);
     await expect(times.first()).toBeVisible();
     const said = await times.allTextContents();
     expect(said.length).toBeGreaterThan(1);
@@ -200,7 +200,7 @@ test.describe('PerformancePage — Trends Tab', () => {
     await page.waitForSelector('text=Your Rankings');
 
     const card = page.getByRole('region', { name: 'Your Rankings' });
-    await expect(card.getByText('Average Rating').locator('..')).toContainText('N/A');
+    await expect(card.getByText('Average Rating').locator('..')).toContainText('—');
     await expect(card.getByText('Completed Orders').locator('..')).toContainText('5th of 24');
   });
 
@@ -224,16 +224,16 @@ test.describe('PerformancePage — Trends Tab', () => {
     await expect(page.getByRole('heading', { name: 'Performance', exact: true })).toBeVisible();
 
     // Overview tab should be active by default
-    await expect(page.getByText('Avg Response Time')).toBeVisible();
+    await expect(page.getByText('to answer an order')).toBeVisible();
 
     // Click Trends tab
-    await page.getByRole('button', { name: 'Trends' }).click();
+    await page.getByRole('tab', { name: 'Trends' }).click();
     await expect(page.getByRole('heading', { name: 'Completed Orders' })).toBeVisible();
-    await expect(page.getByText('Avg Response Time')).not.toBeVisible();
+    await expect(page.getByText('to answer an order')).not.toBeVisible();
 
     // Click back to Overview
-    await page.getByRole('button', { name: 'Overview' }).click();
-    await expect(page.getByText('Avg Response Time')).toBeVisible();
+    await page.getByRole('tab', { name: 'Overview' }).click();
+    await expect(page.getByText('to answer an order')).toBeVisible();
 
     expect(errors).toEqual([]);
   });
