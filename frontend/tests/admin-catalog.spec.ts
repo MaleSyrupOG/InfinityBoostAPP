@@ -154,18 +154,18 @@ for (const width of [390, 768, 1024, 1366]) {
   });
 }
 
-for (const width of [768, 1024, 1366]) {
-  test(`the main button of a page is at the end of its line at ${width} pixels, also where its filters do not fit in one`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 900 });
-    for (const [path, name] of [['/admin/catalog/services', 'Create Service'], ['/admin/catalog/bundles', 'Create Bundle'], ['/admin/orders', 'Create Order'], ['/admin/system/partners', 'Create Partner']]) {
-      await go(page, path);
+for (const [path, name] of [['/admin/catalog/services', 'Create Service'], ['/admin/catalog/bundles', 'Create Bundle'], ['/admin/orders', 'Create Order'], ['/admin/system/partners', 'Create Partner']]) {
+  test(`${name} is at the end of its line, also where the filters of the page do not fit in one`, async ({ page }) => {
+    await go(page, path);
+    for (const width of [768, 1024, 1366]) {
+      await page.setViewportSize({ width, height: 900 });
       const button = main(page).getByRole('button', { name, exact: true });
       await expect(button).toBeVisible();
       const { right, edge } = await button.evaluate((one) => {
         const card = one.closest('.card') ?? document.querySelector('main .card')!, itself = card.contains(one);
         return { right: one.getBoundingClientRect().right, edge: card.getBoundingClientRect().right - (itself ? parseFloat(getComputedStyle(card).paddingRight) + parseFloat(getComputedStyle(card).borderRightWidth) : 0) };
       });
-      expect(Math.abs(edge - right), path).toBeLessThanOrEqual(1);
+      expect(Math.abs(edge - right), `at ${width} pixels`).toBeLessThanOrEqual(1);
     }
   });
 }

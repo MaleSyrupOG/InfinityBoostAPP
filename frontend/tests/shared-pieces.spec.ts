@@ -418,11 +418,11 @@ test('a page tells its table that a filter is on, and the box stays while the ro
   await expect(search).toBeFocused();
 });
 
-test('each list with a filter says that nothing was found with it, and keeps its search', async ({ page }) => {
-  for (const [path, none] of [
-    ['/admin/orders?status=disputed', 'No orders yet'], ['/admin/orders?sla=late', 'No orders yet'], ['/admin/orders/disputes?status=escalated', 'No disputes yet'],
-    ['/admin/people/applications?boosters=rejected', 'No booster applications yet'], ['/admin/system/audit?from=2026-12-01', 'Nothing in the log yet'],
-  ]) {
+for (const [path, none] of [
+  ['/admin/orders?status=disputed', 'No orders yet'], ['/admin/orders?sla=late', 'No orders yet'], ['/admin/orders/disputes?status=escalated', 'No disputes yet'],
+  ['/admin/people/applications?boosters=rejected', 'No booster applications yet'], ['/admin/system/audit?from=2026-12-01', 'Nothing in the log yet'],
+]) {
+  test(`a list with a filter says that nothing was found with it, and keeps its search: ${path}`, async ({ page }) => {
     for (const isFiltered of [true, false]) {
       await page.unrouteAll();
       await open(page, isFiltered ? path : path.split('?')[0], { user: BOSS, answers: nothingYet() });
@@ -434,8 +434,8 @@ test('each list with a filter says that nothing was found with it, and keeps its
       await expect(page, path).toHaveURL(path.split('?')[0]);
       await expect(main(page).getByText(none, { exact: true }), path).toBeVisible();
     }
-  }
-});
+  });
+}
 
 test('a list of one page says how many there are, and has nothing to press for another one', async ({ page }) => {
   await orders(page, '/admin/orders?sla=late');
