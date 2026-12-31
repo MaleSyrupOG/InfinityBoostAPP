@@ -57,6 +57,34 @@ test('a window has a name, keeps the keyboard inside and gives it back', async (
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).overflow)).not.toBe('hidden');
 });
 
+test('a window hears the keyboard from the moment that it is there', async ({ page }) => {
+  // As the ones that an address opens: React does not hurry to finish what no press asked for
+  await show(page, `
+    import { startTransition, useState } from 'react'
+    import Modal from '~/components/ui/Modal'
+    function Page() {
+      const [isOpen, setIsOpen] = useState(false), [times, setTimes] = useState(0)
+      return (
+        <>
+          <button onClick={() => startTransition(() => setIsOpen(true))}>Open it</button>
+          <p>Closed {times} times</p>
+          <Modal isOpen={isOpen} onClose={() => { setIsOpen(false); setTimes((n) => n + 1) }} title="A Window">Text</Modal>
+        </>
+      )
+    }
+    show(<Page />)`);
+  await page.evaluate(() => new MutationObserver((_, watch) => {
+    if (!document.querySelector('[role=dialog]')) return;
+    watch.disconnect();
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  }).observe(document.body, { childList: true, subtree: true }));
+
+  await page.getByRole('button', { name: 'Open it' }).click();
+
+  await expect(page.getByText('Closed 1 times')).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
 test('a press outside closes a window, and Escape only the one that is over the others', async ({ page }) => {
   await show(page, WINDOW);
   const modal = page.getByRole('dialog', { name: 'A Window' }), question = page.getByRole('alertdialog', { name: 'Delete it?' });

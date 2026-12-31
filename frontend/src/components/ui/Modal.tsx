@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode, type Ref, type RefObject } from 'react'
+import { useId, useLayoutEffect, useRef, type ReactNode, type Ref, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { lockScroll, unlockScroll } from '../admin/shared/scrollLock'
@@ -14,7 +14,8 @@ export function useWindow(isOpen: boolean, onClose: () => void, first: RefObject
   const box = useRef<HTMLDivElement>(null), close = useRef(onClose)
   close.current = onClose
 
-  useEffect(() => {
+  // Before it is painted, and not after: a key that comes in between would go to what is under it
+  useLayoutEffect(() => {
     if (!isOpen) return
     const it = Symbol('window'), before = document.activeElement as HTMLElement | null
     windows.push(it)

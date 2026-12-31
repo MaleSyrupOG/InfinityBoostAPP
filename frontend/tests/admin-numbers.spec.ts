@@ -8,7 +8,8 @@ import { BUNDLE, SERVICE, isOnTheScreen, open } from './shop';
 const ZONE = 'Asia/Tokyo';
 test.use({ timezoneId: ZONE });
 
-const THIS_YEAR = new Date().getFullYear();
+/** The one of the page: on the last day of a year it is the next one there already. */
+const THIS_YEAR = Number(new Date().toLocaleDateString('en-US', { timeZone: ZONE, year: 'numeric' }));
 const block = (page: Page, name: string) => page.getByRole('main').locator('.card').filter({ has: page.getByRole('heading', { name, exact: true }) });
 /** The number over its name. */
 const figure = (page: Page, name: string, label: string) => block(page, name).getByText(label, { exact: true }).locator('xpath=preceding-sibling::*[1]');
