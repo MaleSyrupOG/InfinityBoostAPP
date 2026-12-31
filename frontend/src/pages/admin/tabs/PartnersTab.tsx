@@ -6,6 +6,7 @@ import { api } from '../../../services/api/client'
 import { DataTable, type Column } from '../../../components/admin/shared/DataTable'
 import { ConfirmAction } from '../../../components/admin/shared/ConfirmAction'
 import { SlidePanel } from '../../../components/admin/shared/SlidePanel'
+import StatusBadge from '../../../components/ui/StatusBadge'
 import { Copy, ShieldAlert, ShieldCheck } from 'lucide-react'
 import { apiReason } from '../../../utils/apiError'
 import { copy } from '../../../utils/copy'
@@ -127,7 +128,7 @@ export default function PartnersTab() {
       key: 'name', header: 'Name', sortable: true,
       render: (row) => (
         <div className="flex items-center gap-2">
-          {row.is_active ? <ShieldCheck className="w-4 h-4 text-green-400" /> : <ShieldAlert className="w-4 h-4 text-red-400" />}
+          {row.is_active ? <ShieldCheck className="w-4 h-4 text-green-400" /> : <ShieldAlert className="w-4 h-4 text-gray-400" />}
           <span>{row.name}</span>
         </div>
       ),
@@ -158,9 +159,7 @@ export default function PartnersTab() {
     },
     {
       key: 'is_active', header: 'Status', sortable: true,
-      render: (row) => row.is_active
-        ? <span className="text-green-400 text-xs">Active</span>
-        : <span className="text-red-400 text-xs">Revoked</span>,
+      render: (row) => <StatusBadge kind="partner" status={row.is_active ? 'active' : 'revoked'} />,
     },
   ]
 

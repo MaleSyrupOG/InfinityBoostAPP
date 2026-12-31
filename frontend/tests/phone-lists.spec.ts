@@ -43,10 +43,10 @@ test('All Orders is a card for each order on a phone, and pressing one opens it'
   const one = card(page, 'WOW-0001'), two = card(page, 'WOW-0002');
 
   await expect(page.getByRole('main').getByRole('table')).toHaveCount(0);
-  for (const says of [SERVICE, LONG, '125,000,001g', 'Pending', 'Payment to check', 'Unassigned', 'Dec 26']) await expect(one).toContainText(says);
+  for (const says of [SERVICE, LONG, '125,000,001g', 'Pending', 'Payment to Check', 'Unassigned', 'Dec 26']) await expect(one).toContainText(says);
   await expect(one).toContainText(/82%/);
   for (const says of ['Price TBD', 'In Progress', 'Ana']) await expect(two).toContainText(says);
-  await expect(two.getByText('SLA', { exact: true })).toHaveCount(0);  // nothing to say of it
+  await expect(two).not.toContainText('of its time');  // nothing to say of it
   for (const what of [one, two]) await isWhole(what);
   expect(await fitsTheScreen(page)).toBe(true);
 
@@ -62,7 +62,7 @@ test('from a tablet on All Orders is the table of always', async ({ page }) => {
   await page.setViewportSize(TABLET);
   await open(page, '/admin/orders', ofAdmins([order(1)]));
 
-  await expect(page.getByRole('columnheader')).toHaveText(['ID', 'Service', 'Customer', 'Status', 'SLA', 'Booster', 'Date', 'Details']);
+  await expect(page.getByRole('columnheader')).toHaveText(['Order', 'Service', 'Customer', 'Status', 'Booster', 'Total', 'Date', 'Details']);
   await expect(card(page, 'WOW-0001')).toHaveCount(0);
   await expect(page.getByRole('combobox', { name: 'Sort by' })).toHaveCount(0);  // its columns do it
   await page.setViewportSize(PHONE);  // somebody turns their tablet
@@ -88,7 +88,7 @@ test('the cards are ordered as the table is with its columns, and the file is th
   await expect.poll(numbers).toEqual(['WOW-0001', 'WOW-0002', 'WOW-0003']);
 
   const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export CSV' }).click()]);
-  expect(readFileSync((await file.path())!, 'utf8').split('\r\n')[0]).toBe('ID,Service,Customer,Status,SLA,Booster,Date');
+  expect(readFileSync((await file.path())!, 'utf8').split('\r\n')[0]).toBe('Order,Service,Customer,Status,Booster,Total,Date');
 });
 
 for (const [size, viewport] of Object.entries({ 'a phone': PHONE, 'a tablet': TABLET, 'a laptop': { width: 1366, height: 768 } })) {

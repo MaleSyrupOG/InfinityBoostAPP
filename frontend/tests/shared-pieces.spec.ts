@@ -348,7 +348,7 @@ test.describe('with a finger', () => {
 test('a table is put in order with the keyboard, and says how it is', async ({ page }) => {
   await page.setViewportSize(LAPTOP);
   await orders(page);
-  const id = page.getByRole('columnheader', { name: 'ID' }), first = main(page).locator('tbody').getByRole('row').first();
+  const id = page.getByRole('columnheader', { name: 'Order' }), first = main(page).locator('tbody').getByRole('row').first();
   await expect(first).toContainText('WOW-0130');
   await expect(id).toHaveAttribute('aria-sort', 'none');
   await expect(page.getByRole('columnheader', { name: 'Booster' })).not.toHaveAttribute('aria-sort');

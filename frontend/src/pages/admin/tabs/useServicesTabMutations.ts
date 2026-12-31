@@ -8,7 +8,7 @@ interface UseServicesTabMutationsParams {
   addToast: (toast: Omit<Toast, 'id'>) => void
   setIsCreatingService: (v: boolean) => void
   setEditingService: (v: any) => void
-  setDeleteServiceTarget: (v: string | null) => void
+  setDeleteServiceTarget: (v: null) => void
   setServiceImportResult: (v: any) => void
   refetchServices: () => Promise<any>
 }

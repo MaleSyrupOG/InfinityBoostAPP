@@ -54,8 +54,11 @@ test('each kind of state has one name and one colour', () => {
     to_check: { payment: ['Payment to Check', 'yellow'], hand_over: ['Hand-over to Check', 'yellow'] },
     sla: { warning: ['At Risk', 'yellow'], critical: ['Almost Late', 'orange'], breached: ['Late', 'red'], resolved: ['Resolved', 'green'] },
     on_off: { on: ['On', 'green'], off: ['Off', 'gray'] },
+    partner: { active: ['Active', 'green'], revoked: ['Revoked', 'gray'] },
     user: { active: ['Active', 'green'], banned: ['Banned', 'red'] },
-    earning: { pending: ['Not paid yet', 'yellow'], confirmed: ['Paid', 'green'] },
+    review: { public: ['Public', 'green'], private: ['Private', 'gray'], hidden: ['Hidden', 'red'], edited: ['Edited', 'gray'] },
+    debt: { owes: ['Owes', 'orange'] },
+    earning: { not_done: ['Not done yet', 'gray'], pending: ['Not paid yet', 'yellow'], confirmed: ['Paid', 'green'] },
   } as Record<string, Record<string, [string, string]>>)) {
     for (const [status, [name, colour]] of Object.entries(states)) {
       expect([stateOf(kind as StateOf, status).label, colourOf(kind as StateOf, status)], `${kind} ${status}`).toEqual([name, colour]);

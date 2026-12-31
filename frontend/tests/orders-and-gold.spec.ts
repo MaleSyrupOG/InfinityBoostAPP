@@ -29,11 +29,11 @@ const withOne = (one: ReturnType<typeof order>, more: object = {}) => ({
 // ------------------------------------------------------------------------------------- the panel is to look
 
 const LOOKS: [string, object, (string | RegExp)[]][] = [
-  ['waits for its payment', { status: 'pending', gold_paid: 0, payment_submitted_at: '2026-12-26T18:30:00' }, ['Pending', 'Payment to check', /Remaining\s*50,000g/, /Booster\s*Unassigned/]],
+  ['waits for its payment', { status: 'pending', gold_paid: 0, payment_submitted_at: '2026-12-26T18:30:00' }, ['Pending', 'Payment to Check', /Remaining\s*50,000g/, /Booster\s*Unassigned/]],
   ['is being done', { status: 'in_progress', current_step: 'in_progress', booster_id: 'b-Bea', booster_discord_username: 'Bea' }, ['In Progress', /Gold Paid\s*50,000g/, 'Bea']],
   ['is of a team', { status: 'rolling', required_boosters: 3, assembly_status: 'assembling', order_boosters: [place('Bea', { role: 'lead' }), place(LONG)] }, ['Rolling', '2/3 boosters', LONG]],
   ['is cancelled, and its gold goes back', { status: 'cancelled', refund: { status: 'pending', amount: 50000 } }, ['Cancelled', 'Pending Refund', /Net Gold Paid\s*50,000g/]],
-  ['is with its advertiser', { status: 'pending', gold_paid: 0, collected_by: { name: 'Bruno', has: 50000 }, hand_over: { state: 'to_hand_over', left: 40000, kept: 0 } }, ['50,000g, to Bruno', /Left to hand over\s*40,000g/]],
+  ['is with its advertiser', { status: 'pending', gold_paid: 0, collected_by: { name: 'Bruno', has: 50000 }, hand_over: { state: 'to_hand_over', left: 40000, kept: 0 } }, ['50,000g, to Bruno', /Left to Hand Over\s*40,000g/]],
   ['is a seat of a run', { status: 'confirmed', seat: SEAT }, ['VIP', 'See RUN-12']],
 ];
 for (const [name, values, says] of LOOKS) {
@@ -43,7 +43,7 @@ for (const [name, values, says] of LOOKS) {
     await rowWith(page, 'WOW-0001').click();
     const panel = page.getByRole('dialog', { name: 'Order WOW-0001' });
 
-    for (const what of [LONG, 'Mythic+ 10', 'Árthás-Argent Dawn', 'EU Alliance', /Total Price\s*50,000g/, ...says]) await expect(panel).toContainText(what);
+    for (const what of [LONG, 'Mythic+ 10', 'Árthás-Argent Dawn', 'EU Alliance', /Total\s*50,000g/, ...says]) await expect(panel).toContainText(what);
     await expect(panel.getByRole('button')).toHaveCount(1);  // to close it
     await expect(panel.locator('input, textarea, select, form')).toHaveCount(0);
     await expect(panel.getByRole('link', { name: 'Open Order' })).toHaveAttribute('href', `/admin/orders/${one.id}`);
@@ -63,7 +63,7 @@ test('the panel says how the order is now, also when it leaves the list', async 
   await tells('order_update', { order_id: now.id, order_number: now.order_number, status: 'confirmed' });
 
   await expect(panel.getByText('Confirmed', { exact: true })).toBeVisible();
-  await expect(panel).toContainText(/Remaining\s*0g/);
+  await expect(panel).not.toContainText('Remaining');
   await expect(rows(page)).toHaveCount(0);
 });
 
@@ -73,14 +73,14 @@ for (const [size, viewport] of Object.entries(SCREENS)) {
     await go(page, '/admin/orders?size=50');
     const list = main(page), third = list.getByText('WOW-0091', { exact: true }).first();
 
-    for (const back of [() => page.goBack(), () => page.getByRole('button', { name: 'Back to Orders' }).click()]) {
+    for (const back of [() => page.goBack(), () => page.getByRole('link', { name: '← All Orders' }).click()]) {
       await third.scrollIntoViewIfNeeded();
       const before = await list.evaluate((one) => Math.round(one.scrollTop));
       expect(before).toBeGreaterThan(300);
       await third.click();
       await page.getByRole('dialog').getByRole('link', { name: 'Open Order' }).click();
       await expect(page).toHaveURL(/\/admin\/orders\/00000000/);
-      await isOnTheScreen(page.getByRole('button', { name: 'Back to Orders' }));  // it begins at its top
+      await isOnTheScreen(page.getByRole('link', { name: '← All Orders' }));  // it begins at its top
       await back();
       await expect(page).toHaveURL('/admin/orders?size=50');
       await expect.poll(() => list.evaluate((one) => Math.round(one.scrollTop))).toBe(before);
@@ -128,7 +128,7 @@ test('each thing of an order has one name and one hour', async ({ page }) => {
   await go(page, `/admin/orders/${one.id}`, withOne(one, { [`/orders/${one.id}/history`]: history }));
   const progress = main(page).getByRole('list').first();
 
-  await expect(progress.getByRole('listitem').filter({ hasText: 'Payment Confirmed' }).locator('time')).toHaveAttribute('datetime', '2026-12-26T16:45:00Z');
+  await expect(progress.getByRole('listitem').filter({ hasText: 'Confirmed' }).locator('time')).toHaveAttribute('datetime', '2026-12-26T16:45:00Z');
   await expect(progress.getByRole('listitem').filter({ hasText: 'Completed' }).locator('time')).toHaveCount(1);
   await expect(main(page).getByText('Completed', { exact: true })).toHaveCount(2);  // how it is, and when: not again in its details
 
@@ -148,15 +148,15 @@ for (const [name, first, from] of [['was paid', [change(null, 'pending', '16:00:
       change('confirmed', 'rolling', '17:05:00'), change('rolling', 'confirmed', '17:10:00'),
     ];
     const one = order(1, { status: 'confirmed', required_boosters: 3 }), theirs = { ...ORDER, status: 'confirmed', gold_paid: 80000, required_boosters: 3 };
-    const says = async () => {
-      await expect(page.getByRole('listitem').filter({ hasText: 'Payment Confirmed' }).locator('time')).toHaveAttribute('datetime', `2026-12-26T${from}Z`);
-      await expect(page.getByRole('listitem').filter({ hasText: 'Finding Booster' }).locator('time')).toHaveAttribute('datetime', '2026-12-26T17:05:00Z');
+    const says = async (paid: string, rolls: string) => {
+      await expect(page.getByRole('listitem').filter({ hasText: paid }).locator('time')).toHaveAttribute('datetime', `2026-12-26T${from}Z`);
+      await expect(page.getByRole('listitem').filter({ hasText: rolls }).locator('time')).toHaveAttribute('datetime', '2026-12-26T17:05:00Z');
     };
 
     await go(page, `/admin/orders/${one.id}`, withOne(one, { [`/orders/${one.id}/history`]: history }));
-    await says();
+    await says('Confirmed', 'Rolling');
     await open(page, `/lookup?order=${ORDER.order_number}`, { user: BUYER, answers: { [`/orders/lookup/${ORDER.order_number}`]: theirs, [`/orders/${ORDER.id}/history`]: history } });
-    await says();
+    await says('Payment Confirmed', 'Finding Booster');
   });
 }
 

@@ -158,7 +158,7 @@ async function mockAdminApis(page: Page, orderOverrides: Record<string, unknown>
 
 test.describe('Admin Payment Confirm/Reject (Story 2.5)', () => {
 
-  test('admin sees payment submission info on order detail', async ({ page }) => {
+  test('an admin reads what the customer sent, once, and has what it needs', async ({ page }) => {
     const errors = collectErrors(page);
     await setupAdminAuth(page);
     await mockAdminApis(page);
@@ -166,11 +166,10 @@ test.describe('Admin Payment Confirm/Reject (Story 2.5)', () => {
     await page.goto(`/admin/orders/${ORDER_ID}`);
     await page.waitForLoadState('networkidle');
 
-    // Verify payment submission panel is visible
-    const panel = page.locator('.card').filter({ hasText: 'Customer Payment Submission' });
-    await expect(panel).toBeVisible();
-    await expect(panel.getByText('PAY-ABC123')).toBeVisible();
-    await expect(panel.getByText('50,000g')).toBeVisible();
+    // The code, the price and the hour are in the details and in the gold of the order, and were all again at its end
+    await expect(page.getByText('PAY-ABC123')).toHaveCount(1);
+    await expect(page.getByText('Payment Submitted', { exact: true })).toBeVisible();
+    await expect(page.getByRole('main')).toContainText('Total50,000g');
 
     // Verify confirm/reject buttons are present
     await expect(page.getByRole('button', { name: /confirm payment/i })).toBeVisible();
@@ -238,11 +237,11 @@ test.describe('Admin Payment Confirm/Reject (Story 2.5)', () => {
     await page.getByRole('button', { name: /reject payment/i }).click();
 
     // Rejection form should appear
-    await expect(page.getByLabel(/rejection reason/i)).toBeVisible();
+    await expect(page.getByLabel('Reason')).toBeVisible();
 
     // Fill in reason and submit
-    await page.getByLabel(/rejection reason/i).fill('Gold not received');
-    await page.getByRole('button', { name: /confirm rejection/i }).click();
+    await page.getByLabel('Reason').fill('Gold not received');
+    await page.locator('#order-form').getByRole('button', { name: 'Reject Payment' }).click();
 
     expect(errors).toEqual([]);
   });

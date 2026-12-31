@@ -312,7 +312,7 @@ test('a run is moved and cancelled, and it asks before', async ({ page }) => {
 
   await page.getByRole('button', { name: 'Cancel RUN-12' }).click();
   await expect(ask).toContainText('It is final');
-  await ask.getByRole('button', { name: 'Keep it' }).click();
+  await ask.getByRole('button', { name: 'Keep It' }).click();
   expect(server.sent).toHaveLength(1);
   await page.getByRole('button', { name: 'Cancel RUN-12' }).click();
   await ask.getByRole('button', { name: 'Cancel run' }).click();

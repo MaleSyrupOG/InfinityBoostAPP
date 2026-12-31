@@ -522,13 +522,13 @@ for (const width of WIDTHS) {
     await expect(listed(page)).toContainText('The owner of the website can give you “Manage Orders” in Users.');
     await fits(page);
 
-    await listed(page).getByRole('button', { name: 'Write It Down' }).click();
-    const form = page.getByRole('form', { name: 'Write It Down' });
+    await listed(page).getByRole('button', { name: 'Record Payment' }).click();
+    const form = page.getByRole('form', { name: 'Record Payment' });
     await expect(form).toContainText(`${ANA} pays 100,000g. ${BRUNO} keeps 20,000g and hands over 80,000g. If less arrives, the order goes on waiting for the rest.`);
     await expect(form.getByLabel('Gold that arrived')).toHaveValue('');
     await expect(form.getByLabel('Character that received it')).toHaveValue(VAULT);
     await expect(form.getByRole('radio', { checked: true })).toHaveCount(0);
-    const save = form.getByRole('button', { name: 'Write It Down' });
+    const save = form.getByRole('button', { name: 'Record Payment' });
     await form.getByLabel('Gold that arrived').fill('80000');
     await form.getByLabel('Code that came with the gold').fill(CODE);
     await expect(save).toBeDisabled();  // nobody has said who gave it
@@ -549,14 +549,14 @@ for (const width of WIDTHS) {
 test('gold of the customer says what changes, and the reason of a refusal is read', async ({ page }) => {
   const server = await pays(page, [ROW], []);
   server.refuse = { status: 409, detail: '40,000g of this order was written down a moment ago. Look at it again before you write more.' };
-  await listed(page).getByRole('button', { name: 'Write It Down' }).click();
-  const form = page.getByRole('form', { name: 'Write It Down' });
+  await listed(page).getByRole('button', { name: 'Record Payment' }).click();
+  const form = page.getByRole('form', { name: 'Record Payment' });
 
   await form.getByRole('radio', { name: `${ANA}, its customer` }).check();
   await expect(form).toContainText(`${BRUNO} does not collect this order any more: what is left is paid to you, and their commission is paid when it is completed.`);
   await form.getByLabel('Gold that arrived').fill('40000');
   await form.getByRole('checkbox', { name: /It came without a code/ }).check();
-  await form.getByRole('button', { name: 'Write It Down' }).click();
+  await form.getByRole('button', { name: 'Record Payment' }).click();
 
   await expect(form.getByRole('alert')).toHaveText('40,000g of this order was written down a moment ago. Look at it again before you write more.');
   expect(server.sent[0].body).toMatchObject({ given_by: 'customer', without_code: true });
@@ -564,8 +564,8 @@ test('gold of the customer says what changes, and the reason of a refusal is rea
 
 test('whoever is told that a part was written down meanwhile looks at it, and writes the rest', async ({ page }) => {
   const server = await pays(page, [ROW], []);
-  await listed(page).getByRole('button', { name: 'Write It Down' }).click();
-  const form = page.getByRole('form', { name: 'Write It Down' }), save = form.getByRole('button', { name: 'Write It Down' });
+  await listed(page).getByRole('button', { name: 'Record Payment' }).click();
+  const form = page.getByRole('form', { name: 'Record Payment' }), save = form.getByRole('button', { name: 'Record Payment' });
   const giver = form.getByRole('radio', { name: `${BRUNO}, its advertiser` }), amount = form.getByLabel('Gold that arrived');
   await giver.check();
   await amount.fill('40000');
@@ -600,12 +600,12 @@ test('a part whose answer was lost may be written down already, and the form say
   await loses(page, '/transactions', () => {
     server.answers['/admin/hand-overs'] = { orders: [{ ...ROW, gold_paid: 40000, hand_over: { ...ROW.hand_over, arrived: 40000, left: 40000 } }] };
   });
-  await listed(page).getByRole('button', { name: 'Write It Down' }).click();
-  const form = page.getByRole('form', { name: 'Write It Down' });
+  await listed(page).getByRole('button', { name: 'Record Payment' }).click();
+  const form = page.getByRole('form', { name: 'Record Payment' });
   await form.getByRole('radio', { name: `${BRUNO}, its advertiser` }).check();
   await form.getByLabel('Gold that arrived').fill('40000');
   await form.getByLabel('Code that came with the gold').fill(CODE);
-  await form.getByRole('button', { name: 'Write It Down' }).click();
+  await form.getByRole('button', { name: 'Record Payment' }).click();
 
   await expect(form.getByRole('alert')).toHaveText(LOST);
   await expect(form.getByRole('group', { name: 'Whose gold it is' })).toContainText('Written down already40,000g');
@@ -614,7 +614,7 @@ test('a part whose answer was lost may be written down already, and the form say
 
 test('each form that is open has its own code', async ({ page }) => {
   await pays(page, [ROW, { ...ROW, id: 'order-2', order_number: 'WOW-0013' }], []);
-  for (const number of ['WOW-0012', 'WOW-0013']) await listed(page, number).getByRole('button', { name: 'Write It Down' }).click();
+  for (const number of ['WOW-0012', 'WOW-0013']) await listed(page, number).getByRole('button', { name: 'Record Payment' }).click();
 
   await listed(page, 'WOW-0013').getByText('Code that came with the gold').click();
 
@@ -622,21 +622,21 @@ test('each form that is open has its own code', async ({ page }) => {
 });
 
 test('an order without a service says for how many boosters its roll opens', async ({ page }) => {
-  const says = 'It has no service: when it is paid its roll opens at once, for 1 booster. If that is wrong, change Boosters Needed in its page first.';
+  const says = 'It has no service: when it is paid its roll opens at once, for 1 booster. If that is wrong, press Change Boosters Needed in its page first.';
   const others = [
     { ...ROW, id: 'order-2', order_number: 'WOW-0013' }, { ...ROW, id: 'order-3', order_number: 'WOW-0014', service_id: null, bundle_id: 'bundle-1' },
     { ...ROW, id: 'order-4', order_number: 'WOW-0015', service_id: null, booster_id: 'boris' },  // no roll opens
   ];
   await pays(page, [{ ...ROW, service_id: null, service_name: 'Custom Order' }, ...others], []);
-  for (const number of ['WOW-0012', ...others.map((one) => one.order_number)]) await listed(page, number).getByRole('button', { name: 'Write It Down' }).click();
+  for (const number of ['WOW-0012', ...others.map((one) => one.order_number)]) await listed(page, number).getByRole('button', { name: 'Record Payment' }).click();
 
   await expect(listed(page)).toContainText(says);
   for (const { order_number } of others) await expect(listed(page, order_number)).not.toContainText('its roll opens');
 
   await page.unrouteAll();
   await pays(page, [{ ...CANCELLED_ROW, service_id: null }], []);
-  await listed(page).getByRole('button', { name: 'Write It Down' }).click();
-  await expect(page.getByRole('form', { name: 'Write It Down' })).not.toContainText('its roll opens');
+  await listed(page).getByRole('button', { name: 'Record Payment' }).click();
+  await expect(page.getByRole('form', { name: 'Record Payment' })).not.toContainText('its roll opens');
 });
 
 const CANCELLED_ROW = { ...ROW, status: 'cancelled', hand_over: { ...ROW.hand_over, ...ENDED, left: 100000, state: 'handed_over', is_late: false } };
@@ -679,7 +679,7 @@ test('the gold of their own order is of another admin', async ({ page }) => {
     await expect(listed(page, number).getByRole('button')).toHaveCount(0);
   }
   await expect(listed(page, 'WOW-0015')).not.toContainText(another);
-  await expect(listed(page, 'WOW-0015').getByRole('button', { name: 'Write It Down' })).toBeVisible();
+  await expect(listed(page, 'WOW-0015').getByRole('button', { name: 'Record Payment' })).toBeVisible();
 });
 
 test('a part that arrived is not one that nobody paid', async ({ page }) => {
@@ -710,7 +710,7 @@ test('the refund of a cancelled one is given back there too', async ({ page }) =
   server.replies['/orders/order-1/refund/send'] = { refund: { ...refund, status: 'awaiting_confirmation', sent_at: at(0), expires_at: at(24) }, code: 'REF-ABC123' };
 
   await expect(listed(page)).toContainText(`${BRUNO} kept 20,000g of it, and the customer gets all of it back. They owe 20,000g now in all.`);
-  await expect(listed(page).getByRole('button', { name: 'Write It Down' })).toHaveCount(0);
+  await expect(listed(page).getByRole('button', { name: 'Record Payment' })).toHaveCount(0);
   await listed(page).getByRole('checkbox').check();
   await listed(page).getByRole('button', { name: 'Generate refund code' }).click();
   await expect(listed(page)).toContainText('REF-ABC123');
@@ -841,13 +841,13 @@ test('the page of the order says who collects it, and where the gold goes then',
   for (const name of ['Confirm Payment', 'Reject Payment']) await expect(page.getByRole('button', { name })).toHaveCount(0);
   await page.getByRole('button', { name: 'Record Payment' }).click();
   await expect(page.getByRole('form', { name: 'Record Payment' })).toContainText('Who gave you this gold?');
-  await expect(page.getByLabel('Total Gold for Order')).toHaveCount(0);
+  await expect(page.getByLabel('Total', { exact: true })).toHaveCount(0);
 });
 
 test('an admin without the payments reads who writes it down', async ({ page }) => {
   await ofAdmin(page, STATES['they handed it over'].what, 'orders');
 
-  await expect(page.getByText('An admin of the payments writes down this gold. The owner of the website can give you “Manage Payments” in Users.')).toBeVisible();
+  await expect(page.getByText('An admin with Manage Payments records this gold. The owner of the website can give you “Manage Payments” in Users.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Record Payment' })).toHaveCount(0);
 });
 
@@ -903,9 +903,9 @@ test('the list of the orders marks a hand-over that somebody has to check', asyn
   });
   const row = (number: string) => page.getByRole('row').filter({ hasText: number });
 
-  await expect(row('WOW-0012')).toContainText('Hand-over to check');
-  await expect(row('WOW-0013')).not.toContainText('to check');  // nobody has anything to look for yet
-  await expect(row('WOW-0014')).toContainText('Payment to check');
+  await expect(row('WOW-0012')).toContainText('Hand-over to Check');
+  await expect(row('WOW-0013')).not.toContainText('to Check');  // nobody has anything to look for yet
+  await expect(row('WOW-0014')).toContainText('Payment to Check');
   await row('WOW-0012').click();
   await page.getByRole('dialog').getByRole('link', { name: 'Open Order' }).click();
   await page.getByRole('button', { name: 'Record Payment' }).click();
@@ -917,8 +917,8 @@ test('gold that arrives for a cancelled one says who gave it', async ({ page }) 
 
   await expect(page.getByText(`${BRUNO} still has 100,000g of the customer.`)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Generate refund code' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Record Gold That Arrived' }).click();
-  await expect(page.getByRole('form', { name: 'Record Gold That Arrived' })).toContainText(`${BRUNO} hands over all 100,000g. If they keep 20,000g, they owe them.`);
+  await page.getByRole('button', { name: 'Record Payment' }).click();
+  await expect(page.getByRole('form', { name: 'Record Payment' })).toContainText(`${BRUNO} hands over all 100,000g. If they keep 20,000g, they owe them.`);
 });
 
 test('a mistake is undone in the ledger, which says what was paid to the advertisers', async ({ page }) => {
@@ -990,7 +990,7 @@ test('an admin who bans an advertiser reads what they still have', async ({ page
 
   await page.getByRole('row').filter({ hasText: BRUNO }).click();
   await page.getByRole('button', { name: /^Ban/ }).first().click();
-  await page.getByRole('button', { name: 'Ban User' }).first().click();  // the one of the window
+  await page.getByRole('alertdialog', { name: 'Ban User' }).getByRole('button', { name: 'Ban User' }).click();
 
   await expect(page.getByText(`${BRUNO} has 300,000g of 3 customers, and owes 20,000g. See Advertiser Payouts.`)).toBeVisible();
 });

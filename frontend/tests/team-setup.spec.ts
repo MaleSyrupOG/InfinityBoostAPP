@@ -233,7 +233,7 @@ test.describe('An order made by an admin', () => {
 
 test.describe('The boosters needed of an order', () => {
   const PAGE = `/admin/orders/${ORDER.id}`;
-  const action = (page: Page) => page.getByRole('button', { name: 'Boosters Needed' });
+  const action = (page: Page) => page.getByRole('button', { name: 'Change Boosters Needed' });
   const teams = (sent: Sent[]) => sent.map(({ method, path, body }) => [method, path, body]);
   const TEAM = `/admin/orders/${ORDER.id}/team`;
 
@@ -242,7 +242,7 @@ test.describe('The boosters needed of an order', () => {
     await expect(page.getByText('5 (1 Tank, 1 Healer, 2 Melee DPS, 1 Ranged DPS)')).toBeVisible();
 
     await action(page).click();
-    const form = page.getByRole('form', { name: 'Boosters needed' });
+    const form = page.getByRole('form', { name: 'Change Boosters Needed' });
     await expect(boosters(form)).toHaveValue('5');
     await boosters(form).fill('4');
     await expect(form.getByRole('button', { name: 'Save' })).toBeDisabled();
@@ -259,7 +259,7 @@ test.describe('The boosters needed of an order', () => {
   test('lose their roles when only one is needed', async ({ page }) => {
     const sent = await open(page, PAGE, { order: { required_boosters: 5, role_template_override: FIVE } });
     await action(page).click();
-    const form = page.getByRole('form', { name: 'Boosters needed' });
+    const form = page.getByRole('form', { name: 'Change Boosters Needed' });
     await boosters(form).fill('1');
 
     await form.getByRole('button', { name: 'Save' }).click();
@@ -271,8 +271,8 @@ test.describe('The boosters needed of an order', () => {
   // Whoever books it already gave it a price, so the customer can say that they paid and nobody asks for the team.
   const PAID = { payment_submitted_at: '2026-03-01T11:00:00', total_gold: 700000, needs_price: false };
   for (const [name, order, said] of [
-    ['one booster', PAID, 'for 1 booster. If that is wrong, change Boosters Needed first.'],
-    ['a team', { ...PAID, required_boosters: 5 }, 'for 5 boosters. If that is wrong, change Boosters Needed first.'],
+    ['one booster', PAID, 'for 1 booster. If that is wrong, press Change Boosters Needed first.'],
+    ['a team', { ...PAID, required_boosters: 5 }, 'for 5 boosters. If that is wrong, press Change Boosters Needed first.'],
     ['a service', { ...PAID, service_id: RAID.id, service_name: RAID.name }, null],
   ] as const) {
     test(`are said before confirming the payment of an order with ${name}`, async ({ page }) => {
@@ -291,7 +291,7 @@ test.describe('The boosters needed of an order', () => {
     const reason = 'The boosters needed can only change before the roll';
     await open(page, PAGE, { refuse: () => reason });
     await action(page).click();
-    const form = page.getByRole('form', { name: 'Boosters needed' });
+    const form = page.getByRole('form', { name: 'Change Boosters Needed' });
     await boosters(form).fill('4');
 
     await form.getByRole('button', { name: 'Save' }).click();

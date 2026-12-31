@@ -1,5 +1,5 @@
 import { BOOST_STEPS } from '../utils/boostSteps'
-import { customerStatus, orderStatus } from '../utils/status'
+import { customerStatus, orderStatus, type StatusAudience } from '../utils/status'
 import type { Order, OrderTransitionHistory } from '../services/api'
 import { formatLocalTime } from '../utils/orderTime'
 
@@ -11,18 +11,19 @@ interface ProgressStage {
   timestamp: string | null
 }
 
-const STAGES: { key: string; label: string; matchStatus?: string; matchStep?: string }[] = [
-  { key: 'pending', label: orderStatus('pending', 'customer').label, matchStatus: 'pending' },
-  { key: 'confirmed', label: orderStatus('confirmed', 'customer').label, matchStatus: 'confirmed' },
-  { key: 'rolling', label: orderStatus('rolling', 'customer').label, matchStatus: 'rolling' },
-  { key: 'assigned', label: 'Booster Assigned', matchStep: 'waiting' },
+type Stage = { key: string; label: string; matchStatus?: string; matchStep?: string }
+
+/** The staff reads the names of the queue, and the first stage as they read it next to the number of the order (CurrentStage). */
+const stagesFor = (audience: StatusAudience): Stage[] => [
+  ...['pending', 'confirmed', 'rolling'].map((key) => ({ key, label: orderStatus(key, audience).label, matchStatus: key })),
+  { key: 'assigned', label: audience === 'staff' ? BOOST_STEPS[0].label : 'Booster Assigned', matchStep: 'waiting' },
   ...BOOST_STEPS.slice(1, -1).map(({ value, label }) => ({ key: value, label, matchStep: value })),
-  { key: 'completed', label: orderStatus('completed', 'customer').label, matchStatus: 'completed' },
+  { key: 'completed', label: orderStatus('completed', audience).label, matchStatus: 'completed' },
 ]
 
 /** A seat of a raid run is paid, and then it starts and ends with its run: nobody is assigned to it nor moves it from one stage to another. */
-const SEAT_STAGES: typeof STAGES = ['pending', 'confirmed', 'in_progress', 'completed'].map((key) => ({
-  key, label: customerStatus({ status: key, total_gold: 1, seat: true }).label, matchStatus: key,
+const seatStagesFor = (audience: StatusAudience): Stage[] => ['pending', 'confirmed', 'in_progress', 'completed'].map((key) => ({
+  key, label: (audience === 'staff' ? orderStatus(key) : customerStatus({ status: key, total_gold: 1, seat: true })).label, matchStatus: key,
 }))
 
 // The API saves it for a change made in Discord when nobody wrote why, and an admin gets it as it is.
@@ -42,7 +43,7 @@ const isOnlyConfirmedAgain = ({ to_value, from_value }: OrderTransitionHistory) 
 
 /** When it got there. An order that went back got there again: that one is its hour. The history goes from the oldest to the last. */
 function getTimestamp(
-  stage: typeof STAGES[number],
+  stage: Stage,
   history: OrderTransitionHistory[],
 ): string | null {
   return history.reduce<string | null>((at, record) => (
@@ -50,12 +51,12 @@ function getTimestamp(
   ), null)
 }
 
-function buildStages(order: Order, history: OrderTransitionHistory[]): ProgressStage[] {
+function buildStages(order: Order, history: OrderTransitionHistory[], audience: StatusAudience): ProgressStage[] {
   const hasRolling = history.some(
     (h) => h.transition_type === 'status' && h.to_value === 'rolling',
   )
 
-  const filteredStages = order.seat ? SEAT_STAGES : STAGES.filter((s) => {
+  const filteredStages = order.seat ? seatStagesFor(audience) : stagesFor(audience).filter((s) => {
     if (s.key === 'rolling' && !hasRolling) return false
     return true
   })
@@ -92,7 +93,7 @@ function buildStages(order: Order, history: OrderTransitionHistory[]): ProgressS
     return {
       key: stage.key,
       // Also once it goes on: nobody had to pay it
-      label: stage.key === 'pending' ? customerStatus({ status: 'pending', total_gold: order.total_gold }).label : stage.label,
+      label: stage.key === 'pending' && audience === 'customer' ? customerStatus({ status: 'pending', total_gold: order.total_gold }).label : stage.label,
       isCompleted: isCancelled
         ? false
         : isCompleted
@@ -108,10 +109,12 @@ interface OrderProgressTrackerProps {
   order: Order
   history: OrderTransitionHistory[]
   compact?: boolean
+  /** Who reads it. The staff has other names for the same moments. */
+  audience?: StatusAudience
 }
 
-export default function OrderProgressTracker({ order, history, compact }: OrderProgressTrackerProps) {
-  const stages = buildStages(order, history)
+export default function OrderProgressTracker({ order, history, compact, audience = 'customer' }: OrderProgressTrackerProps) {
+  const stages = buildStages(order, history, audience)
   const isCancelled = order.status === 'cancelled'
   const hadNoCode = history.some((change) => change.to_value === 'confirmed' && change.reason === WITHOUT_CODE)
 

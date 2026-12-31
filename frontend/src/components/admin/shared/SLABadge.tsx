@@ -7,8 +7,8 @@ interface SLABadgeProps {
   percentage?: number
 }
 
-/** How an order goes with its time limit, once it is late or about to be. The percentage is always under the badge, so that a column of them is
- *  straight, and in the card of a phone both are at the right, as every value of it. */
+/** How an order goes with its time limit, once it is late or about to be, under its status. The percentage is always under the badge, and in the card
+ *  of a phone both are at the right, as every value of it. */
 export function SLABadge({ status, percentage }: SLABadgeProps) {
   if (status === 'ok' || status === 'no_sla') return null
   return (

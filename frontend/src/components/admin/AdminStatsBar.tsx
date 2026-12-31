@@ -1,7 +1,7 @@
 import { dayBegins, dayOf, formatGold } from '../../utils/format'
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Package, Calendar, Clock, Coins } from 'lucide-react'
+import { Package, Calendar, Coins } from 'lucide-react'
 import { adminApi } from '../../services/api'
 import BlockTitle from '../ui/BlockTitle'
 import StatusBadge from '../ui/StatusBadge'
@@ -14,7 +14,7 @@ const midnight = () => dayBegins(dayOf(new Date()))
 /** As an order goes through them. */
 const STATUSES = ['pending', 'confirmed', 'rolling', 'in_progress', 'completed', 'cancelled']
 
-/** How the platform goes: the four numbers of the admins, the last 7 days, and how many orders there are in each status. Only for Command
+/** How the platform goes: the three numbers of the admins, the last 7 days, and how many orders there are in each status. Only for Command
  *  Center. */
 function AdminStatsBar() {
   const [today, setToday] = useState(midnight)
@@ -40,12 +40,9 @@ function AdminStatsBar() {
     <section aria-labelledby="key-metrics" data-walkthrough="stats-bar" className="grid grid-cols-1 lg:grid-cols-3 gap-4">
       <div className="lg:col-span-2">
         <BlockTitle id="key-metrics">Key Metrics</BlockTitle>
-        <StatCards>
+        <StatCards className="2xl:grid-cols-3 max-2xl:[&>:last-child]:col-span-2">
           <StatCard label="Total Orders" value={stats?.total_orders} icon={Package} color="text-wow-gold" help="All-time order count across every status." />
           <StatCard label="Today" value={stats?.orders_today} icon={Calendar} color="text-blue-400" help="Orders created since midnight, on your clock." />
-          <StatCard
-            label="Pending" value={stats && (stats.orders_by_status?.pending || 0)} icon={Clock} color="text-yellow-400" help="Orders awaiting payment confirmation."
-          />
           <StatCard
             label="Platform Earnings" icon={Coins} color="text-green-400"
             value={stats && Number.isFinite(stats.total_gold_earned) ? formatGold(stats.total_gold_earned) : undefined}

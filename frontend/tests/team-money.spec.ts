@@ -100,7 +100,7 @@ test('a dispute shows the admins the whole team, and who left it', async ({ page
   await expect(team.getByRole('listitem')).toHaveText([
     'Ana · Leader · Tank', 'Bea · Healer', 'Cid', 'Dan · Former member · Melee DPS',
   ]);
-  await expect(panel.getByText('Booster:', { exact: true })).toHaveCount(0);
+  await expect(panel.getByText('Booster', { exact: true })).toHaveCount(0);
   // A warning is for one account: the panel says which.
   await expect(panel.locator('option', { hasText: 'Booster Warning' })).toHaveText('Booster Warning (Ana)');
 });
@@ -108,11 +108,11 @@ test('a dispute shows the admins the whole team, and who left it', async ({ page
 test('a dispute with one booster is as before', async ({ page }) => {
   const panel = await openDispute(page, {});
 
-  await expect(panel.getByText('Booster:', { exact: true })).toBeVisible();
+  await expect(panel.getByText('Booster', { exact: true })).toBeVisible();
   await expect(panel.getByRole('list', { name: 'Team' })).toHaveCount(0);
   await expect(panel.locator('option', { hasText: 'Booster Warning' })).toHaveText('Booster Warning');
   await expect(panel.locator('option', { hasText: 'Refund' })).toHaveText(['Full Refund', 'Partial Refund']);
-  await expect(panel.getByPlaceholder('Gold amount')).toBeVisible();
+  await expect(panel.getByLabel('Refund Amount')).toBeVisible();
 });
 
 for (const [is_closed, says] of [[false, 'when an admin closes the run'], [true, 'The boosters keep their share']] as const) {
@@ -128,8 +128,8 @@ for (const [run, gives_back, says, not] of [
   [{ is_closed: false }, { gold: 200000, balance: 50000, is_cancelled: false }, 'A full refund of WOW-7 is 250,000g: 200,000g of gold and 50,000g of balance. A part of it is gold first.',
     /at once|Give the gold in the game/],
   [{ is_closed: true }, { gold: 0, balance: 50000, is_cancelled: false }, 'A full refund of WOW-7 is 50,000g of balance. The balance is of the customer again at once.', /Give the gold in the game/],
-  [{ is_closed: false }, { gold: 1200000, balance: 0, is_cancelled: true }, 'It is a seat of RUN-12.A full refund of WOW-7 is 1,200,000g of gold. The order is cancelled, so its gold goes back with '
-    + 'Return gold in the order', /when an admin closes the run|costs/],
+  [{ is_closed: false }, { gold: 1200000, balance: 0, is_cancelled: true }, 'It is a seat of RUN-12.A full refund of WOW-7 is 1,200,000g of gold. The order is cancelled, so its gold goes back in '
+    + 'Refund, on the page of the order', /when an admin closes the run|costs/],
   [{ is_closed: false }, { gold: 0, balance: 0, is_cancelled: true }, 'It is a seat of RUN-12.Nothing is left to give back of WOW-7.', /when an admin closes the run|costs/],
 ] as const) {
   test(`a dispute of a seat says what is left of it: ${gives_back.gold} and ${gives_back.balance}${gives_back.is_cancelled ? ', cancelled' : run.is_closed ? ', closed' : ''}`, async ({ page }) => {
@@ -145,7 +145,7 @@ test('a dispute of an order of theirs gives gold back with another admin', async
 
   await expect(panel).toContainText(readFileSync('../backend/app/permissions.py', 'utf8').match(/^GOLD_OF_YOUR_OWN = "(.+?)"/m)![1]);
   await expect(panel.locator('option', { hasText: 'Refund' })).toHaveCount(0);
-  await expect(panel.getByPlaceholder('Gold amount')).toHaveCount(0);
+  await expect(panel.getByLabel('Refund Amount')).toHaveCount(0);
   await expect(panel.getByRole('button', { name: 'Resolve Dispute' })).toBeVisible();
 });
 

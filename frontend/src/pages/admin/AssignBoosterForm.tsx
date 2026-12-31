@@ -1,68 +1,54 @@
-import type { BoosterRecommendationsResponse, Order } from '../../services/api'
+import type { AxiosResponse } from 'axios'
+import type { UseQueryResult } from '@tanstack/react-query'
+import { categoryName, type BoosterRecommendationsResponse, type Order } from '../../services/api'
 import RecommendedBoosters from '../../components/admin/RecommendedBoosters'
-import { categoryName } from '../../services/api'
+import BlockTitle from '../../components/ui/BlockTitle'
+import { FailedQuery } from '../../components/ui/QueryError'
+import { counted } from '../../utils/format'
 import { soldAs } from '../../utils/status'
 
 interface AssignBoosterFormProps {
   order: Order
-  recommendationsData: { data: BoosterRecommendationsResponse } | undefined
-  recommendationsLoading: boolean
+  recommendations: UseQueryResult<AxiosResponse<BoosterRecommendationsResponse>>
   assignBoosterMutation: {
     isPending: boolean
+    variables?: { boosterId: string }
     mutate: (args: { orderId: string; boosterId: string; version?: number }) => void
   }
   onClose: () => void
 }
 
-export default function AssignBoosterForm({
-  order,
-  recommendationsData,
-  recommendationsLoading,
-  assignBoosterMutation,
-  onClose,
-}: AssignBoosterFormProps) {
+export default function AssignBoosterForm({ order, recommendations, assignBoosterMutation, onClose }: AssignBoosterFormProps) {
+  const found = recommendations.data?.data
   return (
-    <div className="card p-5">
-      <div className="flex items-center justify-between mb-4">
-        <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider">Assign Booster</h2>
-        <button
-          onClick={onClose}
-          className="text-xs text-gray-400 hover:text-white transition-colors"
-        >
-          Cancel
-        </button>
-      </div>
+    <div className="card p-4 sm:p-6">
+      <BlockTitle>Assign Booster</BlockTitle>
 
-      {recommendationsData?.data && (
-        <div className="bg-midnight-deep rounded-lg p-3 mb-4 text-sm">
-          <p className="text-gray-400">
-            Service: <span className="text-white">{soldAs(recommendationsData.data)}</span>
-            {recommendationsData.data.service_category && (
-              <span className="ml-2 text-xs px-2 py-0.5 bg-gray-700 rounded">{categoryName(recommendationsData.data.service_category)}</span>
-            )}
-          </p>
-          <p className="text-gray-400">
-            Available: <span className="text-green-400">{recommendationsData.data.total_available}</span>
-          </p>
-        </div>
+      {found && (
+        <p className="text-sm text-gray-400 mb-4">
+          <span className="text-white">{soldAs(found)}</span>{found.service_category && ` · ${categoryName(found.service_category)}`} · {counted(found.total_available, 'booster')} available
+        </p>
       )}
 
-      {recommendationsLoading ? (
-        <div className="space-y-2">
+      {recommendations.isLoading ? (
+        <div className="space-y-2" aria-hidden="true">
           {Array.from({ length: 3 }).map((_, i) => (
             <div key={i} className="h-16 bg-wow-accent/50 animate-pulse rounded-lg" />
           ))}
         </div>
-      ) : recommendationsData && (
+      ) : recommendations.isLoadingError ? (
+        <FailedQuery query={recommendations} what="the recommended boosters" />
+      ) : found && (
         <RecommendedBoosters
-          boosters={recommendationsData.data.recommendations}
+          boosters={found.recommendations}
           assign={{
-            isPending: assignBoosterMutation.isPending,
-            can: (booster) => booster.is_eligible,
+            pending: assignBoosterMutation.isPending ? assignBoosterMutation.variables?.boosterId : undefined,
             to: (boosterId) => assignBoosterMutation.mutate({ orderId: order.id, boosterId, version: order.version }),
           }}
         />
       )}
+
+      <button type="button" onClick={onClose} className="btn-secondary text-sm mt-4">Cancel</button>
     </div>
   )
 }

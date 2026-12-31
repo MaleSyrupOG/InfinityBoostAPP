@@ -4,8 +4,8 @@ import { counted } from '../../utils/format'
 
 interface RecommendedBoostersProps {
   boosters: BoosterRecommendation[]
-  /** Without it the list is only to read. `can` says who has a button that works. */
-  assign?: { isPending: boolean; can: (booster: BoosterRecommendation) => boolean; to: (boosterId: string) => void }
+  /** Without it the list is only to read. `pending`: the one who is being assigned. */
+  assign?: { pending?: string; to: (boosterId: string) => void }
   className?: string
 }
 
@@ -22,7 +22,7 @@ export default function RecommendedBoosters({ boosters, assign, className = 'gri
               ? 'bg-green-500/10 border border-green-500/30'
               : rec.is_eligible
                 ? 'bg-wow-accent hover:bg-wow-accent/80'
-                : 'bg-gray-800/50 opacity-60'
+                : 'bg-gray-800/50'
           }`}
         >
           <div className="flex items-center space-x-3 min-w-0">
@@ -30,18 +30,18 @@ export default function RecommendedBoosters({ boosters, assign, className = 'gri
             <Avatar src={rec.booster_avatar} name={rec.booster_name} />
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="font-semibold text-sm truncate" title={rec.booster_name}>{rec.booster_name}</span>
+                <span className="font-semibold text-sm min-w-0 break-words">{rec.booster_name}</span>
                 {rec.flags.top_choice && (
                   <span className="text-xs px-1.5 py-0.5 bg-green-500/20 text-green-400 rounded">Top</span>
                 )}
                 {rec.has_specialty && (
-                  <span className="text-xs px-1.5 py-0.5 bg-purple-500/20 text-purple-400 rounded">Spec</span>
+                  <span className="text-xs px-1.5 py-0.5 bg-purple-500/20 text-purple-400 rounded">Boosts this</span>
                 )}
               </div>
               <div className="flex flex-wrap items-center gap-x-2 text-xs text-gray-400 mt-0.5">
                 <span className="text-white">{counted(rec.score, 'point')}</span>
-                <span>Rating: {rec.rating ? rec.rating.toFixed(1) : 'N/A'}</span>
-                <span className={rec.flags.capacity_warning ? 'text-orange-400' : ''}>{rec.current_orders}/{rec.max_concurrent}</span>
+                <span>Rating: {rec.rating ? rec.rating.toFixed(1) : '—'}</span>
+                <span className={rec.flags.capacity_warning ? 'text-orange-400' : ''}>{rec.current_orders} of {counted(rec.max_concurrent, 'order')}</span>
               </div>
               <div className="flex flex-wrap gap-x-2 text-xs text-gray-400 mt-0.5">
                 {Object.entries(rec.points).map(([key, points]) => (
@@ -49,28 +49,23 @@ export default function RecommendedBoosters({ boosters, assign, className = 'gri
                 ))}
               </div>
               {rec.unknown.length > 0 && (
-                <div className="text-xs text-gray-500 mt-0.5">Not known yet: {rec.unknown.join(', ')}</div>
+                <div className="text-xs text-gray-400 mt-0.5">Not known yet: {rec.unknown.join(', ')}</div>
               )}
               {!rec.is_eligible && (
                 <div className="text-xs text-red-400 mt-0.5">
-                  {[rec.at_capacity && 'At capacity', rec.below_min_rating && 'Below min rating'].filter(Boolean).join(' · ')}
+                  {[rec.at_capacity && 'At capacity', rec.below_min_rating && 'Rating too low'].filter(Boolean).join(' · ')}
                 </div>
               )}
             </div>
           </div>
           {assign && (
             <button
+              type="button"
               onClick={() => assign.to(rec.booster_id)}
-              disabled={!assign.can(rec) || assign.isPending}
-              className={`px-3 py-1.5 rounded text-xs font-semibold shrink-0 transition-colors ${
-                !assign.can(rec)
-                  ? 'bg-gray-700 text-gray-500 cursor-not-allowed'
-                  : rec.at_capacity
-                    ? 'bg-orange-600 hover:bg-orange-700 text-white'
-                    : 'bg-blue-600 hover:bg-blue-700 text-white'
-              }`}
+              disabled={!rec.is_eligible || !!assign.pending}
+              className={`${rec.flags.top_choice ? 'btn-primary' : 'btn-secondary'} text-sm px-3 py-1.5 shrink-0`}
             >
-              {assign.isPending ? '...' : 'Assign'}
+              {assign.pending === rec.booster_id ? 'Assigning...' : 'Assign'}
             </button>
           )}
         </li>

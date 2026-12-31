@@ -5,7 +5,7 @@ export interface StatusStyle { label: string; className: string; icon?: string }
 export type StatusAudience = 'staff' | 'customer'
 
 export type StateOf = 'booster' | 'application' | 'dispute' | 'priority' | 'resolution' | 'sla' | 'earning' | 'commission' | 'payout' | 'refund' | 'to_check'
-  | 'place' | 'signup' | 'on_off' | 'user'
+  | 'place' | 'signup' | 'on_off' | 'partner' | 'user' | 'review' | 'debt'
 
 const ORDER: Record<string, StatusStyle> = {
   pending: { label: 'Pending', className: 'bg-yellow-500/20 text-yellow-400', icon: '⏳' },
@@ -158,8 +158,9 @@ const OTHERS: Record<StateOf, Record<string, StatusStyle>> = {
     breached: { label: 'Late', className: 'bg-red-500/20 text-red-400' },
     resolved: { label: 'Resolved', className: 'bg-green-500/20 text-green-400' },
   },
-  // What a booster earned with an order that they completed, for them and for the admins who owe it
+  // What a booster earns with an order, for them and for the admins who owe it once it is completed
   earning: {
+    not_done: { label: 'Not done yet', className: 'bg-gray-500/20 text-gray-300' },
     pending: { label: 'Not paid yet', className: 'bg-yellow-500/20 text-yellow-400' },
     confirmed: { label: 'Paid', className: 'bg-green-500/20 text-green-400' },
   },
@@ -207,14 +208,30 @@ const OTHERS: Record<StateOf, Record<string, StatusStyle>> = {
     active: { label: 'Active', className: 'bg-green-500/20 text-green-400' },
     completed: { label: 'Completed', className: 'bg-gray-500/20 text-gray-400' },
   },
-  // What is sold, and a key of a partner
+  // What is sold
   on_off: {
     on: { label: 'On', className: 'bg-green-500/20 text-green-400' },
     off: { label: 'Off', className: 'bg-gray-500/20 text-gray-400' },
   },
+  // The key of a partner. Nobody turns on again one that was revoked
+  partner: {
+    active: { label: 'Active', className: 'bg-green-500/20 text-green-400' },
+    revoked: { label: 'Revoked', className: 'bg-gray-500/20 text-gray-400' },
+  },
   user: {
     active: { label: 'Active', className: 'bg-green-500/20 text-green-400' },
     banned: { label: 'Banned', className: 'bg-red-500/20 text-red-400' },
+  },
+  // Who can read a review, and if its customer changed it
+  review: {
+    public: { label: 'Public', className: 'bg-green-500/20 text-green-400' },
+    private: { label: 'Private', className: 'bg-gray-500/20 text-gray-400' },
+    hidden: { label: 'Hidden', className: 'bg-red-500/20 text-red-400' },
+    edited: { label: 'Edited', className: 'bg-gray-500/20 text-gray-400' },
+  },
+  // An advertiser who has had more gold than they earned
+  debt: {
+    owes: { label: 'Owes', className: 'bg-orange-500/20 text-orange-400' },
   },
 }
 

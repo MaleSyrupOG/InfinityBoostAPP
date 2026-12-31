@@ -3,10 +3,12 @@ import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { adminApi, categoryName, servicesApi } from '../../services/api'
 import type { Service, AdminCreateOrderData } from '../../services/api'
-import { SlidePanel, useToast } from './shared'
+import { DetailRow, SlidePanel, useToast } from './shared'
+import { FACTIONS, regionOptions, StillToChoose } from '../Choice'
+import Field from '../ui/Field'
 import { useBoosterEarningsRate, calculatePayout } from '../../hooks/useConfig'
 import { useOrderId } from '../../hooks/useOrderId'
-import TeamFields from './TeamFields'
+import TeamFields, { missingOfTeam } from './TeamFields'
 import ClassSelect from '../ClassSelect'
 import { useAuth } from '../../context/AuthContext'
 import { ANOTHER_ADMIN_WRITES } from '../../utils/permissions'
@@ -64,6 +66,11 @@ export default function CreateOrderModal({ isOpen, onClose }: CreateOrderModalPr
     if (!characterName.trim() || !characterRealm.trim() || !faction || !region) return false
     return !teamProblem(team)
   }, [customerDiscordId, isForThemselves, serviceId, totalGold, goldNum, characterName, characterRealm, faction, region, team])
+
+  const missing = [
+    !customerDiscordId.trim() && 'Customer Discord ID', !serviceId && 'Service', goldNum < 1 && 'Total', !characterName.trim() && 'Name', !characterRealm.trim() && 'Realm',
+    !faction && 'Faction', !region && 'Region', missingOfTeam(team),
+  ]
 
   // Mutation
   const askFor = useOrderId(`admin/${customerDiscordId.trim()}/${serviceId}`)
@@ -129,178 +136,103 @@ export default function CreateOrderModal({ isOpen, onClose }: CreateOrderModalPr
       title="Create Order"
       width="lg"
       footer={
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={() => { resetForm(); onClose() }}
-            className="flex-1 text-sm bg-gray-600 hover:bg-gray-700 px-4 py-2 rounded font-medium transition-colors"
-          >
-            Cancel
-          </button>
-          <button
-            type="submit"
-            form="create-order-form"
-            disabled={!isValid || createMutation.isPending}
-            className="flex-1 text-sm bg-wow-gold text-black px-4 py-2 rounded font-medium hover:bg-wow-gold/80 transition-colors disabled:opacity-50"
-          >
-            {createMutation.isPending ? 'Creating...' : 'Create Order'}
-          </button>
+        <div className="space-y-3">
+          <StillToChoose names={missing} />
+          <div className="flex gap-2">
+            <button type="button" onClick={() => { resetForm(); onClose() }} className="btn-secondary text-sm flex-1">Cancel</button>
+            <button type="submit" form="create-order-form" disabled={!isValid || createMutation.isPending} className="btn-primary text-sm flex-1">
+              {createMutation.isPending ? 'Creating...' : 'Create Order'}
+            </button>
+          </div>
         </div>
       }
     >
-      <form id="create-order-form" onSubmit={handleSubmit} className="space-y-5">
-        {/* Customer Discord ID */}
-        <div>
-          <label className="block text-xs text-gray-400 mb-1 uppercase tracking-wider font-semibold">Customer Discord ID *</label>
-          <input
-            type="text"
-            value={customerDiscordId}
-            onChange={(e) => setCustomerDiscordId(e.target.value)}
-            className="input w-full"
-            placeholder="e.g., 123456789012345678"
-            required
-          />
-          {customerDiscordId.trim() && !DISCORD_ID.test(customerDiscordId.trim()) && (
-            <p className="text-xs text-red-400 mt-1">A Discord ID has 17 to 20 digits</p>
+      <form id="create-order-form" onSubmit={handleSubmit} className="space-y-4">
+        <Field
+          label="Customer Discord ID" required
+          error={isForThemselves ? ANOTHER_ADMIN_WRITES : customerDiscordId.trim() && !DISCORD_ID.test(customerDiscordId.trim()) ? 'A Discord ID has 17 to 20 digits' : undefined}
+        >
+          {(control) => (
+            <input
+              {...control} type="text" value={customerDiscordId} onChange={(e) => setCustomerDiscordId(e.target.value)} className="input w-full"
+              placeholder="e.g., 123456789012345678" required
+            />
           )}
-          {isForThemselves && <p className="text-xs text-red-400 mt-1">{ANOTHER_ADMIN_WRITES}</p>}
-        </div>
+        </Field>
 
-        {/* Service Selection */}
-        <div>
-          <label className="block text-xs text-gray-400 mb-1 uppercase tracking-wider font-semibold">Service *</label>
-          <select
-            value={serviceId}
-            onChange={(e) => chooseService(e.target.value)}
-            className="select w-full"
-            required
-          >
-            <option value="">Select a service...</option>
-            {activeServices.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name} ({categoryName(s.category)})
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {/* Gold Amount */}
-        <div>
-          <label className="block text-xs text-gray-400 mb-1 uppercase tracking-wider font-semibold">Total Gold *</label>
-          <input
-            type="number"
-            value={totalGold}
-            onChange={(e) => setTotalGold(e.target.value)}
-            min={1}
-            className="input w-full"
-            placeholder="e.g., 100000"
-            required
-          />
-        </div>
-
-        {/* Character Details */}
-        <div>
-          <h3 className="text-xs text-gray-400 mb-2 uppercase tracking-wider font-semibold">Character Details</h3>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs text-gray-400 mb-1">Name *</label>
-              <input
-                type="text"
-                value={characterName}
-                onChange={(e) => setCharacterName(e.target.value)}
-                className="input w-full"
-                placeholder="CharacterName"
-                required
-              />
-            </div>
-            <div>
-              <label className="block text-xs text-gray-400 mb-1">Realm *</label>
-              <input
-                type="text"
-                value={characterRealm}
-                onChange={(e) => setCharacterRealm(e.target.value)}
-                className="input w-full"
-                placeholder="Silvermoon"
-                required
-              />
-            </div>
-            <div>
-              <label htmlFor="create-order-class" className="block text-xs text-gray-400 mb-1">Class</label>
-              <ClassSelect id="create-order-class" className="select w-full" value={characterClass} onChange={setCharacterClass} />
-            </div>
-            <div>
-              <label htmlFor="create-order-faction" className="block text-xs text-gray-400 mb-1">Faction *</label>
-              <select
-                id="create-order-faction"
-                value={faction}
-                onChange={(e) => setFaction(e.target.value as typeof faction)}
-                className="select w-full"
-                required
-              >
-                <option value="">Choose the faction</option>
-                <option value="horde">Horde</option>
-                <option value="alliance">Alliance</option>
-              </select>
-            </div>
-          </div>
-          <div className="mt-3">
-            <label htmlFor="create-order-region" className="block text-xs text-gray-400 mb-1">Region *</label>
-            <select
-              id="create-order-region"
-              value={region}
-              onChange={(e) => setRegion(e.target.value as typeof region)}
-              className="select w-full"
-              required
-            >
-              <option value="">Choose the region</option>
-              <option value="eu">EU</option>
-              <option value="us">US</option>
-              <option value="kr">KR</option>
-              <option value="tw">TW</option>
+        <Field label="Service" required>
+          {(control) => (
+            <select {...control} value={serviceId} onChange={(e) => chooseService(e.target.value)} className="select w-full" required>
+              <option value="">Choose the service</option>
+              {activeServices.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} ({categoryName(s.category)})
+                </option>
+              ))}
             </select>
-          </div>
-        </div>
+          )}
+        </Field>
 
-        {/* Boosters needed: the ones of the service until somebody changes them */}
+        <Field label="Total" required>
+          {(control) => (
+            <input {...control} type="number" value={totalGold} onChange={(e) => setTotalGold(e.target.value)} min={1} className="input w-full" placeholder="e.g., 100000" required />
+          )}
+        </Field>
+
+        <section aria-labelledby="create-order-character">
+          <h3 id="create-order-character" className="text-base font-bold mb-2">Character</h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Field label="Name" required>
+              {(control) => (
+                <input {...control} type="text" value={characterName} onChange={(e) => setCharacterName(e.target.value)} className="input w-full" placeholder="CharacterName" required />
+              )}
+            </Field>
+            <Field label="Realm" required>
+              {(control) => (
+                <input {...control} type="text" value={characterRealm} onChange={(e) => setCharacterRealm(e.target.value)} className="input w-full" placeholder="Silvermoon" required />
+              )}
+            </Field>
+            <Field label="Class" optional>
+              {(control) => <ClassSelect {...control} className="select w-full" value={characterClass} onChange={setCharacterClass} />}
+            </Field>
+            <Field label="Faction" required>
+              {(control) => (
+                <select {...control} value={faction} onChange={(e) => setFaction(e.target.value as typeof faction)} className="select w-full" required>
+                  <option value="">Choose the faction</option>
+                  {FACTIONS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              )}
+            </Field>
+            <Field label="Region" required>
+              {(control) => (
+                <select {...control} value={region} onChange={(e) => setRegion(e.target.value as typeof region)} className="select w-full" required>
+                  <option value="">Choose the region</option>
+                  {regionOptions().map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              )}
+            </Field>
+          </div>
+        </section>
+
+        {/* The ones of the service until somebody changes them */}
         <TeamFields value={team} onChange={setTeam} />
 
-        {/* Payout Calculator */}
         {goldNum > 0 && (
-          <div className="bg-midnight-deep rounded-lg p-4 space-y-2">
-            <h4 className="text-xs text-gray-400 uppercase tracking-wider font-semibold">Payout Preview</h4>
-            <div className="flex justify-between text-sm">
-              <span className="text-gray-400">Total Gold</span>
-              <span className="text-wow-gold font-medium">{formatGold(goldNum)}</span>
-            </div>
-            <div className="flex justify-between text-sm">
-              <span className="text-gray-400">Boosters</span>
-              <span className="text-white">{requiredBoosters}</span>
-            </div>
-            <div className="flex justify-between text-sm border-t border-gray-700 pt-2">
-              <span className="text-gray-400">
-                Per Booster ({formatPercent(earningsRate * 100)}{requiredBoosters > 1 && ` split between ${requiredBoosters}`})
-              </span>
-              <span className="text-green-400 font-medium">{formatGold(payoutPerBooster)}</span>
-            </div>
-            <div className="flex justify-between text-sm">
-              <span className="text-gray-400">Platform Cut</span>
-              <span className="text-purple-400 font-medium">
-                {formatGold((goldNum - payoutPerBooster * requiredBoosters))}
-              </span>
-            </div>
-          </div>
+          <section aria-labelledby="create-order-payout" className="bg-midnight-deep rounded-lg p-4 space-y-2">
+            <h3 id="create-order-payout" className="text-base font-bold">Payout Preview</h3>
+            <DetailRow label="Total" value={formatGold(goldNum)} gold />
+            <DetailRow label="Boosters" value={String(requiredBoosters)} />
+            <DetailRow
+              label={`Per Booster (${formatPercent(earningsRate * 100)}${requiredBoosters > 1 ? ` split between ${requiredBoosters}` : ''})`}
+              value={formatGold(payoutPerBooster)} gold
+            />
+            <DetailRow label="Platform Earnings" value={formatGold(goldNum - payoutPerBooster * requiredBoosters)} gold />
+          </section>
         )}
 
-        {/* Notes */}
-        <div>
-          <label className="block text-xs text-gray-400 mb-1 uppercase tracking-wider font-semibold">Notes</label>
-          <textarea
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            className="input w-full h-20 resize-none"
-            placeholder="Optional notes about this order..."
-          />
-        </div>
+        <Field label="Notes" optional>
+          {(control) => <textarea {...control} value={notes} onChange={(e) => setNotes(e.target.value)} className="input w-full h-20 resize-none" />}
+        </Field>
       </form>
     </SlidePanel>
   )

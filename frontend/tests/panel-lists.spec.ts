@@ -10,7 +10,7 @@ const card = (page: Page, name: string) => page.locator('[data-walkthrough="comm
 const number = (page: Page, name: string) => card(page, name).locator('.text-3xl');
 const menu = (page: Page) => page.getByRole('navigation').filter({ hasText: 'All Orders' }).filter({ visible: true });
 const rows = (page: Page) => page.getByRole('main').locator('tbody').getByRole('row');
-const search = (page: Page) => page.getByPlaceholder(/^Search/).first();
+const search = (page: Page) => page.getByRole('main').getByLabel('Search', { exact: true }).first();
 const go = (page: Page, path: string, more: object = {}) => {
   const api = manyOfEach();
   return open(page, path, { user: ADMIN, answers: { ...api.answers, ...more } }).then((server) => ({ ...server, ...api }));
@@ -40,8 +40,8 @@ test('there is one card for the boosters who wait for gold, with the payouts tha
 
 for (const [name, many, address, how] of [
   ['Pending Orders', 31, '/admin/orders?status=pending', (page) => expect(page.getByText('Showing 1-25 of 31 results')).toBeVisible()],
-  ['SLA Alerts', 4, '/admin/orders?sla=late', (page) => expect(rows(page)).toHaveCount(4)],
-  ['Active Disputes', 3, '/admin/orders/disputes?status=unresolved', (page) => expect(rows(page)).toHaveCount(3)],
+  ['Late Orders', 4, '/admin/orders?sla=late', (page) => expect(rows(page)).toHaveCount(4)],
+  ['Disputes Not Settled', 3, '/admin/orders/disputes?status=unresolved', (page) => expect(rows(page)).toHaveCount(3)],
   ['Open Applications', 4, '/admin/people/applications?boosters=pending&advertisers=pending', async (page) => {
     await expect(rows(page)).toHaveCount(3);
     await page.getByRole('tab', { name: /Advertisers/ }).click();
@@ -140,7 +140,7 @@ test('the filters of All Orders are in the address, and coming back keeps them',
   await expect(rows(page)).toHaveCount(6);
 
   // To the page of an order, and back with the browser or with its button
-  for (const back of [() => page.goBack(), () => page.getByRole('button', { name: 'Back to Orders' }).click()]) {
+  for (const back of [() => page.goBack(), () => page.getByRole('link', { name: '← All Orders' }).click()]) {
     await rows(page).filter({ hasText: 'WOW-0003' }).click();
     await page.getByRole('dialog').getByRole('link', { name: 'Open Order' }).click();
     await expect(page).toHaveURL(`/admin/orders/${orders[2].id}`);
@@ -152,7 +152,7 @@ test('the filters of All Orders are in the address, and coming back keeps them',
 
   // Another filter begins at its first page
   await page.getByRole('combobox', { name: 'Status', exact: true }).selectOption('');
-  await page.getByRole('combobox', { name: 'SLA' }).selectOption('late');
+  await page.getByRole('combobox', { name: 'Late orders' }).selectOption('late');
   await expect(page).toHaveURL('/admin/orders?sla=late');
   await expect(rows(page)).toHaveCount(4);
   expect(lists.orders.asked.slice(-1)[0]).toEqual({ sla: 'late', page: '1', page_size: '25' });
@@ -185,9 +185,9 @@ test('All Orders searches, puts in order and saves all of them, and not the ones
   await expect(page.getByText('Showing 1-25 of 130 results')).toBeVisible();
   await expect(page).toHaveURL('/admin/orders');
 
-  await page.getByRole('columnheader', { name: 'ID' }).click();
+  await page.getByRole('columnheader', { name: 'Order' }).click();
   await expect(rows(page).first()).toContainText('WOW-0001');
-  await page.getByRole('columnheader', { name: 'ID' }).click();
+  await page.getByRole('columnheader', { name: 'Order' }).click();
   await expect(rows(page).first()).toContainText('WOW-0130');
   await expect(page).toHaveURL('/admin/orders?sort=order_number&direction=desc');
 
@@ -195,7 +195,7 @@ test('All Orders searches, puts in order and saves all of them, and not the ones
   await expect(page.getByText('18 results', { exact: true })).toBeVisible();
   lists.orders.asked.length = 0;
   const [header, ...lines] = await file(page);
-  expect(header).toBe('ID,Service,Customer,Status,SLA,Booster,Date');
+  expect(header).toBe('Order,Service,Customer,Status,Booster,Total,Date');
   expect(lines).toHaveLength(18);
   await search(page).fill('');
   await expect(page.getByText('Showing 1-25 of 130 results')).toBeVisible();
@@ -203,7 +203,7 @@ test('All Orders searches, puts in order and saves all of them, and not the ones
   expect(whole).toHaveLength(131);
   expect(new Set(whole).size).toBe(131);
   expect([whole[1], whole[130]].map((line) => line.slice(0, 8))).toEqual(['WOW-0130', 'WOW-0001']);  // in the order of the list
-  expect(whole.filter((line) => /,(warning|critical|breached),/.test(line))).toHaveLength(4);
+  expect(whole.filter((line) => / · (At Risk|Almost Late|Late),/.test(line))).toHaveLength(4);
 });
 
 test('a file that could not be made whole is not made', async ({ page }) => {
@@ -301,7 +301,7 @@ test('the filters of the Audit Log say in words what the log has', async ({ page
 test('without any dispute nothing says how many of them were solved', async ({ page }) => {
   await open(page, '/admin/orders/disputes', { user: ADMIN, answers: nothingYet() });
 
-  await expect(page.getByRole('main').getByText('Resolution Rate').locator('..')).toHaveText('—Resolution Rate');  // it was 0%
+  await expect(page.getByRole('main').getByText('Resolution Rate').locator('../..')).toHaveText('Resolution Rate—of all the disputes');  // it was 0%
 });
 
 test('the Audit Log can be filtered by somebody who is not in the page', async ({ page }) => {
@@ -409,7 +409,7 @@ test('an order can be given to any of the boosters, however many there are', asy
 
   const menu = page.getByLabel('New booster');
   await expect(menu.getByRole('option')).toHaveCount(1 + 129);  // the first line, and all of them but the one who has it
-  await menu.selectOption({ label: 'Booster 129' });
+  await menu.selectOption('b-129');
   await expect(menu).toHaveValue('b-129');
 });
 
@@ -438,7 +438,7 @@ test('an order that leaves the list because of what was done in its page says ho
 
   await expect(main.getByText('Confirmed', { exact: true }).first()).toBeVisible();
   await expect(main.getByRole('button', { name: 'Record Payment' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Back to Orders' }).click();
+  await page.getByRole('link', { name: '← All Orders' }).click();
   await expect(page).toHaveURL('/admin/orders?status=pending');
   await expect(main.getByText('WOW-0001')).toHaveCount(0);
 });

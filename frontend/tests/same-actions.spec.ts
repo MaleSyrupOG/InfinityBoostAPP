@@ -69,7 +69,7 @@ test('a reason that was written for one order is not there for the next', async 
   await open(page, '/admin/orders/order-1');
   await page.getByRole('button', { name: 'Cancel Order', exact: true }).click();
   await dialog(page).getByLabel('Reason (optional)').fill('Wrong order');
-  await dialog(page).getByRole('button', { name: 'Cancel', exact: true }).click();
+  await dialog(page).getByRole('button', { name: 'Keep It' }).click();
 
   await page.getByRole('button', { name: 'Cancel Order', exact: true }).click();
   await expect(dialog(page).getByLabel('Reason (optional)')).toHaveValue('');
@@ -78,9 +78,9 @@ test('a reason that was written for one order is not there for the next', async 
 for (const booster of [null, 'b-1']) {
   test(`an order ${booster ? 'with' : 'without'} a booster ${booster ? 'can' : 'cannot'} be started by hand`, async ({ page }) => {
     await open(page, '/admin/orders/order-1', { booster_id: booster });
-    await page.getByRole('button', { name: 'Override Status', exact: true }).first().click();
+    await page.getByRole('button', { name: 'Change Status', exact: true }).first().click();
 
-    const options = page.getByLabel('Target status').getByRole('option');
+    const options = page.getByLabel('New Status').getByRole('option');
     await expect(options.filter({ hasText: 'In Progress' })).toHaveCount(booster ? 1 : 0);
     await expect(page.getByText('Nobody has this order yet: assign a booster to start it.')).toHaveCount(booster ? 0 : 1);
   });
@@ -95,8 +95,8 @@ for (const status of ['pending', 'confirmed', 'in_progress']) {
       ? 'The order starts with the new booster when it is paid.'
       : 'The order starts at once with the new booster, from its first stage.')).toBeVisible();
     await page.getByLabel('New booster').selectOption('b-22');
-    await page.getByLabel('Reassignment reason').fill('Shift change');
-    await page.getByRole('button', { name: 'Confirm Reassignment' }).click();
+    await page.getByLabel('Reason').fill('Shift change');
+    await page.locator('#order-form').getByRole('button', { name: 'Reassign Booster' }).click();
     await expect.poll(() => sent.map(({ path }) => path)).toEqual(['/admin/orders/order-1/reassign']);
   });
 }
@@ -133,6 +133,6 @@ test('no total has an arrow', async ({ page }) => {
   await open(page, '/admin');
 
   const card = (name: string) => page.getByText(name, { exact: true }).first().locator('xpath=ancestor::div[contains(@class, "bg-midnight-deep")][1]');
-  await expect(card('Pending')).toContainText('4');
-  for (const name of ['Total Orders', 'Today', 'Pending', 'Platform Earnings']) await expect(card(name)).not.toContainText('%');
+  await expect(card('Today')).not.toContainText('—');
+  for (const name of ['Total Orders', 'Today', 'Platform Earnings']) await expect(card(name)).not.toContainText('%');
 });

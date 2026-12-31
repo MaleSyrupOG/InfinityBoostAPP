@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import PageTitle from '../../../components/PageTitle'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
@@ -6,13 +7,16 @@ import { hasPermission } from '../../../services/api/auth'
 import { ROUTES } from '../../../constants/routes'
 import { useAuth } from '../../../context/AuthContext'
 import { QUERY_KEYS } from '../../../constants/queryKeys'
-import { DataTable, type Column, OnlySome, SlidePanel, useToast } from '../../../components/admin/shared'
+import { ConfirmAction, DataTable, type Column, DetailRow, OnlySome, SlidePanel, useToast } from '../../../components/admin/shared'
 import { GAME_ROLE_LABELS } from '../../../utils/wow-constants'
 import OrderLink from '../../../components/admin/OrderLink'
 import DisputeEvidence, { useDisputeDetail } from '../../../components/DisputeEvidence'
+import { StillToChoose } from '../../../components/Choice'
+import Field from '../../../components/ui/Field'
 import { FailedQuery } from '../../../components/ui/QueryError'
+import StatCard, { StatCards } from '../../../components/ui/StatCard'
 import StatusBadge from '../../../components/ui/StatusBadge'
-import { DISPUTE_STATES, stateOf } from '../../../utils/status'
+import { DISPUTE_CATEGORIES, DISPUTE_STATES, stateOf } from '../../../utils/status'
 import { apiReason } from '../../../utils/apiError'
 import { formatGold, formatPercent, refunded } from '../../../utils/format'
 import { formatLocalTime } from '../../../utils/orderTime'
@@ -28,6 +32,8 @@ function asInTheList(one: any): Dispute {
   }
 }
 
+const categoryOf = ({ category }: Dispute) => DISPUTE_CATEGORIES[category] ?? category
+
 /** What a full refund is, and what the admin has to do with it. How a seat gives it back is said before this, if it is not cancelled. */
 function whatGoesBack(order: string | null, { gold, balance, is_cancelled }: NonNullable<Dispute['gives_back']>, run: Dispute['run']): string {
   if (!gold && !balance) return `Nothing is left to give back of ${order}.`
@@ -36,9 +42,45 @@ function whatGoesBack(order: string | null, { gold, balance, is_cancelled }: Non
     `A full refund of ${order} is ${gold && balance ? `${formatGold(gold + balance)}: ` : ''}${parts}.`,
     gold && balance && 'A part of it is gold first.',
     balance && (!run || run.is_closed) && 'The balance is of the customer again at once.',
-    gold && (is_cancelled ? 'The order is cancelled, so its gold goes back with Return gold in the order, and the customer confirms it with a code.'
+    gold && (is_cancelled ? 'The order is cancelled, so its gold goes back in Refund, on the page of the order, and the customer confirms it with a code.'
       : !run && 'Give the gold in the game, and write it down in the order as a refund.'),
   ].filter(Boolean).join(' ')
+}
+
+/** What an admin does with a dispute that goes on, and the state that it has after it. */
+const CHANGES = [{ to: 'under_review', name: 'Mark Under Review' }, { to: 'escalated', name: 'Escalate' }]
+
+/** The answers of an admin, with the names that they have once it is over. */
+const RESOLUTIONS = ['full_refund', 'partial_refund', 'redo_service', 'booster_warning', 'no_action']
+const GIVES_BACK = ['full_refund', 'partial_refund']
+const NOTES_AT_LEAST = 10  // as the API asks for them
+
+interface Answer {
+  type: string
+  notes: string
+  /** In gold. Without it, a full refund is all that is left. */
+  refund?: number
+}
+const NO_ANSWER: Answer = { type: '', notes: '' }
+
+/** What an admin reads before they answer, because nobody takes it back: how much goes to the customer, and who is told. */
+function whatItDoes(dispute: Dispute, { type, refund }: Answer): string {
+  const { gives_back: left, run, booster_name: booster, opened_by: opener } = dispute, customer = dispute.customer_name || 'the customer'
+  const all = left ? left.gold + left.balance : undefined
+  const amount = refund ?? (type === 'full_refund' ? all : 0)
+  // More than there is left is refused, with its reason
+  const balance = left && amount && amount <= left.gold + left.balance ? Math.max(0, amount - left.gold) : 0
+  // Of a cancelled order all of it goes back for that, now and whatever the answer is
+  const goesBack = left?.is_cancelled ? `The order is cancelled, ${left.gold
+    ? `so all of its gold, ${formatGold(left.gold)}, goes back to ${customer} in Refund, on the page of the order` : 'and nothing is left to give back'}`
+    : amount === undefined ? `All that is left goes back to ${customer}`
+    : !amount ? 'No gold goes back'
+      : `${formatGold(amount)} goes back to ${customer}${run && !run.is_closed ? ` when ${run.name} is closed` : ''}`
+        + (!balance ? '' : balance === amount ? ', as balance' : `: ${formatGold(amount - balance)} of gold and ${formatGold(balance)} of balance`)
+  const isWarned = type === 'booster_warning' && !!booster
+  const hear = [customer, !isWarned && booster, opener?.name].filter(Boolean), last = hear.pop()
+  const told = `${isWarned ? `${booster} gets a warning, and ` : ''}${hear.length ? `${hear.join(', ')} and ${last} are told` : `${last} is told`}`
+  return `The dispute about ${dispute.order_number} ends with “${stateOf('resolution', type).label}”. ${goesBack}. ${told[0].toUpperCase()}${told.slice(1)}. This cannot be undone.`
 }
 
 export default function DisputesTab() {
@@ -49,6 +91,15 @@ export default function DisputesTab() {
   const [searchParams, setSearchParams] = useSearchParams()
   const openId = searchParams.get('dispute') ?? undefined, statusFilter = searchParams.get('status') ?? ''
   const address = (status: string, dispute?: string) => ({ ...(status && { status }), ...(dispute && { dispute }) })
+  const [answer, setAnswer] = useState<Answer>(NO_ANSWER)
+  const [isAsking, setIsAsking] = useState(false)
+  // What was written is about the one that was open
+  const [answered, setAnswered] = useState(openId)
+  if (answered !== openId) {
+    setAnswered(openId)
+    setAnswer(NO_ANSWER)
+    setIsAsking(false)
+  }
   const close = () => setSearchParams(address(statusFilter), { replace: true })
 
   const disputesQuery = useQuery({
@@ -58,10 +109,11 @@ export default function DisputesTab() {
   })
   const disputes: Dispute[] = disputesQuery.data?.data?.disputes || []
 
-  const { data: disputeStatsData } = useQuery({
+  const statsQuery = useQuery({
     queryKey: QUERY_KEYS.disputeStats,
     queryFn: () => operationsApi.getDisputeStats(),
   })
+  const stats = statsQuery.data?.data
 
   // The list can be without it, for its filter, or say how it was before another admin settled it: it is only for while this one comes
   const detailQuery = useDisputeDetail(openId)
@@ -105,10 +157,21 @@ export default function DisputesTab() {
         }),
       })
     },
+    onSettled: () => setIsAsking(false),
     onError: (err: any) => {
       refresh()  // as above
       addToast({ type: 'error', title: 'Failed to resolve dispute', message: apiReason(err, err.message) })
     },
+  })
+
+  // A part of it is as much as the admin says
+  const isPart = answer.type === 'partial_refund'
+  const missing = [!answer.type && 'Resolution', isPart && !answer.refund && 'Refund Amount', !answer.notes.trim() && 'Resolution Notes']
+
+  const resolve = (one: Dispute) => resolveDisputeMutation.mutate({
+    disputeId: one.id,
+    warned: answer.type === 'booster_warning' && one.booster_id ? { id: one.booster_id, name: one.booster_name } : null,
+    data: { resolution_type: answer.type, resolution_notes: answer.notes, refund_amount: answer.refund },
   })
 
   const columns: Column<Dispute>[] = [
@@ -116,7 +179,7 @@ export default function DisputesTab() {
       key: 'order_number',
       header: 'Order',
       sortable: true,
-      render: (dispute) => (dispute.order_number ? <OrderLink number={dispute.order_number} id={dispute.order_id} /> : <span>-</span>),
+      render: (dispute) => (dispute.order_number ? <OrderLink number={dispute.order_number} id={dispute.order_id} /> : <span>—</span>),
     },
     {
       key: 'customer_name',
@@ -128,7 +191,7 @@ export default function DisputesTab() {
       key: 'category',
       header: 'Category',
       sortable: true,
-      render: (dispute) => <span className="capitalize">{dispute.category.replace('_', ' ')}</span>,
+      render: (dispute) => <span>{categoryOf(dispute)}</span>,
     },
     {
       key: 'subject',
@@ -149,7 +212,7 @@ export default function DisputesTab() {
 
   return (
     <>
-      <div className="card p-6">
+      <div className="card p-4 sm:p-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
           <PageTitle />
           <select
@@ -159,34 +222,26 @@ export default function DisputesTab() {
             className="select text-sm w-full sm:w-48"
           >
             <option value="">All Statuses</option>
-            <option value="unresolved">Not settled yet</option>
+            <option value="unresolved">Not Settled</option>
             {DISPUTE_STATES.map((status) => (
               <option key={status} value={status}>{stateOf('dispute', status).label}</option>
             ))}
           </select>
         </div>
 
-        {/* Dispute Stats */}
-        {disputeStatsData?.data && (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-            <div className="bg-midnight-deep rounded-lg p-4 text-center">
-              <div className="text-2xl font-bold text-blue-400">{disputeStatsData.data.total}</div>
-              <div className="text-xs text-gray-400">Total Disputes</div>
-            </div>
-            <div className="bg-midnight-deep rounded-lg p-4 text-center">
-              <div className="text-2xl font-bold text-yellow-400">{disputeStatsData.data.open}</div>
-              <div className="text-xs text-gray-400">Open</div>
-            </div>
-            <div className="bg-midnight-deep rounded-lg p-4 text-center">
-              <div className="text-2xl font-bold text-green-400">{disputeStatsData.data.resolved}</div>
-              <div className="text-xs text-gray-400">Resolved</div>
-            </div>
-            <div className="bg-midnight-deep rounded-lg p-4 text-center">
-              <div className="text-2xl font-bold text-wow-gold">{disputeStatsData.data.resolution_rate === null ? '—' : formatPercent(disputeStatsData.data.resolution_rate)}</div>
-              <div className="text-xs text-gray-400">Resolution Rate</div>
-            </div>
-          </div>
-        )}
+        <div className="mb-6">
+          {statsQuery.isLoadingError ? <FailedQuery query={statsQuery} what="the figures of the disputes" /> : (
+            <StatCards className="lg:grid-cols-4">
+              <StatCard label="Total Disputes" value={stats?.total} />
+              <StatCard label="Not Settled" value={stats?.open} color={stats?.open ? 'text-yellow-400' : undefined} />
+              <StatCard label="Resolved" value={stats?.resolved} color={stats?.resolved ? 'text-green-400' : undefined} />
+              <StatCard
+                label="Resolution Rate" note="of all the disputes"
+                value={stats && stats.resolution_rate !== null ? formatPercent(stats.resolution_rate) : undefined}
+              />
+            </StatCards>
+          )}
+        </div>
 
         {/* Disputes Table */}
         <DataTable
@@ -212,40 +267,17 @@ export default function DisputesTab() {
       >
         {!dispute && (detailQuery.isLoadingError
           ? <FailedQuery query={detailQuery} what="this dispute" />
-          : <p className="text-gray-400">Loading…</p>)}
+          : <p className="text-gray-400">Loading...</p>)}
         {dispute && (
           <div className="space-y-4">
-            <p className="text-sm text-gray-400">Order: <OrderLink number={dispute.order_number || dispute.order_id} id={dispute.order_id} /></p>
-
-            <div className="grid grid-cols-2 gap-4 text-sm [&>*]:min-w-0 break-words">
-              <div>
-                <span className="text-gray-400">Customer:</span>
-                <span className="ml-2">{dispute.customer_name || 'Unknown'}</span>
-              </div>
-              {!dispute.team && (
-                <div>
-                  <span className="text-gray-400">Booster:</span>
-                  <span className="ml-2">{dispute.booster_name || 'N/A'}</span>
-                </div>
-              )}
-              <div>
-                <span className="text-gray-400">Category:</span>
-                <span className="ml-2 capitalize">{dispute.category.replace('_', ' ')}</span>
-              </div>
-              <div>
-                <span className="text-gray-400">Status:</span>
-                <span className="ml-2">{stateOf('dispute', dispute.status).label}</span>
-              </div>
-              <div className="col-span-2">
-                <span className="text-gray-400">Created:</span>
-                <span className="ml-2">{formatLocalTime(dispute.created_at)}</span>
-              </div>
-              {dispute.opened_by && (
-                <div className="col-span-2">
-                  <span className="text-gray-400">Opened by:</span>
-                  <span className="ml-2">{dispute.opened_by.name}, for the customer</span>
-                </div>
-              )}
+            <div className="space-y-2">
+              <DetailRow label="Order"><span className="text-sm"><OrderLink number={dispute.order_number || dispute.order_id} id={dispute.order_id} /></span></DetailRow>
+              <DetailRow label="Customer" value={dispute.customer_name || 'Unknown'} />
+              {!dispute.team && dispute.booster_name && <DetailRow label="Booster" value={dispute.booster_name} />}
+              <DetailRow label="Category" value={categoryOf(dispute)} />
+              <DetailRow label="Status"><StatusBadge kind="dispute" status={dispute.status} /></DetailRow>
+              <DetailRow label="Created" value={formatLocalTime(dispute.created_at)} />
+              {dispute.opened_by && <DetailRow label="Opened By" value={`${dispute.opened_by.name}, for the customer`} />}
             </div>
 
             {dispute.team && (
@@ -273,101 +305,99 @@ export default function DisputesTab() {
             <DisputeEvidence disputeId={dispute.id} />
 
             {!isOver && (
-              <div className="border-t border-gray-700 pt-4 mt-4">
-                <h4 className="font-bold mb-3">Quick Actions</h4>
-                <div className="flex flex-wrap gap-2 mb-4">
-                  <button
-                    onClick={() => updateDisputeStatusMutation.mutate({ disputeId: dispute.id, data: { status: 'under_review' } })}
-                    className="px-3 py-1 bg-blue-500/20 text-blue-400 rounded text-sm hover:bg-blue-500/30"
-                  >
-                    Mark Under Review
-                  </button>
-                  <button
-                    onClick={() => updateDisputeStatusMutation.mutate({ disputeId: dispute.id, data: { status: 'escalated' } })}
-                    className="px-3 py-1 bg-red-500/20 text-red-400 rounded text-sm hover:bg-red-500/30"
-                  >
-                    Escalate
-                  </button>
+              <div className="border-t border-gray-700 pt-4 mt-4 space-y-4">
+                <div className="flex flex-wrap gap-2">
+                  {CHANGES.filter(({ to }) => to !== dispute.status).map(({ to, name }) => (
+                    <button
+                      key={to} type="button" disabled={updateDisputeStatusMutation.isPending} className="btn-secondary text-sm"
+                      onClick={() => updateDisputeStatusMutation.mutate({ disputeId: dispute.id, data: { status: to } })}
+                    >
+                      {name}
+                    </button>
+                  ))}
                 </div>
 
-                <h4 className="font-bold mb-3">Resolve Dispute</h4>
-                {dispute.run && (
-                  <p className="mb-3 text-sm text-gray-300">
-                    It is a seat of {dispute.run.name}{dispute.gives_back?.is_cancelled ? '.' : `, which costs ${formatGold(dispute.run.price)} with its balance. A refund is given back ${dispute.run.is_closed
-                      ? 'now: the gold opens Return gold in its order, and the platform pays it. The boosters keep their share.' : 'when an admin closes the run: it fills the line of this seat.'}`}
-                  </p>
-                )}
-                {dispute.gives_back && (
-                  <p className="mb-3 text-sm text-gray-300">{whatGoesBack(dispute.order_number, dispute.gives_back, dispute.run)}</p>
-                )}
+                <div className="space-y-3">
+                  <h3 className="font-bold">Resolve Dispute</h3>
+                  {dispute.run && (
+                    <p className="text-sm text-gray-300">
+                      It is a seat of {dispute.run.name}{dispute.gives_back?.is_cancelled ? '.' : `, which costs ${formatGold(dispute.run.price)} with its balance. A refund is given back ${dispute.run.is_closed
+                        ? 'now: its gold goes back in Refund, on the page of the order, and the platform pays it. The boosters keep their share.' : 'when an admin closes the run: it fills the line of this seat.'}`}
+                    </p>
+                  )}
+                  {dispute.gives_back && (
+                    <p className="text-sm text-gray-300">{whatGoesBack(dispute.order_number, dispute.gives_back, dispute.run)}</p>
+                  )}
+                </div>
                 {dispute.is_about_them ? (
                   <p className="text-sm text-gray-400">You did this order, or led it, so another admin solves its dispute.</p>
-                ) : <form onSubmit={(e) => {
-                  e.preventDefault()
-                  const formData = new FormData(e.currentTarget), answer = formData.get('resolution_type') as string
-                  resolveDisputeMutation.mutate({
-                    disputeId: dispute.id,
-                    warned: answer === 'booster_warning' && dispute.booster_id ? { id: dispute.booster_id, name: dispute.booster_name } : null,
-                    data: {
-                      resolution_type: answer,
-                      resolution_notes: formData.get('resolution_notes') as string,
-                      refund_amount: formData.get('refund_amount') ? parseInt(formData.get('refund_amount') as string) : undefined,
-                    }
-                  })
-                }}>
-                  <div className="space-y-3">
-                    <div>
-                      <label className="block text-sm text-gray-400 mb-1">Resolution Type</label>
-                      <select name="resolution_type" required className="select w-full">
-                        <option value="">Select resolution...</option>
-                        {!dispute.is_own && <option value="full_refund">Full Refund</option>}
-                        {!dispute.is_own && <option value="partial_refund">Partial Refund</option>}
-                        <option value="redo_service">Redo Service</option>
-                        <option value="booster_warning">Booster Warning{whoIsWarned}</option>
-                        <option value="no_action">No Action Needed</option>
-                      </select>
-                    </div>
+                ) : (
+                  <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); setIsAsking(true) }}>
+                    <Field label="Resolution" required>
+                      {(control) => (
+                        <select {...control} name="resolution_type" required className="select w-full" value={answer.type} onChange={(e) => setAnswer({ ...answer, type: e.target.value })}>
+                          <option value="">Choose the resolution</option>
+                          {RESOLUTIONS.filter((type) => !dispute.is_own || !GIVES_BACK.includes(type)).map((type) => (
+                            <option key={type} value={type}>{stateOf('resolution', type).label}{type === 'booster_warning' && whoIsWarned}</option>
+                          ))}
+                        </select>
+                      )}
+                    </Field>
                     {dispute.is_own ? <p className="text-sm text-gray-400">{ANOTHER_ADMIN_WRITES}</p> : (
-                      <div>
-                        <label className="block text-sm text-gray-400 mb-1">Refund Amount (if applicable)</label>
-                        <input type="number" name="refund_amount" placeholder="Gold amount" min={0} className="input w-full" />
-                      </div>
+                      <Field label="Refund Amount" required={isPart} optional={!isPart} hint={answer.type === 'full_refund' && 'Leave it empty to give back everything that is left.'}>
+                        {(control) => (
+                          <input
+                            {...control} type="number" name="refund_amount" min={0} className="input w-full" value={answer.refund ?? ''}
+                            onChange={(e) => setAnswer({ ...answer, refund: e.target.value ? parseInt(e.target.value) : undefined })}
+                          />
+                        )}
+                      </Field>
                     )}
-                    <div>
-                      <label className="block text-sm text-gray-400 mb-1">Resolution Notes (min 10 characters)</label>
-                      <textarea name="resolution_notes" required minLength={10} rows={3} className="input w-full" placeholder="Describe the resolution in detail..." />
+                    <Field label="Resolution Notes" required hint={`At least ${NOTES_AT_LEAST} characters.`}>
+                      {(control) => (
+                        <textarea
+                          {...control} name="resolution_notes" required minLength={NOTES_AT_LEAST} rows={3} className="input w-full" value={answer.notes}
+                          onChange={(e) => setAnswer({ ...answer, notes: e.target.value })}
+                        />
+                      )}
+                    </Field>
+                    <StillToChoose names={missing} />
+                    <div className="flex justify-end gap-2">
+                      <button type="button" onClick={close} className="btn-secondary text-sm">Cancel</button>
+                      <button type="submit" disabled={missing.some(Boolean)} className="btn-primary text-sm">Resolve Dispute</button>
                     </div>
-                  </div>
-                  <div className="flex justify-end gap-3 mt-4">
-                    <button type="button" onClick={close} className="btn-secondary">
-                      Close
-                    </button>
-                    <button type="submit" className="btn-primary" disabled={resolveDisputeMutation.isPending}>
-                      {resolveDisputeMutation.isPending ? 'Resolving...' : 'Resolve Dispute'}
-                    </button>
-                  </div>
-                </form>}
+                  </form>
+                )}
               </div>
             )}
 
             {dispute.status === 'resolved' && dispute.resolution_type && (
-              <div className="border-t border-gray-700 pt-4 mt-4">
-                <h4 className="font-bold mb-2 text-green-400">Resolved</h4>
-                <p className="text-sm"><span className="text-gray-400">Type:</span> {dispute.resolution_type.replace('_', ' ')}</p>
-                {!!detail?.resolution?.refund_amount && (
-                  <p className="text-sm"><span className="text-gray-400">Refund:</span> {refunded(detail.resolution)}</p>
-                )}
+              <div className="border-t border-gray-700 pt-4 mt-4 space-y-2">
+                <DetailRow label="Resolution"><StatusBadge kind="resolution" status={dispute.resolution_type} /></DetailRow>
+                {!!detail?.resolution?.refund_amount && <DetailRow label="Refund" value={refunded(detail.resolution)} gold />}
+                {dispute.resolved_at && <DetailRow label="Resolved On" value={formatLocalTime(dispute.resolved_at)} />}
                 {detail?.resolution?.notes && (
-                  <p className="text-sm whitespace-pre-wrap break-words"><span className="text-gray-400">Notes:</span> {detail.resolution.notes}</p>
-                )}
-                {dispute.resolved_at && (
-                  <p className="text-sm"><span className="text-gray-400">Resolved:</span> {formatLocalTime(dispute.resolved_at)}</p>
+                  <div className="text-sm">
+                    <h4 className="text-gray-400 mb-1">Resolution Notes</h4>
+                    <p className="bg-midnight-deep rounded-lg p-3 whitespace-pre-wrap break-words">{detail.resolution.notes}</p>
+                  </div>
                 )}
               </div>
             )}
           </div>
         )}
       </SlidePanel>
+
+      <ConfirmAction
+        isOpen={isAsking && !!dispute && !isOver}
+        onConfirm={() => dispute && resolve(dispute)}
+        onCancel={() => setIsAsking(false)}
+        title="Resolve Dispute"
+        message={dispute ? whatItDoes(dispute, answer) : ''}
+        confirmLabel="Resolve Dispute"
+        variant="warning"
+        isPending={resolveDisputeMutation.isPending}
+      />
     </>
   )
 }

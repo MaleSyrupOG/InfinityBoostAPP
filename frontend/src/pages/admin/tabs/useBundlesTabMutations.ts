@@ -7,10 +7,10 @@ interface UseBundlesTabMutationsParams {
   addToast: (toast: Omit<Toast, 'id'>) => void
   setIsCreatingBundle: (v: boolean) => void
   setEditingBundle: (v: any) => void
-  setDeleteBundleTarget: (v: string | null) => void
+  setDeleteBundleTarget: (v: null) => void
   setIsCreatingFlashSale: (v: boolean) => void
   setEditingFlashSale: (v: FlashSale | null) => void
-  setDeleteFlashSaleTarget: (v: string | null) => void
+  setDeleteFlashSaleTarget: (v: null) => void
   refetchBundles: () => Promise<any>
   refetchFlashSales: () => Promise<any>
 }

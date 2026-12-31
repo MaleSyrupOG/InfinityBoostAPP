@@ -192,7 +192,7 @@ export default function RaidsTab() {
           : target?.run.cannot_cancel ? 'You have a seat in it, so you can only delay it, 3 hours at most: with another date it could be cancelled again. Everybody in it hears it.'
           : `The limit to cancel and the close of the sales keep their distance from the new date. Everybody in it hears it.${target?.run.seats_taken ? ' Its customers get 48 hours at least to cancel for their gold, until the sales close. A delay of up to 3 hours does not give them that again.' : ''}`}
         confirmLabel={target?.what === 'cancel' ? 'Cancel run' : 'Move run'}
-        cancelLabel={target?.what === 'cancel' ? 'Keep it' : 'Cancel'}
+        cancelLabel={target?.what === 'cancel' ? 'Keep It' : 'Cancel'}
         variant={target?.what === 'cancel' ? 'danger' : 'warning'}
         isReady={!target || target.what === 'cancel' || !!date && date !== fieldTime(target.run.start_at) && canMoveTo(target.run, date)}
         isPending={change.isPending}

@@ -406,7 +406,7 @@ test('gold that is recorded for a seat that is taken goes back', async ({ page }
     '/orders/o-1': order, '/admin/boosters': [], 'POST /transactions': (() => ({ json: { id: 't-1' } })) as Answer,
   }, ADMIN);
   await page.getByRole('button', { name: 'Record Payment' }).click();
-  const form = page.locator('form').filter({ hasText: 'Gold Amount Received Now' });
+  const form = page.locator('form').filter({ hasText: 'Gold that arrived' });
   await expect(form).toContainText(TAKEN);
   await expect(form.locator('input[name="total_gold"]')).toHaveCount(0); // the order ends, so its price does not change
   await form.locator('input[name="amount"]').fill('1200000');
@@ -422,15 +422,43 @@ test('gold that is recorded for a seat that is taken goes back', async ({ page }
   expect(body).not.toHaveProperty('total_gold');
 });
 
+test('the last seat can go while its payment is recorded, and then another price is not sent with the gold that goes back', async ({ page }) => {
+  let isTaken = false;
+  const sent = await open(page, '/admin/orders/o-1', {
+    '/orders/o-1': (() => ({ json: ofAdmin({ seat: { ...SEAT, can_pay: false, no_seat_left: isTaken ? TAKEN : null } }) })) as Answer, '/admin/boosters': [],
+    'POST /transactions': (() => {
+      if (isTaken) return { json: { id: 't-1' } };
+      isTaken = true;
+      return { status: 409, json: { detail: TAKEN } };
+    }) as Answer,
+  }, ADMIN);
+  await page.getByRole('button', { name: 'Record Payment' }).click();
+  const form = page.locator('form').filter({ hasText: 'Gold that arrived' });
+  await form.locator('input[name="total_gold"]').fill('1100000');
+  await form.locator('input[name="character"]').fill('Bank');
+  await form.locator('input[name="realm"]').fill('Draenor');
+  await form.getByLabel('Code that came with the gold').fill('PAY-SEAT01');
+  await form.getByRole('button', { name: 'Record Payment' }).click();
+  await expect(form).toContainText(TAKEN);
+  await expect(form.locator('input[name="total_gold"]')).toHaveCount(0);
+  await form.getByRole('button', { name: 'Give the Gold Back' }).click();
+
+  await expect(page.getByText('The order is cancelled, and its gold is written down')).toBeVisible();
+  const [first, second] = sent.filter(({ path }) => path === '/transactions').map(({ body }) => body);
+  expect(first).toMatchObject({ total_gold: 1100000 });
+  expect(second).toMatchObject({ give_back: true });
+  expect(second).not.toHaveProperty('total_gold');
+});
+
 test('the list of the orders says which seat it is, and not that a booster is missing', async ({ page }) => {
   const order = ofAdmin({ status: 'confirmed', gold_paid: 1200000, seat: { ...SEAT, is_absent: true, can_pay: false } });
   await open(page, '/admin/orders', { '/orders/': { orders: [order], total: 1, page: 1, page_size: 100 }, '/admin/boosters': [] }, ADMIN);
-  await expect(page.getByRole('row', { name: /WOW-0042/ })).toContainText('Its run: RUN-12');
+  await expect(page.getByRole('row', { name: /WOW-0042/ })).toContainText('Raid team');
   await page.getByText('WOW-0042').first().click();
 
   const panel = page.getByRole('dialog');
   await expect(panel).toContainText('SeatVIP with Voidheart · cannot come');
-  await expect(panel).toContainText('Run starts');
+  await expect(panel).toContainText('Run Starts');
   await expect(panel.getByRole('link', { name: 'See RUN-12' })).toHaveAttribute('href', '/admin/raids/12');
   for (const gone of ['Unassigned', 'Assigned', 'Assign Booster']) await expect(page.getByText(gone, { exact: true })).toHaveCount(0);
 });
@@ -442,7 +470,7 @@ test('a seat that is played starts and ends with its run', async ({ page }) => {
   }, ADMIN);
 
   await expect(page.getByRole('link', { name: 'See RUN-12' })).toBeVisible();
-  for (const gone of ['Complete', 'Cancel', 'Cancel Order', 'Review Partial', /Advance/]) await expect(page.getByRole('button', { name: gone, exact: true })).toHaveCount(0);
+  for (const gone of ['Complete', 'Cancel', 'Cancel Order', 'Partly Done', /Advance/]) await expect(page.getByRole('button', { name: gone, exact: true })).toHaveCount(0);
 });
 
 test('an admin reads which payments wait for a seat, and whose gold has to go back', async ({ page }) => {

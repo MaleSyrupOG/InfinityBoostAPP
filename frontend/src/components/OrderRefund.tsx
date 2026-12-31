@@ -84,10 +84,12 @@ export default function OrderRefund({ order, admin, onConfirmed }: Props) {
       <div className="flex items-center justify-between flex-wrap gap-2">
         <div className="flex items-center gap-2">
           {done ? <CheckCircle size={16} className="text-emerald-400" /> : <RotateCcw size={16} className="text-wow-gold" />}
+          {/* What a dispute, and a refusal of the API, call it */}
+          {admin && <h3 className="text-base font-bold">Refund</h3>}
           {/* The box is of the gold that went back, also for its customer */}
           <RefundBadge order={{ status: order.status, refund: currentCode?.refund ?? refund }} />
         </div>
-        <strong className="text-base text-wow-gold tabular-nums">{amount}</strong>
+        <strong className="ml-auto text-base text-wow-gold tabular-nums">{amount}</strong>
       </div>
       {done ? (
         <p className="text-emerald-200">Receipt confirmed{refund.confirmed_at && ' · ' + formatLocalTime(refund.confirmed_at)}</p>
@@ -107,7 +109,7 @@ export default function OrderRefund({ order, admin, onConfirmed }: Props) {
         </div>
       ) : admin ? (
         <>
-          {isPart && order.seat?.return_why && <p className="text-gray-300 break-words">Return gold: a part of this seat. {order.seat.return_why}.</p>}
+          {isPart && order.seat?.return_why && <p className="text-gray-300 break-words">It is a part of this seat. {order.seat.return_why}.</p>}
           <p className="text-gray-300">{reissue
             ? 'The return was already recorded. Replace the code only if needed. Do not send gold again.'
             : 'Return the gold in-game before generating a code. This button only records the return.'}</p>

@@ -8,6 +8,7 @@ import { QUERY_KEYS } from '../../../constants/queryKeys'
 import ArrivedMail from '../../../components/addon/ArrivedMail'
 import HandOverDecision, { type Deciding } from '../../../components/admin/HandOverDecision'
 import HandOverForm from '../../../components/admin/HandOverForm'
+import { PaymentBox } from '../../../components/admin/LateGold'
 import { ConfirmAction } from '../../../components/admin/shared'
 import OrderLink from '../../../components/admin/OrderLink'
 import OrderRefund from '../../../components/OrderRefund'
@@ -34,8 +35,7 @@ function Row({ row, onDecide }: { row: HandOverRow; onDecide: (what: Deciding['w
   const [isWriting, setIsWriting] = useState(false)
   const gold = row.hand_over
   const isOwn = leavesItsGold(user, { customer_id: row.customer_id, advertiser_id: row.advertiser.id })
-  const button = 'text-xs px-3 py-1.5 rounded font-medium transition-colors'
-  const quiet = `${button} bg-wow-accent hover:bg-gray-600`
+  const quiet = 'btn-secondary text-sm'
   return (
     <li aria-label={row.order_number} className={`p-3 rounded-lg border bg-wow-accent/40 space-y-2 break-words ${gold.is_late ? 'border-red-500/50' : 'border-gray-700/50'}`}>
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
@@ -66,7 +66,7 @@ function Row({ row, onDecide }: { row: HandOverRow; onDecide: (what: Deciding['w
       {isOwn && <p className="text-sm text-gray-400">{ANOTHER_ADMIN_WRITES}</p>}
       {gold.since && !isWriting && !isOwn && (
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => setIsWriting(true)} className={`${button} bg-green-600 hover:bg-green-700`}>Write It Down</button>
+          <button type="button" onClick={() => setIsWriting(true)} className="btn-primary text-sm">Record Payment</button>
           {gold.state === 'handed_over' && <button type="button" onClick={() => onDecide('not_arrived')} className={quiet}>It Did Not Arrive</button>}
           {(gold.is_cancelled || !gold.arrived) && (
             <button type="button" onClick={() => onDecide('not_paid')} className={quiet}>{gold.is_cancelled ? 'No Gold to Give Back' : 'Nobody Paid'}</button>
@@ -77,7 +77,7 @@ function Row({ row, onDecide }: { row: HandOverRow; onDecide: (what: Deciding['w
         </div>
       )}
       {isWriting && (
-        <HandOverForm order={asOrder(row)} title="Write It Down" onDone={() => setIsWriting(false)} onCancel={() => setIsWriting(false)} />
+        <PaymentBox><HandOverForm order={asOrder(row)} onDone={() => setIsWriting(false)} onCancel={() => setIsWriting(false)} /></PaymentBox>
       )}
       {row.refund && !isOwn && <OrderRefund key={row.id} order={asOrder(row)} admin />}
     </li>
@@ -100,7 +100,7 @@ export default function GoldWithAdvertisers() {
     <section aria-labelledby="gold-with-advertisers" className="card p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
         <h2 id="gold-with-advertisers" className="text-lg sm:text-xl font-bold">Gold With Advertisers</h2>
-        <button type="button" onClick={() => setIsAdding(true)} className="text-xs bg-wow-accent hover:bg-gray-600 px-3 py-1.5 rounded font-medium transition-colors">
+        <button type="button" onClick={() => setIsAdding(true)} className="btn-secondary text-sm">
           Add an Order
         </button>
       </div>

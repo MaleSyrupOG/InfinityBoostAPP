@@ -6,6 +6,7 @@ import { GAVE_IT_BACK } from '../../components/admin/NoSeatLeft'
 import type { Team } from '../../utils/team'
 import type { OrderForm } from './OrderActionButtons'
 import { apiReason, cameNoAnswer, goldReason } from '../../utils/apiError'
+import { orderStatus } from '../../utils/status'
 import { QUERY_KEYS } from '../../constants/queryKeys'
 
 interface UseOrderDetailMutationsParams {
@@ -164,14 +165,14 @@ export function useOrderDetailMutations({
   const overrideStatusMutation = useMutation({
     mutationFn: ({ orderId, status, reason, version }: { orderId: string; status: string; reason: string; version: number }) =>
       adminApi.overrideOrderStatus(orderId, status, reason, version),
-    onSuccess: () => {
+    onSuccess: (_answer, { status }) => {
       invalidateAll()
       formIsDone('override')
       setOverrideConfirmPending(false)
-      addToast({ type: 'success', title: 'Status overridden', message: 'Order status has been updated' })
+      addToast({ type: 'success', title: `Status changed to ${orderStatus(status).label}` })
     },
     onError: (error: any) => {
-      refused('Override failed', error)
+      refused('Failed to change the status', error)
       if (error.response?.status === 409) setOverrideConfirmPending(false)
     },
   })
@@ -196,14 +197,14 @@ export function useOrderDetailMutations({
       invalidateAll()
       if (variables.decision === 'reassign') {
         reassignInstead(variables.reason)
-        addToast({ type: 'success', title: 'Review recorded', message: 'Now select a new booster to reassign.' })
+        addToast({ type: 'success', title: 'Now choose the new booster' })
       } else {
         formIsDone('partial')
-        addToast({ type: 'success', title: 'Review recorded', message: 'Partial completion review has been recorded' })
+        addToast({ type: 'success', title: variables.decision === 'complete' ? 'Order completed' : 'The order goes on' })
       }
     },
     onError: (error: any) => {
-      refused('Review failed', error)
+      refused('Failed to save it', error)
     },
   })
 

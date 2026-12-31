@@ -279,7 +279,7 @@ test.describe('Order Progress Tracker (Story 2.6)', () => {
     expect(requests).toEqual([{ amount: 50000, reissue: false }, { amount: 50000, reissue: true }]);
     // The customer confirms on another device without a WebSocket notification.
     refund.status = 'refunded';
-    await expect(page.getByText('Refunded', { exact: true })).toBeVisible({ timeout: 9000 });
+    await expect(page.getByRole('region', { name: 'Order refund' }).getByText('Refunded', { exact: true })).toBeVisible({ timeout: 9000 });
     await expect(page.getByText('REF-000000000002')).toHaveCount(0);
   });
 
@@ -358,8 +358,8 @@ test.describe('Order Progress Tracker (Story 2.6)', () => {
     await expect(items).not.toHaveCount(0);
 
     // Specific stage labels should be visible
-    await expect(page.getByRole('listitem').getByText('Pending Payment', { exact: true })).toBeVisible();
-    await expect(page.getByRole('listitem').getByText('Payment Confirmed', { exact: true })).toBeVisible();
+    await expect(page.getByRole('listitem').getByText('Pending', { exact: true })).toBeVisible();
+    await expect(page.getByRole('listitem').getByText('Confirmed', { exact: true })).toBeVisible();
     await expect(page.getByRole('listitem').getByText('Boosting', { exact: true })).toBeVisible();
 
     expect(errors).toEqual([]);
@@ -374,21 +374,21 @@ test.describe('Order Progress Tracker (Story 2.6)', () => {
     await page.waitForLoadState('networkidle');
 
     // Override button should be visible
-    const overrideBtn = page.getByRole('button', { name: /override status/i });
+    const overrideBtn = page.getByRole('button', { name: /change status/i });
     await expect(overrideBtn).toBeVisible();
 
     // Click to open override form
     await overrideBtn.click();
 
     // Override form elements
-    await expect(page.getByText('Override Order Status')).toBeVisible();
-    await expect(page.getByLabel(/target status/i)).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Change Status' })).toBeVisible();
+    await expect(page.getByLabel('New Status')).toBeVisible();
     await expect(page.getByLabel(/reason/i)).toBeVisible();
 
     // Current status (in_progress) should NOT appear in dropdown
-    const select = page.getByLabel(/target status/i);
+    const select = page.getByLabel('New Status');
     const options = await select.locator('option').allTextContents();
-    const nonEmptyOptions = options.filter((o) => o !== 'Select status...');
+    const nonEmptyOptions = options.filter((o) => o !== 'Choose the new status');
     expect(nonEmptyOptions).not.toContain('In Progress');
     // Other statuses should be available
     expect(nonEmptyOptions.length).toBeGreaterThan(0);
@@ -415,15 +415,15 @@ test.describe('Order Progress Tracker (Story 2.6)', () => {
     await page.waitForLoadState('networkidle');
 
     // Open override form
-    await page.getByRole('button', { name: /override status/i }).click();
+    await page.getByRole('button', { name: /change status/i }).click();
 
     // Fill in the form
-    await page.getByLabel(/target status/i).selectOption('completed');
+    await page.getByLabel('New Status').selectOption('completed');
     await page.getByLabel(/reason/i).fill('Boost completed manually');
 
     // Submit should not be disabled
-    await page.locator('form').getByRole('button', { name: /override status/i }).click();
-    const submitBtn = page.getByRole('button', { name: /confirm override/i });
+    await page.locator('form').getByRole('button', { name: /change status/i }).click();
+    const submitBtn = page.getByRole('alertdialog').getByRole('button', { name: /change status/i });
     await expect(submitBtn).toBeEnabled();
     await submitBtn.click();
 

@@ -15,6 +15,7 @@ interface ActionableCounts {
   openDisputes: number
   openApplications: number
   unpaidBoosters: number
+  unpaidAdvertisers: number
   /** Unpaid orders whose customer does not know which character to pay. */
   ordersWithoutReceiver: number
 }
@@ -76,8 +77,9 @@ export function useActionableCounts(): ActionableCounts {
   const openDisputes = disputeStatsData?.data?.open ?? 0
   const openApplications = (appStatsData?.data?.pending ?? 0) + (advertiserAppStatsData?.data?.pending ?? 0)
   const unpaidBoosters = owedData?.data?.boosters?.waiting.length ?? 0
+  const unpaidAdvertisers = owedData?.data?.advertisers?.waiting.length ?? 0
 
   const ordersWithoutReceiver = (receiversData?.data?.missing ?? []).reduce((sum, { waiting }) => sum + waiting, 0)
 
-  return { pendingOrders, openDisputes, openApplications, unpaidBoosters, ordersWithoutReceiver }
+  return { pendingOrders, openDisputes, openApplications, unpaidBoosters, unpaidAdvertisers, ordersWithoutReceiver }
 }

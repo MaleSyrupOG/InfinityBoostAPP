@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { categoryName, operationsApi, WORK_CATEGORIES } from '../../../services/api'
 import { QUERY_KEYS } from '../../../constants/queryKeys'
 import RecommendedBoosters from '../../../components/admin/RecommendedBoosters'
+import BlockTitle from '../../../components/ui/BlockTitle'
 import { FailedQuery } from '../../../components/ui/QueryError'
 
 /** What a booster can say that they boost, with the word of their profile. */
@@ -19,8 +20,8 @@ export default function BoosterRanking() {
   const ranking = query.data?.data
 
   return (
-    <section aria-labelledby="booster-ranking" className="card p-6">
-      <h3 id="booster-ranking" className="text-lg font-bold mb-2">Booster Recommendation Algorithm</h3>
+    <section aria-labelledby="booster-ranking" className="card p-4 sm:p-6">
+      <BlockTitle id="booster-ranking">Booster Recommendation Algorithm</BlockTitle>
       <p className="text-sm text-gray-400 mb-4">
         Assign Booster lists the boosters who are available, and each one gets points for what is known of them.
       </p>

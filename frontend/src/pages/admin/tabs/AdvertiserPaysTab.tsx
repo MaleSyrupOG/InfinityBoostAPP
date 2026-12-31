@@ -48,19 +48,10 @@ interface AdvertiserEarning {
   unpaid_order_ids?: string[]
 }
 
-// ---------------------------------------------------------------------------
-// Badge helpers (unified: green=paid/confirmed, yellow=pending/awaiting, red=unpaid/overdue)
-// ---------------------------------------------------------------------------
-
-function earningStatusBadge({ unpaid, owes = 0 }: AdvertiserEarning) {
-  if (owes > 0) {
-    return <span className="px-2 py-1 rounded text-xs font-medium bg-orange-500/20 text-orange-400">Owes</span>
-  }
-  if (unpaid > 0) {
-    return <span className="px-2 py-1 rounded text-xs font-medium bg-red-500/20 text-red-400">Unpaid</span>
-  }
-  return <span className="px-2 py-1 rounded text-xs font-medium bg-green-500/20 text-green-400">Paid</span>
-}
+/** How an advertiser is with the platform, with the states of the commission of one order. */
+const earningStatusBadge = ({ unpaid, owes = 0 }: AdvertiserEarning) => (
+  owes > 0 ? <StatusBadge kind="debt" status="owes" /> : <StatusBadge kind="commission" status={unpaid > 0 ? 'waiting' : 'paid'} />
+)
 
 /** What a payout was, if it was not one that an admin sent. */
 function historyKind({ kind, kept_order_number, kept_order_id }: AdvertiserPayout): ReactNode {

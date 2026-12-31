@@ -25,7 +25,7 @@ export default function ServicesTab() {
   const [isCreatingService, setIsCreatingService] = useState(false)
   const [showServiceImport, setShowServiceImport] = useState(false)
   const [serviceImportResult, setServiceImportResult] = useState<any>(null)
-  const [deleteServiceTarget, setDeleteServiceTarget] = useState<string | null>(null)
+  const [serviceToDelete, setDeleteServiceTarget] = useState<Service | null>(null)
   const [picture, setPicture] = useState<PictureToDelete | null>(null)
   const [gameFilter, setGameFilter] = useState<string>('all')
 
@@ -56,12 +56,12 @@ export default function ServicesTab() {
 
   // Asked each time: somebody can have bought it since. If it cannot be read, deleting it says why it is refused.
   const { data: deleteCheck, isFetching: checkingDelete } = useQuery({
-    queryKey: ['service-delete-check', deleteServiceTarget],
-    queryFn: () => servicesApi.checkDelete(deleteServiceTarget!),
-    enabled: !!deleteServiceTarget,
+    queryKey: ['service-delete-check', serviceToDelete?.id],
+    queryFn: () => servicesApi.checkDelete(serviceToDelete!.id),
+    enabled: !!serviceToDelete,
     gcTime: 0,
   })
-  const deleteRefusal = deleteCheck?.data.refusal
+  const deleteRefusal = deleteCheck?.data.refusal && `${serviceToDelete?.name}: ${deleteCheck.data.refusal}`
 
   const handleExportServices = async () => {
     try {
@@ -90,7 +90,6 @@ export default function ServicesTab() {
     : gameFilter === 'unassigned'
       ? allServices.filter(s => !s.game_id)
       : allServices.filter(s => s.game_id === gameFilter)
-  const serviceToDelete = allServices.find(s => s.id === deleteServiceTarget)
   const availableGames: Game[] = gamesData?.data || []
   const isServiceFormOpen = isCreatingService || !!editingService
 
@@ -289,7 +288,7 @@ export default function ServicesTab() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setDeleteServiceTarget(service.id)}
+                    onClick={() => setDeleteServiceTarget(service)}
                     className="text-xs bg-red-600 hover:bg-red-700 px-2 py-1 rounded"
                   >
                     Delete
@@ -323,10 +322,10 @@ export default function ServicesTab() {
       {/* Delete Service Confirmation: a service that was sold is only disabled */}
       {deleteRefusal ? (
         <ConfirmAction
-          isOpen={!!deleteServiceTarget}
+          isOpen={!!serviceToDelete}
           onCancel={() => setDeleteServiceTarget(null)}
           onConfirm={() => {
-            mutations.updateServiceMutation.mutate({ id: deleteServiceTarget!, data: { is_active: false } })
+            mutations.updateServiceMutation.mutate({ id: serviceToDelete!.id, data: { is_active: false } })
             setDeleteServiceTarget(null)
           }}
           title="This Service Cannot Be Deleted"
@@ -338,15 +337,15 @@ export default function ServicesTab() {
         />
       ) : (
         <ConfirmAction
-          isOpen={!!deleteServiceTarget}
+          isOpen={!!serviceToDelete}
           onCancel={() => setDeleteServiceTarget(null)}
           onConfirm={() => {
-            if (deleteServiceTarget) mutations.deleteServiceMutation.mutate(deleteServiceTarget)
+            if (serviceToDelete) mutations.deleteServiceMutation.mutate(serviceToDelete.id)
           }}
           title="Delete Service"
           message={checkingDelete
             ? 'Checking whether anybody bought it...'
-            : 'Are you sure you want to delete this service? This action cannot be undone.'}
+            : `This deletes ${serviceToDelete?.name} for good.`}
           confirmLabel="Delete"
           variant="danger"
           requireConfirmText="DELETE"

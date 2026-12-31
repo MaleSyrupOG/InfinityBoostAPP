@@ -1,8 +1,8 @@
 import PageTitle from '../../../components/PageTitle'
 import Avatar from '../../../components/Avatar'
-import StatusBadge, { TeamStatusBadge } from '../../../components/ui/StatusBadge'
-import { formatDateTime, formatGold, goldPaid, orderPrice, regionAndFaction } from '../../../utils/format'
-import { orderStatus, soldAs } from '../../../utils/status'
+import StatusBadge, { RefundBadge, TeamStatusBadge } from '../../../components/ui/StatusBadge'
+import { formatDateTime, formatGold, goldPaid, hasGoldToPay, orderPrice, regionAndFaction } from '../../../utils/format'
+import { orderStatus, soldAs, stateOf } from '../../../utils/status'
 import { useState, useMemo, useCallback } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
@@ -14,9 +14,9 @@ import { useAuth } from '../../../context/AuthContext'
 import { hasRole } from '../../../services/api/auth'
 import { adminApi, operationsApi, Order, ordersApi } from '../../../services/api'
 import CurrentStage from '../../../components/admin/CurrentStage'
-import { RefundBadge } from '../../../components/OrderRefund'
 import type { SLAActiveOrder } from '../../../services/api'
 import OrderBoosters from '../../../components/admin/OrderBoosters'
+import ToCheck from '../../../components/admin/ToCheck'
 import { DataTable, type Column, DetailRow, SlidePanel, SLABadge } from '../../../components/admin/shared'
 import { isCollected } from '../../../utils/handOver'
 import { isCurrentBooster } from '../../../utils/orderBoosters'
@@ -39,23 +39,14 @@ function getFilledBoosterCount(order: Order): number {
   return order.order_boosters.filter(b => isCurrentBooster(b) && b.status !== 'invited').length
 }
 
-/** Somebody says that they sent gold of it, and an admin has to look. */
-function ToCheck({ order }: { order: Order }) {
-  const isHandOver = order.hand_over?.state === 'handed_over'
-  if (!isHandOver && !(order.status === 'pending' && order.payment_submitted_at && !isCollected(order))) return null
-  return (
-    <span className="px-2 py-0.5 rounded text-xs font-medium bg-green-500/20 text-green-400 whitespace-nowrap">
-      {isHandOver ? 'Hand-over to check' : 'Payment to check'}
-    </span>
-  )
-}
+/** Who does a seat: the boosters of its run, which is in the name of what was bought. */
+const OF_A_RUN = 'Raid team'
 
 /** What an admin wants to know of an order without opening it: who bought it, what it is, how it goes, its gold and who does it. Everything that
  *  can be done with it is on its page. */
 function OrderAtAGlance({ order }: { order: Order }) {
   const { seat, hand_over: handOver } = order
   const isWithAdvertiser = isCollected(order) && !!handOver && handOver.state !== 'arrived'
-  const left = Math.max(0, order.total_gold - order.gold_paid)
   const heading = 'text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3'
   return (
     <div className="space-y-6">
@@ -80,31 +71,31 @@ function OrderAtAGlance({ order }: { order: Order }) {
           {seat && (
             <>
               <DetailRow label="Seat" value={seatText(seat)} />
-              <DetailRow label="Run starts" value={formatLocalTime(seat.start_at)} />
+              <DetailRow label="Run Starts" value={formatLocalTime(seat.start_at)} />
               <Link to={ROUTES.adminRaidRun(seat.run_number)} className="block text-sm text-wow-gold hover:underline">See {seat.run_name}</Link>
             </>
           )}
           <DetailRow label="Character" value={`${order.character_name}-${order.character_realm}`} />
-          <DetailRow label="Region and faction" value={regionAndFaction(order)} />
+          <DetailRow label="Region and Faction" value={regionAndFaction(order)} />
         </div>
       </div>
 
       <div>
         <h3 className={heading}>Gold</h3>
         <div className="space-y-3">
-          <DetailRow label="Total Price" value={orderPrice(order)} className={order.needs_price ? 'text-purple-400' : 'text-wow-gold'} />
-          <DetailRow label={order.refund ? 'Net Gold Paid' : 'Gold Paid'} value={goldPaid(order)} className="text-green-400" />
+          <DetailRow label="Total" value={orderPrice(order)} className={order.needs_price ? 'text-purple-400' : 'text-wow-gold'} />
+          <DetailRow label={order.refund ? 'Net Gold Paid' : 'Gold Paid'} value={goldPaid(order)} gold />
           {isWithAdvertiser && handOver.state !== 'closed' && (
-            <DetailRow label="Left to hand over" value={formatGold(handOver.left)} className="text-yellow-400" />
+            <DetailRow label="Left to Hand Over" value={formatGold(handOver.left)} className="text-yellow-400" />
           )}
-          {order.status !== 'cancelled' && !isWithAdvertiser && (
-            <DetailRow label="Remaining" value={formatGold(left)} className={left > 0 ? 'text-yellow-400' : 'text-green-400'} />
+          {hasGoldToPay(order) && !isWithAdvertiser && (
+            <DetailRow label="Remaining" value={formatGold(order.total_gold - order.gold_paid)} className="text-yellow-400" />
           )}
         </div>
       </div>
 
       {/* The boosters of a seat are the ones of its run */}
-      {!seat && (isMultiBoosterOrder(order) || order.booster_id ? <OrderBoosters order={order} /> : <DetailRow label="Booster" value="Unassigned" />)}
+      {!seat && (isMultiBoosterOrder(order) || order.booster_id ? <OrderBoosters order={order} title={heading} /> : <DetailRow label="Booster" value="Unassigned" />)}
     </div>
   )
 }
@@ -185,9 +176,9 @@ export default function OrdersTab() {
     () => [
       {
         key: 'order_number',
-        header: 'ID',
+        header: 'Order',
         sortable: true,
-        render: (row) => <span className="font-mono text-sm">{row.order_number}</span>,
+        render: (row) => <span className="font-mono text-sm text-wow-gold">{row.order_number}</span>,
         csvValue: (row) => row.order_number,
       },
       {
@@ -205,7 +196,7 @@ export default function OrdersTab() {
         sortable: true,
         render: (row) => (
           <div className="flex items-center space-x-2">
-            <Avatar src={row.customer_discord_avatar} name={row.customer_discord_username} className="w-6 h-6 text-xs" />
+            <Avatar src={row.customer_discord_avatar} name={row.customer_discord_username} className="w-6 h-6 text-xs md:max-lg:w-5 md:max-lg:h-5" />
             <span className="text-sm">{row.customer_discord_username || 'Unknown'}</span>
           </div>
         ),
@@ -215,34 +206,30 @@ export default function OrdersTab() {
         key: 'status',
         header: 'Status',
         sortable: true,
-        render: (row) => (
-          <div className="flex flex-col gap-1">
-            <StatusBadge status={row.status} />
-            <RefundBadge order={row} />
-            <ToCheck order={row} />
-            <TeamStatusBadge order={row} />
-          </div>
-        ),
-        csvValue: (row) => row.status,
-      },
-      {
-        key: 'sla',
-        header: 'SLA',
-        sortable: false,
         render: (row) => {
-          const sla = slaMap.get(row.id)
-          if (!sla) return null
-          const worstBreach = sla.breaches.find(b => b.status === sla.sla_status) ?? sla.breaches[0]
-          return <SLABadge status={sla.sla_status} percentage={worstBreach?.percentage} />
+          const late = slaMap.get(row.id)
+          const worst = late?.breaches.find(b => b.status === late.sla_status) ?? late?.breaches[0]
+          return (
+            <div className="flex flex-col gap-1">
+              <StatusBadge status={row.status} />
+              <RefundBadge order={row} />
+              <ToCheck order={row} />
+              <TeamStatusBadge order={row} />
+              {late && <SLABadge status={late.sla_status} percentage={worst?.percentage} />}
+            </div>
+          )
         },
-        csvValue: (row) => slaMap.get(row.id)?.sla_status ?? '',
+        csvValue: (row) => {
+          const late = slaMap.get(row.id)?.sla_status
+          return [orderStatus(row.status).label, late && !['ok', 'no_sla'].includes(late) && stateOf('sla', late).label].filter(Boolean).join(' · ')
+        },
       },
       {
         key: 'booster_id',
         header: 'Booster',
         sortable: false,
         render: (row) => {
-          if (row.seat) return <span className="text-gray-400 text-sm">Its run: {row.seat.run_name}</span>
+          if (row.seat) return <span className="text-gray-400 text-sm">{OF_A_RUN}</span>
           if (isMultiBoosterOrder(row)) {
             const filled = getFilledBoosterCount(row)
             return (
@@ -256,23 +243,23 @@ export default function OrdersTab() {
             return (
               <div className="flex items-center space-x-2">
                 <Avatar src={avatar} name={name} className="w-5 h-5 text-[10px]" />
-                <span className="text-blue-400 text-sm">{name}</span>
+                <span className="text-sm">{name}</span>
               </div>
             )
           }
           return <span className="text-gray-500 text-sm">Unassigned</span>
         },
         csvValue: (row) => {
-          if (row.seat) return row.seat.run_name
+          if (row.seat) return OF_A_RUN
           if (isMultiBoosterOrder(row)) return `${getFilledBoosterCount(row)}/${row.required_boosters}`
           return boosterOf(row).name
         },
       },
       {
         key: 'total_gold',
-        header: 'Gold',
-        onlyOnCard: true,
-        render: (row) => <span className="font-medium text-wow-gold">{orderPrice(row)}</span>,
+        header: 'Total',
+        render: (row) => <span className="font-medium text-wow-gold whitespace-nowrap">{orderPrice(row)}</span>,
+        csvValue: (row) => String(row.total_gold),
       },
       {
         key: 'created_at',
@@ -296,8 +283,9 @@ export default function OrdersTab() {
           <PageTitle className="shrink-0" />
           <div className="flex flex-wrap items-center gap-2 min-w-0">
             <button
+              type="button"
               onClick={() => setShowCreateModal(true)}
-              className="text-sm shrink-0 bg-wow-gold text-black px-4 py-2 rounded font-medium hover:bg-wow-gold/80 transition-colors flex items-center gap-1.5"
+              className="btn-primary text-sm shrink-0 inline-flex items-center justify-center gap-1.5"
             >
               <Plus size={14} />
               Create Order
@@ -307,7 +295,7 @@ export default function OrdersTab() {
                 value={filters.status}
                 onChange={(e) => ask({ status: e.target.value })}
                 aria-label="Status"
-                className="select flex-1 sm:flex-none sm:w-40 min-w-0"
+                className="select text-sm flex-1 sm:flex-none sm:w-40 min-w-0"
               >
                 <option value="">All Statuses</option>
                 {['pending', 'confirmed', 'rolling', 'in_progress', 'completed', 'cancelled'].map((status) => (
@@ -317,11 +305,11 @@ export default function OrdersTab() {
               <select
                 value={filters.sla}
                 onChange={(e) => ask({ sla: e.target.value })}
-                aria-label="SLA"
-                className="select flex-1 sm:flex-none sm:w-44 min-w-0"
+                aria-label="Late orders"
+                className="select text-sm flex-1 sm:flex-none sm:w-44 min-w-0"
               >
-                <option value="">Any SLA</option>
-                <option value="late">Late or at risk</option>
+                <option value="">Late or On Time</option>
+                <option value="late">Late or At Risk</option>
               </select>
             </div>
           </div>
@@ -332,7 +320,7 @@ export default function OrdersTab() {
           data={orders}
           isLoading={ordersLoading}
           from={{ query: ordersQuery, what: 'the orders' }}
-          searchPlaceholder="Search by order, customer, or service..."
+          searchPlaceholder="Order, customer or service"
           searchKeys={['order_number', 'customer_discord_username', 'service_name']}
           onRowClick={(row) => setOpenId(row.id)}
           emptyMessage="No orders found"

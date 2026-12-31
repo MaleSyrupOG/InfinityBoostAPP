@@ -430,7 +430,7 @@ def send_price_set_notification(
                     </tr>
                     <tr>
                         <td style="padding: 8px 0;">
-                            <span style="font-size: 12px; color: #6b7280;">Total Price</span><br>
+                            <span style="font-size: 12px; color: #6b7280;">Total</span><br>
                             <span style="font-size: 24px; color: #d4a017; font-weight: 700;">{total_gold:,}g</span>
                         </td>
                     </tr>

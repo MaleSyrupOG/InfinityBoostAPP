@@ -64,9 +64,9 @@ test('the list of orders says which payment waits for an admin', async ({ page }
   });
 
   const row = (number: string) => page.getByRole('row').filter({ hasText: number });
-  await expect(row('WOW-2')).toContainText('Payment to check');
-  await expect(row('WOW-1')).not.toContainText('Payment to check');
-  await expect(row('WOW-3')).not.toContainText('Payment to check'); // it was checked
+  await expect(row('WOW-2')).toContainText('Payment to Check');
+  await expect(row('WOW-1')).not.toContainText('Payment to Check');
+  await expect(row('WOW-3')).not.toContainText('Payment to Check'); // it was checked
 });
 
 test('Booster Payouts shows the payout with the wrong amount, and why', async ({ page }) => {
@@ -157,8 +157,8 @@ for (const [what, discord, message] of [
     await page.getByText('Bruno').first().click();
     if (what === 'a ban') {
       await page.getByRole('button', { name: 'Ban User' }).click();
-      await expect(page.getByPlaceholder('Enter reason for ban...')).toBeFocused();  // the keyboard leaves the panel that is under the question
-      const dialog = page.getByPlaceholder('Enter reason for ban...').locator('xpath=ancestor::div[.//button][1]');
+      const dialog = page.getByRole('alertdialog', { name: 'Ban User' });
+      await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();  // the keyboard leaves the panel that is under the question
       await dialog.getByRole('button', { name: 'Ban User' }).click();
     } else {
       await page.getByRole('button', { name: 'Delete User' }).click();

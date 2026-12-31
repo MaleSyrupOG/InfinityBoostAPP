@@ -261,7 +261,7 @@ test.describe('The progress of an order with a team', () => {
     test(`is not moved ${when}`, async ({ page }) => {
       await admin(page, {}, order);
 
-      await expect(page.getByRole('button', { name: 'Override Status' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Change Status' })).toBeVisible();
       await expect(page.getByRole('button', { name: /Advance to/ })).toHaveCount(0);
     });
   }
@@ -279,37 +279,37 @@ test.describe('The progress of an order with a team', () => {
 });
 
 test.describe('The page of an admin offers what a team can do', () => {
-  const targets = (page: Page) => page.locator('#override-status option').allTextContents();
+  const targets = (page: Page) => page.getByLabel('New Status').getByRole('option').allTextContents();
 
-  test('in Override Status', async ({ page }) => {
+  test('in Change Status', async ({ page }) => {
     await admin(page);
-    await page.getByRole('button', { name: 'Override Status' }).click();
-    expect(await targets(page)).toEqual(['Select status...', 'Pending', 'Cancelled']);
+    await page.getByRole('button', { name: 'Change Status' }).click();
+    expect(await targets(page)).toEqual(['Choose the new status', 'Pending', 'Cancelled']);
   });
 
-  test('in Override Status, once it plays', async ({ page }) => {
+  test('in Change Status, once it plays', async ({ page }) => {
     await admin(page, {}, playing);
-    await page.getByRole('button', { name: 'Override Status' }).click();
-    expect(await targets(page)).toEqual(['Select status...', 'Pending', 'Confirmed', 'Completed', 'Cancelled']);
+    await page.getByRole('button', { name: 'Change Status' }).click();
+    expect(await targets(page)).toEqual(['Choose the new status', 'Pending', 'Confirmed', 'Completed', 'Cancelled']);
   });
 
   test('and says the real reason of a refusal', async ({ page }) => {
     await admin(page, {}, playing);
     const reason = 'The order has a payout already';
     await page.route(`**/admin${ORDER_PATH}/override-status`, (route) => route.fulfill({ status: 409, json: { detail: reason } }));
-    await page.getByRole('button', { name: 'Override Status' }).click();
-    await page.locator('#override-status').selectOption('completed');
-    await page.locator('#override-reason').fill('It is done');
-    await page.locator('form').getByRole('button', { name: 'Override Status' }).click();
-    await page.getByRole('button', { name: 'Confirm Override' }).click();
+    await page.getByRole('button', { name: 'Change Status' }).click();
+    await page.getByLabel('New Status').selectOption('completed');
+    await page.getByLabel('Reason').fill('It is done');
+    await page.locator('form').getByRole('button', { name: 'Change Status' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Change Status' }).click();
 
     await expect(page.getByText(reason)).toBeVisible();
     await expect(page.getByText(/modified by another admin/)).toHaveCount(0);
   });
 
-  test('in Review Partial, where to replace somebody', async ({ page }) => {
+  test('in Partly Done, where to replace somebody', async ({ page }) => {
     await admin(page, {}, playing);
-    await page.getByRole('button', { name: 'Review Partial' }).click();
+    await page.getByRole('button', { name: 'Partly Done' }).click();
 
     await expect(page.getByRole('radio')).toHaveCount(2);
     await expect(page.getByText('Reassign to Another Booster')).toHaveCount(0);

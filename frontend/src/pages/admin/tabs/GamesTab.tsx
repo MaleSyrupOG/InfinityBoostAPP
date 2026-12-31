@@ -38,7 +38,7 @@ export default function GamesTab() {
   const { addToast } = useToast()
   const [editingGame, setEditingGame] = useState<Game | null>(null)
   const [isCreating, setIsCreating] = useState(false)
-  const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<Game | null>(null)
   const [picture, setPicture] = useState<PictureToDelete | null>(null)
 
   const gamesQuery = useQuery({
@@ -231,10 +231,8 @@ export default function GamesTab() {
                       {game.is_active ? 'Disable' : 'Enable'}
                     </button>
                     <button
-                      onClick={() => setDeleteTarget(game.id)}
+                      onClick={() => setDeleteTarget(game)}
                       className="text-xs bg-red-600 hover:bg-red-700 px-2 py-1.5 rounded"
-                      disabled={game.service_count > 0}
-                      title={game.service_count > 0 ? 'Remove all services from this game first' : 'Delete game'}
                     >
                       Delete
                     </button>
@@ -432,20 +430,37 @@ export default function GamesTab() {
 
       <DeletePictureDialog picture={picture} onClose={() => setPicture(null)} />
 
-      {/* Delete Confirmation */}
-      <ConfirmAction
-        isOpen={!!deleteTarget}
-        onCancel={() => setDeleteTarget(null)}
-        onConfirm={() => {
-          if (deleteTarget) deleteMutation.mutate(deleteTarget)
-        }}
-        title="Delete Game"
-        message="Are you sure you want to delete this game? This action cannot be undone. Games with assigned services cannot be deleted."
-        confirmLabel="Delete"
-        variant="danger"
-        requireConfirmText="DELETE"
-        isPending={deleteMutation.isPending}
-      />
+      {/* A game with services is only disabled, as a service that was sold */}
+      {deleteTarget && deleteTarget.service_count > 0 ? (
+        <ConfirmAction
+          isOpen
+          onCancel={() => setDeleteTarget(null)}
+          onConfirm={() => {
+            updateMutation.mutate({ id: deleteTarget.id, data: { is_active: false } })
+            setDeleteTarget(null)
+          }}
+          title="This Game Cannot Be Deleted"
+          message={`${deleteTarget.name} has ${counted(deleteTarget.service_count, 'service')}. Move ${deleteTarget.service_count === 1 ? 'it to another game or delete it' : 'them to another game or delete them'} first.${deleteTarget.is_active ? ' Or disable it: it leaves the list of games, and its services stay as they are.' : ' It is disabled already.'}`}
+          confirmLabel="Disable"
+          cancelLabel={deleteTarget.is_active ? 'Cancel' : 'Close'}
+          isNotice={!deleteTarget.is_active}
+          variant="warning"
+        />
+      ) : (
+        <ConfirmAction
+          isOpen={!!deleteTarget}
+          onCancel={() => setDeleteTarget(null)}
+          onConfirm={() => {
+            if (deleteTarget) deleteMutation.mutate(deleteTarget.id)
+          }}
+          title="Delete Game"
+          message={`This deletes ${deleteTarget?.name} for good.`}
+          confirmLabel="Delete"
+          variant="danger"
+          requireConfirmText="DELETE"
+          isPending={deleteMutation.isPending}
+        />
+      )}
     </>
   )
 }

@@ -6,7 +6,7 @@ import DeletePictureDialog, { type PictureToDelete } from '../../../components/a
 import { ConfirmAction, useToast } from '../../../components/admin/shared'
 import { FailedQuery } from '../../../components/ui/QueryError'
 import { useAuth } from '../../../context/AuthContext'
-import { API_URL, categoryName, FlashSale, Game, gamesApi, marketingApi, Service, servicesApi } from '../../../services/api'
+import { API_URL, Bundle, categoryName, FlashSale, Game, gamesApi, marketingApi, Service, servicesApi } from '../../../services/api'
 import { hasRole } from '../../../services/api/auth'
 import { counted, formatGold, formatPercent } from '../../../utils/format'
 import { deadline } from '../../booster/shared/RollCountdown'
@@ -21,13 +21,13 @@ export default function BundlesTab() {
   const { addToast } = useToast()
   const [editingBundle, setEditingBundle] = useState<any>(null)
   const [isCreatingBundle, setIsCreatingBundle] = useState(false)
-  const [deleteBundleTarget, setDeleteBundleTarget] = useState<string | null>(null)
+  const [deleteBundleTarget, setDeleteBundleTarget] = useState<Bundle | null>(null)
   const [picture, setPicture] = useState<PictureToDelete | null>(null)
   const [gameFilter, setGameFilter] = useState<string>('all')
   const [bundleFormGameId, setBundleFormGameId] = useState<string>('')
   const [editingFlashSale, setEditingFlashSale] = useState<FlashSale | null>(null)
   const [isCreatingFlashSale, setIsCreatingFlashSale] = useState(false)
-  const [deleteFlashSaleTarget, setDeleteFlashSaleTarget] = useState<string | null>(null)
+  const [deleteFlashSaleTarget, setDeleteFlashSaleTarget] = useState<FlashSale | null>(null)
   const enabled = isAuthenticated && hasRole(user, 'admin')
 
   // For the forms: what a bundle has, and what a sale is of
@@ -164,7 +164,7 @@ export default function BundlesTab() {
                       {bundle.is_active ? 'Disable' : 'Enable'}
                     </button>
                     <button
-                      onClick={() => setDeleteBundleTarget(bundle.id)}
+                      onClick={() => setDeleteBundleTarget(bundle)}
                       className="text-xs bg-red-600 hover:bg-red-700 px-2 py-1 rounded"
                     >
                       Delete
@@ -260,7 +260,7 @@ export default function BundlesTab() {
                         {sale.is_active ? 'Disable' : 'Enable'}
                       </button>
                       <button
-                        onClick={() => setDeleteFlashSaleTarget(sale.id)}
+                        onClick={() => setDeleteFlashSaleTarget(sale)}
                         className="text-xs bg-red-600 hover:bg-red-700 px-2 py-1 rounded"
                       >
                         Delete
@@ -297,10 +297,10 @@ export default function BundlesTab() {
         isOpen={!!deleteBundleTarget}
         onCancel={() => setDeleteBundleTarget(null)}
         onConfirm={() => {
-          if (deleteBundleTarget) mutations.deleteBundleMutation.mutate(deleteBundleTarget)
+          if (deleteBundleTarget) mutations.deleteBundleMutation.mutate(deleteBundleTarget.id)
         }}
         title="Delete Bundle"
-        message="Are you sure you want to delete this bundle? This action cannot be undone."
+        message={`This deletes ${deleteBundleTarget?.name} for good.`}
         confirmLabel="Delete"
         variant="danger"
         requireConfirmText="DELETE"
@@ -321,10 +321,10 @@ export default function BundlesTab() {
         isOpen={!!deleteFlashSaleTarget}
         onCancel={() => setDeleteFlashSaleTarget(null)}
         onConfirm={() => {
-          if (deleteFlashSaleTarget) mutations.deleteFlashSaleMutation.mutate(deleteFlashSaleTarget)
+          if (deleteFlashSaleTarget) mutations.deleteFlashSaleMutation.mutate(deleteFlashSaleTarget.id)
         }}
         title="Delete Flash Sale"
-        message="Are you sure you want to delete this flash sale? This action cannot be undone."
+        message={`This deletes ${deleteFlashSaleTarget?.name} for good.`}
         confirmLabel="Delete"
         variant="danger"
         requireConfirmText="DELETE"

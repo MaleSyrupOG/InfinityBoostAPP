@@ -23,8 +23,6 @@ export interface Column<T> {
   render?: (row: T) => ReactNode
   csvValue?: (row: T) => string
   width?: string
-  /** Only on the card that a row is on a phone, neither in the table nor in its file. */
-  onlyOnCard?: boolean
 }
 
 interface DataTableProps<T extends { id: string }> {
@@ -90,6 +88,9 @@ function saveCsv<T>(name: string, columns: Column<T>[], rows: T[]) {
   URL.revokeObjectURL(url)
 }
 
+/** The room of a cell. Less on a tablet, where the menu takes a third of the screen: the first columns, with the state, fit in the rest. */
+const CELL = 'py-3 px-4 max-lg:px-1.5'
+
 /** Of a row and of its card. The keyboard has something to press, and it is seen that there is more. A finger has more room than what is drawn. */
 const DetailsButton = ({ onClick }: { onClick: () => void }) => (
   <button
@@ -103,7 +104,7 @@ const DetailsButton = ({ onClick }: { onClick: () => void }) => (
 /** A list with a search, an order, pages and a file. On a phone each row is a card: the first column is its title, the state goes next to
  *  it and the rest are lines with the name of their column. */
 export function DataTable<T extends { id: string }>({
-  columns: allOfThem,
+  columns,
   data,
   isLoading = false,
   from,
@@ -123,7 +124,6 @@ export function DataTable<T extends { id: string }>({
   const [isExporting, setIsExporting] = useState(false)
   const { addToast } = useToast()
   const isPhone = useIsPhone()
-  const columns = useMemo(() => allOfThem.filter(({ onlyOnCard }) => !onlyOnCard), [allOfThem])
 
   // In a list with pages, what is asked is in the address, and the API does it. In any other one, all of the rows are here.
   const current = pages?.asked ?? own
@@ -254,7 +254,7 @@ export function DataTable<T extends { id: string }>({
               {allColumns.map((col) => (
                 <th
                   key={col.key}
-                  className="text-left text-gray-400 py-3 px-4 font-medium text-xs uppercase tracking-wider"
+                  className={`text-left text-gray-400 ${CELL} font-medium text-xs uppercase tracking-wider`}
                   style={col.width ? { width: col.width } : undefined}
                 >
                   {col.header}
@@ -266,7 +266,7 @@ export function DataTable<T extends { id: string }>({
             {skeletonWidths.map((width, rowIndex) => (
               <tr key={rowIndex} className="border-b border-gray-800">
                 {allColumns.map((col) => (
-                  <td key={col.key} className="py-3 px-4">
+                  <td key={col.key} className={CELL}>
                     <div
                       className="h-4 bg-wow-accent/50 animate-pulse rounded"
                       style={{ width: `${width}%` }}
@@ -297,7 +297,7 @@ export function DataTable<T extends { id: string }>({
     </div>
   )
 
-  const [title, ...others] = allOfThem
+  const [title, ...others] = columns
   const state = others.find(({ header }) => header === 'Status')
   const cards = (
     <ul className="space-y-3">
@@ -410,13 +410,13 @@ export function DataTable<T extends { id: string }>({
                   <th
                     key={col.key}
                     aria-sort={!isSortable ? undefined : !isSorted ? 'none' : current.direction === 'asc' ? 'ascending' : 'descending'}
-                    className={`text-left text-gray-400 font-medium text-xs uppercase tracking-wider${isSortable ? '' : ' py-3 px-4'}`}
+                    className={`text-left text-gray-400 font-medium text-xs uppercase tracking-wider${isSortable ? '' : ` ${CELL}`}`}
                     style={col.width ? { width: col.width } : undefined}
                   >
                     {isSortable ? (
                       <button
                         type="button" onClick={() => handleSortToggle(col.key)}
-                        className="w-full py-3 px-4 flex items-center gap-1 text-left uppercase hover:text-gray-200"
+                        className={`w-full ${CELL} flex items-center gap-1 text-left uppercase hover:text-gray-200`}
                       >
                         {col.header}
                         <Icon size={14} className={`shrink-0 ${isSorted ? 'text-white' : 'text-gray-500'}`} />
@@ -438,17 +438,17 @@ export function DataTable<T extends { id: string }>({
                 onClick={onRowClick && pressed(() => onRowClick(row))}
               >
                 {columns.map((col) => (
-                  <td key={col.key} className="py-3 px-4 text-gray-300">{show(row, col)}</td>
+                  <td key={col.key} className={`${CELL} text-gray-300`}>{show(row, col)}</td>
                 ))}
                 {actions && (
                   <td
-                    className="py-3 px-4 text-gray-300"
+                    className={`${CELL} text-gray-300`}
                     onClick={(e) => e.stopPropagation()}
                   >
                     {actions(row)}
                   </td>
                 )}
-                {onRowClick && <td className="py-3 px-4 text-right"><DetailsButton onClick={() => onRowClick(row)} /></td>}
+                {onRowClick && <td className={`${CELL} text-right`}><DetailsButton onClick={() => onRowClick(row)} /></td>}
               </tr>
             ))}
           </tbody>

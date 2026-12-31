@@ -29,6 +29,7 @@ export default function AdminSidebar(props: PanelMenuProps) {
         [ROUTES.adminDisputes]: counts.openDisputes,
         [ROUTES.adminPeopleApplications]: counts.openApplications,
         [ROUTES.adminPaymentsBooster]: counts.unpaidBoosters,
+        [ROUTES.adminPaymentsAdvertiser]: counts.unpaidAdvertisers,
         [ROUTES.adminPaymentsReceivers]: counts.ordersWithoutReceiver,
       }}
     />

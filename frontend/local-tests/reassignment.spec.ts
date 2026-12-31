@@ -67,10 +67,10 @@ test('Reassign an active order across open sessions and queue one payout', { tag
   await admin.page.getByText(order.order_number, { exact: true }).first().click();
   await admin.page.getByRole('dialog').getByRole('link', { name: 'Open Order' }).click();
   await admin.page.getByRole('button', { name: 'Reassign Booster', exact: true }).click();
-  await admin.page.getByLabel('New booster', { exact: true }).selectOption(second.id);
-  await admin.page.getByLabel('Reassignment reason').fill('Shift change');
+  await admin.page.getByLabel('New Booster').selectOption(second.id);
+  await admin.page.getByLabel('Reason').fill('Shift change');
   const handover = admin.page.waitForResponse(r => r.url().endsWith(path + '/reassign'));
-  await admin.page.getByRole('button', { name: 'Confirm Reassignment' }).click();
+  await admin.page.locator('#order-form').getByRole('button', { name: 'Reassign Booster' }).click();
   expect((await handover).status()).toBe(200);
   await expect(first.page.getByText(order.order_number, { exact: true })).toHaveCount(0);
   await expect(first.page.getByRole('button', { name: /Advance to/ })).toHaveCount(0);

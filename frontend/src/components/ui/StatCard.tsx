@@ -34,8 +34,8 @@ interface StatCardProps {
 /** A figure with its name over it. It opens nothing, so it does not move under the mouse. */
 export default function StatCard({ label, value, icon: Icon, color = 'text-white', change, note, help }: StatCardProps) {
   return (
-    <div className="min-w-0 h-full flex items-start sm:items-center gap-4 rounded-xl border border-midnight-purple/30 bg-midnight-deep px-3 py-2.5 sm:p-4">
-      {Icon && <Icon className="hidden sm:block w-5 h-5 shrink-0 text-gray-400" />}
+    <div className="min-w-0 h-full flex items-start gap-4 rounded-xl border border-midnight-purple/30 bg-midnight-deep px-3 py-2.5 sm:p-4">
+      {Icon && <Icon className="hidden sm:block self-center w-5 h-5 shrink-0 text-gray-400" />}
       <div className="min-w-0 flex-1">
         <div className="mb-0.5 flex items-center gap-1 text-xs font-semibold uppercase tracking-wider leading-tight text-midnight-silver/70">
           <span className="min-w-0 break-words">{label}</span>

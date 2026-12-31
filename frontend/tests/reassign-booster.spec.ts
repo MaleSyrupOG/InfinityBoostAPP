@@ -299,18 +299,18 @@ test.describe('Admin Reassign Booster (Story 2.9)', () => {
     await expect(page.getByText(/starts at once with the new booster/i)).toBeVisible();
 
     // Verify booster selection dropdown exists and fill form
-    const boosterSelect = page.locator('#reassign-booster');
+    const boosterSelect = page.getByLabel('New Booster');
     await expect(boosterSelect).toBeVisible();
 
     // Select new booster
     await boosterSelect.selectOption(NEW_BOOSTER_ID);
 
     // Fill reason
-    const reasonField = page.locator('#reassign-reason');
+    const reasonField = page.getByLabel('Reason');
     await reasonField.fill('Booster is unavailable for this order');
 
     // Submit
-    await page.getByRole('button', { name: /confirm reassignment/i }).click();
+    await page.locator('form').getByRole('button', { name: /reassign booster/i }).click();
 
     expect(errors).toEqual([]);
   });

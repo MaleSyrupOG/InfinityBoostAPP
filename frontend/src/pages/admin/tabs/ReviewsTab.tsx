@@ -10,14 +10,12 @@ import OrderLink from '../../../components/admin/OrderLink'
 import { ConfirmAction, Pages, SlidePanel, useToast } from '../../../components/admin/shared'
 import { lastPage } from '../../../components/admin/shared/Pages'
 import { FailedQuery } from '../../../components/ui/QueryError'
+import StatusBadge from '../../../components/ui/StatusBadge'
 import { apiReason } from '../../../utils/apiError'
 import { formatDate, formatPercent } from '../../../utils/format'
 
 /** Who can read it. */
-function Visibility({ review: { hidden, is_public } }: { review: AdminReview }) {
-  const [says, look] = hidden ? ['Hidden', 'bg-red-500/20 text-red-400'] : is_public ? ['Public', 'bg-green-500/20 text-green-400'] : ['Private', 'bg-gray-600/20 text-gray-400']
-  return <span className={`text-xs px-2 py-1 rounded ${look}`}>{says}</span>
-}
+const Visibility = ({ review: { hidden, is_public } }: { review: AdminReview }) => <StatusBadge kind="review" status={hidden ? 'hidden' : is_public ? 'public' : 'private'} />
 
 /** What hiding a review changes, or showing it again. */
 function whatChanges({ hidden, is_public, comment, booster_name, customer_name, team_size }: AdminReview): string {
@@ -208,11 +206,7 @@ export default function ReviewsTab() {
                     <span className="text-xs px-2 py-1 rounded bg-green-500/10 text-green-400">
                       Verified
                     </span>
-                    {review.updated_at && (
-                      <span className="text-xs px-2 py-1 rounded bg-yellow-500/10 text-yellow-400">
-                        Edited
-                      </span>
-                    )}
+                    {review.updated_at && <StatusBadge kind="review" status="edited" />}
                     <Visibility review={review} />
                   </div>
                 </div>

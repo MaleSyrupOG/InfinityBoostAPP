@@ -136,7 +136,7 @@ def test_a_payout_is_as_on_the_web():
 
 
 def test_what_a_booster_earns_is_as_on_the_web():
-    assert looks.EARNING == _others("earning") == {"pending": "Not paid yet", "confirmed": "Paid"}
+    assert looks.EARNING == _others("earning") == {"not_done": "Not done yet", "pending": "Not paid yet", "confirmed": "Paid"}
 
 
 def test_the_commission_of_an_order_is_as_on_the_web():

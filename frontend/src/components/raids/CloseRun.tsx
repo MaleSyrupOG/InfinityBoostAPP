@@ -123,7 +123,7 @@ export default function CloseRun({ crew, number }: { crew: RunCrew; number: stri
             title={`Cancel ${crew.run.name}`}
             message="Everybody who has a seat gets everything back, and nobody is paid. It is final."
             confirmLabel="Cancel the run"
-            cancelLabel="Keep it"
+            cancelLabel="Keep It"
             variant="danger"
             isPending={change.isPending}
           />

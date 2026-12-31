@@ -222,14 +222,16 @@ for (const width of [390, 768, 1366]) {
     await expect(panel.getByText(LONG)).toHaveCount(2);
     const over = await panel.evaluate((box, name) => {
       // Its letters, and not its box, which can be smaller than them. All at once: the panel comes in from the side
-      const [customer, booster] = [...box.querySelectorAll('span')].filter((one) => one.textContent === name).map((one) => {
+      const letters = (one: Element) => {
         const text = document.createRange();
         text.selectNodeContents(one);
-        return text.getBoundingClientRect().right;
-      });
-      const next = [...box.querySelectorAll('span')].find((one) => one.textContent === 'Booster:')!;
-      return [customer - next.getBoundingClientRect().left, booster - box.getBoundingClientRect().right];
+        return text.getBoundingClientRect();
+      };
+      return [...box.querySelectorAll('span')].filter((one) => one.textContent === name).flatMap((one) => [
+        letters(one.previousElementSibling!).right - letters(one).left, letters(one).right - box.getBoundingClientRect().right,
+      ]);
     }, LONG);
+    expect(over).toHaveLength(4);
     expect(Math.max(...over)).toBeLessThanOrEqual(0);
   });
 }
@@ -252,7 +254,7 @@ for (const [balance, says] of [[40000, '100,000g, 40,000g of it as balance'], [1
       ...PANEL, '/operations/disputes': { disputes: [] }, '/operations/disputes/dispute-1': alone(dispute, { run: null, gives_back: null, is_own: false }),
     });
 
-    await expect(page.getByText('Refund:').locator('..')).toHaveText(`Refund: ${says}`);
+    await expect(page.getByRole('dialog').getByText('Refund', { exact: true }).locator('..')).toHaveText(`Refund${says}`);
   });
 }
 
@@ -278,6 +280,6 @@ for (const [gives_back, says] of [
     const cancelled = !!gives_back.is_cancelled;
     await expect(page.getByText('Give the gold in the game, and write it down in the order as a refund.')).toHaveCount(gives_back.gold && !cancelled ? 1 : 0);
     // The API refuses to write that one down by hand
-    await expect(page.getByText('its gold goes back with Return gold in the order, and the customer confirms it with a code.')).toHaveCount(cancelled ? 1 : 0);
+    await expect(page.getByText('its gold goes back in Refund, on the page of the order, and the customer confirms it with a code.')).toHaveCount(cancelled ? 1 : 0);
   });
 }

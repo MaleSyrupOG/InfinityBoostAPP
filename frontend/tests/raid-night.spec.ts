@@ -408,8 +408,8 @@ test('an admin reads the steps of a seat, which are the ones of its run and not 
     '/orders/o-1': ORDER, '/orders/o-1/history': [at(0, 'pending'), at(1, 'confirmed'), at(2, 'in_progress')],
   } });
 
-  const steps = page.getByRole('list').filter({ hasText: 'Pending Payment' }).getByRole('listitem');
-  await expect(steps).toHaveText([`Pending Payment${formatLocalTime(hour(0))}`, `Seat Reserved${formatLocalTime(hour(1))}`, `In Progress${formatLocalTime(hour(2))}`, 'Completed']);
+  const steps = page.getByRole('list').filter({ hasText: 'Pending' }).getByRole('listitem');
+  await expect(steps).toHaveText([`Pending${formatLocalTime(hour(0))}`, `Confirmed${formatLocalTime(hour(1))}`, `In Progress${formatLocalTime(hour(2))}`, 'Completed']);
   await expect(steps.nth(2)).toHaveAttribute('aria-current', 'step');
 });
 

@@ -1,4 +1,8 @@
 import type { BoosterToChoose, Order } from '../../services/api'
+import { StillToChoose } from '../../components/Choice'
+import BlockTitle from '../../components/ui/BlockTitle'
+import Field from '../../components/ui/Field'
+import { availability, stateOf } from '../../utils/status'
 
 interface ReassignBoosterFormProps {
   order: Order
@@ -14,6 +18,9 @@ interface ReassignBoosterFormProps {
   onClose: () => void
 }
 
+/** If they take orders now, for whoever chooses one of all of them. */
+const howTheyAre = ({ is_banned, is_available }: BoosterToChoose) => (is_banned ? stateOf('user', 'banned') : stateOf('booster', availability(is_available))).label
+
 export default function ReassignBoosterForm({
   order,
   boosters,
@@ -25,17 +32,9 @@ export default function ReassignBoosterForm({
   onClose,
 }: ReassignBoosterFormProps) {
   return (
-    <div className="card p-5 border border-purple-500/30">
-      <div className="flex items-center justify-between mb-4">
-        <h2 className="text-sm font-semibold text-purple-400 uppercase tracking-wider">Reassign Booster</h2>
-        <button
-          onClick={onClose}
-          className="text-xs text-gray-400 hover:text-white transition-colors"
-        >
-          Cancel
-        </button>
-      </div>
-      <p className="text-xs text-yellow-400/80 mb-4">
+    <div className="card p-4 sm:p-6">
+      <BlockTitle>Reassign Booster</BlockTitle>
+      <p className="text-sm text-gray-300 mb-4">
         {order.status === 'pending'
           ? 'The order starts with the new booster when it is paid.'
           : 'The order starts at once with the new booster, from its first stage.'}
@@ -55,59 +54,26 @@ export default function ReassignBoosterForm({
         }}
         className="space-y-4"
       >
-        <div>
-          <label htmlFor="reassign-booster" className="block text-xs text-gray-400 mb-1">
-            Select New Booster
-          </label>
-          <select
-            id="reassign-booster"
-            aria-label="New booster"
-            value={reassignBoosterId}
-            onChange={(e) => setReassignBoosterId(e.target.value)}
-            className="input w-full"
-            required
-          >
-            <option value="">Select a booster...</option>
-            {boosters
-              .filter((b) => b.id !== order.booster_id)
-              .map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.discord_username}
-                </option>
+        <Field label="New Booster" required>
+          {(control) => (
+            <select {...control} value={reassignBoosterId} onChange={(e) => setReassignBoosterId(e.target.value)} className="select w-full" required>
+              <option value="">Choose the booster</option>
+              {boosters.filter((b) => b.id !== order.booster_id).map((b) => (
+                <option key={b.id} value={b.id}>{b.discord_username} · {howTheyAre(b)}</option>
               ))}
-          </select>
-        </div>
-        <div>
-          <label htmlFor="reassign-reason" className="block text-xs text-gray-400 mb-1">
-            Reason (required, max 500 characters)
-          </label>
-          <textarea
-            id="reassign-reason"
-            aria-label="Reassignment reason"
-            aria-required="true"
-            value={reassignReason}
-            onChange={(e) => setReassignReason(e.target.value)}
-            maxLength={500}
-            rows={3}
-            className="input w-full"
-            placeholder="Explain why the booster is being reassigned..."
-            required
-          />
-        </div>
+            </select>
+          )}
+        </Field>
+        <Field label="Reason" required>
+          {(control) => (
+            <textarea {...control} value={reassignReason} onChange={(e) => setReassignReason(e.target.value)} maxLength={500} rows={3} className="input w-full" required />
+          )}
+        </Field>
+        <StillToChoose names={[!reassignBoosterId && 'New Booster', !reassignReason.trim() && 'Reason']} />
         <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={onClose}
-            className="text-sm bg-gray-600 hover:bg-gray-700 px-4 py-2 rounded font-medium transition-colors"
-          >
-            Cancel
-          </button>
-          <button
-            type="submit"
-            disabled={reassignBoosterMutation.isPending || !reassignBoosterId || !reassignReason.trim()}
-            className="text-sm bg-purple-600 hover:bg-purple-700 px-4 py-2 rounded font-medium disabled:opacity-50 transition-colors"
-          >
-            {reassignBoosterMutation.isPending ? 'Reassigning...' : 'Confirm Reassignment'}
+          <button type="button" onClick={onClose} className="btn-secondary text-sm">Cancel</button>
+          <button type="submit" disabled={reassignBoosterMutation.isPending || !reassignBoosterId || !reassignReason.trim()} className="btn-primary text-sm">
+            {reassignBoosterMutation.isPending ? 'Reassigning...' : 'Reassign Booster'}
           </button>
         </div>
       </form>

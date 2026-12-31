@@ -148,7 +148,7 @@ test('without customers it says so, and without new ones too', async ({ page }) 
 
 // ---------------------------------------------------------------------------------------------- Operations
 
-const RULE = { id: 'rule-1', service_id: null, category: null, is_global: true, max_assignment_time: 60, max_start_time: 120, max_completion_time: null, warning_threshold: 75, critical_threshold: 90 };
+const RULE = { id: 'rule-1', service_id: null, service_name: null, category: null, is_global: true, max_assignment_time: 60, max_start_time: 120, max_completion_time: null, warning_threshold: 75, critical_threshold: 90 };
 const operations = (configs: object[]) => ({
   ...manyOfEach().answers, '/operations/sla/config': { configs }, '/operations/sla/breaches': { breaches: [], total: 0 },
   '/operations/sla/stats': { period_days: 30, total_orders: 25, total_breaches: 1, breach_rate: 4, by_type: { assignment: 0, start: 0, completion: 1 } },
@@ -158,16 +158,16 @@ const operations = (configs: object[]) => ({
 for (const [name, configs] of [['no rules', []], ['a rule', [RULE]]] as const) {
   test(`every order is watched with the expected duration of its service, with ${name}`, async ({ page }) => {
     const { asked } = await open(page, '/admin/analytics/operations', { user: ADMIN, answers: operations([...configs]) });
-    const watched = block(page, 'SLA Monitoring');
+    const watched = block(page, 'Time Limits');
 
-    await expect(watched).toContainText('Each order is watched with the expected duration of its service. A rule changes it, and also says how long an order can wait to be assigned and to start.');
-    await expect(watched.getByText('There are no rules yet.')).toHaveCount(configs.length ? 0 : 1);
+    await expect(watched).toContainText('Each order is watched with the expected duration of its service. A time limit changes it, and also says how long an order can wait to be assigned and to start.');
+    await expect(watched.getByText('No time limits yet')).toHaveCount(configs.length ? 0 : 1);
     await expect(watched).not.toContainText('start monitoring');
-    await expect(watched).toContainText('Assign 0, Start 0, Complete 1');
-    if (configs.length) await expect(watched).toContainText('Assign: 60min | Start: 120min | Complete: the expected duration');
+    await expect(block(page, 'Late Orders')).toContainText('Assignment 0 · Start 0 · Completion 1');
+    if (configs.length) await expect(watched).toContainText('Assignment: 1h · Start: 2h · Completion: expected duration of the service');
 
-    await watched.getByRole('button', { name: '+ Add SLA Rule' }).click();
-    await expect(page.getByRole('dialog').getByPlaceholder('Empty: the expected duration of the service')).toBeVisible();
+    await watched.getByRole('button', { name: 'Create Time Limit' }).click();
+    await expect(page.getByRole('dialog').getByLabel('Completion (minutes)')).toHaveAccessibleDescription('Empty: the expected duration of the service.');
     // Nobody could make a shift, and nothing read them
     await expect(page.getByText(/shift/i)).toHaveCount(0);
     expect(asked.filter(({ path }) => path.includes('shift'))).toEqual([]);
@@ -180,30 +180,30 @@ test('a rule whose completion time is emptied goes back to the expected duration
     ...operations([]), '/operations/sla/config': () => ({ json: { configs: [rule] } }),
     'PUT /operations/sla/config/rule-1': (sent) => { rule = { ...rule, ...sent }; return { json: {} }; },
   } });
-  const watched = block(page, 'SLA Monitoring'), time = page.getByRole('dialog').getByPlaceholder('Empty: the expected duration of the service');
-  await expect(watched).toContainText('Complete: 240min');
+  const watched = block(page, 'Time Limits'), time = page.getByRole('dialog').getByLabel('Completion (minutes)');
+  await expect(watched).toContainText('Completion: 4h');
 
-  await watched.getByTitle('Edit').click();
+  await watched.getByRole('button', { name: 'Edit All Services' }).click();
   await expect(time).toHaveValue('240');
   await time.fill('');
   await page.getByRole('button', { name: 'Save Changes' }).click();
 
-  await expect(watched).toContainText('Complete: the expected duration');
+  await expect(watched).toContainText('Completion: expected duration of the service');
   expect(asked.find(({ method }) => method === 'PUT')!.body).toEqual({
     max_assignment_time: 60, max_start_time: 120, max_completion_time: null, warning_threshold: 75, critical_threshold: 90,
   });
 });
 
 for (const [width, height] of [[390, 844], [768, 1024], [1366, 768]]) {
-  test(`the button of a rule is in one line at ${width} pixels`, async ({ page }) => {
+  test(`the button of a time limit is in one line at ${width} pixels`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await open(page, '/admin/analytics/operations', { user: ADMIN, answers: operations([]) });
-    const button = page.getByRole('button', { name: '+ Add SLA Rule' });
+    const button = page.getByRole('button', { name: 'Create Time Limit' });
 
     await expect(button).toBeVisible();
     expect(await button.evaluate((element) => {
       const text = document.createRange();
-      text.selectNodeContents(element);
+      text.selectNodeContents(element.lastChild!);  // without its icon
       return new Set([...text.getClientRects()].map(({ top }) => Math.round(top))).size;
     })).toBe(1);
     await isOnTheScreen(button);

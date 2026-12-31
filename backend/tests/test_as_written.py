@@ -316,3 +316,4 @@ async def test_the_email_of_a_custom_order(bot_client, admin_client, customer_us
 
     (_, content), = mails
     assert html.escape(f"[Custom] {IMAGE}") in content and "<img" not in content
+    assert ">Total</span>" in content and "5,000g" in content  # as the website calls it

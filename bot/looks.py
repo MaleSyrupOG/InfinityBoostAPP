@@ -76,8 +76,8 @@ PAYOUT = {
     "pending": "Code Ready", "awaiting_confirmation": "Awaiting Confirmation", "confirmed": "Confirmed", "expired": "Expired", "cancelled": "Cancelled",
 }
 WAITS_FOR_THEM = Look("Waiting for your answer", "⏳", ORDER["pending"].color)  # an order that a booster won, until they accept or decline it
-# What a booster earned with an order that they completed
-EARNING = {"pending": "Not paid yet", "confirmed": "Paid"}
+# What a booster earns with an order
+EARNING = {"not_done": "Not done yet", "pending": "Not paid yet", "confirmed": "Paid"}
 # What an order gives the advertiser who booked it
 COMMISSION = {"not_done": "Not done yet", "waiting": "Waiting to be paid", "paid": "Paid"}
 # The gold that goes back to a customer, for them and for the admins. An order that is not cancelled gave back a part of it

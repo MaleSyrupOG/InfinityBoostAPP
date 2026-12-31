@@ -71,6 +71,11 @@ const ANSWERS = {
   },
 };
 const as = (page: Page, path: string, answers: object = {}, user: object = ADMIN) => open(page, path, { user, answers: { ...ANSWERS, ...answers } });
+/** Sends the answer to the dispute that is open, and says yes to what is asked first. */
+async function answers(page: Page) {
+  await page.getByRole('dialog').getByRole('button', { name: 'Resolve Dispute' }).click();
+  await page.getByRole('alertdialog', { name: 'Resolve Dispute' }).getByRole('button', { name: 'Resolve Dispute' }).click();
+}
 const menu = (page: Page) => page.getByRole('navigation').filter({ hasText: 'All Orders' }).filter({ visible: true });
 
 // ------------------------------------------------------------------------------------------------- the disputes
@@ -91,8 +96,8 @@ test('from a dispute to the gold that was given: the order says how much is left
   await page.goBack();
   await expect(panel).toContainText('Give the gold in the game, and write it down in the order as a refund.');
   await panel.locator('select[name=resolution_type]').selectOption('Full Refund');
-  await panel.getByPlaceholder('Describe the resolution in detail...').fill('They are right about it');
-  await panel.getByRole('button', { name: 'Resolve Dispute' }).click();
+  await panel.getByLabel('Resolution Notes').fill('They are right about it');
+  await answers(page);
   await expect(page.getByText('Dispute resolved')).toBeVisible();
   await page.getByRole('row').filter({ hasText: 'Half of the keys' }).click();
   await link.click();
@@ -183,7 +188,7 @@ test('Disputes is in the menu of Orders with the number of the open ones, and Co
 
   await expect(link).toHaveAttribute('href', '/admin/orders/disputes');
   await expect(link).toHaveText(/Disputes\s*3/);
-  await page.locator('[data-walkthrough="command-center"]').getByRole('link', { name: /Active Disputes/ }).click();
+  await page.locator('[data-walkthrough="command-center"]').getByRole('link', { name: /Disputes Not Settled/ }).click();
 
   await expect(page).toHaveURL('/admin/orders/disputes?status=unresolved');
   await expect(page.getByRole('row').filter({ hasText: 'Half of the keys' })).toContainText('WOW-0020');
@@ -209,7 +214,7 @@ test('the filter has every state, and asks for the one that is chosen', async ({
   await as(page, '/admin/orders/disputes');
   const filter = page.getByLabel('Status of the disputes');
 
-  await expect(filter.getByRole('option')).toHaveText(['All Statuses', 'Not settled yet', 'Open', 'Under Review', 'Awaiting Response', 'Escalated', 'Resolved', 'Closed']);
+  await expect(filter.getByRole('option')).toHaveText(['All Statuses', 'Not Settled', 'Open', 'Under Review', 'Awaiting Response', 'Escalated', 'Resolved', 'Closed']);
   await filter.selectOption('Closed');
   await expect.poll(() => states).toEqual(['closed']);
 });
@@ -299,7 +304,7 @@ test('the old address with a dispute goes to the new one, and Operations has not
   await expect(page.getByRole('dialog', { name: 'Half of the keys' })).toBeVisible();
 
   const { asked } = await as(page, '/admin/analytics/operations');
-  await expect(page.getByRole('heading', { name: 'SLA Monitoring' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Late Orders', exact: true })).toBeVisible();
   await expect(page.getByRole('main').getByText(/dispute/i)).toHaveCount(0);
   expect(asked.filter(({ path }) => path === '/operations/disputes')).toEqual([]);
 });
@@ -361,13 +366,13 @@ test('the link of a dispute opens one that is not among the last ones, and says 
 
 /** Each button of the page that opens a form, with an order that has it and something of the form. */
 const FORMS: [string, object, string][] = [
-  ['Record Payment', { ...ORDER, status: 'pending', gold_paid: 0 }, 'Gold Amount Received Now'],
-  ['Boosters Needed', { ...ORDER, status: 'pending', gold_paid: 0 }, 'Boosters Needed'],
-  ['Reject Payment', { ...ORDER, status: 'pending', gold_paid: 0, payment_submitted_at: '2026-12-26T11:00:00' }, 'Rejection Reason'],
-  ['Override Status', ORDER, 'Target Status'],
-  ['Assign Booster', ORDER, 'Available:'],
-  ['Reassign Booster', { ...ORDER, status: 'in_progress', booster_id: 'booster-1', booster_discord_username: 'Ana' }, 'Select New Booster'],
-  ['Review Partial', { ...ORDER, status: 'in_progress', booster_id: 'booster-1', booster_discord_username: 'Ana' }, 'Decision'],
+  ['Record Payment', { ...ORDER, status: 'pending', gold_paid: 0 }, 'Gold that arrived'],
+  ['Change Boosters Needed', { ...ORDER, status: 'pending', gold_paid: 0 }, 'They can change until'],
+  ['Reject Payment', { ...ORDER, status: 'pending', gold_paid: 0, payment_submitted_at: '2026-12-26T11:00:00' }, 'The customer reads it.'],
+  ['Change Status', ORDER, 'New Status'],
+  ['Assign Booster', ORDER, '2 boosters available'],
+  ['Reassign Booster', { ...ORDER, status: 'in_progress', booster_id: 'booster-1', booster_discord_username: 'Ana' }, 'New Booster'],
+  ['Partly Done', { ...ORDER, status: 'in_progress', booster_id: 'booster-1', booster_discord_username: 'Ana' }, 'Decision'],
 ];
 
 for (const [size, viewport] of Object.entries({ ...SCREENS, 'a tablet': { width: 768, height: 1024 } })) {
@@ -400,25 +405,25 @@ test('only one form is open at a time, and what was written in the other one is 
   await as(page, `/admin/orders/${ID}`, { [`/orders/${ID}`]: { ...ORDER, status: 'in_progress', booster_id: 'booster-1', booster_discord_username: 'Ana' } });
   const press = (name: string) => page.getByRole('main').getByRole('button', { name, exact: true }).first().click();
 
-  await press('Override Status');
-  await page.getByLabel('Override reason').fill('By mistake');
-  await press('Review Partial');
-  await expect(page.getByRole('heading', { name: 'Review Partial Completion' })).toBeVisible();
-  await expect(page.getByLabel('Override reason')).toHaveCount(0);
+  await press('Change Status');
+  await page.getByLabel('Reason').fill('By mistake');
+  await press('Partly Done');
+  await expect(page.getByRole('heading', { name: 'Partly Done' })).toBeVisible();
+  await expect(page.getByLabel('Reason')).toHaveValue('');
   await press('Reassign Booster');
-  await expect(page.getByRole('heading', { name: 'Review Partial Completion' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Partly Done' })).toHaveCount(0);
   await expect(page.locator('#order-form')).toHaveCount(1);
 
-  await press('Override Status');
-  await expect(page.getByLabel('Override reason')).toHaveValue('');
+  await press('Change Status');
+  await expect(page.getByLabel('Reason')).toHaveValue('');
 
   // And with the keyboard: the form is the next thing after the buttons
-  const button = page.getByRole('main').getByRole('button', { name: 'Override Status', exact: true }).first();
+  const button = page.getByRole('main').getByRole('button', { name: 'Change Status', exact: true }).first();
   await button.press('Enter');
   await expect(page.locator('#order-form')).toHaveCount(0);
   await button.press('Enter');
   await page.keyboard.press('Tab');
-  await expect(page.getByLabel('Target status')).toBeFocused();
+  await expect(page.getByLabel('New Status')).toBeFocused();
 });
 
 test('a form that is saved late does not close the one that was opened meanwhile', async ({ page }) => {
@@ -429,14 +434,14 @@ test('a form that is saved late does not close the one that was opened meanwhile
   const press = (name: string) => page.getByRole('main').getByRole('button', { name, exact: true }).first().click();
 
   await press('Reject Payment');
-  await page.getByLabel('Rejection reason').fill('It did not come');
-  await press('Confirm Rejection');
-  await press('Override Status');
-  await page.getByLabel('Override reason').fill('By mistake');
+  await page.getByLabel('Reason').fill('It did not come');
+  await page.locator('#order-form').getByRole('button', { name: 'Reject Payment' }).click();
+  await press('Change Status');
+  await page.getByLabel('Reason').fill('By mistake');
   answer();
 
   await expect(page.getByText('Payment rejected')).toBeVisible();
-  await expect(page.getByLabel('Override reason')).toHaveValue('By mistake');
+  await expect(page.getByLabel('Reason')).toHaveValue('By mistake');
 });
 
 test('a review that ends in another booster opens the form of the booster with the reason', async ({ page }) => {
@@ -444,13 +449,13 @@ test('a review that ends in another booster opens the form of the booster with t
     [`/orders/${ID}`]: { ...ORDER, status: 'in_progress', booster_id: 'booster-1', booster_discord_username: 'Ana' },
     [`POST /admin/orders/${ID}/review-partial-completion`]: {},
   });
-  await page.getByRole('main').getByRole('button', { name: 'Review Partial' }).click();
+  await page.getByRole('main').getByRole('button', { name: 'Partly Done' }).click();
   await page.getByText('Reassign to Another Booster').click();
   await page.getByLabel(/Reason/).fill('She is ill');
-  await page.getByRole('button', { name: 'Open Reassign Form' }).click();
+  await page.getByRole('button', { name: 'Choose the Booster' }).click();
 
   await expect(page.getByRole('heading', { name: 'Reassign Booster' })).toBeVisible();
-  await expect(page.getByLabel('Reassignment reason')).toHaveValue('She is ill');
+  await expect(page.getByLabel('Reason')).toHaveValue('She is ill');
 });
 
 test('the page of an order is called by its number, and never by its inner code', async ({ page }) => {
@@ -511,25 +516,25 @@ test('a team that plays says the gold of each one in the panel that changes it',
   } });
   const team = page.getByRole('region', { name: 'Order team' });
 
-  await expect(team.locator('div.rounded-lg').filter({ hasText: 'Ana' })).toHaveText(/Ana.*Leader · Tank.*16,250g\s*Not paid yet/);
+  await expect(team.locator('div.rounded-lg').filter({ hasText: 'Ana' })).toHaveText(/Ana.*Leader · Tank.*16,250g\s*Not done yet/);
   await expect(team.locator('div.rounded-lg').filter({ hasText: 'Bea' })).toHaveText(/Bea.*Healer.*16,250g\s*Paid/);
   await expect(page.getByText('Bea', { exact: true })).toHaveCount(1);
 });
 
 // ------------------------------------------------------------------------------------------------- the numbers
 
-test('the four numbers are in Command Center, with the orders by status', async ({ page }) => {
+test('the three numbers are in Command Center, with the orders by status', async ({ page }) => {
   const { asked } = await as(page, '/admin');
   const numbers = page.getByRole('region', { name: 'Key Metrics' });
 
-  for (const name of ['Total Orders', 'Today', 'Pending', 'Platform Earnings']) await expect(numbers.getByText(name, { exact: true }).first()).toBeVisible();
+  for (const name of ['Total Orders', 'Today', 'Platform Earnings']) await expect(numbers.getByText(name, { exact: true }).first()).toBeVisible();
   await expect(numbers).toContainText('78,750g');
   await expect(numbers.getByRole('list', { name: 'Orders by Status' }).getByRole('listitem')).toHaveText([/^Pending\s*3$/, /^Completed\s*20$/, /^Cancelled\s*2$/]);
   expect(asked.some(({ path }) => path === '/admin/stats')).toBe(true);
 });
 
 for (const path of ['/admin/orders', '/admin/analytics/operations', `/admin/orders/${ID}`]) {
-  test(`${path} neither has the four numbers nor asks for them`, async ({ page }) => {
+  test(`${path} neither has the three numbers nor asks for them`, async ({ page }) => {
     const { asked } = await as(page, path);
     await expect(page.getByRole('main').getByRole('heading').first()).toBeVisible();
     await page.waitForLoadState('networkidle');
@@ -634,9 +639,9 @@ test('a dispute bans nobody and has no priority, and the admins read which of th
   await expect(page.getByText(/priority/i)).toHaveCount(0);
   await page.getByRole('row').filter({ hasText: 'Half of the keys' }).click();
 
-  await expect(settle(page)).toContainText(`Opened by:${LONG}, for the customer`);
+  await expect(settle(page)).toContainText(`Opened By${LONG}, for the customer`);
   await expect(settle(page).locator('select[name=resolution_type] option')).toHaveText([
-    'Select resolution...', 'Full Refund', 'Partial Refund', 'Redo Service', 'Booster Warning', 'No Action Needed',
+    'Choose the resolution', 'Full Refund', 'Partial Refund', 'Redo Service', 'Booster Warning', 'No Action Needed',
   ]);
   await expect(page.getByText(/priority/i)).toHaveCount(0);
 });
@@ -645,7 +650,7 @@ test('one that the customer opened does not say who did', async ({ page }) => {
   await as(page, '/admin/orders/disputes?dispute=dispute-1', { '/operations/disputes/dispute-1': { ...OPENED, opened_by: null } });
 
   await expect(settle(page)).toContainText('Only two of the four');
-  await expect(settle(page)).not.toContainText('Opened by');
+  await expect(settle(page)).not.toContainText('Opened By');
 });
 
 for (const width of [390, 768, 1366]) {
@@ -658,7 +663,7 @@ for (const width of [390, 768, 1366]) {
     }, OWNER);
     await settle(page).locator('select[name=resolution_type]').selectOption('Booster Warning');
     await settle(page).locator('textarea[name=resolution_notes]').fill('They never came');
-    await settle(page).getByRole('button', { name: 'Resolve Dispute' }).click();
+    await answers(page);
 
     const notice = page.locator('[data-sonner-toast]').filter({ hasText: 'Dispute resolved' });
     await expect(notice).toContainText('Ana got a warning, and can still take orders. To stop them, ban them in Users.');
@@ -676,16 +681,16 @@ for (const width of [390, 768, 1366]) {
 }
 
 test('any other answer has a notice without a link, and so has a warning for who does not manage the users', async ({ page }) => {
-  const answers = { '/operations/disputes/dispute-1': OPENED, 'POST /operations/disputes/dispute-1/resolve': { message: 'Dispute resolved', resolution_type: 'x', refund_amount: null } };
+  const settled = { '/operations/disputes/dispute-1': OPENED, 'POST /operations/disputes/dispute-1/resolve': { message: 'Dispute resolved', resolution_type: 'x', refund_amount: null } };
   for (const [how, user, says] of [
     ['No Action Needed', OWNER, 'Dispute resolved'],
     ['Booster Warning', ADMIN, 'Dispute resolvedAna got a warning, and can still take orders. An admin who manages the users can ban them.'],
   ] as const) {
     await page.unrouteAll({ behavior: 'ignoreErrors' });
-    await open(page, '/admin/orders/disputes?dispute=dispute-1', { user, answers: { ...ANSWERS, '/operations/disputes': { disputes: [DISPUTE], total: 1 }, ...answers } });
+    await open(page, '/admin/orders/disputes?dispute=dispute-1', { user, answers: { ...ANSWERS, '/operations/disputes': { disputes: [DISPUTE], total: 1 }, ...settled } });
     await settle(page).locator('select[name=resolution_type]').selectOption(how);
     await settle(page).locator('textarea[name=resolution_notes]').fill('They talked about it');
-    await settle(page).getByRole('button', { name: 'Resolve Dispute' }).click();
+    await answers(page);
 
     const notice = page.locator('[data-sonner-toast]').filter({ hasText: 'Dispute resolved' });
     await expect(notice.locator('[data-content]')).toHaveText(says);
@@ -705,7 +710,7 @@ test('the notice of a warning is of the dispute that was answered, also if anoth
   });
   await settle(page).locator('select[name=resolution_type]').selectOption('Booster Warning');
   await settle(page).locator('textarea[name=resolution_notes]').fill('They never came');
-  await settle(page).getByRole('button', { name: 'Resolve Dispute' }).click();
+  await answers(page);
   await page.evaluate(() => { history.pushState({}, '', '?dispute=dispute-2'); dispatchEvent(new PopStateEvent('popstate')); });
   await expect(page.getByRole('dialog', { name: 'Another one' })).toContainText('Bruno');
   answer();

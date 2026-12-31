@@ -1,8 +1,8 @@
-import { useId } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ordersApi, type CameWith, type Order } from '../../services/api'
 import { formatGold } from '../../utils/format'
 import { soldAs } from '../../utils/status'
+import Field from '../ui/Field'
 
 export interface GoldCodeValue {
   code: string
@@ -10,6 +10,9 @@ export interface GoldCodeValue {
 }
 
 export const NO_CODE: GoldCodeValue = { code: '', without: false }
+
+/** What it is called, here and for the customer who writes it when they send the gold. */
+export const PAYMENT_CODE = 'Payment Code'
 
 /** Can it be sent? The API looks at the code, and says if it is the one of another order. */
 export const saysCode = ({ code, without }: GoldCodeValue) => without || code.trim() !== ''
@@ -27,7 +30,6 @@ interface GoldCodeProps {
 
 /** Whose the gold of a customer is, and the code that came with it: several of them can send the same amount at once. */
 export default function GoldCode({ order, gold, value, onChange }: GoldCodeProps) {
-  const id = useId()  // Advertiser Payouts can have several of them open
   // The lists have no code: it is only in the order itself.
   const { data } = useQuery({
     queryKey: ['order', order.id],
@@ -54,26 +56,27 @@ export default function GoldCode({ order, gold, value, onChange }: GoldCodeProps
             </div>
           ))}
           <div className="flex justify-between gap-3">
-            <dt className="text-gray-400">Code of the order</dt>
-            <dd className="font-mono text-wow-gold tracking-wider">{code ?? '…'}</dd>
+            <dt className="text-gray-400">{PAYMENT_CODE}</dt>
+            <dd className="font-mono text-wow-gold tracking-wider">{code ?? '...'}</dd>
           </div>
         </dl>
       </div>
-      <div>
-        <label htmlFor={id} className="block text-xs text-gray-400 mb-1">Code that came with the gold</label>
-        <input
-          id={id}
-          type="text"
-          value={value.code}
-          onChange={(e) => onChange({ ...value, code: e.target.value })}
-          disabled={value.without}
-          maxLength={64}
-          placeholder="PAY-…"
-          autoComplete="off"
-          spellCheck={false}
-          className="input w-full font-mono disabled:opacity-50"
-        />
-      </div>
+      <Field label={`${PAYMENT_CODE} that came with the gold`} required={!value.without}>
+        {(control) => (
+          <input
+            {...control}
+            type="text"
+            value={value.code}
+            onChange={(e) => onChange({ ...value, code: e.target.value })}
+            disabled={value.without}
+            maxLength={64}
+            placeholder="PAY-…"
+            autoComplete="off"
+            spellCheck={false}
+            className="input w-full font-mono disabled:opacity-50"
+          />
+        )}
+      </Field>
       <label className="flex items-start gap-2 text-sm text-gray-300">
         <input
           type="checkbox"
@@ -81,7 +84,7 @@ export default function GoldCode({ order, gold, value, onChange }: GoldCodeProps
           onChange={(e) => onChange({ ...value, without: e.target.checked })}
           className="mt-1 accent-wow-gold"
         />
-        It came without a code. {order.status === 'cancelled' ? 'Its transaction' : 'The history of the order'} will say it
+        It came without a code. {order.status === 'cancelled' ? 'Its transaction' : 'The history of the order'} will say it.
       </label>
     </div>
   )

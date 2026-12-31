@@ -66,7 +66,7 @@ const PAGES: Record<string, Record<string, string>> = {
   MANAGE_SYSTEM: { Partners: '/admin/system/partners' },
 };
 const CARDS: Record<string, string[]> = {
-  MANAGE_ORDERS: ['Pending Orders', 'SLA Alerts', 'Active Disputes'],
+  MANAGE_ORDERS: ['Pending Orders', 'Late Orders', 'Disputes Not Settled'],
   MANAGE_PAYMENTS: ['Unpaid Boosters', 'Unpaid Advertisers'],
   MANAGE_RECRUITMENT: ['Open Applications'],
 };
@@ -275,7 +275,7 @@ test('and why somebody cannot be banned', async ({ page }) => {
   await page.getByRole('row').filter({ hasText: 'Seller' }).click();
 
   await page.getByRole('button', { name: 'Ban User' }).click();
-  await page.locator('div').filter({ hasText: 'Are you sure you want to ban' }).getByRole('button', { name: 'Ban User' }).first().click();
+  await page.getByRole('alertdialog', { name: 'Ban User' }).getByRole('button', { name: 'Ban User' }).click();
 
   await expect(page.getByText('Cannot ban an admin')).toBeVisible();
 });

@@ -191,7 +191,7 @@ export default function TeamPanel({ order, showGold = false }: { order: Order; s
             )}
             {m.problem && <p className="mt-2 text-xs text-amber-300">{m.problem}</p>}
             {showGold && m.status !== 'invited' && order.order_boosters?.filter(({ id }) => id === m.id).map(place => (
-              <div key={place.id} className="mt-2"><BoosterGold place={place} /></div>
+              <div key={place.id} className="mt-2"><BoosterGold place={place} order={order} /></div>
             ))}
           </div>
         ))}

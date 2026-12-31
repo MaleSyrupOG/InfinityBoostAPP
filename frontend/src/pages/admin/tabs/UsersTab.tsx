@@ -11,13 +11,17 @@ import { hasPermission, hasRole } from '../../../services/api/auth'
 import { DataTable, type Column, SlidePanel, ConfirmAction, useToast } from '../../../components/admin/shared'
 import { apiReason } from '../../../utils/apiError'
 import { PERMISSIONS } from '../../../utils/permissions'
-import { TIER_COLORS } from '../../../utils/status'
+import { TIER_COLORS, stateOf } from '../../../utils/status'
+import Field from '../../../components/ui/Field'
+import StatusBadge from '../../../components/ui/StatusBadge'
 const ROLE_BADGE: Record<string, string> = {
   admin: 'bg-red-500/20 text-red-400',
   booster: 'bg-blue-500/20 text-blue-400',
   advertiser: 'bg-purple-500/20 text-purple-400',
   customer: 'bg-gray-500/20 text-gray-400',
 }
+
+const stateOfUser = ({ is_banned }: User) => (is_banned ? 'banned' : 'active')
 
 const ROLE_OPTIONS = ['admin', 'booster', 'advertiser', 'customer'] as const
 
@@ -56,8 +60,7 @@ export default function UsersTab() {
       adminApi.banUser(id, ban, reason),
     onSuccess: ({ data }, variables) => {
       queryClient.invalidateQueries({ queryKey: ['admin-users'] })
-      setBanTarget(null)
-      setBanReason('')
+      closeBan()
       addToast({
         type: data.discord ? 'success' : 'warning',
         title: variables.ban ? 'User banned' : 'User unbanned',
@@ -81,6 +84,11 @@ export default function UsersTab() {
     onError: (error: unknown) => addToast({ type: 'error', title: 'Action failed', message: apiReason(error, 'Could not sign them out. Try again.') }),
     onSettled: () => setSignOutTarget(null),
   })
+
+  const closeBan = () => {
+    setBanTarget(null)
+    setBanReason('')
+  }
 
   // Read again each time: something can have been closed since
   const deletionQuery = useQuery({
@@ -239,13 +247,8 @@ export default function UsersTab() {
       {
         key: 'is_banned',
         header: 'Status',
-        render: (u) =>
-          u.is_banned ? (
-            <span className="px-2 py-1 rounded text-xs bg-red-500/20 text-red-400">Banned</span>
-          ) : (
-            <span className="px-2 py-1 rounded text-xs bg-green-500/20 text-green-400">Active</span>
-          ),
-        csvValue: (u) => (u.is_banned ? 'Banned' : 'Active'),
+        render: (u) => <StatusBadge kind="user" status={stateOfUser(u)} />,
+        csvValue: (u) => stateOf('user', stateOfUser(u)).label,
       },
       {
         key: 'created_at',
@@ -322,11 +325,7 @@ export default function UsersTab() {
           }
         }}
         disabled={banUserMutation.isPending}
-        className={`text-sm px-3 py-1.5 rounded transition-colors disabled:opacity-50 ${
-          selectedUser.is_banned
-            ? 'bg-green-600 hover:bg-green-700 text-white'
-            : 'bg-yellow-600 hover:bg-yellow-700 text-white'
-        }`}
+        className={`${selectedUser.is_banned ? 'btn-secondary' : 'btn-danger'} text-sm`}
       >
         {selectedUser.is_banned ? 'Unban User' : 'Ban User'}
       </button>}
@@ -335,7 +334,7 @@ export default function UsersTab() {
       {isOwner && !selectedUser.is_owner && <button
         type="button"
         onClick={() => setSignOutTarget(selectedUser)}
-        className="text-sm px-3 py-1.5 rounded border border-gray-500 text-gray-300 hover:bg-gray-700 transition-colors"
+        className="btn-secondary text-sm"
       >
         Sign out everywhere
       </button>}
@@ -343,7 +342,7 @@ export default function UsersTab() {
       {!selectedUser.is_owner && <button
         type="button"
         onClick={() => setDeleteTarget(selectedUser)}
-        className="text-sm px-3 py-1.5 rounded border-2 border-red-500 text-red-400 hover:bg-red-500/20 transition-colors ml-auto"
+        className="btn-danger text-sm ml-auto"
       >
         Delete User
       </button>}
@@ -412,11 +411,7 @@ export default function UsersTab() {
               </DetailField>
 
               <DetailField label="Status">
-                {selectedUser.is_banned ? (
-                  <span className="px-2 py-1 rounded text-xs bg-red-500/20 text-red-400">Banned</span>
-                ) : (
-                  <span className="px-2 py-1 rounded text-xs bg-green-500/20 text-green-400">Active</span>
-                )}
+                <StatusBadge kind="user" status={stateOfUser(selectedUser)} />
               </DetailField>
 
               <DetailField label="Guild Member">
@@ -615,62 +610,21 @@ export default function UsersTab() {
         )}
       </SlidePanel>
 
-      {/* Ban Confirmation / Reason Dialog */}
-      {banTarget && (
-        <div className="fixed inset-0 z-[90] flex items-center justify-center p-4">
-          <div
-            className="absolute inset-0 bg-black/60 animate-fade-in"
-            onClick={() => {
-              setBanTarget(null)
-              setBanReason('')
-            }}
-            aria-hidden="true"
-          />
-          <div className="relative bg-wow-card rounded-lg shadow-xl border border-gray-700 max-w-md w-full p-6 animate-fade-in">
-            <h3 className="text-lg font-semibold text-white mb-2">Ban User</h3>
-            <p className="text-sm text-gray-400 mb-4">
-              Are you sure you want to ban <span className="text-white font-semibold">{banTarget.discord_username}</span>?
-            </p>
-            <div className="mb-4">
-              <label className="block text-sm text-gray-400 mb-2">Ban Reason (optional)</label>
-              {/* The keyboard is in the panel under it, and stays there if nothing takes it */}
-              <textarea
-                autoFocus
-                value={banReason}
-                onChange={(e) => setBanReason(e.target.value)}
-                className="input w-full h-24 resize-none"
-                placeholder="Enter reason for ban..."
-              />
-            </div>
-            <div className="flex gap-3 justify-end">
-              <button
-                type="button"
-                onClick={() => {
-                  setBanTarget(null)
-                  setBanReason('')
-                }}
-                className="px-4 py-2 rounded text-sm text-gray-400 hover:text-white hover:bg-gray-700 transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  banUserMutation.mutate({
-                    id: banTarget.id,
-                    ban: true,
-                    reason: banReason || undefined,
-                  })
-                }
-                className="px-4 py-2 rounded text-sm border-2 border-red-500 text-red-400 hover:bg-red-500/20 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                disabled={banUserMutation.isPending}
-              >
-                {banUserMutation.isPending ? 'Banning...' : 'Ban User'}
-              </button>
-            </div>
-          </div>
+      <ConfirmAction
+        isOpen={banTarget !== null}
+        onConfirm={() => { if (banTarget) banUserMutation.mutate({ id: banTarget.id, ban: true, reason: banReason || undefined }) }}
+        onCancel={closeBan}
+        title="Ban User"
+        message={`This signs ${banTarget?.discord_username} out, blocks them from the website and bans them from the Discord server.`}
+        confirmLabel="Ban User"
+        isPending={banUserMutation.isPending}
+      >
+        <div className="mt-4">
+          <Field label="Reason" optional hint="Only the admins read it, here and in the audit log of the Discord server.">
+            {(control) => <textarea {...control} value={banReason} onChange={(e) => setBanReason(e.target.value)} maxLength={500} rows={3} className="input w-full resize-none" />}
+          </Field>
         </div>
-      )}
+      </ConfirmAction>
 
       <ConfirmAction
         isOpen={signOutTarget !== null}

@@ -103,7 +103,7 @@ def refuse_refund_of_a_seat(order: Order, kind: TransactionType, gold: int) -> N
 
 SEAT_GOES_BACK = (
     "Its gold goes back if the order is cancelled before the run starts, or a part of it when an admin closes the run. After that, a dispute "
-    "decides it and Return gold gives it back"
+    "decides it, and it goes back in Refund, on the page of the order."
 )
 
 
