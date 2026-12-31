@@ -106,22 +106,6 @@ async def list_all_games(
     return [_game_to_response(g, counts.get(g.id, 0)) for g in games]
 
 
-@router.get("/{game_id}", response_model=GameResponse)
-async def get_game(game_id: UUID, db: AsyncSession = Depends(get_db)):
-    """Get a specific game by ID."""
-    result = await db.execute(select(Game).where(Game.id == game_id))
-    game = result.scalar_one_or_none()
-    if not game:
-        raise HTTPException(status_code=404, detail="Game not found")
-
-    count_result = await db.execute(
-        select(func.count(Service.id)).where(Service.game_id == game_id)
-    )
-    service_count = count_result.scalar() or 0
-
-    return _game_to_response(game, service_count)
-
-
 @router.post("", response_model=GameResponse)
 async def create_game(
     data: GameCreate,

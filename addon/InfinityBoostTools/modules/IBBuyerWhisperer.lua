@@ -1,7 +1,7 @@
 -- IBBuyerWhisperer - Buyer whisper management
--- Data model, buyer parsing, template system (Story 3.1)
--- Sequential whisper engine with retry (Story 3.2)
--- UI window with progress table (Story 3.3)
+-- Data model, buyer parsing, template system
+-- Sequential whisper engine with retry
+-- UI window with progress table
 local IBTools = LibStub("AceAddon-3.0"):GetAddon("InfinityBoostTools")
 local Module = IBTools:NewModule("IBBuyerWhisperer", "AceEvent-3.0", "AceTimer-3.0")
 
@@ -34,7 +34,7 @@ local DEFAULT_WHISPER_TEMPLATE = "Hi {buyer}, your boost is ready! Invite sent f
 local RealmOfAName = IBTools.RealmOfAName
 
 ------------------------------------------------------------------------
--- Buyer Input Parsing (Story 3.1)
+-- Buyer Input Parsing
 ------------------------------------------------------------------------
 
 --- Parses raw text input into an array of buyer entries.
@@ -99,7 +99,7 @@ function Module:ParseBuyerInput(text)
 end
 
 ------------------------------------------------------------------------
--- Template System (Story 3.1)
+-- Template System
 ------------------------------------------------------------------------
 
 --- Resolves template variables: {buyer}, {booster}, {service}, {realm}.
@@ -114,7 +114,7 @@ function Module:ResolveTemplate(template, buyerName)
 end
 
 ------------------------------------------------------------------------
--- Buyer List Management (Story 3.1)
+-- Buyer List Management
 ------------------------------------------------------------------------
 
 --- Creates the buyer list from parsed entries. Resolves templates at build time.
@@ -201,7 +201,7 @@ function Module:GetBuyerStats()
 end
 
 ------------------------------------------------------------------------
--- Whisper Engine (Story 3.2)
+-- Whisper Engine
 ------------------------------------------------------------------------
 
 --- System message patterns for whisper error detection (English client).
@@ -283,7 +283,7 @@ function Module:WhisperNextEntry()
     local cs = IBTools.colorString
     print(cs .. " [Buyer Whisperer] Whispered: " .. nextEntry.fullName)
 
-    -- Refresh UI if window visible (Story 3.3 hook)
+    -- Refresh UI if window visible
     if self.whisperWindow and self.whisperWindow:IsShown() and self.RefreshWhisperTable then
         self:RefreshWhisperTable()
     end
@@ -472,13 +472,13 @@ function Module:OnDisable()
 end
 
 ------------------------------------------------------------------------
--- UI Definitions (Story 3.3)
+-- UI Definitions
 ------------------------------------------------------------------------
 
 function Module:DrawWhisperWindow()
     local UI = IBTools.UI
 
-    -- AC1: Window creation
+    -- Window creation
     local window = UI:Window(UIParent, 450, 470, "|cff00d4ffInfinityBoost|r Buyer Whisperer")
     window:SetPoint("CENTER")
     IBTools:RegisterWindow(window, "buyerwhisperer")
@@ -505,7 +505,7 @@ function Module:DrawWhisperWindow()
     local contentWidth = 430
     local yOffset = -40
 
-    -- AC2: Template Editor
+    -- Template Editor
     local templateLabel = UI:Label(window, "Default Template:")
     templateLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 10, yOffset)
 
@@ -538,7 +538,7 @@ function Module:DrawWhisperWindow()
     end)
 
     yOffset = yOffset - 35
-    -- AC3: Buyer Input
+    -- Buyer Input
     local inputLabel = UI:Label(window, "Buyers (name or name:custom message):")
     inputLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 10, yOffset)
 
@@ -547,7 +547,7 @@ function Module:DrawWhisperWindow()
     inputBox:SetPoint("TOPLEFT", window, "TOPLEFT", 10, yOffset)
 
     yOffset = yOffset - 90
-    -- AC4: Action Buttons
+    -- Action Buttons
     local startBtn = UI:Button(window, 100, 24, "Start")
     startBtn:SetPoint("TOPLEFT", window, "TOPLEFT", 10, yOffset)
 
@@ -555,12 +555,12 @@ function Module:DrawWhisperWindow()
     cancelBtn:SetPoint("LEFT", startBtn, "RIGHT", 10, 0)
 
     yOffset = yOffset - 35
-    -- AC6: Progress Header
+    -- Progress Header
     local progressLabel = UI:Label(window, "Progress: 0/0 sent")
     progressLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 10, yOffset)
 
     yOffset = yOffset - 40
-    -- AC5: Progress Table
+    -- Progress Table
     local cols = {
         { name = "Name", width = 150, align = "LEFT", index = "name" },
         { name = "Status", width = 80, align = "LEFT", index = "status",

@@ -698,12 +698,22 @@ async def check_team_money():
             assert 3 * share <= order["total_gold"] * 65 // 100 < 3 * share + 3, share
             await call(boss, "POST", f"/orders/{order_id}/complete")
 
-            # The review counts for the three of them, and each one hears it.
+            # The review counts for the three of them, and each one hears it. What an earlier run of this check left counts too
+            tanks = str(tank.id)
+            average_before = (await api.get_booster_info(tanks))["average_rating"]
             await call(buyer, "POST", "/customer/reviews", order_id=order_id, rating=4)
             for member in team:
                 newest = (await call(buyer, "GET", f"/customer/boosters/{people[member.name]}/reviews"))["reviews"][0]
                 assert (newest["order_id"], newest["rating"], newest["team_size"]) == (order_id, 4, 3), newest
                 assert (await api.get_booster_info(str(member.id)))["average_rating"]
+            # While an admin hides it, it is in no profile and counts for none of them. Its customer reads it as before
+            hides, average = f"/admin/reviews/{newest['id']}/hidden", (await api.get_booster_info(tanks))["average_rating"]
+            assert (await call(boss, "PUT", hides, is_hidden=True))["hidden"]["by"]
+            assert order_id not in {row["order_id"] for row in (await call(buyer, "GET", f"/customer/boosters/{people[tank.name]}/reviews"))["reviews"]}
+            assert (await api.get_booster_info(tanks))["average_rating"] == average_before
+            assert (await call(buyer, "GET", f"/customer/orders/{order_id}/review"))["rating"] == 4
+            assert (await call(boss, "PUT", hides, is_hidden=False))["hidden"] is None
+            assert (await api.get_booster_info(tanks))["average_rating"] == average
 
             # A member reads the dispute, and an admin sees who they are.
             opened = (await call(buyer, "POST", "/operations/disputes", order_id=order_id, category="behavior",

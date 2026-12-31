@@ -1,8 +1,8 @@
 import { formatDateTime, formatGold } from '../../../utils/format'
 import OrderLink from '../../../components/admin/OrderLink'
-import { SlidePanel } from '../../../components/admin/shared'
+import { DetailRow, SlidePanel } from '../../../components/admin/shared'
 import StatusBadge from '../../../components/ui/StatusBadge'
-import { DetailRow, paymentStatusBadge } from './BoosterPaysHelpers'
+import { paymentStatusBadge } from './BoosterPaysHelpers'
 
 interface EarningRow {
   id: string

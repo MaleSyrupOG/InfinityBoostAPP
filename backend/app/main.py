@@ -709,7 +709,6 @@ async def close_expired_rolls(db) -> list[dict]:
     the default one of start-roll, or it could stay open for ever.
     """
     from app.models.order import ActorType, Order, OrderStatus, _utc_now_naive
-    from app.schemas.order import StartRollRequest
     from app.services import roll_service
 
     due = (
@@ -732,7 +731,7 @@ async def close_expired_rolls(db) -> list[dict]:
                 await db.rollback()
                 continue
             if order.roll_ends_at is None:
-                order.roll_ends_at = _utc_now_naive() + timedelta(minutes=StartRollRequest().roll_duration_minutes)
+                order.roll_ends_at = _utc_now_naive() + timedelta(minutes=roll_service.ROLL_MINUTES)
                 await db.commit()
                 continue
             await roll_service.close_roll(db, order, ActorType.SYSTEM, None)

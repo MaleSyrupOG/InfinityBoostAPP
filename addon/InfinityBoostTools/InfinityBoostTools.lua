@@ -256,7 +256,7 @@ function IBTools:MigrateOldDatabaseSchema()
 end
 
 ------------------------------------------------------------------------
--- Currency Formatting (Story 2.4) — Shared utility for all modules
+-- Currency Formatting — Shared utility for all modules
 ------------------------------------------------------------------------
 
 --- Formats a copper amount as "Xg Ys Zc" (plain text).
@@ -756,7 +756,7 @@ function IBTools:DrawMinimapButton()
 end
 
 ------------------------------------------------------------------------
--- Statistics Dashboard (Story 8.3)
+-- Statistics Dashboard
 ------------------------------------------------------------------------
 
 function IBTools:ToggleStatsWindow()

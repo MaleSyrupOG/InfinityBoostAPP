@@ -18,7 +18,7 @@ import CurrentStage from '../../components/admin/CurrentStage'
 import OrderRefund from '../../components/OrderRefund'
 import ScreenshotGallery from '../../components/ScreenshotGallery'
 import { FailedQuery } from '../../components/ui/QueryError'
-import { ConfirmAction, useToast } from '../../components/admin/shared'
+import { ConfirmAction, DetailRow, useToast } from '../../components/admin/shared'
 import CancelOrderDialog from '../../components/admin/CancelOrderDialog'
 import CompleteOrderDialog from '../../components/admin/CompleteOrderDialog'
 import HandOverDecision, { type Deciding } from '../../components/admin/HandOverDecision'
@@ -48,36 +48,6 @@ import PartialCompletionReview from './PartialCompletionReview'
 /** Not a seat of a raid run: whoever boosts in it is on the page of the run. */
 function isMultiBoosterOrder(order: Order): boolean {
   return !order.seat && (order.required_boosters ?? 1) > 1
-}
-
-// ---------------------------------------------------------------------------
-// Detail row helper
-// ---------------------------------------------------------------------------
-
-function DetailRow({
-  label,
-  value,
-  children,
-  mono,
-  gold,
-  green,
-  className,
-}: {
-  label: string
-  value?: string
-  children?: React.ReactNode
-  mono?: boolean
-  gold?: boolean
-  green?: boolean
-  className?: string
-}) {
-  const valueClass = className ?? (gold ? 'text-wow-gold' : green ? 'text-green-400' : 'text-white')
-  return (
-    <div className="flex justify-between items-center gap-3">
-      <span className="text-gray-400 text-sm">{label}</span>
-      {children ?? <span className={`text-sm text-right min-w-0 break-words ${mono ? 'font-mono' : ''} ${valueClass}`}>{value}</span>}
-    </div>
-  )
 }
 
 // ---------------------------------------------------------------------------

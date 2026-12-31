@@ -106,43 +106,6 @@ export interface AffiliateReferral {
   total_gold_spent: number
 }
 
-// Seasonal Event types
-export interface EventSpecialService {
-  id: string
-  service_id: string
-  service_name: string
-  special_discount: number | null
-}
-
-export interface EventReward {
-  id: string
-  name: string
-  description: string
-  icon: string | null
-  trigger_type: string
-  trigger_value: number | null
-  reward_type: string
-  reward_value: number
-  times_claimed: number
-}
-
-export interface SeasonalEvent {
-  id: string
-  name: string
-  description: string
-  theme: string
-  banner_image_url: string | null
-  theme_colors: { primary?: string; secondary?: string; accent?: string } | null
-  starts_at: string
-  ends_at: string
-  global_discount_type: string | null
-  global_discount_value: number | null
-  is_running: boolean
-  time_remaining_seconds: number
-  special_services: EventSpecialService[]
-  rewards: EventReward[]
-}
-
 export const marketingApi = {
   // Bundles
   getBundles: (region: string = 'eu', game_id?: string) =>
@@ -248,34 +211,4 @@ export const marketingApi = {
     api.post<{ message: string; code: string }>('/marketing/affiliate/custom-code', { code }),
   trackReferral: (code: string, source?: string) =>
     api.post('/marketing/affiliate/track-referral', { code, source }),
-
-  // Seasonal Events
-  getActiveEvents: () =>
-    api.get<{ events: SeasonalEvent[] }>('/marketing/events'),
-  getEvent: (id: string) =>
-    api.get<SeasonalEvent>(`/marketing/events/${id}`),
-  createEvent: (data: {
-    name: string
-    description: string
-    theme: string
-    starts_at: string
-    ends_at: string
-    banner_image_url?: string
-    theme_colors?: Record<string, string>
-    global_discount_type?: string
-    global_discount_value?: number
-  }) => api.post('/marketing/events', data),
-  addEventReward: (eventId: string, data: {
-    name: string
-    description: string
-    icon?: string
-    trigger_type: string
-    trigger_value?: number
-    reward_type: string
-    reward_value: number
-    max_claims?: number
-    total_max_claims?: number
-  }) => api.post(`/marketing/events/${eventId}/rewards`, data),
-  claimEventReward: (rewardId: string) =>
-    api.post(`/marketing/events/rewards/${rewardId}/claim`),
 }

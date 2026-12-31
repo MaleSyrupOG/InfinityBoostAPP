@@ -197,7 +197,7 @@ async def test_the_clock_starts_with_the_leader(clients, booster_client, db_sess
     order.timeout_notified_at = _now() - timedelta(hours=2)
     await db_session.commit()
 
-    assert (await clients.admin.post(f"/orders/{order.id}/start-roll", json={})).status_code == 200
+    assert (await clients.admin.patch(f"/orders/{order.id}", json={"status": "rolling"})).status_code == 200
     await db_session.refresh(order)
     assert order.assembly_timeout_at is None
     assert (await booster_client.post(f"/orders/{order.id}/roll", json={"role": "tank"})).status_code == 200
@@ -521,7 +521,7 @@ async def test_a_booster_reads_it_where_they_roll_and_where_they_accept(
     order.status = OrderStatus.CONFIRMED
     await db_session.commit()
 
-    assert (await clients.admin.post(f"/orders/{order.id}/start-roll", json={})).status_code == 200
+    assert (await clients.admin.patch(f"/orders/{order.id}", json={"status": "rolling"})).status_code == 200
     rolling = (await booster_client.get("/orders/rolling/active")).json()
     assert next(row for row in rolling if row["id"] == str(order.id))["service_name"] == name
 
@@ -592,7 +592,7 @@ async def test_the_corrected_team_is_the_one_that_is_built(
     order = await make_order(service_id=None, status=OrderStatus.CONFIRMED, gold_paid=100000)
     assert (await _set_team(clients, order, 4, ROLES)).status_code == 200
 
-    await clients.admin.post(f"/orders/{order.id}/start-roll", json={})
+    await clients.admin.patch(f"/orders/{order.id}", json={"status": "rolling"})
     await booster_client.post(f"/orders/{order.id}/roll", json={"role": "tank"})
     await clients.admin.post(f"/orders/{order.id}/end-roll")
 

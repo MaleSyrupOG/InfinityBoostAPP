@@ -1,4 +1,4 @@
-"""Operations API endpoints for disputes, capacity, and SLA."""
+"""Operations API endpoints for disputes and SLA."""
 import logging
 import uuid
 from collections import Counter
@@ -60,22 +60,6 @@ class DisputeResolve(BaseModel):
     resolution_type: DisputeResolution
     resolution_notes: str = Field(..., min_length=10, max_length=5000)
     refund_amount: Optional[int] = Field(None, ge=0, le=MAX_NUMBER)
-
-
-class DisputeMessageCreate(BaseModel):
-    message: str = Field(..., min_length=1, max_length=5000)
-    is_internal: bool = False
-
-
-class ServiceCapacityUpdate(BaseModel):
-    max_daily_orders: Optional[int] = Field(None, ge=0, le=MAX_NUMBER)
-    max_weekly_orders: Optional[int] = Field(None, ge=0, le=MAX_NUMBER)
-    max_concurrent_orders: Optional[int] = Field(None, ge=0, le=MAX_NUMBER)
-
-
-class BoosterCapacityUpdate(BaseModel):
-    max_concurrent_orders: int = Field(5, ge=1, le=20)
-    max_daily_orders: Optional[int] = Field(None, ge=0, le=MAX_NUMBER)
 
 
 class SLAConfigCreate(BaseModel):
@@ -778,34 +762,6 @@ async def resolve_dispute(
     }
 
 
-@router.post("/disputes/{dispute_id}/messages")
-async def add_dispute_message(
-    dispute_id: uuid.UUID,
-    data: DisputeMessageCreate,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
-):
-    """Add a message to a dispute."""
-    # Verify participant access
-    dispute = await operations_service.get_dispute(db, dispute_id)
-    if not dispute:
-        raise HTTPException(status_code=404, detail="Dispute not found")
-    await _refuse_unless_takes_part(db, dispute, current_user)
-    # Internal notes only for admins
-    if data.is_internal:
-        refuse_unless_can(current_user, MANAGE_ORDERS, "Only admins can add internal notes")
-
-    message = await operations_service.add_dispute_message(
-        db, dispute_id, current_user.id, data.message, data.is_internal
-    )
-    await db.commit()
-
-    return {
-        "message": "Message added",
-        "id": str(message.id)
-    }
-
-
 @router.post("/disputes/{dispute_id}/evidence", dependencies=[Depends(rate_limit_evidence)])
 async def add_dispute_evidence(
     dispute_id: uuid.UUID,
@@ -871,105 +827,6 @@ async def add_dispute_evidence(
         "id": str(evidence.id),
         "file_url": signed(file_url)
     }
-
-
-# ==================== CAPACITY ENDPOINTS ====================
-
-@router.get("/capacity/service/{service_id}")
-async def get_service_capacity(
-    service_id: uuid.UUID,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = require_permission(MANAGE_ORDERS)
-):
-    """Get service capacity settings."""
-    capacity = await operations_service.get_service_capacity(db, service_id)
-    if not capacity:
-        return {"has_limits": False}
-
-    return {
-        "has_limits": True,
-        "max_daily_orders": capacity.max_daily_orders,
-        "max_weekly_orders": capacity.max_weekly_orders,
-        "max_concurrent_orders": capacity.max_concurrent_orders,
-        "current_daily": capacity.current_daily,
-        "current_weekly": capacity.current_weekly,
-        "current_concurrent": capacity.current_concurrent
-    }
-
-
-@router.put("/capacity/service/{service_id}")
-async def set_service_capacity(
-    service_id: uuid.UUID,
-    data: ServiceCapacityUpdate,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = require_permission(MANAGE_ORDERS)
-):
-    """Set service capacity limits."""
-    capacity = await operations_service.set_service_capacity(
-        db, service_id,
-        max_daily=data.max_daily_orders,
-        max_weekly=data.max_weekly_orders,
-        max_concurrent=data.max_concurrent_orders
-    )
-
-    return {"message": "Capacity updated", "id": str(capacity.id)}
-
-
-@router.get("/capacity/service/{service_id}/check")
-async def check_service_capacity(
-    service_id: uuid.UUID,
-    db: AsyncSession = Depends(get_db)
-):
-    """Check if a service has capacity available (public).
-
-    Returns only availability boolean and reason — internal metrics are stripped
-    to prevent leaking capacity details to unauthenticated callers.
-    """
-    result = await operations_service.check_service_capacity(db, service_id)
-    return {"available": result["available"], "reason": result.get("reason")}
-
-
-@router.get("/capacity/booster/{booster_id}")
-async def get_booster_capacity(
-    booster_id: uuid.UUID,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = require_permission(MANAGE_ORDERS)
-):
-    """Get booster capacity settings."""
-    return await operations_service.check_booster_capacity(db, booster_id)
-
-
-@router.put("/capacity/booster/{booster_id}")
-async def set_booster_capacity(
-    booster_id: uuid.UUID,
-    data: BoosterCapacityUpdate,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = require_permission(MANAGE_ORDERS)
-):
-    """Set booster capacity limits."""
-    from app.models.operations import BoosterCapacity
-    from sqlalchemy import select
-
-    result = await db.execute(
-        select(BoosterCapacity).where(BoosterCapacity.booster_id == booster_id)
-    )
-    capacity = result.scalar_one_or_none()
-
-    if not capacity:
-        capacity = BoosterCapacity(
-            booster_id=booster_id,
-            max_concurrent_orders=data.max_concurrent_orders,
-            max_daily_orders=data.max_daily_orders
-        )
-        db.add(capacity)
-    else:
-        capacity.max_concurrent_orders = data.max_concurrent_orders
-        if data.max_daily_orders is not None:
-            capacity.max_daily_orders = data.max_daily_orders
-
-    await db.commit()
-
-    return {"message": "Capacity updated"}
 
 
 # ==================== SLA ENDPOINTS ====================
@@ -1099,28 +956,6 @@ async def delete_sla_config(
     config.is_active = False
     await db.commit()
     return {"message": "SLA config deleted"}
-
-
-@router.get("/sla/check/{order_id}")
-async def check_order_sla(
-    order_id: uuid.UUID,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = require_permission(MANAGE_ORDERS)
-):
-    """Check SLA status for an order."""
-    from app.models.order import Order
-    from sqlalchemy import select
-    from sqlalchemy.orm import selectinload
-
-    result = await db.execute(
-        select(Order).options(selectinload(Order.service)).where(Order.id == order_id)
-    )
-    order = result.scalar_one_or_none()
-
-    if not order:
-        raise HTTPException(status_code=404, detail="Order not found")
-
-    return await operations_service.check_order_sla(db, order)
 
 
 @router.get("/sla/breaches")

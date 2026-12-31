@@ -138,6 +138,8 @@ class AuditAction(str, enum.Enum):
 
     # Review actions
     REVIEW_REMINDER_SENT = "review_reminder_sent"
+    REVIEW_HIDDEN = "review_hidden"
+    REVIEW_SHOWN = "review_shown"
 
     # SLA actions
     SLA_ALERT_SENT = "sla_alert_sent"

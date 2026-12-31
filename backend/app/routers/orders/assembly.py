@@ -1,125 +1,27 @@
-"""Assembly, history, and bot-specific order endpoints."""
+"""History and bot-specific order endpoints."""
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
-from sqlalchemy.orm import selectinload
 from uuid import UUID
 
 from app.database import get_db
 
-from app.models.order import Order, OrderStatus, OrderBooster, FORMER_BOOSTER_STATUSES
+from app.models.order import Order, OrderStatus
 from app.models.user import User
 from app.schemas.order import (
     OrderResponse,
-    OrderBoosterResponse, OrderChange, OrderPlace, OrderTransitionHistoryResponse,
-    AssemblyStateResponse, RoleSlotInfo, SlotBoosterInfo,
+    OrderChange, OrderTransitionHistoryResponse,
 )
-from app.permissions import MANAGE_ORDERS, has_permission, refuse_unless_can
+from app.permissions import MANAGE_ORDERS, has_permission
 from app.services.auth import get_current_user
-from app.services.assembly_service import assembly_service as _assembly_svc, filled_team_slots
 from app.services.assignment_service import refuse_unless_follows
 from app.services.state_machine import get_transition_history, why_cancelled
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
-
-
-@router.get("/{order_id}/boosters", response_model=AssemblyStateResponse)
-async def get_order_boosters(
-    order_id: UUID,
-    user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db)
-):
-    """Get all boosters assigned to this order with role breakdown."""
-    result = await db.execute(select(Order).where(Order.id == order_id))
-    order = result.scalar_one_or_none()
-
-    if not order:
-        raise HTTPException(status_code=404, detail="Order not found")
-
-    # Access check: admin of the orders, customer, assigned booster (legacy), or OrderBooster participant
-    is_admin = has_permission(user, MANAGE_ORDERS)
-    is_customer = order.customer_id == user.id
-    is_legacy_booster = order.booster_id == user.id
-    is_participant = False
-    if order.raid_run_id and not is_customer:
-        refuse_unless_can(user, MANAGE_ORDERS, "Not authorized to view this order's boosters")
-    if not (is_admin or is_customer or is_legacy_booster):
-        # Check OrderBooster table for multi-booster participation
-        participant_result = await db.execute(
-            select(OrderBooster.id).where(
-                OrderBooster.order_id == order.id,
-                OrderBooster.booster_id == user.id,
-                OrderBooster.status.notin_(FORMER_BOOSTER_STATUSES),
-            )
-        )
-        is_participant = participant_result.scalar_one_or_none() is not None
-        if not is_participant:
-            refuse_unless_can(user, MANAGE_ORDERS, "Not authorized to view this order's boosters")
-
-    boosters_result = await db.execute(
-        select(OrderBooster)
-        .options(selectinload(OrderBooster.booster))
-        .where(OrderBooster.order_id == order.id)
-        .order_by(OrderBooster.invited_at)
-    )
-    boosters = list(boosters_result.scalars().all())
-
-    filled_slots = filled_team_slots(boosters)
-
-    # Compute role breakdown for multi-booster orders
-    role_breakdown_raw = await _assembly_svc.get_role_breakdown(order, boosters)
-
-    # Filter response based on caller role
-    is_full_access = is_admin
-    booster_responses = [
-        OrderBoosterResponse.model_validate(b) if is_full_access or b.booster_id == user.id
-        else OrderPlace(booster_id=b.booster_id, role=b.role, plays=b.plays, status=b.status)
-        for b in boosters
-    ]
-
-    # Build role breakdown with same filtering
-    role_breakdown_typed: dict[str, RoleSlotInfo] | None = None
-    if role_breakdown_raw is not None:
-        role_breakdown_typed = {}
-        for role_name, info in role_breakdown_raw.items():
-            slot_boosters = []
-            for sb in info["boosters"]:
-                if is_full_access or sb["booster_id"] == user.id:
-                    slot_boosters.append(SlotBoosterInfo(
-                        booster_id=sb["booster_id"],
-                        status=sb["status"],
-                        discord_username=sb["discord_username"],
-                        discord_avatar=sb["discord_avatar"],
-                        payout_amount=sb["payout_amount"],
-                    ))
-                else:
-                    slot_boosters.append(SlotBoosterInfo(
-                        booster_id=sb["booster_id"],
-                        status=sb["status"],
-                        discord_username=None,
-                        discord_avatar=None,
-                        payout_amount=None,
-                    ))
-            role_breakdown_typed[role_name] = RoleSlotInfo(
-                required=info["required"],
-                filled=info["filled"],
-                boosters=slot_boosters,
-            )
-
-    return AssemblyStateResponse(
-        order_id=order.id,
-        order_number=order.order_number,
-        required_boosters=order.required_boosters,
-        assembly_status=order.assembly_status,
-        boosters=booster_responses,
-        filled_slots=filled_slots,
-        remaining_slots=max(0, order.required_boosters - filled_slots),
-        role_breakdown=role_breakdown_typed,
-    )
 
 
 @router.get("/{order_id}/history", response_model=list[OrderTransitionHistoryResponse | OrderChange])

@@ -15,8 +15,7 @@ from app.models.marketing import (
     Bundle, BundleItem,
     FlashSale,
     AdvertiserTier, TierChangeTrigger, TierConfig, TierHistory,
-    AffiliateTier, Affiliate, AffiliateReferral, AffiliateEarning, AffiliatePayout, AFFILIATE_TIERS,
-    SeasonalEvent, EventSpecialService, EventReward, EventRewardClaim
+    AffiliateTier, Affiliate, AffiliateReferral, AffiliateEarning, AffiliatePayout, AFFILIATE_TIERS
 )
 from app.models.operations import (
     DisputeStatus, DisputeCategory, DisputeResolution, Dispute, DisputeEvidence, DisputeMessage,
@@ -49,7 +48,6 @@ __all__ = [
     "FlashSale",
     "TierChangeTrigger", "TierConfig", "TierHistory",
     "AffiliateTier", "Affiliate", "AffiliateReferral", "AffiliateEarning", "AffiliatePayout", "AFFILIATE_TIERS",
-    "SeasonalEvent", "EventSpecialService", "EventReward", "EventRewardClaim",
     # Operations
     "DisputeStatus", "DisputeCategory", "DisputeResolution", "Dispute", "DisputeEvidence", "DisputeMessage",
     "ServiceCapacity", "BoosterCapacity",

@@ -28,3 +28,16 @@ def test_a_team_is_started_in_the_same_way_by_everybody():
         "/orders/{order_id}/team/start", "/bot/orders/{order_number}/start",
         "/booster/raids/{number}/start", "/bot/raids/{number}/start",  # and a run of a raid is one more (raid_night.start_run)
     }
+
+
+def test_what_nobody_called_is_gone():
+    """Only the web had a way to ask for these, and no page of it did."""
+    gone = {
+        "GET /games/{game_id}", "GET /analytics/summary", "POST /admin/me/walkthrough/reset", "DELETE /push/unsubscribe",
+        "POST /orders/{order_id}/start-roll", "GET /orders/{order_id}/boosters", "POST /operations/disputes/{dispute_id}/messages",
+        "GET /operations/sla/check/{order_id}",
+    }
+    there = {f"{method} {route.path}" for route in ROUTES for method in route.methods}
+
+    assert there & gone == set()
+    assert [path for path in there if "/capacity/" in path or "/marketing/events" in path] == []

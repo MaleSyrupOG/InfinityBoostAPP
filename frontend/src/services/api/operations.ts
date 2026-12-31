@@ -61,17 +61,6 @@ export interface DisputeStats {
   by_category: Record<string, number>
 }
 
-// Capacity types
-export interface ServiceCapacity {
-  has_limits: boolean
-  max_daily_orders: number | null
-  max_weekly_orders: number | null
-  max_concurrent_orders: number | null
-  current_daily: number
-  current_weekly: number
-  current_concurrent: number
-}
-
 // SLA types
 export interface SLAConfig {
   id: string
@@ -207,26 +196,12 @@ export const operationsApi = {
     api.patch(`/operations/disputes/${disputeId}/status`, data),
   resolveDispute: (disputeId: string, data: { resolution_type: string; resolution_notes: string; refund_amount?: number }) =>
     api.post(`/operations/disputes/${disputeId}/resolve`, data),
-  addDisputeMessage: (disputeId: string, data: { message: string; is_internal?: boolean }) =>
-    api.post(`/operations/disputes/${disputeId}/messages`, data),
   uploadDisputeEvidence: (disputeId: string, file: File, description?: string) => {
     const formData = new FormData()
     formData.append('file', file)
     if (description) formData.append('description', description)
     return api.post(`/operations/disputes/${disputeId}/evidence`, formData)
   },
-
-  // Capacity
-  getServiceCapacity: (serviceId: string) =>
-    api.get<ServiceCapacity>(`/operations/capacity/service/${serviceId}`),
-  setServiceCapacity: (serviceId: string, data: { max_daily_orders?: number; max_weekly_orders?: number; max_concurrent_orders?: number }) =>
-    api.put(`/operations/capacity/service/${serviceId}`, data),
-  checkServiceCapacity: (serviceId: string) =>
-    api.get(`/operations/capacity/service/${serviceId}/check`),
-  getBoosterCapacity: (boosterId: string) =>
-    api.get(`/operations/capacity/booster/${boosterId}`),
-  setBoosterCapacity: (boosterId: string, data: { max_concurrent_orders: number; max_daily_orders?: number }) =>
-    api.put(`/operations/capacity/booster/${boosterId}`, data),
 
   // SLA
   getSLAConfigs: () =>
@@ -237,8 +212,6 @@ export const operationsApi = {
     api.put(`/operations/sla/config/${configId}`, data),
   deleteSLAConfig: (configId: string) =>
     api.delete(`/operations/sla/config/${configId}`),
-  checkOrderSLA: (orderId: string) =>
-    api.get(`/operations/sla/check/${orderId}`),
   getSLABreaches: (params?: { status?: string; limit?: number }) =>
     api.get<{ breaches: SLABreach[]; total: number }>('/operations/sla/breaches', { params }),
   getSLAStats: (days?: number) =>

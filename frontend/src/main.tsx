@@ -7,7 +7,6 @@ import { Toaster } from 'sonner'
 import App from './App'
 import ErrorBoundary from './components/ErrorBoundary'
 import { AuthProvider } from './context/AuthContext'
-import { GameProvider } from './context/GameContext'
 import '@fontsource-variable/cinzel/wght.css'
 import '@fontsource-variable/inter/wght.css'
 import './index.css'
@@ -47,7 +46,6 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
       <QueryClientProvider client={queryClient}>
         <BrowserRouter>
           <AuthProvider>
-            <GameProvider>
             <ErrorBoundary>
             <App />
             <Toaster theme="dark" position="bottom-right" offset={{ top: belowHeader }}
@@ -59,7 +57,6 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
               }
             }} />
           </ErrorBoundary>
-          </GameProvider>
           </AuthProvider>
         </BrowserRouter>
       </QueryClientProvider>

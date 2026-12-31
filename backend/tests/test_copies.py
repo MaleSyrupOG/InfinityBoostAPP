@@ -26,17 +26,17 @@ echo "$*" >> {here}/asked
 case "$*" in *"$BREAKS"*) [ "$BREAKS" ] && { [ "$HALF" ] && printf 'half'; echo "No such container" >&2; exit 1; } ;; esac
 case "$*" in
   *pg_tables*) echo "${TABLES:-0}" ;;
-  *"FROM pg_database"*) printf 'oblivion_db\\nwow_pos\\n' ;;
-  *pg_dumpall*) printf 'CREATE ROLE app_user;\\nALTER ROLE postgres WITH SUPERUSER;\\nCREATE ROLE "oblivion_user";\\n-- PostgreSQL database cluster dump complete\\n' ;;
+  *"FROM pg_database"*) printf 'larkspire_db\\nwow_pos\\n' ;;
+  *pg_dumpall*) printf 'CREATE ROLE app_user;\\nALTER ROLE postgres WITH SUPERUSER;\\nCREATE ROLE "larkspire_user";\\n-- PostgreSQL database cluster dump complete\\n' ;;
   *"pg_dump "*) for last; do :; done; echo "a dump of $last"; [ "$SLOW" ] && touch {here}/dumping && sleep 1; [ "$SHORT" ] || echo END ;;
   *"pg_restore -l"*) grep -q "a dump of ${EMPTY:-none of them}" || echo '1; 0 2 TABLE DATA public alembic_version postgres' ;;
   *pg_restore*) tail -n 1 | grep -q END || exit 1 ;;
-  "volume ls -q") printf 'other_uploads\\ngenerated_oblivion_uploads\\ngenerated_elsewhere_uploads\\n' ;;
+  "volume ls -q") printf 'other_uploads\\ngenerated_larkspire_uploads\\ngenerated_elsewhere_uploads\\n' ;;
   *".last-copy'"*|*"> /app/uploads/.last-copy"*) echo now > {here}/told ;;
   *" -xzf - "*|*" -xzf -") cat > {here}/unpacked ;;
   *" -czf - "*) [ "$SHORT_FILES" ] && printf 'no archive' || tar -C {here}/files -czf - . ;;
   *"--entrypoint find "*) printf "${FILES_THERE:-}" ;;
-  *"generated_oblivion_uploads:/there"*) printf "${FILES_OF_A_CLIENT:-}" ;;
+  *"generated_larkspire_uploads:/there"*) printf "${FILES_OF_A_CLIENT:-}" ;;
 esac
 """
 
@@ -86,13 +86,13 @@ def test_a_good_copy_has_every_database_and_every_file(server):
     assert re.fullmatch(A_COPY, name) and name in done.stdout
     copy = server / "copies" / name
     assert {path.name for path in copy.iterdir()} == {
-        "wow_pos.dump", "oblivion_db.dump", "users.sql", "uploads.tar.gz", "generated_oblivion_uploads.tar.gz",
+        "wow_pos.dump", "larkspire_db.dump", "users.sql", "uploads.tar.gz", "generated_larkspire_uploads.tar.gz",
     }
     assert (copy / "wow_pos.dump").read_text() == "a dump of wow_pos\nEND\n"
     with tarfile.open(copy / "uploads.tar.gz") as files:
         assert files.extractfile("./disputes/proof.png").read() == b"a picture"
     # The users of the copies for clients. Ours are made with the .env of the server
-    assert re.findall(r"ROLE \S+", (copy / "users.sql").read_text()) == ['ROLE "oblivion_user";']
+    assert re.findall(r"ROLE \S+", (copy / "users.sql").read_text()) == ['ROLE "larkspire_user";']
     assert (server / "told").exists()  # the monitoring knows when it was
 
 
@@ -105,7 +105,7 @@ def test_a_copy_is_only_for_its_owner(server):
 
 
 @pytest.mark.parametrize("fault", [
-    {"BREAKS": "exec"}, {"BREAKS": "pg_dump "}, {"BREAKS": "pg_dump ", "HALF": "yes"}, {"BREAKS": "oblivion_db"}, {"SHORT": "yes"},
+    {"BREAKS": "exec"}, {"BREAKS": "pg_dump "}, {"BREAKS": "pg_dump ", "HALF": "yes"}, {"BREAKS": "larkspire_db"}, {"SHORT": "yes"},
     {"EMPTY": "wow_pos"}, {"BREAKS": "-czf"}, {"BREAKS": "-czf", "HALF": "yes"}, {"SHORT_FILES": "yes"}, {"BREAKS": "pg_dumpall"},
 ], ids=[
     "the database is stopped", "it cannot be read", "it stopped in the middle", "the one of a copy for a client", "a dump without its end",
@@ -122,18 +122,18 @@ def test_a_bad_copy_is_no_copy_and_deletes_none(fault, server):
 
 def test_a_client_without_tables_yet_stops_no_copy(server):
     """The script that makes a client can stop between its database and its tables. The gold of the app is copied all the same."""
-    done = _run(server, EMPTY="oblivion_db")
+    done = _run(server, EMPTY="larkspire_db")
 
-    assert done.returncode == 0 and "oblivion_db has no tables yet" in done.stderr
+    assert done.returncode == 0 and "larkspire_db has no tables yet" in done.stderr
     name, = _copies(server)
-    assert (server / "copies" / name / "oblivion_db.dump").exists()
+    assert (server / "copies" / name / "larkspire_db.dump").exists()
 
 
 def test_the_files_of_a_client_of_another_server_are_not_read(server):
     """Docker lists the volumes of the whole machine: only the ones whose database is here are of this one."""
     assert _run(server).returncode == 0
 
-    assert "generated_oblivion_uploads:" in (server / "asked").read_text()
+    assert "generated_larkspire_uploads:" in (server / "asked").read_text()
     assert "elsewhere" not in (server / "asked").read_text()
 
 
@@ -200,14 +200,14 @@ def test_a_copy_comes_back_whole_into_an_empty_place(copy, server):
 
     assert done.returncode == 0, done.stderr
     changes = " | ".join(_changes(server))
-    for part in ("-d wow_pos", "createdb -U postgres oblivion_db", "-d oblivion_db", "generated_oblivion_uploads:/to", "-C /app/uploads -xzf -"):
+    for part in ("-d wow_pos", "createdb -U postgres larkspire_db", "-d larkspire_db", "generated_larkspire_uploads:/to", "-C /app/uploads -xzf -"):
         assert part in changes, changes
     assert "--exit-on-error --single-transaction" in changes  # all of a database, or nothing
 
 
 @pytest.mark.parametrize("there, why", [
     ({"TABLES": "71"}, "has a database already"), ({"FILES_THERE": "/app/uploads/disputes/a.png"}, "has files already"),
-    ({"FILES_OF_A_CLIENT": "/there/disputes/a.png"}, "generated_oblivion_uploads has files already"), ({"BREAKS": "/there"}, "No such container"),
+    ({"FILES_OF_A_CLIENT": "/there/disputes/a.png"}, "generated_larkspire_uploads has files already"), ({"BREAKS": "/there"}, "No such container"),
 ], ids=["tables", "files", "files of a client", "nobody knows"])
 def test_it_never_writes_over_what_there_is(there, why, copy, server):
     done = _run(server, "restore.sh", copy, **there)
@@ -216,7 +216,7 @@ def test_it_never_writes_over_what_there_is(there, why, copy, server):
     assert _changes(server) == []
 
 
-@pytest.mark.parametrize("breaks", ["wow_pos.dump", "oblivion_db.dump", "uploads.tar.gz"])
+@pytest.mark.parametrize("breaks", ["wow_pos.dump", "larkspire_db.dump", "uploads.tar.gz"])
 def test_nothing_is_written_from_a_copy_that_cannot_be_read(breaks, copy, server):
     (Path(copy) / breaks).write_text("half")
 

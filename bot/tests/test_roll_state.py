@@ -728,18 +728,17 @@ async def test_a_roll_closed_by_an_admin_on_the_web_ends_well(
 
 @pytest.fixture
 def send(monkeypatch, fake_bot):
-    """Post a body to a roll webhook the way the backend does. To roll-state unless the test says another."""
+    """Post a state to the webhook the way the backend does."""
     monkeypatch.setattr(webhook_handlers, "_bot", fake_bot)
     monkeypatch.setattr(Config, "BOT_API_KEY", "test-key")
 
-    async def post(body, key="test-key", handler=None):
+    async def post(body, key="test-key"):
         async def read():
             if isinstance(body, Exception):
                 raise body
             return body
 
-        handler = handler or webhook_handlers.handle_roll_state
-        response = await handler(SimpleNamespace(headers={"X-Bot-Key": key}, json=read))
+        response = await webhook_handlers.handle_roll_state(SimpleNamespace(headers={"X-Bot-Key": key}, json=read))
         return response.status, json.loads(response.body)
 
     return post
@@ -762,10 +761,9 @@ async def test_the_webhook_hands_the_state_to_the_cog(send, booster_cog):
     assert received == [state]
 
 
-@pytest.mark.parametrize("webhook", ["roll_state", "roll_started"])
 @pytest.mark.parametrize("missing", ["guild", "cog"])
 async def test_the_webhook_says_when_discord_is_not_there(
-    missing, webhook, send, booster_cog, fake_bot, monkeypatch,
+    missing, send, booster_cog, fake_bot, monkeypatch,
 ):
     if missing == "guild":
         monkeypatch.setattr(fake_bot, "get_guild", lambda guild_id: None)
@@ -773,8 +771,7 @@ async def test_the_webhook_says_when_discord_is_not_there(
         del fake_bot.cogs["BoosterCog"]
 
     # A 200 would hide that nobody saw the change.
-    answer = await send(pending(), handler=getattr(webhook_handlers, f"handle_{webhook}"))
-    assert answer == (503, {"error": "Discord is not available"})
+    assert await send(pending()) == (503, {"error": "Discord is not available"})
 
 
 @pytest.mark.parametrize("unanswered", ["get_order_rolls", "get_order"])
@@ -794,38 +791,9 @@ async def test_a_state_that_fails_is_not_answered_as_shown(send, booster_cog):
     async def fail(state):
         raise discord_down()
 
-    booster_cog.apply_roll_state = booster_cog.sync_roll = fail
+    booster_cog.apply_roll_state = fail
 
     assert (await send(pending()))[0] == 500
-    assert (await send({"order_number": NUMBER}, handler=webhook_handlers.handle_roll_started))[0] == 500
-
-
-async def test_a_round_the_web_opened_is_read_and_published(
-    send, booster_cog, fake_api, orders_channel, make_order,
-):
-    # What the notice says is not used: by the time it comes, somebody may have rolled.
-    notice = {
-        "order_number": NUMBER, "roll_ends_at": "2030-01-01T02:00:00", "total_gold": 100000,
-        "service_name": "Mythic+ 10",
-    }
-    started = webhook_handlers.handle_roll_started
-
-    assert await send(notice, handler=started) == (503, {"error": "The order could not be read"})
-    assert orders_channel.sent == []
-
-    fake_api.responses["get_order"] = make_order()
-    fake_api.responses["get_order_rolls"] = open_state(rolls=[ANA])
-    assert await send(notice, handler=started) == (200, {"success": True})
-
-    message, = orders_channel.sent
-    assert message.embed.title == "Order Available: WOW-0001"
-    assert embed_fields(message.embed)["🎲 Current Rolls"] == "🥇 Ana: **87**"
-    assert fake_api.called("start_roll") == []
-
-    assert (await send(notice, key="wrong", handler=started))[0] == 401
-    for bad in ({}, [notice], json.JSONDecodeError("no", "", 0)):
-        assert (await send(bad, handler=started))[0] == 400
-    assert len(orders_channel.sent) == 1
 
 
 def test_the_bot_serves_every_roll_webhook():
@@ -838,7 +806,7 @@ def test_the_bot_serves_every_roll_webhook():
         "/webhook/roll-started", "/webhook/roll-winner", "/webhook/roll-state",
         "/webhook/assignment-update", "/webhook/team-update",
     )} == {
-        "/webhook/roll-started": webhook_handlers.handle_roll_started,
+        "/webhook/roll-started": None,  # the web opens no round of its own: an admin changes the status, and the order check finds it
         "/webhook/roll-winner": None,  # a closure is one more state of the round
         "/webhook/roll-state": webhook_handlers.handle_roll_state,
         "/webhook/assignment-update": webhook_handlers.handle_assignment_update,

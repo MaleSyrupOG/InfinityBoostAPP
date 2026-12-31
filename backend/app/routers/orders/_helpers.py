@@ -351,14 +351,6 @@ async def tell_paid_with_balance(db: AsyncSession, order: Order) -> None:
     await db.commit()
 
 
-async def notify_bot_roll_started(order_number: str, roll_ends_at: datetime, total_gold: int, service_name: str):
-    """Notify the bot that rolling has started for an order."""
-    await tell_bot("roll-started", {
-        "order_number": order_number, "roll_ends_at": roll_ends_at.isoformat(), "total_gold": total_gold,
-        "service_name": service_name,
-    })
-
-
 async def notify_web_pending_acceptance(
     order_id: str,
     order_number: str,

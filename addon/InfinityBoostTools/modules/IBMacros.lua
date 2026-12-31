@@ -231,7 +231,7 @@ function Module:JsonEncode(tbl)
 end
 
 ------------------------------------------------------------------------
--- Predefined Variable Catalog (Story 1.3)
+-- Predefined Variable Catalog
 ------------------------------------------------------------------------
 
 local PREDEFINED_VARIABLES = {
@@ -291,7 +291,7 @@ local PREDEFINED_VARIABLES = {
 }
 
 ------------------------------------------------------------------------
--- Macro Templates Catalog (Story 8.1)
+-- Macro Templates Catalog
 ------------------------------------------------------------------------
 
 local MACRO_TEMPLATES = {
@@ -515,7 +515,7 @@ end
 --- Returns the new macro entry.
 function Module:AddMacro(data)
     local entry = self:NewMacroEntry(data)
-    -- Sync channel/channels: channels is source of truth (Story 1.7)
+    -- Sync channel/channels: channels is source of truth
     if data and data.channels and type(data.channels) == "table" and #data.channels > 0 then
         entry.channel = entry.channels[1]
     elseif data and data.channel then
@@ -550,7 +550,7 @@ function Module:UpdateMacro(id, fields)
                     end
                 end
             end
-            -- Sync channel/channels: channels is source of truth (Story 1.7)
+            -- Sync channel/channels: channels is source of truth
             if fields.channels and type(fields.channels) == "table" then
                 if #fields.channels == 0 then
                     -- Reject empty channels: restore from channel or default
@@ -750,7 +750,7 @@ function Module:GeneratePreviewText(macrotext)
 end
 
 ------------------------------------------------------------------------
--- Real-Time Preview Engine (Story 1.8)
+-- Real-Time Preview Engine
 ------------------------------------------------------------------------
 
 --- Returns a color classification for a compiled macro character count.
@@ -898,7 +898,7 @@ function Module:RecompileAllMacros()
 end
 
 ------------------------------------------------------------------------
--- Keybind Button (Story 1.4)
+-- Keybind Button
 ------------------------------------------------------------------------
 
 --- Creates the hidden SecureActionButton used as a keybind target.
@@ -1061,7 +1061,7 @@ end
 --- and starts the visual cooldown timer.
 --- Checks if the daily counter needs to be reset (midnight crossover).
 function Module:CheckDailyReset()
-    -- Daily reset is now handled by IBTools:RecordDailyStats() in core (Story 8.3).
+    -- Daily reset is now handled by IBTools:RecordDailyStats() in core.
     -- This function is kept for backward compatibility but delegates to core.
     IBTools:RecordDailyStats()
 end
@@ -1083,7 +1083,7 @@ function Module:OnKeybindPostClick()
     -- We just handle post-send: stats, cooldown, confirmation.
     local msg = self:GeneratePreviewText(macro.macrotext) or macro.macrotext
 
-    -- Daily reset check before incrementing (Story 1.13)
+    -- Daily reset check before incrementing
     self:CheckDailyReset()
 
     local cs = IBTools.colorString
@@ -1100,7 +1100,7 @@ function Module:OnKeybindPostClick()
     stats.macrosSentTotal = stats.macrosSentTotal + 1
     stats.lastSendTimestamp = now
 
-    -- Send history (Story 1.13) — store last 100 entries
+    -- Send history — store last 100 entries
     local history = stats.sendHistory
     if not history then
         stats.sendHistory = {}
@@ -1124,10 +1124,10 @@ function Module:OnKeybindPostClick()
         performance:RecordMacroSend(macro.id, self.keybindMessage, macro.text)
     end
 
-    -- Start visual cooldown timer (Story 1.5)
+    -- Start visual cooldown timer
     self:StartCooldown(macro.id)
 
-    -- Advance macro rotation for next send (Story 1.6)
+    -- Advance macro rotation for next send
     local settings = self:GetDB().global.macroSettings
     if settings.rotationEnabled then
         if self:GetCurrentMacro() == macro then -- if not, that one still waits for its turn
@@ -1136,7 +1136,7 @@ function Module:OnKeybindPostClick()
         self:SyncKeybindButton()
     end
 
-    -- Refresh window for stats update (Story 1.9)
+    -- Refresh window for stats update
     if self.macroWindow and self.macroWindow:IsShown() then
         self:RefreshMacroTable()
     end
@@ -1152,11 +1152,11 @@ function Module:PLAYER_REGEN_ENABLED()
 end
 
 ------------------------------------------------------------------------
--- Visual Cooldown System (Story 1.5)
+-- Visual Cooldown System
 ------------------------------------------------------------------------
 
 --- Starts an advisory cooldown timer for the given macro.
---- Enforces minimum 10s for public channels (Trade, Service, General) per NFR-6.
+--- Enforces minimum 10s for public channels (Trade, Service, General).
 --- If a cooldown is already running for this macro, it is cancelled and restarted.
 function Module:StartCooldown(id)
     local macro = self:GetMacro(id)
@@ -1168,8 +1168,8 @@ function Module:StartCooldown(id)
         self.cooldownTimers[id] = nil
     end
 
-    -- Enforce minimum 10s for public channels (NFR-6); Print/Say exempt
-    -- Check ALL channels (Story 1.7): if ANY channel is public, enforce 10s minimum
+    -- Enforce minimum 10s for public channels; Print/Say exempt
+    -- Check ALL channels: if ANY channel is public, enforce 10s minimum
     local duration = macro.defaultCD
     local hasPublicChannel = false
     local channels = macro.channels or { macro.channel or "Trade" }
@@ -1261,7 +1261,7 @@ function Module:CancelAllCooldowns()
 end
 
 ------------------------------------------------------------------------
--- Macro Rotation (Story 1.6)
+-- Macro Rotation
 ------------------------------------------------------------------------
 
 --- Returns a new array containing only macros where enabled == true,
@@ -1337,7 +1337,7 @@ function Module:GetRotationSettings()
 end
 
 ------------------------------------------------------------------------
--- Macro Templates UI (Story 8.1)
+-- Macro Templates UI
 ------------------------------------------------------------------------
 
 --- Opens the Template Selection Window.
@@ -1570,7 +1570,7 @@ function Module:UseTemplate(template)
 end
 
 ------------------------------------------------------------------------
--- Main Macro Window (Story 1.9)
+-- Main Macro Window
 ------------------------------------------------------------------------
 
 local COLORS = {
@@ -1878,7 +1878,7 @@ function Module:DrawMacroWindow()
     self.statusCenter = statusCenter
     self.statusRight = statusRight
 
-    -- History tooltip overlay on "Today: N sent" label (Story 1.13)
+    -- History tooltip overlay on "Today: N sent" label
     local centerTooltipFrame = CreateFrame("Frame", nil, statusBar)
     centerTooltipFrame:SetAllPoints(statusCenter)
     centerTooltipFrame:EnableMouse(true)
@@ -1910,7 +1910,7 @@ function Module:DrawMacroWindow()
 end
 
 ------------------------------------------------------------------------
--- Macro Editor (Story 1.10)
+-- Macro Editor
 ------------------------------------------------------------------------
 
 --- Opens the macro editor for creating or editing a macro.
@@ -2545,7 +2545,7 @@ function Module:Toggle()
 end
 
 ------------------------------------------------------------------------
--- BNet Macro Sync (Story 1.11)
+-- BNet Macro Sync
 ------------------------------------------------------------------------
 
 local LibSerialize = LibStub("LibSerialize")
@@ -2892,7 +2892,7 @@ function Module:ShowSyncSettings()
 end
 
 ------------------------------------------------------------------------
--- Import/Export (Story 1.12)
+-- Import/Export
 ------------------------------------------------------------------------
 
 --- Encodes all macros as a profile export string.
@@ -3385,7 +3385,7 @@ function Module:ProcessImport()
 end
 
 ------------------------------------------------------------------------
--- Addon-to-Bot Export Generators (Story 8.2, AC: 4, 6, 10)
+-- Addon-to-Bot Export Generators
 ------------------------------------------------------------------------
 
 function Module:ExportStats()
@@ -3441,7 +3441,7 @@ function Module:OnEnable()
     -- Run legacy migration
     self:MigrateLegacyMacros()
 
-    -- Migrate channels field (Story 1.7): backfill channels from channel
+    -- Migrate channels field: backfill channels from channel
     local channelsMigrated = 0
     for i = 1, #macros do
         if macros[i].channels == nil or (type(macros[i].channels) == "table" and #macros[i].channels == 0) then
@@ -3453,18 +3453,18 @@ function Module:OnEnable()
         print(IBTools.colorString .. " [Macros] Migrated " .. channelsMigrated .. " macro(s) to multi-channel format.")
     end
 
-    -- Initialize cooldown timer tracking table (Story 1.5)
+    -- Initialize cooldown timer tracking table
     self.cooldownTimers = {}
-    -- Initialize debounce timer handle (Story 1.8)
+    -- Initialize debounce timer handle
     self.previewDebounceTimer = nil
-    -- Initialize UI runtime state (Story 1.9)
+    -- Initialize UI runtime state
     self.macroWindow = nil
     self.macroTable = nil
     self.selectedMacroId = nil
-    -- Initialize editor runtime state (Story 1.10)
+    -- Initialize editor runtime state
     self.editorWindow = nil
     self.editingMacroId = nil
-    -- Initialize sync runtime state (Story 1.11)
+    -- Initialize sync runtime state
     self.syncTimers = {}
     self.syncInProgress = false
     self.syncTargetCount = 0
@@ -3487,10 +3487,10 @@ function Module:OnEnable()
     self:CreateKeybindButton()
     self:SyncKeybindButton()
 
-    -- Daily reset check on login (Story 1.13)
+    -- Daily reset check on login
     self:CheckDailyReset()
 
-    -- Register BNet whisper listener for sync (Story 1.11)
+    -- Register BNet whisper listener for sync
     self:RegisterEvent("CHAT_MSG_BN_WHISPER", "OnBNetWhisper")
 
     -- Print load confirmation
@@ -3498,7 +3498,7 @@ function Module:OnEnable()
     print(cs .. " [Macros] loaded — " .. #macros .. " macro(s) found.")
 end
 
---- Cleans up all active cooldown timers on module disable (Story 1.5).
+--- Cleans up all active cooldown timers on module disable.
 function Module:OnDisable()
     self:CancelAllCooldowns()
     self:CancelDebouncedPreview()

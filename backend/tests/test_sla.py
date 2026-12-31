@@ -252,8 +252,14 @@ class TestSLAConfigCRUD:
 
 
 # ---------------------------------------------------------------------------
-# SLA Breach Detection (service-level via API check endpoint)
+# SLA Breach Detection (service-level)
 # ---------------------------------------------------------------------------
+
+
+async def _check(db_session, order) -> dict:
+    """What the alerts, Command Center and its list say of this order."""
+    await db_session.refresh(order, ["service"])
+    return await OperationsService().check_order_sla(db_session, order)
 
 
 class TestSLABreachDetection:
@@ -269,9 +275,7 @@ class TestSLABreachDetection:
         order = await _create_order_in_db(
             db_session, customer_user.id, test_service.id, status=OrderStatus.CONFIRMED
         )
-        resp = await admin_client.get(f"/operations/sla/check/{order.id}")
-        assert resp.status_code == 200, resp.text
-        body = resp.json()
+        body = await _check(db_session, order)
         assert body["status"] == "ok"
         assert body["breaches"] == []
 
@@ -294,9 +298,7 @@ class TestSLABreachDetection:
             created_at=past,
         )
 
-        resp = await admin_client.get(f"/operations/sla/check/{order.id}")
-        assert resp.status_code == 200, resp.text
-        body = resp.json()
+        body = await _check(db_session, order)
         assert body["status"] == "breached"
         assert len(body["breaches"]) >= 1
         breach = body["breaches"][0]
@@ -331,9 +333,7 @@ class TestSLABreachDetection:
             created_at=past,
         )
 
-        resp = await admin_client.get(f"/operations/sla/check/{order.id}")
-        assert resp.status_code == 200, resp.text
-        body = resp.json()
+        body = await _check(db_session, order)
         assert body["status"] == "warning"
         assert len(body["breaches"]) >= 1
         breach = body["breaches"][0]
@@ -363,9 +363,7 @@ class TestSLABreachDetection:
             updated_at=past,
         )
 
-        resp = await admin_client.get(f"/operations/sla/check/{order.id}")
-        assert resp.status_code == 200, resp.text
-        body = resp.json()
+        body = await _check(db_session, order)
         assert body["status"] == "breached"
         start_breach = next(
             (b for b in body["breaches"] if b["type"] == "start"), None
@@ -401,9 +399,7 @@ class TestSLABreachDetection:
             started_at=past,
         )
 
-        resp = await admin_client.get(f"/operations/sla/check/{order.id}")
-        assert resp.status_code == 200, resp.text
-        body = resp.json()
+        body = await _check(db_session, order)
         assert body["status"] == "breached"
         comp_breach = next(
             (b for b in body["breaches"] if b["type"] == "completion"), None
@@ -431,9 +427,7 @@ class TestSLABreachDetection:
             db_session, customer_user.id, test_service.id
         )
 
-        resp = await admin_client.get(f"/operations/sla/check/{order.id}")
-        assert resp.status_code == 200, resp.text
-        body = resp.json()
+        body = await _check(db_session, order)
         # Service has estimated_minutes so SLA monitoring is available, but
         # a PENDING order doesn't trigger completion checks → ok
         assert body["status"] == "ok"
@@ -459,9 +453,7 @@ class TestSLABreachDetection:
             started_at=past,
         )
 
-        resp = await admin_client.get(f"/operations/sla/check/{order.id}")
-        assert resp.status_code == 200, resp.text
-        body = resp.json()
+        body = await _check(db_session, order)
         # Completed orders don't match any active SLA check conditions
         assert body["breaches"] == [] or body["status"] in ("ok", "no_sla")
 

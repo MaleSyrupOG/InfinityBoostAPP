@@ -19,7 +19,6 @@ from app.models.order import (
     OrderTransitionHistory, Region,
 )
 from app.routers.orders import _helpers
-from app.schemas.order import StartRollRequest
 from app.services import bot_webhook as bot_webhook_service
 from app.services import roll_service
 from app.utils.code_generation import generate_payment_code
@@ -263,7 +262,7 @@ async def test_a_round_without_a_deadline_gets_the_default_one(
 
     await db_session.refresh(order)
     assert order.status == OrderStatus.ROLLING
-    minutes = StartRollRequest().roll_duration_minutes
+    minutes = roll_service.ROLL_MINUTES
     assert timedelta(minutes=minutes - 1) < order.roll_ends_at - _now() <= timedelta(minutes=minutes)
 
     # It is not put off on every pass: the round ends.
@@ -572,7 +571,7 @@ async def test_no_state_is_sent_without_a_bot(bot_webhook, monkeypatch):
 
 
 @pytest.mark.parametrize("status, logged", [(200, "info"), (503, "warning")])
-async def test_a_refused_roll_start_is_not_logged_as_told(status, logged, bot_webhook, monkeypatch):
+async def test_a_refused_state_is_not_logged_as_told(status, logged, bot_webhook, monkeypatch):
     _, answers = bot_webhook
     answers.append(status)
     lines = []
@@ -586,6 +585,6 @@ async def test_a_refused_roll_start_is_not_logged_as_told(status, logged, bot_we
 
     monkeypatch.setattr(bot_webhook_service, "logger", Recorder())
 
-    await _helpers.notify_bot_roll_started("WOW-0001", _now(), 100000, "Mythic+ 10")
+    await _helpers.notify_bot_roll_state({"order_number": "WOW-0001", "closed": True})
 
     assert lines == [logged]

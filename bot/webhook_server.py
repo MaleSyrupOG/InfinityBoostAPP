@@ -20,7 +20,7 @@ from webhook_handlers import (
     handle_dispute_resolved,
     handle_user_ban,
     handle_user_kick,
-    handle_roll_started, handle_roll_state, handle_team_update, handle_assignment_update, handle_raid_update,
+    handle_roll_state, handle_team_update, handle_assignment_update, handle_raid_update,
     handle_payment_initiated,
     handle_payment_confirmed,
     handle_payout_confirmed_admin,
@@ -117,7 +117,6 @@ def create_webhook_app(*middlewares):
     app.router.add_post("/webhook/user-kick", handle_user_kick)
     app.router.add_post("/webhook/assignment-update", handle_assignment_update)
     app.router.add_post("/webhook/team-update", handle_team_update)
-    app.router.add_post("/webhook/roll-started", handle_roll_started)
     app.router.add_post("/webhook/roll-state", handle_roll_state)
     app.router.add_post("/webhook/raid-update", handle_raid_update)
     app.router.add_post("/webhook/payment-initiated", handle_payment_initiated)

@@ -155,31 +155,6 @@ async def subscribe_to_push(
     )
 
 
-@router.delete("/unsubscribe")
-async def unsubscribe_from_push(
-    endpoint: str,
-    user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db)
-):
-    """
-    Unsubscribe from push notifications.
-    Removes the subscription matching the given endpoint.
-    """
-    result = await db.execute(
-        delete(PushSubscription).where(
-            PushSubscription.endpoint == endpoint,
-            PushSubscription.user_id == user.id
-        )
-    )
-
-    if result.rowcount == 0:
-        raise HTTPException(status_code=404, detail="Subscription not found")
-
-    await db.commit()
-
-    return {"message": "Successfully unsubscribed from push notifications"}
-
-
 @router.get("/subscriptions", response_model=list[PushSubscriptionResponse])
 async def list_subscriptions(
     user: User = Depends(get_current_user),

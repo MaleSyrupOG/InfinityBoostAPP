@@ -1038,7 +1038,7 @@ async def test_a_hand_over_that_was_written_down_by_mistake(rolls, desk, as_user
     await desk.open()
     await desk.hand(80_000)
     if rolls:
-        await _ok(as_user(us.admin).post(f"/orders/{desk.order.id}/start-roll", json={"duration_minutes": 5}))
+        await _ok(as_user(us.admin).patch(f"/orders/{desk.order.id}", json={"status": "rolling"}))
         await _ok(as_user(us.boris).post(f"/orders/{desk.order.id}/roll", json={"role": "tank"}))
 
     await _run(desk, desk.decide("undo", "Only 50,000g arrived"))

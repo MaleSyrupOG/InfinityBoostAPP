@@ -11,6 +11,7 @@ import pytest
 from app.models.customer import Review
 from app.models.order import Order, OrderStatus
 from app.redis import redis_client
+from app.services.booster_stats import reviews_key
 from app.utils.code_generation import generate_payment_code
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
@@ -114,4 +115,4 @@ async def test_the_pages_of_the_reviews_of_a_booster_that_the_web_asks_for_are_k
     assert await kept() == []
 
     await _ok(client, path, f"{path}?page=1&page_size=10")
-    assert await kept() == [f"booster:reviews:{booster_user.id}:1:10"]
+    assert await kept() == [f"{await reviews_key(booster_user.id)}:1:10"]

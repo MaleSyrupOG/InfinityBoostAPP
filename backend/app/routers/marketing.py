@@ -1,4 +1,4 @@
-"""Marketing router for bundles, flash sales, affiliates, and seasonal events."""
+"""Marketing router for bundles, flash sales and affiliates."""
 import logging
 from datetime import date, datetime
 from typing import Annotated, Optional
@@ -220,72 +220,32 @@ class TrackReferralRequest(BaseModel):
     source: Optional[str] = Field(None, max_length=100)
 
 
-# Seasonal Event schemas
-class EventCreate(BaseModel):
-    name: str = Field(..., max_length=100)
-    description: str = Field(..., max_length=2000)
-    theme: str = Field(..., max_length=50)
-    banner_image_url: Optional[str] = Field(None, max_length=500)
-    theme_colors: Optional[SmallDict] = None
-    starts_at: UtcDateTime
-    ends_at: UtcDateTime
-    global_discount_type: Optional[str] = Field(None, max_length=20)
-    global_discount_value: Optional[int] = Field(None, ge=0, le=MAX_NUMBER)
-
-
-class EventRewardCreate(BaseModel):
-    name: str = Field(..., max_length=100)
-    description: str = Field(..., max_length=2000)
-    icon: Optional[str] = Field(None, max_length=10)
-    trigger_type: str = Field(..., max_length=50)
-    trigger_value: Optional[int] = Field(None, ge=0, le=MAX_NUMBER)
-    reward_type: str = Field(..., max_length=50)
-    reward_value: int = Field(..., ge=0, le=MAX_NUMBER)
-    max_claims: Optional[int] = Field(None, ge=0, le=MAX_NUMBER)
-    total_max_claims: Optional[int] = Field(None, ge=0, le=MAX_NUMBER)
-
-
-class EventRewardResponse(BaseModel):
-    id: str
-    name: str
-    description: str
-    icon: Optional[str]
-    trigger_type: str
-    trigger_value: Optional[int]
-    reward_type: str
-    reward_value: int
-    times_claimed: int
-
-
-class SeasonalEventResponse(BaseModel):
-    id: str
-    name: str
-    description: str
-    theme: str
-    banner_image_url: Optional[str]
-    theme_colors: Optional[dict]
-    starts_at: datetime
-    ends_at: datetime
-    global_discount_type: Optional[str]
-    global_discount_value: Optional[int]
-    is_active: bool
-    is_running: bool
-    time_remaining_seconds: int
-    rewards: list[EventRewardResponse]
-
-
 # ==================== BUNDLE HELPERS ====================
 
 
-def _bundle_id(bundle_id: str) -> uuid.UUID:
-    """What is no id is of no bundle: whoever has an address that was written badly reads the same as with one of a bundle that is gone."""
+def _id_of(what: str, written: str) -> uuid.UUID:
+    """What is no id is of nothing: whoever has an address that was written badly reads the same as with one of something that is gone."""
     try:
-        return uuid.UUID(bundle_id)
+        return uuid.UUID(written)
     except ValueError:
-        raise HTTPException(status_code=404, detail="Bundle not found") from None
+        raise HTTPException(status_code=404, detail=f"{what} not found") from None
+
+
+def _bundle_id(bundle_id: str) -> uuid.UUID:
+    return _id_of("Bundle", bundle_id)
+
+
+def _sale_id(sale_id: str) -> uuid.UUID:
+    return _id_of("Flash sale", sale_id)
+
+
+def _service_id(service_id: str) -> uuid.UUID:
+    return _id_of("Service", service_id)
 
 
 BundleId = Annotated[uuid.UUID, Depends(_bundle_id)]
+SaleId = Annotated[uuid.UUID, Depends(_sale_id)]
+ServiceId = Annotated[uuid.UUID, Depends(_service_id)]
 
 
 async def _refuse_what_it_cannot_have(db: AsyncSession, data: BundleCreate | BundleUpdate) -> None:
@@ -909,13 +869,13 @@ async def get_all_flash_sales(
 
 @router.get("/flash-sales/for-service/{service_id}")
 async def get_flash_sale_for_service(
-    service_id: str,
+    service_id: ServiceId,
     category: Optional[str] = None,
     db: AsyncSession = Depends(get_db)
 ):
     """Check if a service has an active flash sale discount."""
     sale = await marketing_service.get_flash_sale_for_service(
-        db, uuid.UUID(service_id), category
+        db, service_id, category
     )
     if not sale:
         return {"has_sale": False, "sale": None}
@@ -1002,14 +962,14 @@ async def create_flash_sale(
 
 @router.put("/flash-sales/{sale_id}", response_model=dict)
 async def update_flash_sale(
-    sale_id: str,
+    sale_id: SaleId,
     data: FlashSaleUpdate,
     db: AsyncSession = Depends(get_db),
     current_user: User = require_permission(MANAGE_CATALOG)
 ):
     """Update an existing flash sale (admin only)."""
     # Load existing sale for before-state
-    existing_result = await db.execute(select(FlashSale).where(FlashSale.id == uuid.UUID(sale_id)))
+    existing_result = await db.execute(select(FlashSale).where(FlashSale.id == sale_id))
     existing = existing_result.scalar_one_or_none()
     if not existing:
         raise HTTPException(status_code=404, detail="Flash sale not found")
@@ -1037,7 +997,7 @@ async def update_flash_sale(
     conflict = await _check_flash_sale_overlap(
         db, effective_starts, effective_ends,
         effective_applies_to, effective_category, effective_service_ids,
-        exclude_sale_id=uuid.UUID(sale_id),
+        exclude_sale_id=sale_id,
     )
     if conflict:
         raise HTTPException(
@@ -1065,7 +1025,7 @@ async def update_flash_sale(
 
     sale = await marketing_service.update_flash_sale(
         db=db,
-        sale_id=uuid.UUID(sale_id),
+        sale_id=sale_id,
         name=data.name,
         **{field: update_data[field] for field in ("description", "banner_image_url") if field in update_data},
         discount_type=data.discount_type,
@@ -1092,7 +1052,7 @@ async def update_flash_sale(
             user_role=current_user.role.value,
             action=AuditAction.FLASH_SALE_UPDATED,
             resource_type="flash_sale",
-            resource_id=sale_id,
+            resource_id=str(sale_id),
             resource_name=sale.name,
             details={"changes": {k: {ck: str(cv) if isinstance(cv, datetime) else cv for ck, cv in v.items()} for k, v in changes.items()}},
         ))
@@ -1104,12 +1064,12 @@ async def update_flash_sale(
 
 @router.delete("/flash-sales/{sale_id}", response_model=dict)
 async def delete_flash_sale(
-    sale_id: str,
+    sale_id: SaleId,
     db: AsyncSession = Depends(get_db),
     current_user: User = require_permission(MANAGE_CATALOG)
 ):
     """Delete a flash sale (admin only)."""
-    sale = await marketing_service.delete_flash_sale(db, uuid.UUID(sale_id))
+    sale = await marketing_service.delete_flash_sale(db, sale_id)
     if not sale:
         raise HTTPException(status_code=404, detail="Flash sale not found")
 
@@ -1121,7 +1081,7 @@ async def delete_flash_sale(
         user_role=current_user.role.value,
         action=AuditAction.FLASH_SALE_DELETED,
         resource_type="flash_sale",
-        resource_id=sale_id,
+        resource_id=str(sale_id),
         resource_name=sale_name,
         details={},
     ))
@@ -1267,169 +1227,3 @@ async def track_referral(
     """Keep who brought somebody that opened a link with a code: an affiliate or a friend."""
     await track_code(db, current_user, data.code, data.source)
     return {"message": "Referral tracked successfully"}
-
-
-# ==================== SEASONAL EVENT ENDPOINTS ====================
-
-@router.get("/events", response_model=dict)
-async def get_active_events(
-    db: AsyncSession = Depends(get_db)
-):
-    """Get currently active seasonal events."""
-    events = await marketing_service.get_active_events(db)
-    return {
-        "events": [
-            {
-                "id": str(e.id),
-                "name": e.name,
-                "description": e.description,
-                "theme": e.theme,
-                "banner_image_url": e.banner_image_url,
-                "theme_colors": e.theme_colors,
-                "starts_at": e.starts_at,
-                "ends_at": e.ends_at,
-                "global_discount_type": e.global_discount_type,
-                "global_discount_value": e.global_discount_value,
-                "is_running": e.is_running(),
-                "time_remaining_seconds": e.time_remaining_seconds(),
-                "special_services": [
-                    {
-                        "id": str(ss.id),
-                        "service_id": str(ss.service_id),
-                        "service_name": ss.service.name if ss.service else "Unknown",
-                        "special_discount": ss.special_discount
-                    }
-                    for ss in e.special_services
-                ],
-                "rewards": [
-                    {
-                        "id": str(r.id),
-                        "name": r.name,
-                        "description": r.description,
-                        "icon": r.icon,
-                        "trigger_type": r.trigger_type,
-                        "trigger_value": r.trigger_value,
-                        "reward_type": r.reward_type,
-                        "reward_value": r.reward_value,
-                        "times_claimed": r.times_claimed
-                    }
-                    for r in e.rewards
-                ]
-            }
-            for e in events
-        ]
-    }
-
-
-@router.get("/events/{event_id}")
-async def get_event(
-    event_id: str,
-    db: AsyncSession = Depends(get_db)
-):
-    """Get a specific seasonal event."""
-    event = await marketing_service.get_event_by_id(db, uuid.UUID(event_id))
-    if not event:
-        raise HTTPException(status_code=404, detail="Event not found")
-
-    return {
-        "id": str(event.id),
-        "name": event.name,
-        "description": event.description,
-        "theme": event.theme,
-        "banner_image_url": event.banner_image_url,
-        "theme_colors": event.theme_colors,
-        "starts_at": event.starts_at,
-        "ends_at": event.ends_at,
-        "global_discount_type": event.global_discount_type,
-        "global_discount_value": event.global_discount_value,
-        "is_running": event.is_running(),
-        "time_remaining_seconds": event.time_remaining_seconds(),
-        "special_services": [
-            {
-                "id": str(ss.id),
-                "service_id": str(ss.service_id),
-                "service_name": ss.service.name if ss.service else "Unknown",
-                "special_discount": ss.special_discount
-            }
-            for ss in event.special_services
-        ],
-        "rewards": [
-            {
-                "id": str(r.id),
-                "name": r.name,
-                "description": r.description,
-                "icon": r.icon,
-                "trigger_type": r.trigger_type,
-                "trigger_value": r.trigger_value,
-                "reward_type": r.reward_type,
-                "reward_value": r.reward_value,
-                "times_claimed": r.times_claimed
-            }
-            for r in event.rewards
-        ]
-    }
-
-
-@router.post("/events")
-async def create_event(
-    data: EventCreate,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = require_permission(MANAGE_CATALOG)
-):
-    """Create a new seasonal event (admin only)."""
-    event = await marketing_service.create_seasonal_event(
-        db=db,
-        name=data.name,
-        description=data.description,
-        theme=data.theme,
-        starts_at=data.starts_at,
-        ends_at=data.ends_at,
-        banner_image_url=data.banner_image_url,
-        theme_colors=data.theme_colors,
-        global_discount_type=data.global_discount_type,
-        global_discount_value=data.global_discount_value,
-        created_by=current_user.id
-    )
-    return {"id": str(event.id), "message": "Event created successfully"}
-
-
-@router.post("/events/{event_id}/rewards")
-async def add_event_reward(
-    event_id: str,
-    data: EventRewardCreate,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = require_permission(MANAGE_CATALOG)
-):
-    """Add a reward to an event (admin only)."""
-    reward = await marketing_service.add_event_reward(
-        db=db,
-        event_id=uuid.UUID(event_id),
-        name=data.name,
-        description=data.description,
-        icon=data.icon,
-        trigger_type=data.trigger_type,
-        trigger_value=data.trigger_value,
-        reward_type=data.reward_type,
-        reward_value=data.reward_value,
-        max_claims=data.max_claims,
-        total_max_claims=data.total_max_claims
-    )
-    return {"id": str(reward.id), "message": "Reward added successfully"}
-
-
-@router.post("/events/rewards/{reward_id}/claim")
-async def claim_event_reward(
-    reward_id: str,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
-):
-    """Claim an event reward."""
-    claim, error = await marketing_service.claim_event_reward(
-        db=db,
-        reward_id=uuid.UUID(reward_id),
-        user_id=current_user.id
-    )
-    if error:
-        raise HTTPException(status_code=400, detail=error)
-
-    return {"message": "Reward claimed successfully"}

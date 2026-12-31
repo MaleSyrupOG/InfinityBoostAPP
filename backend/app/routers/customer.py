@@ -25,7 +25,9 @@ from app.models.marketing import (
 from app.services.bot_webhook import tell_bot
 from app.services.assignment_service import refuse_unless_follows
 from app.services.auth import get_current_user
-from app.services.booster_stats import led_by, refresh_average_ratings, review_credits
+from app.services.booster_stats import (
+    REVIEWS_KEPT, forget_reviews_of, led_by, on_the_website, refresh_average_ratings, review_credits, reviews_key,
+)
 from app.services.raid_seats import seats_of
 from app.services.customer_tier_service import get_customer_completed_count, reason_shown, tier_progress
 from app.services.referral_service import (
@@ -559,18 +561,6 @@ async def get_customer_milestones(
 
 # ==================== REVIEWS ====================
 
-async def _forget_reviews_of(boosters: list[User]) -> None:
-    """Their public pages keep the reviews for five minutes. The new one is seen now."""
-    ids = {str(booster.id) for booster in boosters}
-    try:
-        from app.redis import redis_client
-        async for key in redis_client.scan_iter(match="booster:reviews:*"):
-            if key.split(":")[2] in ids:
-                await redis_client.delete(key)
-    except Exception as e:
-        logger.error("Failed to invalidate booster reviews cache: %s", e, exc_info=True)
-
-
 async def notify_bot_new_review(discord_ids: list[str], review: dict) -> None:
     """Everybody it counts for hears it in Discord, each one on their own: one that fails does not stop the others."""
     for discord_id in discord_ids:
@@ -635,7 +625,7 @@ async def create_review(
 
     await db.commit()
     await db.refresh(review)
-    await _forget_reviews_of(boosters)
+    await forget_reviews_of(boosters)
 
     booster_name = booster.discord_username if booster else None
 
@@ -813,7 +803,7 @@ async def update_review(
 
     await db.commit()
     await db.refresh(review)
-    await _forget_reviews_of(boosters)
+    await forget_reviews_of(boosters)
 
     # Build response
     customer_result = await db.execute(select(User).where(User.id == review.customer_id))
@@ -866,7 +856,7 @@ async def get_public_reviews(
 
     result = await db.execute(
         select(Review)
-        .where(Review.is_public == True, *([func.trim(Review.comment) != ""] if with_text else []))
+        .where(on_the_website(), *([func.trim(Review.comment) != ""] if with_text else []))
         .order_by(Review.created_at.desc())
         .limit(limit)
     )
@@ -922,7 +912,7 @@ async def get_public_reviews(
             booster_id=booster.id if booster and not booster.deleted_at else None,  # it opens their profile
             booster_name=booster.discord_username if booster else None,
             team_size=order.team_size,
-            service_name=order.sold_as(service),
+            service_name=order.shown_as(service),
             created_at=review.created_at,
             updated_at=review.updated_at,
             communication_rating=review.communication_rating,
@@ -1257,8 +1247,9 @@ async def get_booster_reviews(
         raise HTTPException(status_code=404, detail="Booster not found")
 
     # Try Redis cache
-    cache_key = f"booster:reviews:{booster_id}:{page}:{page_size}"
+    cache_key = None
     try:
+        cache_key = f"{await reviews_key(booster_id)}:{page}:{page_size}"
         cached = await redis_client.get(cache_key)
         if cached:
             return json.loads(cached)
@@ -1269,7 +1260,7 @@ async def get_booster_reviews(
     credits = review_credits()
     theirs = select(credits.c.review_id).where(credits.c.booster_id == booster_id)
     count_result = await db.execute(
-        select(func.count()).select_from(Review).where(Review.id.in_(theirs), Review.is_public == True)
+        select(func.count()).select_from(Review).where(Review.id.in_(theirs), on_the_website())
     )
     total = count_result.scalar() or 0
 
@@ -1277,7 +1268,7 @@ async def get_booster_reviews(
     offset = (page - 1) * page_size
     reviews_result = await db.execute(
         select(Review)
-        .where(Review.id.in_(theirs), Review.is_public == True)
+        .where(Review.id.in_(theirs), on_the_website())
         .order_by(Review.created_at.desc())
         .offset(offset)
         .limit(page_size)
@@ -1327,7 +1318,7 @@ async def get_booster_reviews(
             booster_id=booster.id,
             booster_name=booster.discord_username,
             team_size=order.team_size,
-            service_name=order.sold_as(service),
+            service_name=order.shown_as(service),
             created_at=review.created_at,
             updated_at=review.updated_at,
             communication_rating=review.communication_rating,
@@ -1343,10 +1334,10 @@ async def get_booster_reviews(
         page_size=page_size,
     )
 
-    # Cache for 5 minutes the pages that the web shows: there is no end of the others
-    if page_size == REVIEWS_OF_A_PAGE and (review_list or page == 1):
+    # Kept for a while, only the pages that the web shows: there is no end of the others
+    if cache_key and page_size == REVIEWS_OF_A_PAGE and (review_list or page == 1):
         try:
-            await redis_client.setex(cache_key, 300, response_data.model_dump_json())
+            await redis_client.setex(cache_key, REVIEWS_KEPT, response_data.model_dump_json())
         except Exception as e:
             logger.error("Failed to cache booster reviews: %s", e, exc_info=True)
 

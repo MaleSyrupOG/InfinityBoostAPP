@@ -19,12 +19,12 @@ Deploy branded clones of the Infinity Boost platform for new clients.
 ### 1. Create tenant config
 
 ```bash
-mkdir -p tenants/oblivion/assets
+mkdir -p tenants/larkspire/assets
 # Copy brand assets (logo.png, favicon.ico, og-image.png, pwa-192.png, pwa-512.png)
-cp ~/client-assets/* tenants/oblivion/assets/
+cp ~/client-assets/* tenants/larkspire/assets/
 # Edit tenant config
-cp tenants/example/tenant.yaml tenants/oblivion/tenant.yaml
-vim tenants/oblivion/tenant.yaml
+cp tenants/example/tenant.yaml tenants/larkspire/tenant.yaml
+vim tenants/larkspire/tenant.yaml
 ```
 
 `discord.owner_id` is the Discord ID of the client. Their account is an admin from the first time that they sign in, and the only
@@ -33,13 +33,13 @@ one that gives permissions to the other admins, in **Admin → Users**. Without 
 ### 2. Set secrets
 
 ```bash
-export OBLIVION_BOT_TOKEN="..."
-export OBLIVION_CLIENT_SECRET="..."
-export OBLIVION_DB_PASSWORD="$(openssl rand -hex 32)"
-export OBLIVION_SECRET_KEY="$(openssl rand -hex 32)"
-export OBLIVION_BOT_API_KEY="$(openssl rand -hex 32)"
-export OBLIVION_VAPID_PRIVATE="..."
-export OBLIVION_VAPID_PUBLIC="..."
+export LARKSPIRE_BOT_TOKEN="..."
+export LARKSPIRE_CLIENT_SECRET="..."
+export LARKSPIRE_DB_PASSWORD="$(openssl rand -hex 32)"
+export LARKSPIRE_SECRET_KEY="$(openssl rand -hex 32)"
+export LARKSPIRE_BOT_API_KEY="$(openssl rand -hex 32)"
+export LARKSPIRE_VAPID_PRIVATE="..."
+export LARKSPIRE_VAPID_PUBLIC="..."
 export REDIS_PASSWORD="..."  # same as existing deployment
 export DB_PASSWORD="..."      # postgres superuser password
 ```
@@ -47,12 +47,12 @@ export DB_PASSWORD="..."      # postgres superuser password
 ### 3. Deploy
 
 ```bash
-./cli.sh create oblivion
+./cli.sh create larkspire
 ```
 
 ### 4. Configure DNS
 
-Point `oblivionboost.gg` and `api.oblivionboost.gg` to the VPS, with the same rules as the main website: the step 4 of the
+Point `larkspire.example` and `api.larkspire.example` to the VPS, with the same rules as the main website: the step 4 of the
 [README](../README.md) says what gets in and what does not.
 
 ## Commands
@@ -68,7 +68,7 @@ Point `oblivionboost.gg` and `api.oblivionboost.gg` to the VPS, with the same ru
 Each tenant is a Compose project of its own, `whitelabel-<id>`. To look at one by hand, say which one it is:
 
 ```bash
-docker compose -p whitelabel-oblivion -f tenants/oblivion/.generated/docker-compose.yml ps
+docker compose -p whitelabel-larkspire -f tenants/larkspire/.generated/docker-compose.yml ps
 ```
 
 They share one Redis, and each one has a database of its own there, from 1 to 15. The first update or `create` gives it one that no

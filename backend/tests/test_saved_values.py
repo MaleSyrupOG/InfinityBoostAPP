@@ -32,12 +32,12 @@ TABLES = {
     # What both ask is saved in the two, whose columns are the same
     "AdvertiserPart": "AdvertiserApplication", "ApplicationForm": "BoosterApplication", "BoosterPart": "BoosterApplication",
     "DiscordApplicationForm": "BoosterApplication", "BoosterApplicationMessageUpdate": "BoosterApplication",
-    "BoosterApplicationReview": "BoosterApplication", "BoosterCapacityUpdate": "BoosterCapacity",
+    "BoosterApplicationReview": "BoosterApplication",
     "BotOrderCreate": "Order", "BotOrderUpdate": "Order", "BotProgressCreate": "OrderProgress",
     "BotTransactionCreate": "Transaction", "BundleCreate": "Bundle", "BundleItemCreate": "BundleItem",
     "BundleUpdate": "Bundle", "CharacterLinkRequest": "BoosterCharacter", "CreateOrderRequest": "Order",
-    "CreatePartnerRequest": "ApiPartner", "DisputeCreate": "Dispute", "DisputeMessageCreate": "DisputeMessage",
-    "DisputeResolve": "Dispute", "EventCreate": "SeasonalEvent", "EventRewardCreate": "EventReward",
+    "CreatePartnerRequest": "ApiPartner", "DisputeCreate": "Dispute",
+    "DisputeResolve": "Dispute",
     "FlashSaleCreate": "FlashSale", "FlashSaleUpdate": "FlashSale", "GameCreate": "Game", "GameUpdate": "Game",
     "InitiatePaymentRequest": "BoosterPayment",  # and the one of AdvertiserPayment, with the same columns
     "LoyaltyTierConfigUpdateRequest": "CustomerLoyaltyTierConfig", "LoyaltyTierOverrideRequest": "CustomerTierHistory",
@@ -54,7 +54,7 @@ TABLES = {
     "RunClose": "RaidRun",
     "ChannelIds": "RaidRun", "LeaderChoice": "RaidSignup", "SignupWrite": "RaidSignup", "SpecChange": "RaidSignup",
     "SLAConfigCreate": "SLAConfig", "SLAConfigUpdate": "SLAConfig", "SavedCharacterCreate": "SavedCharacter",
-    "SavedCharacterUpdate": "SavedCharacter", "ServiceCapacityUpdate": "ServiceCapacity", "ServiceCreate": "Service",
+    "SavedCharacterUpdate": "SavedCharacter", "ServiceCreate": "Service",
     "ServiceOptionCreate": "ServiceOption", "ServiceUpdate": "Service",
     "TierConfigUpdateRequest": "TierConfig", "TierOverrideRequest": "TierHistory",
     "TransactionCreate": "Transaction", "UpdatePartnerRequest": "ApiPartner", "UserSelfUpdate": "User",
@@ -116,7 +116,7 @@ NOT_SAVED = {
     "/auth/discord?code", "/auth/discord?redirect_uri", "/auth/discord?state",
     "/booster-payments/bot/confirm?discord_id", "/booster-payments/bot/confirm?payment_code",
     "/bot/advertiser-applications/{app_id}/review?admin_discord_id",
-    "/bot/booster-applications/{app_id}/review?admin_discord_id", "/push/unsubscribe?endpoint",
+    "/bot/booster-applications/{app_id}/review?admin_discord_id",
     "OpenTicket.channel_id", "OpenTicket.order_number", "PastedInDiscord.discord_id", "LeaderChoice.discord_id",
     *(f"/bot/raids/{{number}}/{what}?discord_id" for what in (
         "signup", "withdraw", "leader", "boosters/{booster_id}/accept", "boosters/{booster_id}/decline", "boosters/{booster_id}/spec",
@@ -133,7 +133,7 @@ NOT_SAVED = {
     # A step is one of a list, which their routes look at.
     "BotTrackingUpdate.step", "LiveTrackingUpdate.step",
     # How many minutes from now.
-    "ExtendTimeoutRequest.minutes", "StartRollBotRequest.roll_duration_minutes", "StartRollRequest.roll_duration_minutes",
+    "ExtendTimeoutRequest.minutes", "StartRollBotRequest.roll_duration_minutes",
 }
 # Their column only takes some values, and the route looks at them: test_what_the_routes_look_at asks for them.
 CHECKED_BY_THE_ROUTE = {
@@ -370,8 +370,8 @@ async def test_a_partner_has_to_say_the_faction(client, db_session, customer_use
     assert (await send(order)).status_code == 201
 
 
-async def test_a_roll_does_not_last_for_centuries(admin_client):
-    refused = await admin_client.post(f"/orders/{uuid.uuid4()}/start-roll", json={"roll_duration_minutes": 10**12})
+async def test_a_roll_does_not_last_for_centuries(bot_client):
+    refused = await bot_client.post("/bot/orders/WOW-0001/start-roll", json={"roll_duration_minutes": 10**12})
 
     assert refused.status_code == 422
 

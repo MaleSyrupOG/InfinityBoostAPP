@@ -90,7 +90,7 @@ async def test_nobody_rolls_for_it(side, pair, admin_client, bot_client, db_sess
     seat, _ = await pair()
 
     refused = await (
-        admin_client.post(f"/orders/{seat.id}/start-roll", json={}) if side == "web" else bot_client.post(f"/bot/orders/{seat.order_number}/start-roll", json={"duration_minutes": 5})
+        admin_client.patch(f"/orders/{seat.id}", json={"status": "rolling"}) if side == "web" else bot_client.post(f"/bot/orders/{seat.order_number}/start-roll", json={"duration_minutes": 5})
     )
 
     assert refused.status_code in (400, 409), refused.text

@@ -404,6 +404,39 @@ test('nothing covers an order that is done to ask for a review: the card is ther
   await expect(page.getByText('Overall Rating')).toBeVisible();
 });
 
+test('a new review is in Home when its customer goes there', async ({ page }) => {
+  const said: object[] = [], DONE = { ...ORDER, ...PLAYING, status: 'completed', completed_at: '2026-12-26T22:00:00' };
+  await open(page, '/', { answers: {
+    [LOOKUP]: DONE, 'GET /orders/': { orders: [DONE], total: 1, page: 1, page_size: 20 }, 'GET /customer/reviews': () => ({ json: said }),
+    [`/customer/orders/${ORDER.id}/has-review`]: () => ({ json: { has_review: said.length > 0 } }),
+    'POST /customer/reviews': ({ rating, comment }) => {
+      said.push({ id: 'r-1', order_id: ORDER.id, rating, comment, is_public: true, customer_name: BUYER.discord_username, booster_id: null, created_at: DONE.completed_at });
+      return { json: said[0] };
+    },
+    '/customer/boosters': () => ({ json: [{
+      id: 'b-1', discord_username: 'Áña', discord_avatar: null, booster_bio: null, booster_specialties: [], badges: [], is_available: true, total_completed: 1,
+      average_rating: said.length ? 5 : null,
+    }] }),
+  } });
+  const card = page.getByRole('link', { name: /Áña/ }).filter({ hasText: 'completed' });
+  await expect(card).toBeVisible();
+  await expect(card).not.toContainText('5.0');
+  await expect(page.getByRole('region', { name: 'Reviews' })).toHaveCount(0);
+
+  await page.getByRole('banner').getByText(BUYER.discord_username).click();
+  await page.getByRole('link', { name: 'My Orders' }).click();
+  await page.getByRole('link', { name: /WOW-0100/ }).first().click();
+  await page.getByRole('button', { name: 'Leave a Review' }).click();
+  await page.locator('form').filter({ hasText: 'Overall Rating' }).getByRole('button').nth(4).click();
+  await page.getByPlaceholder('What did you like?').fill('Fast and kind');
+  await page.getByRole('button', { name: 'Submit Review' }).click();
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('banner').getByRole('link', { name: 'Home', exact: true }).click();
+
+  await expect(page.getByRole('region', { name: 'Reviews' })).toContainText('Fast and kind');
+  await expect(card).toContainText('5.0');
+});
+
 // ------------------------------------------------------------------------------------------ an order that is over, or that went back
 
 const CANCELLED = { ...step('cancelled', '2026-12-26T19:00:00', 'status'), reason: 'Nobody could do it' };

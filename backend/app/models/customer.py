@@ -43,10 +43,17 @@ class Review(Base):
     )
     updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
+    # Since when an admin keeps it out of the website, and which one. Who wrote it reads it as before
+    hidden_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    hidden_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+
     # Relationships
     order: Mapped["Order"] = relationship("Order", back_populates="review")
     customer: Mapped["User"] = relationship("User", foreign_keys=[customer_id])
     booster: Mapped["User"] = relationship("User", foreign_keys=[booster_id])
+    hidden_by: Mapped["User | None"] = relationship("User", foreign_keys=[hidden_by_id])
 
 
 class Referral(Base):

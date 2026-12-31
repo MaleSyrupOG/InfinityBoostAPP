@@ -159,22 +159,3 @@ function getDeviceName(): string {
 
   return 'Unknown Device'
 }
-
-/**
- * Show a test notification (for debugging)
- */
-export async function showTestNotification(): Promise<void> {
-  if (!isPushSupported() || getPermissionStatus() !== 'granted') {
-    console.warn('Cannot show test notification - not permitted')
-    return
-  }
-
-  const registration = await navigator.serviceWorker.ready
-  await registration.showNotification('Test Notification', {
-    body: 'Push notifications are working!',
-    icon: '/icons/icon.svg',
-    badge: '/icons/icon.svg',
-    tag: 'test-notification',
-    data: { url: '/' }
-  })
-}

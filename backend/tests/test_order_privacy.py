@@ -89,7 +89,6 @@ async def _ask(client, order, who: str, method: str, path: str):
 
 DETAIL = ("GET", "/orders/{id}")
 LOOKUP = ("GET", "/orders/lookup/{number}")
-TEAM = ("GET", "/orders/{id}/boosters")
 LISTED = ("GET", "/orders/")
 MONEY = ("GET", "/transactions/order/{number}")
 CODE_ONLY, NOTHING = {CODE}, set()
@@ -106,10 +105,6 @@ CODE_ONLY, NOTHING = {CODE}, set()
     (LOOKUP, "lead", NOTHING),
     (LOOKUP, "invited", NOTHING),
     (LOOKUP, "advertiser", NOTHING),
-    (TEAM, "admin", {LEAD_PAY, INVITED_PAY}),
-    (TEAM, "customer", NOTHING),
-    (TEAM, "lead", {LEAD_PAY}),
-    (TEAM, "invited", {INVITED_PAY}),
     (LISTED, "customer", NOTHING),
     (LISTED, "lead", NOTHING),
     (LISTED, "advertiser", NOTHING),
@@ -146,11 +141,11 @@ async def test_the_bot_gets_nothing_private(bot_client, order, path):
 @pytest.mark.parametrize("who, told", [
     ("admin", {"lead": "paid", "invited": "unpaid"}),
     ("customer", {}),
-    ("lead", {"lead": "paid"}),
-    ("invited", {"invited": "unpaid"}),
+    ("lead", {}),  # each one reads their own in their earnings
+    ("invited", {}),
 ])
 async def test_who_has_been_paid_is_between_them_and_the_admins(client, order, who, told):
-    places = (await _ask(client, order, who, *TEAM)).json()["boosters"]
+    places = (await _ask(client, order, who, *DETAIL)).json()["order_boosters"]
 
     names = {str(order.people.lead.id): "lead", str(order.people.invited.id): "invited"}
     assert {names[place["booster_id"]] for place in places} == {"lead", "invited"}

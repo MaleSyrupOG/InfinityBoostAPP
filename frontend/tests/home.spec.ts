@@ -22,6 +22,20 @@ async function readAll(page: Page) {
   return page.getByRole('main').innerText();
 }
 
+test('it asks for no seasonal event, and only a page that shows the games asks for them or keeps one', async ({ page }) => {
+  const { asked } = await open(page, '/', { user: null });
+  await readAll(page);
+  await expect.poll(() => asked.filter(({ path }) => path === '/marketing/flash-sales').length).toBeGreaterThan(0);
+  const paths = () => asked.map(({ path }) => path);
+
+  expect(paths().filter((path) => path.includes('event') || path === '/games')).toEqual([]);
+  expect(await page.evaluate(() => localStorage.getItem('selectedGameId'))).toBeNull();
+
+  await page.goto('/services');
+  await expect.poll(paths).toContain('/games');
+  await expect(page.getByText('Mythic+ 10').first()).toBeVisible();
+});
+
 for (const width of [390, 768, 1366]) {
   test(`without reviews nor boosters it is whole at ${width} px, and has no number that the API did not give`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });

@@ -1,20 +1,43 @@
 import Avatar from '../../../components/Avatar'
 import PageTitle from '../../../components/PageTitle'
 import { useEffect, useState } from 'react'
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAsked } from '../../../hooks/useAsked'
 import { useAuth } from '../../../context/AuthContext'
 import { hasRole } from '../../../services/api/auth'
 import { adminApi, AdminReview } from '../../../services/api'
 import OrderLink from '../../../components/admin/OrderLink'
-import { Pages, SlidePanel } from '../../../components/admin/shared'
+import { ConfirmAction, Pages, SlidePanel, useToast } from '../../../components/admin/shared'
 import { lastPage } from '../../../components/admin/shared/Pages'
 import { FailedQuery } from '../../../components/ui/QueryError'
+import { apiReason } from '../../../utils/apiError'
 import { formatDate, formatPercent } from '../../../utils/format'
+
+/** Who can read it. */
+function Visibility({ review: { hidden, is_public } }: { review: AdminReview }) {
+  const [says, look] = hidden ? ['Hidden', 'bg-red-500/20 text-red-400'] : is_public ? ['Public', 'bg-green-500/20 text-green-400'] : ['Private', 'bg-gray-600/20 text-gray-400']
+  return <span className={`text-xs px-2 py-1 rounded ${look}`}>{says}</span>
+}
+
+/** What hiding a review changes, or showing it again. */
+function whatChanges({ hidden, is_public, comment, booster_name, customer_name, team_size }: AdminReview): string {
+  const isTeam = team_size > 1, whose = isTeam ? `the team of ${team_size}` : booster_name
+  const averages = isTeam ? 'averages' : 'average'
+  // Home has only the ones that say something
+  const places = [comment?.trim() && 'Home', booster_name && `the ${isTeam ? 'profiles' : 'profile'} of ${whose}`].filter(Boolean)
+  const reads = !is_public ? 'Its customer left it private, so nobody reads it now'
+    : hidden ? `Anybody can read it again in ${places.join(' and in ') || 'the website'}` : `Nobody reads it in ${places.join(' nor in ') || 'the website'}`
+  const counts = hidden ? 'it counts' : 'it does not count'
+  const says = !booster_name ? `${reads}.` : is_public ? `${reads}, and ${counts} in their ${averages}.` : `${reads}, and ${counts} in the ${averages} of ${whose}.`
+  return hidden ? says : `${says} ${customer_name} still reads it as theirs. You can show it again.`
+}
 
 export default function ReviewsTab() {
   const { user, isAuthenticated } = useAuth()
-  const [selectedReview, setSelectedReview] = useState<AdminReview | null>(null)
+  const { addToast } = useToast()
+  const queryClient = useQueryClient()
+  const [openId, setOpenId] = useState<string | null>(null)
+  const [isAsking, setIsAsking] = useState(false)
 
   const { asked, forApi: { page, page_size }, ask } = useAsked()
 
@@ -28,8 +51,23 @@ export default function ReviewsTab() {
 
   // Before the first one there is nothing to count: a zero would be the worst average there is
   const stats = reviewsData?.data?.stats?.total_reviews ? reviewsData.data.stats : null
+  const counted = Object.values(stats?.rating_distribution ?? {}).reduce((sum, count) => sum + count, 0)
   const reviews: AdminReview[] = reviewsData?.data?.reviews || []
   const total = reviewsData?.data?.total ?? 0
+  const selectedReview = reviews.find(({ id }) => id === openId)
+  const isHidden = !!selectedReview?.hidden, change = isHidden ? 'Show Review' : 'Hide Review'
+
+  const hide = useMutation({
+    mutationFn: ({ id, hidden }: AdminReview) => adminApi.setReviewHidden(id, !hidden),
+    onSuccess: async (_, { hidden }) => {
+      // Home and the profiles are in this same page of the browser
+      for (const key of ['public-reviews-marquee', 'boosters', 'booster-reviews', 'booster']) void queryClient.invalidateQueries({ queryKey: [key] })
+      await queryClient.invalidateQueries({ queryKey: ['admin-reviews'] })
+      addToast({ type: 'success', title: hidden ? 'Review shown' : 'Review hidden' })
+    },
+    onError: (error) => addToast({ type: 'error', title: isHidden ? 'The review was not shown' : 'The review was not hidden', message: apiReason(error, 'Try again') }),
+    onSettled: () => setIsAsking(false),
+  })
 
   // The page of an address may not be there any more
   const last = lastPage(total, asked.size), isBeyond = total > 0 && !reviewsQuery.isPlaceholderData && asked.page > last
@@ -99,7 +137,7 @@ export default function ReviewsTab() {
           <div className="space-y-2">
             {[5, 4, 3, 2, 1].map((rating) => {
               const count = stats.rating_distribution[rating] || 0
-              const percentage = (count / stats.total_reviews) * 100
+              const percentage = counted && (count / counted) * 100
               return (
                 <div key={rating} className="flex items-center gap-3">
                   <div className="w-8 text-sm text-gray-400">{rating}</div>
@@ -147,7 +185,7 @@ export default function ReviewsTab() {
               <div
                 key={review.id}
                 className="bg-wow-accent rounded-lg p-4 cursor-pointer hover:bg-wow-accent/80 transition-colors"
-                onClick={() => setSelectedReview(review)}
+                onClick={() => setOpenId(review.id)}
               >
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 mb-3">
                   <div className="flex items-center gap-3 min-w-0">
@@ -175,11 +213,7 @@ export default function ReviewsTab() {
                         Edited
                       </span>
                     )}
-                    <span className={`text-xs px-2 py-1 rounded ${
-                      review.is_public ? 'bg-green-500/20 text-green-400' : 'bg-gray-600/20 text-gray-400'
-                    }`}>
-                      {review.is_public ? 'Public' : 'Private'}
-                    </span>
+                    <Visibility review={review} />
                   </div>
                 </div>
 
@@ -213,9 +247,14 @@ export default function ReviewsTab() {
       {/* Review Detail SlidePanel */}
       <SlidePanel
         isOpen={!!selectedReview}
-        onClose={() => setSelectedReview(null)}
+        onClose={() => setOpenId(null)}
         title="Review Detail"
         width="lg"
+        footer={(
+          <button type="button" onClick={() => setIsAsking(true)} className={`${isHidden ? 'btn-primary' : 'btn-secondary'} w-full text-sm`}>
+            {change}
+          </button>
+        )}
       >
         {selectedReview && (
           <div className="space-y-5">
@@ -304,11 +343,10 @@ export default function ReviewsTab() {
             <div className="grid grid-cols-2 gap-4 text-sm">
               <div>
                 <div className="text-xs text-gray-500 uppercase mb-1">Visibility</div>
-                <span className={`text-xs px-2 py-1 rounded ${
-                  selectedReview.is_public ? 'bg-green-500/20 text-green-400' : 'bg-gray-600/20 text-gray-400'
-                }`}>
-                  {selectedReview.is_public ? 'Public' : 'Private'}
-                </span>
+                <Visibility review={selectedReview} />
+                {selectedReview.hidden && (
+                  <div className="mt-1.5 text-xs text-gray-400 break-words">by {selectedReview.hidden.by}, {formatDate(selectedReview.hidden.at)}</div>
+                )}
               </div>
               <div>
                 <div className="text-xs text-gray-500 uppercase mb-1">Date</div>
@@ -328,6 +366,17 @@ export default function ReviewsTab() {
           </div>
         )}
       </SlidePanel>
+
+      <ConfirmAction
+        isOpen={isAsking && !!selectedReview}
+        title={isHidden ? 'Show this review again?' : 'Hide this review?'}
+        message={selectedReview ? whatChanges(selectedReview) : ''}
+        confirmLabel={change}
+        variant="warning"
+        isPending={hide.isPending}
+        onConfirm={() => selectedReview && hide.mutate(selectedReview)}
+        onCancel={() => setIsAsking(false)}
+      />
     </div>
   )
 }

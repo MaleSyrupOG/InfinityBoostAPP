@@ -11,8 +11,6 @@ export const authApi = {
     api.patch('/auth/me', data),
   /** What a booster says that they boost: all of it, or none if they do not say it. */
   saySpecialties: (specialties: string[]) => api.put<{ specialties: string[] }>('/booster/specialties', { specialties }),
-  refresh: (refreshToken: string) =>
-    api.post('/auth/refresh', { refresh_token: refreshToken }),
   /** `token`: the one of the session that ends. It is sent by hand, because the page has forgotten it when the request goes.
    *  `pushEndpoint`: where this browser gets the notices, if it does. */
   logout: (token: string | null, refreshToken?: string, pushEndpoint?: string) =>

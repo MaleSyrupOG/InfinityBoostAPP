@@ -65,7 +65,7 @@ test('the browser keeps what the Privacy Policy says, and no cookies', async ({ 
   const KEPT = {
     'context/AuthContext.tsx': 'your sign-in', 'services/api/client.ts': 'your sign-in', 'utils/security.ts': 'your sign-in',
     'hooks/useReferral.ts': 'the code of the link that brought you', 'hooks/useRegion.ts': 'your region',
-    'context/GameContext.tsx': 'the game that you chose', 'hooks/useOrderId.ts': 'a number that stops an order from being made twice',
+    'hooks/useOrderId.ts': 'a number that stops an order from being made twice',
     'components/HiringBanner.tsx': 'the notices that you closed', 'components/InstallPrompt.tsx': 'the notices that you closed',
     'components/NotificationPrompt.tsx': 'the notices that you closed', 'sw.js': 'the files of the website, to open it faster',
   };

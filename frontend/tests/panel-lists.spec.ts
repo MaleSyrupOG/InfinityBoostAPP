@@ -485,7 +485,7 @@ test('Reviews and Bulk Import say what they do', async ({ page }) => {
   await expect(page.getByText('Select CSV file')).toBeVisible();
   await expect(page.getByRole('main')).not.toContainText(/drag/i);
   await page.locator('aside').first().getByText('People', { exact: true }).locator('svg').hover();
-  await expect(page.getByText('read the reviews', { exact: false })).toBeVisible();
+  await expect(page.getByText('read the reviews or hide them', { exact: false })).toBeVisible();
   await expect(page.getByText(/moderate/i)).toHaveCount(0);
 });
 

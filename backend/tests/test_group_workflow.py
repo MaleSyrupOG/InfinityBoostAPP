@@ -108,9 +108,8 @@ async def test_roll_invites_start_and_four_receipts(
             "booster_orders": "true", "status": "completed",
         })).json()
         assert any(o["id"] == oid and o["my_payout"] == 8125 for o in listing["orders"])
-    for c, url in [(bot_client, botpath + "/group"), (admin_client, path + "/boosters")]:
-        group = (await c.get(url)).json()
-        assert group["filled_slots"] == 4 and group["assembly_status"] == "completed"
+    group = (await bot_client.get(botpath + "/group")).json()
+    assert group["filled_slots"] == 4 and group["assembly_status"] == "completed"
 
     for player in players:
         history = (await bot_client.get(f"/bot/boosters/{player.discord_id}/orders")).json()["orders"]

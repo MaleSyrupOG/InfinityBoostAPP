@@ -3,10 +3,10 @@ import { copy } from '../../../utils/copy'
 import { useState } from 'react'
 import { Copy, Check, Eye } from 'lucide-react'
 import { PaidOrders } from '../../../components/admin/OrderLink'
-import { ConfirmAction, SlidePanel } from '../../../components/admin/shared'
+import { ConfirmAction, DetailRow, SlidePanel } from '../../../components/admin/shared'
 import { ANOTHER_ADMIN_PAYS, paysThemselves } from '../../../utils/permissions'
 import StatusBadge from '../../../components/ui/StatusBadge'
-import { DetailRow, LifecycleStep } from './BoosterPaysHelpers'
+import { LifecycleStep } from './BoosterPaysHelpers'
 
 import type { AdminPayout as PaymentRow } from '../../../services/api/payments'
 

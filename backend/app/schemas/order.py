@@ -476,13 +476,6 @@ class OrderRollResult(BaseModel):
     roll_ends_at: datetime | None
 
 
-class StartRollRequest(BaseModel):
-    """Request to start rolling for an order (admin only)."""
-    model_config = ConfigDict(strict=True)
-
-    roll_duration_minutes: int = Field(5, ge=1, le=1440)  # as from Discord
-
-
 class RollWinnerResponse(BaseModel):
     """Response when determining roll winner."""
     order_id: UUID
@@ -506,7 +499,7 @@ class OrderBoosterListResponse(BaseModel):
     order_number: str
     required_boosters: int
     assembly_status: AssemblyStatus | None = None
-    boosters: list[OrderBoosterResponse | OrderPlace]
+    boosters: list[OrderBoosterResponse]
     filled_slots: int
     remaining_slots: int
 

@@ -94,7 +94,7 @@ const sections = [
   {
     id: 'cookies',
     title: '7. Cookies',
-    content: <p>This website uses no cookies. Your browser keeps these things in its own storage: your sign-in, which ends when you sign out, when you leave the page open for 30 minutes without using it, or after 7 days without coming back; the code of the link that brought you, for 30 days; your region, the game that you chose and the notices that you closed; a number that stops an order from being made twice; and the files of the website, to open it faster. None of it is used to show you adverts.</p>,
+    content: <p>This website uses no cookies. Your browser keeps these things in its own storage: your sign-in, which ends when you sign out, when you leave the page open for 30 minutes without using it, or after 7 days without coming back; the code of the link that brought you, for 30 days; your region and the notices that you closed; a number that stops an order from being made twice; and the files of the website, to open it faster. None of it is used to show you adverts.</p>,
   },
   {
     id: 'security',

@@ -93,7 +93,7 @@ OF_NOBODY = {
     "referrals.referral_code", "affiliates.referral_code",  # drawn by the app
 }
 OF_THE_CATALOGUE = {
-    "games", "services", "service_options", "bundles", "bundle_items", "flash_sales", "seasonal_events", "event_special_services", "event_rewards",
+    "games", "services", "service_options", "bundles", "bundle_items", "flash_sales",
     "raid_prices", "raid_run_prices", "tier_configs", "customer_loyalty_tier_configs", "customer_milestone_configs", "sla_configs",
 }
 
@@ -436,7 +436,7 @@ async def _figures(admin_client, web, booster_user, friend) -> dict:  # noqa: F8
     for path in (
         "/transactions/stats/summary", "/transactions", "/admin/stats", "/admin/booster-earnings", "/admin/advertiser-earnings", "/operations/disputes/stats",
         "/admin/reviews", "/customer/reviews", *(f"/analytics/{one}" for one in (
-            "summary", "orders", "revenue", "services", "peak-hours", "customers", "advertiser-performance",
+            "orders", "revenue", "services", "peak-hours", "customers", "advertiser-performance",
         )),
     ):
         answer = await admin_client.get(path)

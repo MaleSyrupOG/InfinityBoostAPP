@@ -70,9 +70,10 @@ export default function HelpTooltip({ content, position = 'top', size = 14 }: He
       </button>
       {visible &&
         createPortal(
+          // Over the menu of a phone, which has its own help and is over the pop-ups (PanelSidebar)
           <div
             ref={tooltipRef}
-            className="fixed z-[9999] w-56 px-3 py-2 text-xs text-gray-200 bg-wow-card border border-wow-gold/20 rounded-lg shadow-xl pointer-events-auto"
+            className="fixed z-[1000000001] w-56 px-3 py-2 text-xs text-gray-200 bg-wow-card border border-wow-gold/20 rounded-lg shadow-xl pointer-events-auto"
             style={{
               top: coords.top,
               left: coords.left,

@@ -28,36 +28,6 @@ export function payoutBadges({ status, wrong_amount }: { status: string; wrong_a
 }
 
 // ---------------------------------------------------------------------------
-// Detail row helper
-// ---------------------------------------------------------------------------
-
-export function DetailRow({
-  label,
-  value,
-  children,
-  mono,
-  gold,
-  green,
-  className,
-}: {
-  label: string
-  value?: string
-  children?: React.ReactNode
-  mono?: boolean
-  gold?: boolean
-  green?: boolean
-  className?: string
-}) {
-  const valueClass = className ?? (gold ? 'text-wow-gold' : green ? 'text-green-400' : 'text-white')
-  return (
-    <div className="flex justify-between items-center">
-      <span className="text-gray-400 text-sm">{label}</span>
-      {children ?? <span className={`text-sm ${mono ? 'font-mono' : ''} ${valueClass}`}>{value}</span>}
-    </div>
-  )
-}
-
-// ---------------------------------------------------------------------------
 // Lifecycle step for payment timeline
 // ---------------------------------------------------------------------------
 

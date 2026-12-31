@@ -25,7 +25,7 @@ const volume = (more: object = {}) => ({
 });
 const revenue = (more: object = {}) => ({ period_days: 30, total_revenue: 225_000, total_orders: 5, average_order_value: 45_000, revenue_change_percent: 30, daily: [], weekly: [], monthly: [], ...more });
 const customer = (n: number, more: object = {}) => ({
-  id: String(n), name: `${LONG.slice(0, 2)}***`, tier: 'bronze', tier_name: 'Bronze', total_gold_spent: 200_000, order_count: 4, avg_order_value: 50_000, first_order: '2026-10-01',
+  id: String(n), name: LONG, tier: 'bronze', tier_name: 'Bronze', total_gold_spent: 200_000, order_count: 4, avg_order_value: 50_000, first_order: '2026-10-01',
   last_order: '2026-12-30', ...more,
 });
 const TIERS = ['Bronze', 'Silver', 'Gold', 'Platinum', 'Diamond'].map((name, i) => ({ tier: name.toLowerCase(), name, customers: i ? 0 : 2 }));

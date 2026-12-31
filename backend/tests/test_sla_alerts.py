@@ -81,9 +81,11 @@ def make_order(db_session, customer_user, test_service):
 
 async def _assignment(admin_client, order) -> dict | None:
     """What the panel says about the wait of this order for a booster."""
-    response = await admin_client.get(f"/operations/sla/check/{order.id}")
+    response = await admin_client.get("/operations/sla/active", params={"limit": 200})
     assert response.status_code == 200, response.text
-    return next((late for late in response.json()["breaches"] if late["type"] == "assignment"), None)
+    return next((
+        late for one in response.json()["orders"] if one["order_id"] == str(order.id) for late in one["breaches"] if late["type"] == "assignment"
+    ), None)
 
 
 # ------------------------------------------------------------------ who is late
@@ -120,10 +122,7 @@ async def test_a_paid_order_is_late_an_hour_after_its_payment(
 ):
     late = await _assignment(admin_client, await make_order(*history, status=status))
 
-    assert late["status"] == "breached"
-    assert (late["minutes_over"], late["elapsed_minutes"], late["expected_minutes"]) == (
-        minutes_over, minutes_over + 60, 60,
-    )
+    assert (late["status"], late["minutes_over"]) == ("breached", minutes_over)
 
 
 async def test_an_order_paid_twice_counts_from_the_last_payment(admin_client, make_order):
@@ -426,11 +425,6 @@ async def test_the_task_and_the_panel_agree(run, bot, admin_client, make_order, 
     }
     listed = (await admin_client.get("/operations/sla/active?status_filter=warning,critical,breached")).json()
     assert {(name[o["order_number"]], late["type"], late["status"]) for o in listed["orders"] for late in o["breaches"]} == told
-    checked = {
-        (key, late["type"], late["status"]) for key, order in orders.items()
-        for late in (await admin_client.get(f"/operations/sla/check/{order.id}")).json()["breaches"]
-    }
-    assert checked == told
 
 
 async def test_the_payments_of_all_the_orders_take_one_query(run, bot, admin_client, db_engine, make_order):

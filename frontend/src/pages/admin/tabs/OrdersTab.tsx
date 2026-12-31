@@ -3,7 +3,7 @@ import Avatar from '../../../components/Avatar'
 import StatusBadge, { TeamStatusBadge } from '../../../components/ui/StatusBadge'
 import { formatDateTime, formatGold, goldPaid, orderPrice, regionAndFaction } from '../../../utils/format'
 import { orderStatus, soldAs } from '../../../utils/status'
-import { useState, useMemo, useCallback, type ReactNode } from 'react'
+import { useState, useMemo, useCallback } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { ROUTES } from '../../../constants/routes'
@@ -17,7 +17,7 @@ import CurrentStage from '../../../components/admin/CurrentStage'
 import { RefundBadge } from '../../../components/OrderRefund'
 import type { SLAActiveOrder } from '../../../services/api'
 import OrderBoosters from '../../../components/admin/OrderBoosters'
-import { DataTable, type Column, SlidePanel, SLABadge } from '../../../components/admin/shared'
+import { DataTable, type Column, DetailRow, SlidePanel, SLABadge } from '../../../components/admin/shared'
 import { isCollected } from '../../../utils/handOver'
 import { isCurrentBooster } from '../../../utils/orderBoosters'
 import { formatLocalTime } from '../../../utils/orderTime'
@@ -47,19 +47,6 @@ function ToCheck({ order }: { order: Order }) {
     <span className="px-2 py-0.5 rounded text-xs font-medium bg-green-500/20 text-green-400 whitespace-nowrap">
       {isHandOver ? 'Hand-over to check' : 'Payment to check'}
     </span>
-  )
-}
-
-// ---------------------------------------------------------------------------
-// Detail row helper (consistent with other refactored tabs)
-// ---------------------------------------------------------------------------
-
-function DetailRow({ label, value, children, className = 'text-white' }: { label: string; value?: string; children?: ReactNode; className?: string }) {
-  return (
-    <div className="flex justify-between items-center gap-3">
-      <span className="text-gray-400 text-sm">{label}</span>
-      {children ?? <span className={`text-sm text-right min-w-0 break-words ${className}`}>{value}</span>}
-    </div>
   )
 }
 

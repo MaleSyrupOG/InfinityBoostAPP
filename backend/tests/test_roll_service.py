@@ -73,13 +73,9 @@ async def _roll(route: str, order: Order, web_client, bot_client, discord_id: st
     )
 
 
-async def _open(route: str, order: Order, admin_client, bot_client) -> None:
+async def _open(order: Order, bot_client) -> None:
     """Open a one-hour round, the length the bot asks for."""
-    if route == "web":
-        client, path = admin_client, f"/orders/{order.id}/start-roll"
-    else:
-        client, path = bot_client, f"/bot/orders/{order.order_number}/start-roll"
-    resp = await client.post(path, json={"roll_duration_minutes": 60})
+    resp = await bot_client.post(f"/bot/orders/{order.order_number}/start-roll", json={"roll_duration_minutes": 60})
     assert resp.status_code == 200, resp.text
 
 
@@ -95,9 +91,9 @@ async def _roll_count(db_session, order: Order) -> int:
     )
 
 
-async def _declined_round(route: str, order: Order, admin_client, booster_client, bot_client) -> None:
+async def _declined_round(order: Order, admin_client, booster_client, bot_client) -> None:
     """The booster wins a round and turns the order down: it returns to the queue."""
-    await _open(route, order, admin_client, bot_client)
+    await _open(order, bot_client)
     rolled = await booster_client.post(f"/orders/{order.id}/roll", json={"role": "tank"})
     assert rolled.status_code == 200, rolled.text
     closed = await admin_client.post(f"/orders/{order.id}/end-roll")
@@ -247,9 +243,9 @@ async def test_a_new_round_after_a_decline_starts_clean(
     customer_user, booster_user, test_service,
 ):
     order = await _order(db_session, customer_user.id, test_service.id, status=OrderStatus.CONFIRMED)
-    await _declined_round(route, order, admin_client, booster_client, bot_client)
+    await _declined_round(order, admin_client, booster_client, bot_client)
 
-    await _open(route, order, admin_client, bot_client)
+    await _open(order, bot_client)
 
     assert await _roll_count(db_session, order) == 0
 
@@ -268,14 +264,14 @@ async def test_a_roll_of_an_earlier_round_does_not_win_the_new_one(
     customer_user, booster_user, booster2_user, test_service,
 ):
     order = await _order(db_session, customer_user.id, test_service.id, status=OrderStatus.CONFIRMED)
-    await _declined_round(route, order, admin_client, booster_client, bot_client)
+    await _declined_round(order, admin_client, booster_client, bot_client)
     # The best roll there is, and the earliest: it would win any tie.
     await db_session.execute(
         update(OrderRoll).where(OrderRoll.order_id == order.id).values(roll_value=100)
     )
     await db_session.commit()
 
-    await _open(route, order, admin_client, bot_client)
+    await _open(order, bot_client)
     rolled = await _roll(route, order, booster2_client, bot_client, booster2_user.discord_id)
     assert rolled.status_code == 200, rolled.text
     closed = await admin_client.post(f"/orders/{order.id}/end-roll")
@@ -291,8 +287,8 @@ async def test_whoever_declined_can_win_the_next_round(
     customer_user, booster_user, test_service,
 ):
     order = await _order(db_session, customer_user.id, test_service.id, status=OrderStatus.CONFIRMED)
-    await _declined_round(route, order, admin_client, booster_client, bot_client)
-    await _open(route, order, admin_client, bot_client)
+    await _declined_round(order, admin_client, booster_client, bot_client)
+    await _open(order, bot_client)
     rolled = await _roll(route, order, booster_client, bot_client, booster_user.discord_id)
     assert rolled.status_code == 200, rolled.text
 
@@ -315,7 +311,7 @@ async def test_whoever_declined_can_win_the_next_round(
 
 
 async def _set_rolling(path: str, order: Order, web_client, bot_client):
-    """The three ways to put an order into ROLLING without the start-roll routes."""
+    """The three ways to put an order into ROLLING without the start-roll of Discord."""
     if path == "override":
         return await web_client.post(
             f"/admin/orders/{order.id}/override-status",

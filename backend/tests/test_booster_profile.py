@@ -13,7 +13,7 @@ import pytest
 from app.models.customer import Review
 from app.models.order import Order, OrderStatus
 from app.models.user import User
-from app.redis import redis_client
+from app.services.booster_stats import forget_reviews_of
 from app.utils.code_generation import generate_payment_code
 
 
@@ -29,7 +29,7 @@ def _utc_now_naive() -> datetime:
 @pytest.fixture()
 async def booster_reviews_url(booster_user):
     """Without the answer that another file asked for: it stays five minutes in Redis."""
-    await redis_client.delete(f"booster:reviews:{booster_user.id}:1:10")
+    await forget_reviews_of([booster_user])
     return f"/customer/boosters/{booster_user.id}/reviews"
 
 

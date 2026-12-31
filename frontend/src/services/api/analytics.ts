@@ -1,21 +1,5 @@
 import { api } from './client'
 
-export interface AnalyticsSummary {
-  today: {
-    orders: number
-    revenue: number
-  }
-  this_week: {
-    orders: number
-    revenue: number
-  }
-  this_month: {
-    orders: number
-    revenue: number
-  }
-  active_orders: number
-}
-
 export interface OrderVolumeAnalytics {
   period_days: number
   total_orders: number
@@ -174,8 +158,6 @@ export interface BoosterTrendsResponse {
 }
 
 export const analyticsApi = {
-  getSummary: () =>
-    api.get<AnalyticsSummary>('/analytics/summary'),
   // The hours, the days and the months of these are the ones of `time_zone`
   getOrderVolume: (days: number, time_zone: string) =>
     api.get<OrderVolumeAnalytics>('/analytics/orders', { params: { days, time_zone } }),

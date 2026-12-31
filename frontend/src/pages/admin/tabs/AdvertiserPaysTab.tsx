@@ -14,7 +14,7 @@ import StatusBadge from '../../../components/ui/StatusBadge'
 import GoldByMail from '../../../components/addon/GoldByMail'
 import PayoutsToSend from '../../../components/addon/PayoutsToSend'
 import { ANOTHER_ADMIN_PAYS, paysThemselves } from '../../../utils/permissions'
-import { ConfirmAction, DataTable, type Column, OnlySome, SlidePanel, DateRangePicker, type DateRange, Tabs, tabPanel, useToast } from '../../../components/admin/shared'
+import { ConfirmAction, DataTable, type Column, DetailRow, OnlySome, SlidePanel, DateRangePicker, type DateRange, Tabs, tabPanel, useToast } from '../../../components/admin/shared'
 import { Copy, Check, Eye, Send } from 'lucide-react'
 import { deadline } from '../../booster/shared/RollCountdown'
 import { FailedQuery } from '../../../components/ui/QueryError'
@@ -1034,34 +1034,6 @@ function LateMark({ row }: { row?: HandOverRow }) {
   return (
     <div className="text-xs text-red-400 break-words">
       Has {formatGold(goldWith(row))} of <OrderLink number={row.order_number} id={row.id} /> since {formatDateTime(row.hand_over.since!)}
-    </div>
-  )
-}
-
-// ---------------------------------------------------------------------------
-// Detail row helper
-// ---------------------------------------------------------------------------
-
-function DetailRow({
-  label,
-  value,
-  children,
-  gold,
-  green,
-  className,
-}: {
-  label: string
-  value?: string
-  children?: React.ReactNode
-  gold?: boolean
-  green?: boolean
-  className?: string
-}) {
-  const valueClass = className ?? (gold ? 'text-wow-gold' : green ? 'text-green-400' : 'text-white')
-  return (
-    <div className="flex justify-between items-center">
-      <span className="text-gray-400 text-sm">{label}</span>
-      {children ?? <span className={`text-sm ${valueClass}`}>{value}</span>}
     </div>
   )
 }

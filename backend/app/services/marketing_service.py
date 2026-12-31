@@ -1,4 +1,4 @@
-"""Marketing service for bundles, flash sales, affiliates, and seasonal events."""
+"""Marketing service for bundles, flash sales and affiliates."""
 import logging
 import uuid
 import secrets
@@ -6,7 +6,7 @@ from collections.abc import Sequence
 
 logger = logging.getLogger(__name__)
 from datetime import datetime, timedelta, timezone
-from sqlalchemy import select, and_, or_, func, exists, update
+from sqlalchemy import select, and_, or_, exists, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -15,7 +15,6 @@ from app.models.marketing import (
     Bundle, BundleItem, FlashSale,
     Affiliate, AffiliateReferral, AffiliateEarning, AffiliatePayout,
     AffiliateTier, AFFILIATE_TIERS,
-    SeasonalEvent, EventSpecialService, EventReward, EventRewardClaim
 )
 from app.models.order import Order
 from app.models.service import Service
@@ -836,177 +835,6 @@ class MarketingService:
             order_id, earning.commission_gold, affiliate.id if affiliate else "unknown",
         )
         return True
-
-    # ==================== SEASONAL EVENTS ====================
-
-    async def get_active_events(self, db: AsyncSession) -> list[SeasonalEvent]:
-        """Get currently active seasonal events."""
-        now = datetime.now(timezone.utc).replace(tzinfo=None)
-        result = await db.execute(
-            select(SeasonalEvent)
-            .options(
-                selectinload(SeasonalEvent.special_services).selectinload(EventSpecialService.service),
-                selectinload(SeasonalEvent.rewards)
-            )
-            .where(
-                and_(
-                    SeasonalEvent.is_active == True,
-                    SeasonalEvent.starts_at <= now,
-                    SeasonalEvent.ends_at > now
-                )
-            )
-            .limit(100)
-        )
-        return list(result.scalars().all())
-
-    async def get_event_by_id(self, db: AsyncSession, event_id: uuid.UUID) -> SeasonalEvent | None:
-        """Get a specific event with all related data."""
-        result = await db.execute(
-            select(SeasonalEvent)
-            .options(
-                selectinload(SeasonalEvent.special_services).selectinload(EventSpecialService.service),
-                selectinload(SeasonalEvent.rewards)
-            )
-            .where(SeasonalEvent.id == event_id)
-        )
-        return result.scalar_one_or_none()
-
-    async def create_seasonal_event(
-        self, db: AsyncSession, name: str, description: str, theme: str,
-        starts_at: datetime, ends_at: datetime,
-        banner_image_url: str | None = None, theme_colors: dict | None = None,
-        global_discount_type: str | None = None, global_discount_value: int | None = None,
-        created_by: uuid.UUID | None = None
-    ) -> SeasonalEvent:
-        """Create a new seasonal event."""
-        event = SeasonalEvent(
-            name=name,
-            description=description,
-            theme=theme,
-            banner_image_url=banner_image_url,
-            theme_colors=theme_colors,
-            starts_at=starts_at,
-            ends_at=ends_at,
-            global_discount_type=global_discount_type,
-            global_discount_value=global_discount_value,
-            created_by=created_by
-        )
-        db.add(event)
-        await db.commit()
-        await db.refresh(event)
-        return event
-
-    async def add_event_special_service(
-        self, db: AsyncSession, event_id: uuid.UUID,
-        service_id: uuid.UUID, special_discount: int | None = None
-    ) -> EventSpecialService:
-        """Add a special service to an event."""
-        special = EventSpecialService(
-            event_id=event_id,
-            service_id=service_id,
-            special_discount=special_discount
-        )
-        db.add(special)
-        await db.commit()
-        await db.refresh(special)
-        return special
-
-    async def add_event_reward(
-        self, db: AsyncSession, event_id: uuid.UUID,
-        name: str, description: str, trigger_type: str,
-        reward_type: str, reward_value: int,
-        trigger_value: int | None = None, icon: str | None = None,
-        max_claims: int | None = None, total_max_claims: int | None = None
-    ) -> EventReward:
-        """Add a reward to an event."""
-        reward = EventReward(
-            event_id=event_id,
-            name=name,
-            description=description,
-            icon=icon,
-            trigger_type=trigger_type,
-            trigger_value=trigger_value,
-            reward_type=reward_type,
-            reward_value=reward_value,
-            max_claims=max_claims,
-            total_max_claims=total_max_claims
-        )
-        db.add(reward)
-        await db.commit()
-        await db.refresh(reward)
-        return reward
-
-    async def claim_event_reward(
-        self, db: AsyncSession, reward_id: uuid.UUID, user_id: uuid.UUID,
-        order_id: uuid.UUID | None = None
-    ) -> tuple[EventRewardClaim | None, str | None]:
-        """Claim an event reward."""
-        result = await db.execute(
-            select(EventReward)
-            .options(selectinload(EventReward.event))
-            .where(EventReward.id == reward_id)
-        )
-        reward = result.scalar_one_or_none()
-        if not reward:
-            return None, "Reward not found"
-
-        if not reward.event.is_running():
-            return None, "Event is not currently active"
-
-        # Check total claims limit
-        if reward.total_max_claims and reward.times_claimed >= reward.total_max_claims:
-            return None, "This reward has reached its maximum claims"
-
-        # Check per-user claims limit
-        if reward.max_claims:
-            result = await db.execute(
-                select(func.count(EventRewardClaim.id))
-                .where(
-                    and_(
-                        EventRewardClaim.event_reward_id == reward_id,
-                        EventRewardClaim.user_id == user_id
-                    )
-                )
-            )
-            user_claims = result.scalar()
-            if user_claims >= reward.max_claims:
-                return None, "You have already claimed this reward the maximum number of times"
-
-        # Create claim
-        claim = EventRewardClaim(
-            event_reward_id=reward_id,
-            user_id=user_id,
-            order_id=order_id
-        )
-        db.add(claim)
-        reward.times_claimed += 1
-
-        # Apply reward
-        await self._apply_event_reward(db, user_id, reward)
-
-        await db.commit()
-        await db.refresh(claim)
-        return claim, None
-
-    async def _apply_event_reward(
-        self, db: AsyncSession, user_id: uuid.UUID, reward: EventReward
-    ):
-        """Apply the reward to the user (gamification removed - no-op)."""
-        # Gamification system removed - event rewards are no longer applied
-        pass
-
-    async def check_event_rewards_for_order(
-        self, db: AsyncSession, user_id: uuid.UUID, order_id: uuid.UUID, order_gold: int
-    ):
-        """Check and claim any event rewards triggered by an order."""
-        events = await self.get_active_events(db)
-        for event in events:
-            for reward in event.rewards:
-                if reward.trigger_type == "order_complete":
-                    await self.claim_event_reward(db, reward.id, user_id, order_id)
-                elif reward.trigger_type == "spend_threshold":
-                    if order_gold >= (reward.trigger_value or 0):
-                        await self.claim_event_reward(db, reward.id, user_id, order_id)
 
 
 # Global service instance

@@ -630,7 +630,7 @@ class TestDualWriteAPI:
     async def test_get_order_boosters(
         self, admin_client, db_session, customer_user, booster_user, test_service
     ):
-        """GET /orders/{id}/boosters returns boosters with filled/remaining slots."""
+        """GET /admin/orders/{id}/boosters returns boosters with filled/remaining slots."""
         order = await _create_test_order(
             db_session, customer_user.id, test_service.id,
             status=OrderStatus.IN_PROGRESS,
@@ -643,7 +643,7 @@ class TestDualWriteAPI:
         )
         await db_session.commit()
 
-        resp = await admin_client.get(f"/orders/{order.id}/boosters")
+        resp = await admin_client.get(f"/admin/orders/{order.id}/boosters")
         assert resp.status_code == 200, resp.text
         body = resp.json()
 
@@ -1056,7 +1056,7 @@ class TestAssemblyStateTracking:
     async def test_assembly_state_includes_role_breakdown(
         self, admin_client, db_session, customer_user, booster_user, test_service
     ):
-        """GET /orders/{id}/boosters returns role_breakdown with required/filled per role."""
+        """GET /admin/orders/{id}/boosters returns role_breakdown with required/filled per role."""
         role_template = {"tank": 1, "healer": 1, "mdps": 2}
         order = await self._create_multi_booster_order_with_template(
             db_session, customer_user.id, test_service.id,
@@ -1071,7 +1071,7 @@ class TestAssemblyStateTracking:
         )
         await db_session.commit()
 
-        resp = await admin_client.get(f"/orders/{order.id}/boosters")
+        resp = await admin_client.get(f"/admin/orders/{order.id}/boosters")
         assert resp.status_code == 200, resp.text
         body = resp.json()
 
@@ -1090,99 +1090,6 @@ class TestAssemblyStateTracking:
         # MDPS: 2 required, 0 filled
         assert rb["mdps"]["required"] == 2
         assert rb["mdps"]["filled"] == 0
-
-    async def test_booster_can_view_own_assembly(
-        self, booster_client, db_session, customer_user, booster_user, test_service
-    ):
-        """Booster with OrderBooster record can access /orders/{id}/boosters."""
-        order = await self._create_multi_booster_order_with_template(
-            db_session, customer_user.id, test_service.id,
-            required_boosters=2, role_template={"tank": 1, "healer": 1},
-        )
-        await _create_test_order_booster(
-            db_session, order.id, booster_user.id,
-            role=BoosterRole.TANK, status=OrderBoosterStatus.ACCEPTED,
-        )
-        await db_session.commit()
-
-        resp = await booster_client.get(f"/orders/{order.id}/boosters")
-        assert resp.status_code == 200, resp.text
-        body = resp.json()
-        assert body["order_id"] == str(order.id)
-        assert body["filled_slots"] == 1
-
-    async def test_booster_cannot_view_other_assembly(
-        self, db_session, customer_user, test_service, test_app
-    ):
-        """Booster without OrderBooster record gets 403."""
-        order = await self._create_multi_booster_order_with_template(
-            db_session, customer_user.id, test_service.id,
-            required_boosters=2, role_template={"tank": 1, "healer": 1},
-        )
-        # Create a booster NOT in this order
-        outsider = await self._create_booster_user(db_session, "outsider")
-        await db_session.commit()
-
-        # Create an authenticated client for the outsider
-        from app.services.auth import create_access_token
-        import httpx
-        token = create_access_token({"sub": outsider.discord_id})
-        transport = httpx.ASGITransport(app=test_app)
-        async with httpx.AsyncClient(
-            transport=transport, base_url="http://localhost",
-            headers={"Authorization": f"Bearer {token}"},
-        ) as outsider_client:
-            resp = await outsider_client.get(f"/orders/{order.id}/boosters")
-            assert resp.status_code == 403
-
-    async def test_booster_sees_filtered_response(
-        self, booster_client, db_session, customer_user, booster_user, test_service
-    ):
-        """Booster response hides other boosters' discord_id and payout_amount."""
-        order = await self._create_multi_booster_order_with_template(
-            db_session, customer_user.id, test_service.id,
-            required_boosters=2, role_template={"tank": 1, "healer": 1},
-        )
-        # Add booster_user as tank
-        await _create_test_order_booster(
-            db_session, order.id, booster_user.id,
-            role=BoosterRole.TANK, status=OrderBoosterStatus.ACCEPTED,
-            payout_amount=32500,
-        )
-        # Add another booster as healer
-        other_booster = await self._create_booster_user(db_session, "other")
-        await _create_test_order_booster(
-            db_session, order.id, other_booster.id,
-            role=BoosterRole.HEALER, status=OrderBoosterStatus.ACCEPTED,
-            payout_amount=32500,
-        )
-        await db_session.commit()
-
-        resp = await booster_client.get(f"/orders/{order.id}/boosters")
-        assert resp.status_code == 200, resp.text
-        body = resp.json()
-
-        for b in body["boosters"]:
-            if b["booster_id"] == str(booster_user.id):
-                # Own record: can see own details
-                assert b["payout_amount"] == 32500
-            else:
-                # Other booster: sensitive fields filtered out
-                assert b["booster_discord_username"] is None
-                assert b["booster_discord_avatar"] is None
-                assert "payout_amount" not in b
-
-        # Verify role_breakdown filtering matches boosters list filtering
-        rb = body["role_breakdown"]
-        assert rb is not None
-        for role_name, role_info in rb.items():
-            for sb in role_info["boosters"]:
-                if sb["booster_id"] == str(booster_user.id):
-                    assert sb["payout_amount"] == 32500
-                else:
-                    assert sb["discord_username"] is None
-                    assert sb["discord_avatar"] is None
-                    assert sb["payout_amount"] is None
 
     async def test_admin_sees_full_response(
         self, admin_client, db_session, customer_user, booster_user, test_service
@@ -1205,7 +1112,7 @@ class TestAssemblyStateTracking:
         )
         await db_session.commit()
 
-        resp = await admin_client.get(f"/orders/{order.id}/boosters")
+        resp = await admin_client.get(f"/admin/orders/{order.id}/boosters")
         assert resp.status_code == 200, resp.text
         body = resp.json()
 
@@ -1328,7 +1235,7 @@ class TestAssemblyStateTracking:
         )
         await db_session.commit()
 
-        resp = await admin_client.get(f"/orders/{order.id}/boosters")
+        resp = await admin_client.get(f"/admin/orders/{order.id}/boosters")
         assert resp.status_code == 200, resp.text
         body = resp.json()
 
@@ -1354,7 +1261,7 @@ class TestAssemblyStateTracking:
         )
         await db_session.commit()
 
-        resp = await admin_client.get(f"/orders/{order.id}/boosters")
+        resp = await admin_client.get(f"/admin/orders/{order.id}/boosters")
         assert resp.status_code == 200, resp.text
         body = resp.json()
 

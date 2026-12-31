@@ -169,13 +169,17 @@ export default function FeedbackSurvey({
     enabled: !!hasReview && orderStatus === 'completed',
   })
 
+  // Home is in this same page of the browser, with the review and the average of each booster
+  const refresh = () => {
+    for (const key of [['orderReview', orderId], ['public-reviews-marquee'], ['boosters']]) queryClient.invalidateQueries({ queryKey: key })
+  }
+
   const submitReview = useMutation({
     mutationFn: (data: CreateReviewData) => customerApi.createReview(data),
     onSuccess: () => {
       setSubmitted(true)
-      queryClient.invalidateQueries({ queryKey: ['reviews'] })
       queryClient.invalidateQueries({ queryKey: ['hasReview', orderId] })
-      queryClient.invalidateQueries({ queryKey: ['orderReview', orderId] })
+      refresh()
       onReviewSubmitted?.()
     },
   })
@@ -186,9 +190,7 @@ export default function FeedbackSurvey({
     onSuccess: () => {
       setSubmitted(true)
       setIsEditing(false)
-      queryClient.invalidateQueries({ queryKey: ['reviews'] })
-      queryClient.invalidateQueries({ queryKey: ['orderReview', orderId] })
-      queryClient.invalidateQueries({ queryKey: ['public-reviews-marquee'] })
+      refresh()
       onReviewSubmitted?.()
     },
   })

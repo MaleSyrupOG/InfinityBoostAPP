@@ -117,7 +117,7 @@ async def test_the_month_is_the_one_of_their_first_order_for_whoever_looks(admin
     assert [(one["month"], one["customers"]) for one in there["months"]] == [(this_month.strftime("%Y-%m"), 1)]
     assert here["customers"] == there["customers"] == 2
     said = {one["name"]: one["first_order"] for one in there["top_customers"]}
-    assert said["La***"] == this_month.date().isoformat()
+    assert said["Late"] == this_month.date().isoformat()
 
 
 async def test_only_the_last_six_months_come_and_the_newest_goes_first(admin_client, account, completed):  # noqa: F811
@@ -148,10 +148,10 @@ async def test_the_tier_is_the_one_that_their_page_says(  # noqa: F811
     said = await _ok(admin_client.get("/analytics/customers"))
 
     here = {one["name"]: (one["tier"], one["tier_name"]) for one in said["top_customers"]}
-    for who, name in ((gift, "Gi***"), (behind, "Be***"), (new, "Ne***")):
+    for who, name in ((gift, "Given"), (behind, "Behind"), (new, "New one")):
         theirs = await _ok(web(who, "GET", "/customer/tier"))
         assert here[name] == (theirs["current_tier"], theirs["current_tier_display"]), name
-    assert here["Gi***"][0] == "diamond" and here["Be***"][0] != "bronze" == here["Ne***"][0]
+    assert here["Given"][0] == "diamond" and here["Behind"][0] != "bronze" == here["New one"][0]
     assert sum(one["customers"] for one in said["tiers"]) == 3
     assert [one["tier"] for one in said["tiers"]] == ["bronze", "silver", "gold", "platinum", "diamond"]
 

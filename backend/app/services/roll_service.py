@@ -26,6 +26,8 @@ from app.services.auth import NOT_A_BOOSTER, has_role
 from app.services.booster_payouts import payout_recorded, refuse_if_paid
 from app.services.state_machine import execute_status_transition, execute_step_transition, record_transition
 
+ROLL_MINUTES = 5  # how long a round is open, if nobody says it
+
 
 def sort_rolls(rolls: Iterable[OrderRoll]) -> list[OrderRoll]:
     """Highest value first. A tie goes to the earliest roll, then to the lowest id."""
@@ -45,7 +47,7 @@ async def load_rolls(db: AsyncSession, order_id: uuid.UUID) -> list[OrderRoll]:
 def refuse_if_assigned(order: Order, named: object = None) -> None:
     """A status change must not reopen the roll of an order that has a booster.
 
-    The start-roll routes refuse it already. The winner would get a second slot
+    The start-roll of Discord refuses it already. The winner would get a second slot
     next to the first one, and completing the order would pay both. The same goes
     for a booster `named` in the request that opens the roll.
     """

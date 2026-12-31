@@ -1,5 +1,7 @@
 """What the figures of a booster count: the orders they really completed, their reviews and their answers."""
+import logging
 from datetime import timedelta
+from uuid import UUID, uuid4
 
 from sqlalchemy import and_, distinct, exists, func, or_, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -7,6 +9,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.customer import Review
 from app.models.order import SENT, BoosterRole, Order, OrderBooster, OrderBoosterStatus, OrderStatus
 from app.models.user import User
+from app.redis import redis_client
+
+logger = logging.getLogger(__name__)
 
 # A seat that was only offered (INVITED), turned down (DECLINED) or handed over
 # (REASSIGNED) earns no credit. ACCEPTED and ACTIVE are listed because the count
@@ -67,19 +72,25 @@ async def led_by(db: AsyncSession, order: Order):
     return await db.scalar(select(OrderBooster.booster_id).where(OrderBooster.order_id == order.id, OrderBooster.role == BoosterRole.LEAD))
 
 
+def on_the_website():
+    """Condition on Review: anybody can read it. Its customer left it public, and no admin has hidden it."""
+    return and_(Review.is_public, Review.hidden_at.is_(None))
+
+
 def review_of_place():
     """Condition to join a finished place with the review of its order, if it counts for that booster (review_credits).
 
     The query needs Order too.
     """
     return and_(
-        Review.order_id == OrderBooster.order_id,
+        Review.order_id == OrderBooster.order_id, Review.hidden_at.is_(None),
         or_(Order.required_boosters > 1, Review.booster_id == OrderBooster.booster_id),
     )
 
 
-def review_credits():
+def review_credits(also_hidden: bool = False):
     """Who each review counts for: a row with review_id, booster_id and rating for every booster who finished the order.
+    One that an admin hid counts for nobody. `also_hidden`: who it is of.
 
     A review is of the whole team. Whoever left it before the end finished nothing. An order for one booster is of
     the one that its review names: Discord used to leave whoever they replaced with their place, which ended with it.
@@ -89,24 +100,25 @@ def review_credits():
         OrderBooster.order_id == Review.order_id, OrderBooster.status == OrderBoosterStatus.COMPLETED,
         Review.order_id.in_(select(Order.id).where(Order.required_boosters > 1)),
     )
+    counts = [] if also_hidden else [Review.hidden_at.is_(None)]
     return union_all(
-        select(Review.id.label("review_id"), OrderBooster.booster_id, Review.rating).join(OrderBooster, and_(*finished)),
+        select(Review.id.label("review_id"), OrderBooster.booster_id, Review.rating).join(OrderBooster, and_(*finished)).where(*counts),
         select(Review.id, Review.booster_id, Review.rating).where(
-            Review.booster_id.isnot(None), ~select(OrderBooster.id).where(*finished).correlate(Review).exists(),
+            Review.booster_id.isnot(None), ~select(OrderBooster.id).where(*finished).correlate(Review).exists(), *counts,
         ),
     ).subquery("review_credits")
 
 
 async def refresh_average_ratings(db: AsyncSession, review: Review) -> list[User]:
-    """Average again the reviews of everybody this one counts for, and return them. Call it before the commit.
+    """Average again the reviews of everybody this one is of, and return them. Without any there is no average. Call it before the commit.
 
     Their rows are locked first, always in the same order: with two reviews at once, the second one waits and then
     counts the first.
     """
     await db.flush()
-    credits = review_credits()
+    credits, whose = review_credits(), review_credits(also_hidden=True)
     boosters = list(await db.scalars(
-        select(User).where(User.id.in_(select(credits.c.booster_id).where(credits.c.review_id == review.id)))
+        select(User).where(User.id.in_(select(whose.c.booster_id).where(whose.c.review_id == review.id)))
         .order_by(User.id).with_for_update(key_share=True).execution_options(populate_existing=True)
     ))
     averages = dict((await db.execute(
@@ -114,8 +126,30 @@ async def refresh_average_ratings(db: AsyncSession, review: Review) -> list[User
         .where(credits.c.booster_id.in_([booster.id for booster in boosters])).group_by(credits.c.booster_id)
     )).all())
     for booster in boosters:
-        booster.average_rating = float(averages[booster.id])
+        average = averages.get(booster.id)
+        booster.average_rating = None if average is None else float(average)
     return boosters
+
+
+REVIEWS_KEPT = 300  # seconds that the public page of a booster keeps their reviews
+
+
+async def reviews_key(booster_id: UUID) -> str:
+    """How the name of what that page keeps begins, until one of the reviews changes (forget_reviews_of)."""
+    return f"booster:reviews:{booster_id}:{await redis_client.get(f'booster:reviews-changed:{booster_id}') or 0}"
+
+
+async def forget_reviews_of(boosters: list[User]) -> None:
+    """Their public pages keep the reviews for five minutes. What has changed is seen now: call it after the commit.
+
+    From now on they are kept under another name. Whoever was reading the old ones at this moment leaves them where nobody looks.
+    """
+    try:
+        for booster in boosters:
+            # For longer than anything under the old name
+            await redis_client.setex(f"booster:reviews-changed:{booster.id}", 2 * REVIEWS_KEPT, uuid4().hex)
+    except Exception as e:
+        logger.error("Failed to invalidate booster reviews cache: %s", e, exc_info=True)
 
 
 def completed_by(booster_id):

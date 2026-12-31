@@ -1,6 +1,5 @@
 import { formatGold } from '../../../utils/format'
-import { SlidePanel } from '../../../components/admin/shared'
-import { DetailRow } from './BoosterPaysHelpers'
+import { DetailRow, SlidePanel } from '../../../components/admin/shared'
 import type { PayoutQueueItem } from '../../../services/api'
 
 interface PayBoosterPanelProps {

@@ -23,6 +23,13 @@ test('what the app does not use is not there, and the notes of the tools stay ou
   for (const copy of ['backups/', '*.dump', '*.sql.gz', '*backup*.sql', 'uploads.tar.gz']) expect(ignored).toContain(copy);
 });
 
+test('the comments of the addon explain themselves, without the numbers of notes that are not here', () => {
+  const comments = files().filter(({ file }) => file.startsWith('addon/') && file.endsWith('.lua')).flatMap(({ text }) => text.match(/--.*$/gm) ?? []);
+
+  expect(comments.length).toBeGreaterThan(500);
+  expect(comments.filter((comment) => /\b(Story|Tasks?|ACs?:?|N?FR-?) ?\d|\b[HMCL]\d+ fix\b/.test(comment))).toEqual([]);
+});
+
 test('the guide names every setting without which nothing starts', () => {
   const read = (file: string) => readFileSync(join(ROOT, file), 'utf8');
   const asked = [...new Set([...read('docker-compose.yml').matchAll(/\$\{(\w+):\?/g)].map(([, name]) => name))];
@@ -75,4 +82,49 @@ test('no document links to a file that is not there', () => {
 
   expect(links.length).toBeGreaterThan(20);
   expect(links.filter(({ document, target }) => !existsSync(join(ROOT, document, '..', target)))).toEqual([]);
+});
+
+/** The code of the web, without its comments. */
+const web = () => readdirSync('src', { recursive: true, encoding: 'utf8' }).filter((file) => /\.tsx?$/.test(file))
+  .map((file) => ({ file: file.replace(/\\/g, '/'), text: readFileSync(join('src', file), 'utf8').replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '') }));
+
+test('the web has nothing that it does not use: no file, no function, nothing asked to the API and no name of a query', () => {
+  const code = web(), all = code.map(({ text }) => text).join('\n');
+  const imported = new Set(code.flatMap(({ file, text }) => [...text.matchAll(/(?:from|import)\s*\(?\s*['"](\.[^'"]+)['"]/g)]
+    .map(([, target]) => join(file, '..', target).replace(/\\/g, '/').replace(/\.tsx?$/, ''))));
+  const names = (text: string) => [...text.matchAll(/^ {2}(\w+): /gm)].map(([, name]) => name);
+
+  expect(code.map(({ file }) => file).filter((file) => {
+    const module = file.replace(/(\/index)?\.tsx?$/, '');
+    return !imported.has(module) && !['main', 'vite-env.d'].includes(module);
+  })).toEqual([]);
+
+  const exported = code.flatMap(({ text }) => [...text.matchAll(/^export (?:async )?(?:function|const) (\w+)/gm)].map(([, name]) => name));
+  expect(exported.filter((name) => all.match(new RegExp(`\\b${name}\\b`, 'g'))!.length < 2)).toEqual([]);
+
+  const asks = code.filter(({ file }) => file.startsWith('services/api/'))
+    .flatMap(({ text }) => [...text.matchAll(/export const \w+Api = \{\n([\s\S]*?)^\}/gm)].flatMap(([, body]) => names(body)));
+  expect(asks.length).toBeGreaterThan(100);
+  expect(asks.filter((name) => !new RegExp(`\\.${name}\\b`).test(all))).toEqual([]);
+
+  const keys = names(code.find(({ file }) => file.endsWith('/queryKeys.ts'))!.text);
+  expect(keys.length).toBeGreaterThan(20);
+  expect(keys.filter((name) => !new RegExp(`QUERY_KEYS\\.${name}\\b`).test(all))).toEqual([]);
+});
+
+test('the three panels have one base, and a label with its value is written once', () => {
+  const whoSays = (what: RegExp) => web().filter(({ text }) => what.test(text)).map(({ file }) => file);
+
+  expect(whoSays(/"Close navigation"|'Collapse sidebar'/)).toEqual(['components/PanelSidebar.tsx']);
+  expect(whoSays(/<PanelHeader\b/)).toEqual(['components/PanelLayout.tsx']);
+  expect(whoSays(/<PanelLayout\b/).sort()).toEqual(['components/admin/AdminLayout.tsx', 'components/advertiser/AdvertiserLayout.tsx', 'components/booster/BoosterLayout.tsx']);
+  expect(whoSays(/function DetailRow\(/)).toEqual(['components/admin/shared/DetailRow.tsx']);
+});
+
+test('one function signs in with Discord, and nobody asks for the games but the pages that show them', () => {
+  const code = web(), whoSays = (what: RegExp) => code.filter(({ text }) => what.test(text)).map(({ file }) => file).sort();
+
+  expect(whoSays(/discord\.com\/(api\/)?oauth2/)).toEqual(['utils/discordLogin.ts']);
+  expect(whoSays(/buildOAuthState\(/)).toEqual(['utils/discordLogin.ts', 'utils/security.ts']);
+  expect(whoSays(/gamesApi\.list\(/).filter((file) => !file.startsWith('pages/'))).toEqual([]);
 });

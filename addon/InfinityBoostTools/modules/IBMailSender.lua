@@ -518,7 +518,7 @@ function Module:ClearMailList()
 end
 
 ------------------------------------------------------------------------
--- UI: Mail Sender Window (Story 4.3)
+-- UI: Mail Sender Window
 ------------------------------------------------------------------------
 
 function Module:DrawMailWindow()

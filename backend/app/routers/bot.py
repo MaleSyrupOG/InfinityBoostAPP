@@ -99,7 +99,7 @@ from app.services.assignment_service import (
     is_in_order, log_assignment, refuse_if_finished, refuse_unfit_booster, refuse_unless_doing,
 )
 from app.services.roll_service import (
-    add_roll, change_leader, close_roll, former_boosters, give_order, hand_over, load_rolls, pending_invitation,
+    ROLL_MINUTES, add_roll, change_leader, close_roll, former_boosters, give_order, hand_over, load_rolls, pending_invitation,
     refuse_if_assigned, refuse_without_booster, reset_round, roll_state,
 )
 from app.routers.orders._helpers import (
@@ -1919,7 +1919,7 @@ async def get_booster_orders(
 class StartRollBotRequest(BaseModel):
     model_config = ConfigDict(strict=True)
 
-    roll_duration_minutes: int = Field(5, ge=1, le=1440)
+    roll_duration_minutes: int = Field(ROLL_MINUTES, ge=1, le=1440)
 
 
 class RollBotRequest(BaseModel):

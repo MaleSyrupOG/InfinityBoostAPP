@@ -1,7 +1,7 @@
 -- IBGroupInviter - Group invitation management
--- Data model, name parsing, invite list CRUD (Story 2.1)
--- Invitation engine with event-driven state machine (Story 2.2)
--- UI window with progress table (Story 2.3)
+-- Data model, name parsing, invite list CRUD
+-- Invitation engine with event-driven state machine
+-- UI window with progress table
 local IBTools = LibStub("AceAddon-3.0"):GetAddon("InfinityBoostTools")
 local Module = IBTools:NewModule("IBGroupInviter", "AceEvent-3.0", "AceTimer-3.0")
 
@@ -22,7 +22,7 @@ local INVITE_STATUS = {
 local RealmOfAName = IBTools.RealmOfAName
 
 ------------------------------------------------------------------------
--- Name Parsing (Story 2.1)
+-- Name Parsing
 ------------------------------------------------------------------------
 
 --- Parses raw text input into an array of {name, realm, fullName} entries.
@@ -76,7 +76,7 @@ function Module:ParseInviteInput(text)
 end
 
 ------------------------------------------------------------------------
--- Invite List Management (Story 2.1)
+-- Invite List Management
 ------------------------------------------------------------------------
 
 --- Creates the invite list from parsed entries. All entries start as Waiting.
@@ -194,7 +194,7 @@ function Module:GetFailedEntries()
 end
 
 ------------------------------------------------------------------------
--- Invitation Engine (Story 2.2)
+-- Invitation Engine
 ------------------------------------------------------------------------
 
 --- System message patterns for invite response detection (English client).
@@ -343,7 +343,7 @@ function Module:InviteNextEntry()
     local cs = IBTools.colorString
     print(cs .. " [Group Inviter] Invited: " .. nextEntry.fullName)
 
-    -- Refresh UI if window visible (Story 2.3 will implement)
+    -- Refresh UI if window visible
     if self.inviteWindow and self.inviteWindow:IsShown() and self.RefreshInviteTable then
         self:RefreshInviteTable()
     end
@@ -530,7 +530,7 @@ function Module:CheckCompletion()
 end
 
 ------------------------------------------------------------------------
--- UI: Invitation Window (Story 2.3)
+-- UI: Invitation Window
 ------------------------------------------------------------------------
 
 --- Status → color mapping for table display.

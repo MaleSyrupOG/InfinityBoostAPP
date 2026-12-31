@@ -57,12 +57,15 @@ export interface AdminReview {
   would_recommend: boolean | null
   comment: string | null
   is_public: boolean
+  /** Who took it out of the website, and since when. Null: nobody did. */
+  hidden: { by: string; at: string } | null
   created_at: string
   updated_at: string | null
 }
 
-/** Of all of them. Null: nobody has said it yet. */
+/** Of all of them but the hidden ones. Null: nobody has said it yet. */
 export interface AdminReviewStats {
+  /** With the hidden ones. */
   total_reviews: number
   average_rating: number | null
   average_communication: number | null
@@ -347,6 +350,8 @@ export const adminApi = {
     api.get('/admin/advertiser-earnings'),
   getReviews: (params?: { page?: number; page_size?: number }) =>
     api.get<{ reviews: AdminReview[]; total: number; stats: AdminReviewStats | null }>('/admin/reviews', { params }),
+  setReviewHidden: (id: string, is_hidden: boolean) =>
+    api.put<Pick<AdminReview, 'id' | 'hidden'>>(`/admin/reviews/${id}/hidden`, { is_hidden }),
 
   // Payment confirmation/rejection
   confirmPayment: (orderId: string, came?: PaymentConfirmed) =>
@@ -425,6 +430,4 @@ export const adminApi = {
   // Walkthrough
   markWalkthroughSeen: () =>
     api.patch('/admin/me/walkthrough'),
-  resetWalkthrough: () =>
-    api.post('/admin/me/walkthrough/reset'),
 }

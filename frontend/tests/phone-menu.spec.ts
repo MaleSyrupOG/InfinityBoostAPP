@@ -104,6 +104,25 @@ for (const [whose, [path, user]] of Object.entries(PANELS)) {
     expect(await page.evaluate(() => localStorage.getItem('token'))).toBeNull();
   });
 
+  test(`a pop-up does not cover the menu of ${whose} on a phone`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 700 });
+    const { tells } = await open(page, path, { user, answers: ANSWERS });
+    await expect(bell(page)).toBeVisible();
+    for (const n of [1, 2, 3]) await tells('notification', { id: `n-${n}`, notification_type: 'payment_confirmed', title: `Payment Confirmed ${n}`, message: 'It arrived', order_id: `o-${n}`, order_number: `WOW-000${n}` });
+    const popups = page.locator('[data-sonner-toast]');
+    await expect(popups.first()).toBeVisible();
+
+    await page.getByRole('button', { name: 'Open navigation' }).click();
+    await expect.poll(async () => (await menu(page).boundingBox())!.x).toBe(0);
+
+    const last = menu(page).getByRole('button', { name: 'Logout' });
+    const [popup, end] = [(await popups.last().boundingBox())!, (await menu(page).boundingBox())!];
+    expect(popup.x).toBeLessThan(end.x + end.width);  // it is in the way
+    for (const one of await menu(page).locator('a, button').filter({ hasText: /\S/ }).all()) { await one.scrollIntoViewIfNeeded(); await isOnTheScreen(one); }
+    await last.click();
+    await expect(page).toHaveURL('/');
+  });
+
   test(`on a computer the menu of ${whose} does not repeat them, and the closed one of the phone is out of the way of the keyboard`, async ({ page }) => {
     await page.setViewportSize({ width: 1366, height: 768 });
     await open(page, path, { user, answers: ANSWERS });
@@ -120,6 +139,24 @@ for (const [whose, [path, user]] of Object.entries(PANELS)) {
     }
   });
 }
+
+test('the help of a section in the menu of the admins is over the menu on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  await open(page, '/admin', { user: ADMIN, answers: ANSWERS });
+  await page.getByRole('button', { name: 'Open navigation' }).click();
+  await expect.poll(async () => (await menu(page).boundingBox())!.x).toBe(0);
+
+  const helps = await menu(page).getByRole('button', { name: 'Help', exact: true }).all();
+  expect(helps.length).toBeGreaterThan(3);
+  for (const help of helps) {
+    await help.hover();
+    const says = page.locator('body > div.fixed');
+    await expect(says).toHaveText(/\w{3}/);
+    await isOnTheScreen(says);
+    await page.mouse.move(380, 690);
+    await expect(says).toHaveCount(0);
+  }
+});
 
 /** What the guide points at now: what the light is around. */
 const lit = (page: Page) => page.locator('div[style*="box-shadow"].fixed').boundingBox();

@@ -96,10 +96,6 @@ NO_REFERENCE = {
 }
 # Where a body has an id that is not at its beginning: in the first one of a list, or in something of it.
 INSIDE = {"id": ("raid_prices", "sells"), "raid_price_id": ("sells",), "user_id": ("leader",), "seat_id": ("seats", "returns")}
-IN_THE_PATH = {
-    "PUT /operations/capacity/service/{missing}": {"max_daily_orders": 5},
-    "PUT /operations/capacity/booster/{missing}": {"max_concurrent_orders": 5},
-}
 
 
 def _ids_of(schema: dict, name: str = "", inside: tuple = ()) -> set[str]:
@@ -217,16 +213,6 @@ async def test_an_id_of_nothing_is_refused_with_its_reason(route, field, things,
     await db_session.rollback()
 
 
-@pytest.mark.parametrize("route", IN_THE_PATH)
-async def test_so_is_one_in_the_path(route, admin_client, db_session):
-    method, path = route.replace("{missing}", MISSING).split(" ")
-
-    answer = await admin_client.request(method, path, json=IN_THE_PATH[route])
-
-    _is_refused(answer)
-    await db_session.rollback()
-
-
 async def test_so_is_one_in_the_address(things, admin_client, db_session):
     answer = await admin_client.post(_filled("/admin/orders/{order}/assign", things), params={"booster_id": MISSING})
 
@@ -269,11 +255,11 @@ async def test_any_other_rule_of_the_database_is_still_an_error(admin_client, db
     """Only what does not exist is an answer. The rest is a fault of ours, and the log has it."""
     from app.services.operations_service import operations_service
 
-    async def twice(db, service_id, **_):
-        db.add_all([ServiceCapacity(service_id=service_id), ServiceCapacity(service_id=service_id)])
+    async def twice(db):
+        db.add_all([ServiceCapacity(service_id=test_service.id), ServiceCapacity(service_id=test_service.id)])
         await db.flush()
 
-    monkeypatch.setattr(operations_service, "set_service_capacity", twice)
+    monkeypatch.setattr(operations_service, "get_dispute_stats", twice)
     with pytest.raises(IntegrityError):
-        await admin_client.put(f"/operations/capacity/service/{test_service.id}", json={})
+        await admin_client.get("/operations/disputes/stats")
     await db_session.rollback()

@@ -1434,20 +1434,6 @@ async def handle_roll_state(request):
     return await _show_round(state["order_number"], lambda cog: cog.apply_roll_state(state))
 
 
-async def handle_roll_started(request):
-    """The web opened a round: read it and publish it in the orders channel."""
-    if not _verify_api_key(request.headers.get("X-Bot-Key")):
-        return web.json_response({"error": "Unauthorized"}, status=401)
-    try:
-        data = await request.json()
-    except json.JSONDecodeError:
-        data = None
-    number = data.get("order_number") if isinstance(data, dict) else None
-    if not number:
-        return web.json_response({"error": "Invalid request payload"}, status=400)
-    return await _show_round(number, lambda cog: cog.sync_roll(number))
-
-
 async def handle_raid_update(request):
     """An admin scheduled the run of a raid, or changed it: read it and show it in its channel."""
     if not _verify_api_key(request.headers.get("X-Bot-Key")):

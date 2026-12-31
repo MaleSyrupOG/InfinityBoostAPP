@@ -3,7 +3,6 @@ import { Link } from 'react-router'
 import { KeyRound, Swords, Trophy, Search, Coins, Rocket } from 'lucide-react'
 import { motion, useScroll, useTransform } from 'framer-motion'
 import FlashSaleBanner from '../components/FlashSaleBanner'
-import SeasonalEventBanner from '../components/SeasonalEventBanner'
 import HiringBanner from '../components/HiringBanner'
 import ScrollReveal from '../components/ScrollReveal'
 import { SEO } from '../components/SEO'
@@ -134,7 +133,6 @@ function Home() {
 
       {/* Promotional Banners */}
       <section className="container mx-auto px-4 -mt-8 relative z-20">
-        <SeasonalEventBanner />
         <FlashSaleBanner />
         <HiringBanner />
       </section>

@@ -52,9 +52,7 @@ async def _create_confirmed_order(admin_client, test_service, region="eu"):
 
 async def _roll_and_end(admin_client, booster_client, order_id):
     """Helper: start roll, booster rolls, admin ends roll."""
-    start_resp = await admin_client.post(f"/orders/{order_id}/start-roll", json={
-        "roll_duration_minutes": 5,
-    })
+    start_resp = await admin_client.patch(f"/orders/{order_id}", json={"status": "rolling"})
     assert start_resp.status_code == 200
 
     roll_resp = await booster_client.post(f"/orders/{order_id}/roll", json={"role": "tank"})

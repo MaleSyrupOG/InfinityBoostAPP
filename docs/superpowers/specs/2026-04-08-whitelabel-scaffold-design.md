@@ -71,18 +71,18 @@ whitelabel/
 ### 3.1 tenant.yaml Schema
 
 ```yaml
-tenant_id: oblivion                   # alphanumeric + hyphens, used for container/DB names
+tenant_id: larkspire                  # alphanumeric + hyphens, used for container/DB names
 
 brand:
-  name: "Oblivion Marketplace"        # full brand name
-  short_name: "Oblivion"              # abbreviated name
+  name: "Larkspire Marketplace"       # full brand name
+  short_name: "Larkspire"             # abbreviated name
   tagline: "Premium WoW Boosting"     # meta description / tagline
-  support_email: "support@oblivionboost.gg"
-  discord_invite: "https://discord.gg/oblivion"
+  support_email: "support@larkspire.example"
+  discord_invite: "https://discord.gg/your-invite"
 
 domain:
-  frontend: "oblivionboost.gg"        # customer-facing domain
-  api: "api.oblivionboost.gg"         # API domain
+  frontend: "larkspire.example"       # customer-facing domain
+  api: "api.larkspire.example"        # API domain
 
 theme:
   primary_color: "#ff4444"            # replaces Infinity Boost cyan (#00d4ff)
@@ -93,9 +93,9 @@ theme:
   theme_color: "#d4a017"            # PWA/browser chrome color
 
 discord:
-  bot_token: "${OBLIVION_BOT_TOKEN}"
+  bot_token: "${LARKSPIRE_BOT_TOKEN}"
   client_id: "123456789"
-  client_secret: "${OBLIVION_CLIENT_SECRET}"
+  client_secret: "${LARKSPIRE_CLIENT_SECRET}"
   guild_id: "987654321"
   admin_role_id: "111111111"
   booster_role_id: "222222222"
@@ -108,11 +108,11 @@ discord:
     order_status: "888888888"
 
 secrets:
-  db_password: "${OBLIVION_DB_PASSWORD}"
-  secret_key: "${OBLIVION_SECRET_KEY}"
-  bot_api_key: "${OBLIVION_BOT_API_KEY}"
-  vapid_private_key: "${OBLIVION_VAPID_PRIVATE}"
-  vapid_public_key: "${OBLIVION_VAPID_PUBLIC}"
+  db_password: "${LARKSPIRE_DB_PASSWORD}"
+  secret_key: "${LARKSPIRE_SECRET_KEY}"
+  bot_api_key: "${LARKSPIRE_BOT_API_KEY}"
+  vapid_private_key: "${LARKSPIRE_VAPID_PRIVATE}"
+  vapid_public_key: "${LARKSPIRE_VAPID_PUBLIC}"
 
 ports:
   backend: 8010                       # host port for backend (mapped to container 8000)
@@ -204,7 +204,7 @@ The scaffold renders templates using shell-based variable substitution (envsubst
 | Component | Shared | Per-Tenant |
 |-----------|--------|------------|
 | PostgreSQL container | Yes (wow_pos_db) | Separate database per tenant |
-| Redis container | Yes (wow_pos_redis) | Separate DB index per tenant (e.g., `SELECT 1` for oblivion, `SELECT 2` for nova) via `REDIS_DB` env var |
+| Redis container | Yes (wow_pos_redis) | Separate DB index per tenant (e.g., `SELECT 1` for larkspire, `SELECT 2` for nova) via `REDIS_DB` env var |
 | Backend container | No | Yes ({tenant_id}_backend) |
 | Bot container | No | Yes ({tenant_id}_bot) |
 | Frontend container | No | Yes ({tenant_id}_frontend) |
@@ -222,7 +222,7 @@ Each tenant gets unique host ports to avoid conflicts:
 | Tenant | Backend Port | Frontend Port |
 |--------|-------------|---------------|
 | (infinity - existing) | 8000 | 3000 |
-| oblivion | 8010 | 3010 |
+| larkspire | 8010 | 3010 |
 | nova | 8020 | 3020 |
 | ... | +10 | +10 |
 
@@ -244,8 +244,8 @@ Estimated per tenant: ~900MB RAM. The VPS (15GB) can host ~12 tenants alongside 
 ### 6.1 Per-Tenant Database
 
 Each tenant gets its own database and user within the shared PostgreSQL instance:
-- Database: `{tenant_id}_db` (e.g., `oblivion_db`)
-- User: `{tenant_id}_user` (e.g., `oblivion_user`)
+- Database: `{tenant_id}_db` (e.g., `larkspire_db`)
+- User: `{tenant_id}_user` (e.g., `larkspire_user`)
 - Privileges: full access to own database only
 
 ### 6.2 Migrations
@@ -296,7 +296,7 @@ Stops and removes tenant containers and images.
 Shows all tenants with their status:
 ```
 TENANT       DOMAIN              STATUS    CONTAINERS   DB
-oblivion     oblivionboost.gg    running   3/3 healthy  oblivion_db (42MB)
+larkspire    larkspire.example   running   3/3 healthy  larkspire_db (42MB)
 nova         novaboost.io        stopped   0/3          nova_db (12MB)
 ```
 
@@ -320,17 +320,17 @@ docker compose up -d --build backend bot frontend
 
 ### 8.2 Config Change (Single Tenant)
 
-Edit `tenants/oblivion/tenant.yaml`, then:
+Edit `tenants/larkspire/tenant.yaml`, then:
 ```bash
-./whitelabel/cli.sh update oblivion
+./whitelabel/cli.sh update larkspire
 ```
 
 ### 8.3 New Tenant Onboarding
 
 1. Client provides: Discord bot token, guild ID, role IDs, domain, brand assets (logo, colors)
 2. Create `tenants/{id}/tenant.yaml` and populate `assets/`
-3. Set secrets in host env (`export OBLIVION_BOT_TOKEN=...`)
-4. Run `./whitelabel/cli.sh create oblivion`
+3. Set secrets in host env (`export LARKSPIRE_BOT_TOKEN=...`)
+4. Run `./whitelabel/cli.sh create larkspire`
 5. Configure Cloudflare tunnel to route domain to tenant ports
 6. Client logs in via Discord OAuth on their domain
 

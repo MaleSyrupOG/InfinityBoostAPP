@@ -93,15 +93,11 @@ export type {
   AffiliateProfile,
   AffiliateEarning,
   AffiliateReferral,
-  EventSpecialService,
-  EventReward,
-  SeasonalEvent,
 } from './api/marketing'
 
 // Analytics
 export { analyticsApi } from './api/analytics'
 export type {
-  AnalyticsSummary,
   OrderVolumeAnalytics,
   RevenueAnalytics,
   ServicePopularity,
@@ -115,7 +111,6 @@ export type {
   Dispute,
   DisputeEvidenceFile,
   DisputeStats,
-  ServiceCapacity,
   SLAConfig,
   SLABreach,
   SLAStats,

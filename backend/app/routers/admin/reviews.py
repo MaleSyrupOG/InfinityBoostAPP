@@ -1,17 +1,34 @@
-"""Admin customer review listing endpoint."""
+"""The reviews of the customers for the admins, who can hide one of them."""
+from datetime import datetime, timezone
+from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import selectinload
 
 from app.database import get_db
 from app.models.user import User
+from app.models.audit import AuditAction
 from app.models.order import Order
 from app.models.customer import Review
 from app.permissions import require_permission, MANAGE_ORDERS
+from app.services.audit_service import log_audit_event
+from app.services.booster_stats import forget_reviews_of, refresh_average_ratings
 
 router = APIRouter()
+
+
+class HideReview(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    is_hidden: bool
+
+
+def _hidden(review: Review) -> dict | None:
+    """Since when it is out of the website, and who did it. Null: it is not."""
+    return {"by": review.hidden_by.discord_username, "at": review.hidden_at.isoformat()} if review.hidden_at else None
 
 
 @router.get("/reviews")
@@ -26,6 +43,7 @@ async def list_all_reviews(
     query = select(Review).options(
         selectinload(Review.customer),
         selectinload(Review.booster),
+        selectinload(Review.hidden_by),
         selectinload(Review.order).selectinload(Order.service),
     ).order_by(Review.created_at.desc(), Review.id.desc())
     query = query.offset((page - 1) * page_size).limit(page_size)
@@ -60,6 +78,7 @@ async def list_all_reviews(
             "would_recommend": review.would_recommend,
             "comment": review.comment,
             "is_public": review.is_public,
+            "hidden": _hidden(review),
             "created_at": review.created_at.isoformat(),
             "updated_at": review.updated_at.isoformat() if review.updated_at else None,
         })
@@ -71,16 +90,48 @@ async def list_all_reviews(
     }
 
 
+@router.put("/reviews/{review_id}/hidden")
+async def set_hidden(
+    review_id: UUID,
+    data: HideReview,
+    admin: User = require_permission(MANAGE_ORDERS),
+    db: AsyncSession = Depends(get_db),
+):
+    """Take a review out of the website and of the averages, or put it back. Who wrote it reads it as before."""
+    review = await db.scalar(
+        select(Review).options(selectinload(Review.hidden_by), selectinload(Review.order)).where(Review.id == review_id).with_for_update(of=Review)
+    )
+    if not review:
+        raise HTTPException(status_code=404, detail="Review not found")
+
+    # Another admin can have done it while this one looked at the list: it keeps who did it, and has one line
+    boosters = []
+    if data.is_hidden != (review.hidden_at is not None):
+        review.hidden_at = datetime.now(timezone.utc).replace(tzinfo=None) if data.is_hidden else None
+        review.hidden_by = admin if data.is_hidden else None
+        boosters = await refresh_average_ratings(db, review)
+        await log_audit_event(
+            db, AuditAction.REVIEW_HIDDEN if data.is_hidden else AuditAction.REVIEW_SHOWN, user=admin, resource_type="review",
+            resource_id=str(review.id), resource_name=review.order.order_number, details={"rating": review.rating},
+        )
+    answer = {"id": str(review.id), "hidden": _hidden(review)}
+    await db.commit()
+    if boosters:
+        await forget_reviews_of(boosters)
+    return answer
+
+
 async def _stats(db: AsyncSession) -> dict:
-    """Of all the reviews, and not of the page that is read. What nobody has rated has no average: a zero would be the worst one."""
+    """Of all the reviews, and not of the page that is read. A hidden one is only one more of them: it counts in no average. What nobody has
+    rated has no average: a zero would be the worst one."""
     scores = (Review.rating, Review.communication_rating, Review.speed_rating, Review.skill_rating)
+    counts = Review.hidden_at.is_(None)
     row = (await db.execute(select(
-        func.count(Review.id), *(func.avg(score) for score in scores), func.avg(case((Review.would_recommend, 100.0), else_=0.0)).filter(
-            Review.would_recommend.is_not(None),
-        ),
+        func.count(Review.id), *(func.avg(score).filter(counts) for score in scores),
+        func.avg(case((Review.would_recommend, 100.0), else_=0.0)).filter(Review.would_recommend.is_not(None), counts),
     ))).one()
     total, rating, communication, speed, skill, recommend = row
-    given = dict((await db.execute(select(Review.rating, func.count(Review.id)).group_by(Review.rating))).all())
+    given = dict((await db.execute(select(Review.rating, func.count(Review.id)).where(counts).group_by(Review.rating))).all())
 
     def average(value, digits: int = 2) -> float | None:
         return None if value is None else round(float(value), digits)

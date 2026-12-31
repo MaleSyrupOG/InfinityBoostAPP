@@ -1,4 +1,4 @@
-"""Operations service for disputes, capacity, and SLA monitoring."""
+"""Operations service for disputes and SLA monitoring."""
 import logging
 import uuid
 from collections.abc import Collection
@@ -20,7 +20,6 @@ from sqlalchemy.orm import selectinload
 
 from app.models.operations import (
     Dispute, DisputeStatus, DisputeCategory, DisputeResolution, DisputeEvidence, DisputeMessage,
-    ServiceCapacity, BoosterCapacity,
     SLAConfig, SLABreach, SLABreachStatus
 )
 from app.models.order import (
@@ -445,25 +444,6 @@ class OperationsService:
         dispute._cached_order_number = order_number
         return dispute
 
-    async def add_dispute_message(
-        self,
-        db: AsyncSession,
-        dispute_id: uuid.UUID,
-        author_id: uuid.UUID,
-        message: str,
-        is_internal: bool = False
-    ) -> DisputeMessage:
-        """Add a message to a dispute."""
-        msg = DisputeMessage(
-            dispute_id=dispute_id,
-            author_id=author_id,
-            message=message,
-            is_internal=is_internal
-        )
-        db.add(msg)
-        await db.flush()
-        return msg
-
     async def refuse_more_evidence(self, db: AsyncSession, dispute_id: uuid.UUID) -> None:
         """Before the file is saved. The dispute is locked until the commit: two at once could both be the last one."""
         await db.execute(select(Dispute.id).where(Dispute.id == dispute_id).with_for_update())
@@ -532,145 +512,6 @@ class OperationsService:
             "resolved": resolved,
             "resolution_rate": round(resolved / total * 100, 1) if total > 0 else 0,
             "by_category": by_category
-        }
-
-    # ==================== CAPACITY LIMITS ====================
-
-    async def get_service_capacity(
-        self,
-        db: AsyncSession,
-        service_id: uuid.UUID
-    ) -> Optional[ServiceCapacity]:
-        """Get capacity for a service."""
-        result = await db.execute(
-            select(ServiceCapacity).where(ServiceCapacity.service_id == service_id)
-        )
-        return result.scalar_one_or_none()
-
-    async def set_service_capacity(
-        self,
-        db: AsyncSession,
-        service_id: uuid.UUID,
-        max_daily: Optional[int] = None,
-        max_weekly: Optional[int] = None,
-        max_concurrent: Optional[int] = None
-    ) -> ServiceCapacity:
-        """Set or update capacity for a service."""
-        capacity = await self.get_service_capacity(db, service_id)
-
-        if not capacity:
-            capacity = ServiceCapacity(
-                service_id=service_id,
-                max_daily_orders=max_daily,
-                max_weekly_orders=max_weekly,
-                max_concurrent_orders=max_concurrent
-            )
-            db.add(capacity)
-        else:
-            if max_daily is not None:
-                capacity.max_daily_orders = max_daily
-            if max_weekly is not None:
-                capacity.max_weekly_orders = max_weekly
-            if max_concurrent is not None:
-                capacity.max_concurrent_orders = max_concurrent
-
-        await db.flush()
-        await db.refresh(capacity)
-        return capacity
-
-    async def check_service_capacity(
-        self,
-        db: AsyncSession,
-        service_id: uuid.UUID
-    ) -> dict:
-        """Check if a service has capacity available."""
-        capacity = await self.get_service_capacity(db, service_id)
-
-        if not capacity:
-            return {"available": True, "reason": None}
-
-        now = _utc_now_naive()
-        today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
-        week_start = today_start - timedelta(days=today_start.weekday())
-
-        # Reset daily counter if needed
-        if capacity.daily_reset_at is None or capacity.daily_reset_at < today_start:
-            capacity.current_daily = 0
-            capacity.daily_reset_at = today_start
-
-        # Reset weekly counter if needed
-        if capacity.weekly_reset_at is None or capacity.weekly_reset_at < week_start:
-            capacity.current_weekly = 0
-            capacity.weekly_reset_at = week_start
-
-        # Count current concurrent
-        concurrent_result = await db.execute(
-            select(func.count(Order.id)).where(
-                and_(
-                    Order.service_id == service_id,
-                    Order.status.in_([OrderStatus.PENDING, OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS])
-                )
-            )
-        )
-        capacity.current_concurrent = concurrent_result.scalar() or 0
-
-        await db.flush()
-
-        # Check limits
-        if capacity.max_daily_orders and capacity.current_daily >= capacity.max_daily_orders:
-            return {"available": False, "reason": "Daily limit reached"}
-        if capacity.max_weekly_orders and capacity.current_weekly >= capacity.max_weekly_orders:
-            return {"available": False, "reason": "Weekly limit reached"}
-        if capacity.max_concurrent_orders and capacity.current_concurrent >= capacity.max_concurrent_orders:
-            return {"available": False, "reason": "Maximum concurrent orders reached"}
-
-        return {
-            "available": True,
-            "reason": None,
-            "daily": {"current": capacity.current_daily, "max": capacity.max_daily_orders},
-            "weekly": {"current": capacity.current_weekly, "max": capacity.max_weekly_orders},
-            "concurrent": {"current": capacity.current_concurrent, "max": capacity.max_concurrent_orders}
-        }
-
-    async def increment_service_capacity(
-        self,
-        db: AsyncSession,
-        service_id: uuid.UUID
-    ) -> None:
-        """Increment capacity counters when order is created."""
-        capacity = await self.get_service_capacity(db, service_id)
-        if capacity:
-            capacity.current_daily += 1
-            capacity.current_weekly += 1
-            await db.flush()
-
-    async def get_booster_capacity(
-        self,
-        db: AsyncSession,
-        booster_id: uuid.UUID
-    ) -> Optional[BoosterCapacity]:
-        """Get capacity for a booster."""
-        result = await db.execute(
-            select(BoosterCapacity).where(BoosterCapacity.booster_id == booster_id)
-        )
-        return result.scalar_one_or_none()
-
-    async def check_booster_capacity(
-        self,
-        db: AsyncSession,
-        booster_id: uuid.UUID
-    ) -> dict:
-        """Check if a booster has capacity available."""
-        capacity = await self.get_booster_capacity(db, booster_id)
-
-        current = await current_orders_of(db, booster_id)
-        max_orders = capacity.max_concurrent_orders if capacity else 5  # Default 5
-
-        return {
-            "available": current < max_orders,
-            "current": current,
-            "max": max_orders,
-            "reason": "Maximum concurrent orders reached" if current >= max_orders else None
         }
 
     # ==================== SLA MONITORING ====================

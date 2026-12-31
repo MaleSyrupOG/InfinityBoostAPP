@@ -213,7 +213,6 @@ def test_every_list_that_somebody_sends_has_a_length():
 
 @pytest.mark.parametrize("model, field, value", [
     (marketing.BundleItemCreate, "preset_options", {"a": "b" * 11_000}),
-    (marketing.EventCreate, "theme_colors", {"a": "b" * 11_000}),
     (marketing.FlashSaleCreate, "service_ids", ["a" * 36] * 300),
     (marketing.FlashSaleUpdate, "service_ids", ["a" * 36] * 300),
     (GameCreate, "categories", ["a" * 11_000]), (GameCreate, "regions", ["e" * 50] * 300),

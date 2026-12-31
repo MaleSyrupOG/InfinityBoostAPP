@@ -25,7 +25,7 @@ from sqlalchemy import select
 import app as package
 from app import permissions
 from app.main import app
-from app.models.operations import Dispute, DisputeCategory
+from app.models.operations import Dispute, DisputeCategory, DisputeMessage
 from app.models.order import BoosterRole, BoostStep, OrderBooster, OrderBoosterStatus, OrderStatus, OrderTransitionHistory
 from app.models.user import User, UserRole
 from app.services.auth import get_current_user
@@ -51,7 +51,6 @@ PICTURE = {"file": ("p.png", VALID_PNG, "image/png")}
 ASKS = {
     ("GET", "/orders/{order_id}"): (ORDERS, {}),
     ("GET", "/orders/lookup/{order_number}"): (ORDERS, {}),
-    ("GET", "/orders/{order_id}/boosters"): (ORDERS, {}),
     ("GET", "/orders/{order_id}/history"): (ORDERS, {}),
     ("POST", "/orders/{order_id}/complete"): (ORDERS, {}),
     ("GET", "/orders/{order_id}/tracking"): (ORDERS, {}),
@@ -70,7 +69,6 @@ ASKS = {
     ("POST", "/operations/disputes"): (ORDERS, {"json": {
         "order_id": "{order}", "category": "timing", "subject": "Late", "description": "It never started",
     }}),
-    ("POST", "/operations/disputes/{dispute_id}/messages"): (ORDERS, {"json": {"message": "We look at it"}}),
     ("POST", "/operations/disputes/{dispute_id}/evidence"): (ORDERS, {"files": PICTURE}),
     ("POST", "/advertiser/orders"): (ORDERS, {"json": {
         "customer_discord_id": "900000000000100001", "character_name": "Thrall", "character_realm": "Draenor", "region": "eu",
@@ -94,7 +92,7 @@ IN_THEIR_WAY = {
 }
 OF_WHOEVER_ASKS = {
     "their account": (
-        "GET /auth/me", "PATCH /auth/me", "POST /auth/logout-everywhere", "PUT /booster/specialties", "PATCH /admin/me/walkthrough", "POST /admin/me/walkthrough/reset",
+        "GET /auth/me", "PATCH /auth/me", "POST /auth/logout-everywhere", "PUT /booster/specialties", "PATCH /admin/me/walkthrough",
     ),
     "what every booster sees before they take an order": (
         "GET /orders/queue", "GET /orders/recommended", "GET /orders/rolling/active", "GET /orders/{order_id}/rolls",
@@ -124,14 +122,14 @@ OF_WHOEVER_ASKS = {
         "DELETE /customer/favorites/{favorite_id}", "POST /customer/favorites/{favorite_id}/reorder",
         "GET /marketing/affiliate/me", "GET /marketing/affiliate/balance", "POST /marketing/affiliate/enroll",
         "POST /marketing/affiliate/custom-code", "POST /marketing/affiliate/track-referral",
-        "POST /marketing/events/rewards/{reward_id}/claim", "GET /operations/disputes/my",
+        "GET /operations/disputes/my",
     ),
     "only the advertiser of the order": ("POST /orders/{order_id}/handed-over", "GET /addon/hand-overs"),
     "each mail of the code of the addon, by the rules of its button": ("POST /addon/sent",),
     "their notices": (
         "GET /notifications", "GET /notifications/unread-count", "POST /notifications/{notification_id}/read",
         "POST /notifications/read-all", "DELETE /notifications/{notification_id}", "POST /push/subscribe",
-        "DELETE /push/unsubscribe", "GET /push/subscriptions", "PATCH /push/subscriptions/{subscription_id}",
+        "GET /push/subscriptions", "PATCH /push/subscriptions/{subscription_id}",
         "DELETE /push/subscriptions/{subscription_id}",
     ),
     "their application": (
@@ -299,21 +297,20 @@ async def test_a_command_that_moves_an_order_asks_for_it_too(client, bot_client,
 
 
 async def test_a_note_for_the_admins_is_only_for_the_ones_who_can_read_it(web, staff, db_session, bought):  # noqa: F811
-    """An admin who bought the order is its customer in the dispute, and reads and writes as one."""
+    """An admin who bought the order is its customer in the dispute, and reads as one. No page writes one any more: these are of before."""
     clerk = await staff(PAYMENTS)
     order = await bought(clerk)
     dispute = Dispute(order_id=order.id, customer_id=clerk.id, category=DisputeCategory.TIMING, subject="Late", description="Never started")
     db_session.add(dispute)
     await db_session.commit()
-    path, note = f"/operations/disputes/{dispute.id}", {"message": "They are late again", "is_internal": True}
-    assert (await web(await staff(ORDERS), "POST", f"{path}/messages", json=note)).status_code == 200
+    boss, path = await staff(ORDERS), f"/operations/disputes/{dispute.id}"
+    db_session.add(DisputeMessage(dispute_id=dispute.id, author_id=boss.id, message="They are late again", is_internal=True))
+    await db_session.commit()
 
-    refused = await web(clerk, "POST", f"{path}/messages", json=note)
-    read = await web(clerk, "GET", path)
+    read, whole = await web(clerk, "GET", path), await web(boss, "GET", path)
 
-    assert (refused.status_code, refused.json()["detail"]) == (403, _why(ORDERS))
     assert (read.status_code, read.json()["messages"], read.json()["team"]) == (200, [], None)
-    assert (await web(clerk, "POST", f"{path}/messages", json={"message": "Any news?"})).status_code == 200
+    assert [one["message"] for one in whole.json()["messages"]] == ["They are late again"]
 
 
 # ------------------------------------------------------------------------------------ what connects it to others

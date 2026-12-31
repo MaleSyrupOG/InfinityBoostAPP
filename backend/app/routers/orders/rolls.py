@@ -1,4 +1,4 @@
-"""Roll system endpoints: start, roll, get rolls, end roll, active rolls."""
+"""Roll system endpoints: roll, get rolls, end roll, active rolls."""
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
@@ -6,101 +6,30 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 from uuid import UUID
-from datetime import timedelta
 
 from app.database import get_db
 from app.websocket import manager
 
 from app.models.order import Order, OrderStatus, OrderRoll, ActorType
-from app.models.order import _utc_now_naive
 from app.services.assembly_service import booster_share
-from app.services.state_machine import execute_status_transition
 from app.models.user import User
 from app.schemas.order import (
     OrderResponse, OrderRollCreate, OrderRollResponse, OrderRollResult,
-    StartRollRequest, RollWinnerResponse,
+    RollWinnerResponse,
 )
 from app.services.auth import get_booster_or_admin
 from app.permissions import require_permission, MANAGE_ORDERS
-from app.services.roll_service import add_roll, close_roll, load_rolls, reset_round, roll_state
+from app.services.roll_service import add_roll, close_roll, load_rolls, roll_state
 
 from app.routers.orders._helpers import (
     announce_roll_closed_by_request,
     for_a_booster,
-    notify_bot_roll_started,
     notify_bot_roll_state,
 )
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
-
-
-@router.post("/{order_id}/start-roll", response_model=OrderResponse)
-async def start_roll(
-    order_id: UUID,
-    data: StartRollRequest,
-    background_tasks: BackgroundTasks,
-    user: User = require_permission(MANAGE_ORDERS),
-    db: AsyncSession = Depends(get_db)
-):
-    """Start roll period for an order (admin only). Order must be confirmed."""
-    result = await db.execute(
-        select(Order)
-        .options(selectinload(Order.service))
-        .where(Order.id == order_id).with_for_update()
-    )
-    order = result.scalar_one_or_none()
-
-    if not order:
-        raise HTTPException(status_code=404, detail="Order not found")
-
-    if order.status != OrderStatus.CONFIRMED:
-        raise HTTPException(status_code=400, detail="Order must be confirmed to start roll")
-
-    if order.booster_id or order.roll_winner_id:
-        raise HTTPException(409, "A leader was already selected")
-
-    await reset_round(db, order)
-
-    # Set roll end time and change status via state machine
-    await execute_status_transition(
-        db=db,
-        order=order,
-        new_status=OrderStatus.ROLLING,
-        actor_type=ActorType.ADMIN,
-        actor_id=user.id,
-    )
-    order.roll_ends_at = _utc_now_naive() + timedelta(minutes=data.roll_duration_minutes)
-
-    # Save fields before commit to avoid MissingGreenlet on lazy-load
-    saved_order_id = str(order.id)
-    saved_order_number = order.order_number
-    saved_roll_ends_at = order.roll_ends_at
-    saved_total_gold = order.total_gold
-    service_name = order.sold_as(order.service)
-
-    await db.commit()
-    await db.refresh(order)
-
-    await manager.broadcast({
-        "type": "rolling_update",
-        "data": {
-            "order_id": saved_order_id,
-            "order_number": saved_order_number,
-        }
-    })
-
-    # Notify bot to announce roll in Discord
-    background_tasks.add_task(
-        notify_bot_roll_started,
-        saved_order_number,
-        saved_roll_ends_at,
-        saved_total_gold,
-        service_name
-    )
-
-    return OrderResponse.model_validate(order)
 
 
 @router.post("/{order_id}/roll", response_model=OrderRollResult)

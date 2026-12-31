@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy import select
 
 from app.models.audit import AuditAction, AuditLog
-from app.models.marketing import Bundle, FlashSale, SeasonalEvent
+from app.models.marketing import Bundle, FlashSale
 from tests.test_bundles import _create_test_service
 from tests.test_flash_sales import _flash_sale_payload
 
@@ -43,16 +43,10 @@ async def _bundle(admin, start, edit=None):
     })
 
 
-async def _event(admin, start):  # nothing edits one
-    return await admin.post("/marketing/events", json={
-        **NAMES, "theme": "winter", "starts_at": start, "ends_at": LATER[0],
-    })
-
-
 @pytest.mark.parametrize("sent, kept", MADRID)
 @pytest.mark.parametrize("save, model", [
-    (_sale, FlashSale), (_bundle, Bundle), (_event, SeasonalEvent),
-], ids=["sale", "bundle", "event"])
+    (_sale, FlashSale), (_bundle, Bundle),
+], ids=["sale", "bundle"])
 async def test_a_date_with_a_zone_is_kept_in_utc(admin_client, db_session, save, model, sent, kept):
     async def stored() -> list[str]:
         row = await db_session.get(model, row_id, populate_existing=True)
@@ -63,11 +57,10 @@ async def test_a_date_with_a_zone_is_kept_in_utc(admin_client, db_session, save,
     row_id = uuid.UUID(created.json().get("id") or created.json()["flash_sale"]["id"])
     assert await stored() == [kept, LATER[1]]
 
-    if save is not _event:
-        await save(admin_client, "2027-01-01T00:00:00", row_id)
-        edited = await save(admin_client, sent, row_id)
-        assert edited.status_code == 200, edited.text
-        assert await stored() == [kept, LATER[1]]
+    await save(admin_client, "2027-01-01T00:00:00", row_id)
+    edited = await save(admin_client, sent, row_id)
+    assert edited.status_code == 200, edited.text
+    assert await stored() == [kept, LATER[1]]
 
 
 async def test_saving_a_sale_with_its_own_dates_changes_nothing(admin_client, db_session):

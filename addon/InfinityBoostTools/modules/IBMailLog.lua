@@ -1,4 +1,4 @@
--- IBMailLog - Mail transaction logging (Story 5.1)
+-- IBMailLog - Mail transaction logging
 -- Automatically logs all mail when the player opens the mailbox or sends gold.
 -- Provides an auditable history of gold transactions via mail.
 local IBTools = LibStub("AceAddon-3.0"):GetAddon("InfinityBoostTools")
@@ -11,11 +11,11 @@ local Module = IBTools:NewModule("IBMailLog", "AceEvent-3.0")
 local pendingSend = nil -- {recipient, subject, money} captured before MAIL_SEND_SUCCESS
 
 ------------------------------------------------------------------------
--- Module Lifecycle (Task 1, AC 1 & 8)
+-- Module Lifecycle
 ------------------------------------------------------------------------
 
 function Module:OnInitialize()
-    -- Hook SendMail to capture outgoing mail data before the event fires (Task 4.3)
+    -- Hook SendMail to capture outgoing mail data before the event fires
     hooksecurefunc("SendMail", function(recipient, subject, _body)
         if IBTools.sendsOne then return end -- the Mail Sender says what it sent (LogSent)
         pendingSend = {
@@ -153,7 +153,7 @@ function Module:MarkGone(list, used, to)
 end
 
 ------------------------------------------------------------------------
--- Retention enforcement (Task 5, AC 6)
+-- Retention enforcement
 ------------------------------------------------------------------------
 
 local function EnforceRetention(log)
@@ -225,14 +225,14 @@ end
 -- Event Handlers
 ------------------------------------------------------------------------
 
--- Task 2: MAIL_SHOW — player opens mailbox (AC 2)
+-- MAIL_SHOW — player opens mailbox
 function Module:OnMailShow()
     self:ScanInbox()
 end
 
--- Task 3: MAIL_INBOX_UPDATE — new mail while mailbox open (AC 3)
+-- MAIL_INBOX_UPDATE — new mail while mailbox open
 function Module:OnMailInboxUpdate()
-    -- Debounce rapid-fire events: 0.5s (Task 3.2)
+    -- Debounce rapid-fire events: 0.5s
     if self.inboxDebounceTimer then
         self.inboxDebounceTimer:Cancel()
         self.inboxDebounceTimer = nil
@@ -256,7 +256,7 @@ function Module:OnMailFailed()
     pendingSend = nil
 end
 
--- Task 4: MAIL_SEND_SUCCESS — a mail that somebody sent by hand (AC 4)
+-- MAIL_SEND_SUCCESS — a mail that somebody sent by hand
 function Module:OnMailSendSuccess()
     if pendingSend then
         self:LogSent(pendingSend.recipient or "Unknown", pendingSend.subject or "", pendingSend.money or 0)
@@ -287,7 +287,7 @@ function Module:LogSent(to, subject, copper)
 end
 
 ------------------------------------------------------------------------
--- Legacy Gold Normalization (Story 5.2, AC 6)
+-- Legacy Gold Normalization
 ------------------------------------------------------------------------
 
 --- Returns goldAmount in copper, handling legacy IBMailSender entries.
@@ -303,7 +303,7 @@ end
 Module.CopperOf = NormalizeGoldToCopper -- the Profit Tracker reads this log too
 
 ------------------------------------------------------------------------
--- Confirmation Dialogs (Story 5.2, AC 8)
+-- Confirmation Dialogs
 ------------------------------------------------------------------------
 
 StaticPopupDialogs["IB_CONFIRM_CLEAR_MAILLOG"] = {
@@ -339,7 +339,7 @@ StaticPopupDialogs["IB_CONFIRM_CLEAR_ALL_MAILLOGS"] = {
 }
 
 ------------------------------------------------------------------------
--- UI: Mail Log Window (Story 5.2, Tasks 1–8)
+-- UI: Mail Log Window
 ------------------------------------------------------------------------
 
 function Module:DrawMailLogWindow()
@@ -413,7 +413,7 @@ function Module:DrawMailLogWindow()
 end
 
 ------------------------------------------------------------------------
--- Data Building and Filtering (Story 5.2, Task 5)
+-- Data Building and Filtering
 ------------------------------------------------------------------------
 
 -- Direction color constants
@@ -430,7 +430,7 @@ local function ProcessEntry(entry, charPrefix, searchText)
     local direction = entry.direction or "sent"
     local items = entry.itemsAttached or 0
 
-    -- Search filter (AC 3) — filter on original values before truncation
+    -- Search filter — filter on original values before truncation
     if searchText ~= "" then
         if not from:lower():find(searchText, 1, true)
             and not to:lower():find(searchText, 1, true)
@@ -450,7 +450,7 @@ local function ProcessEntry(entry, charPrefix, searchText)
 
     local copperAmount = NormalizeGoldToCopper(entry)
 
-    -- Direction display (AC 7) — color applied via ScrollTable color function
+    -- Direction display — color applied via ScrollTable color function
     local dirText, dirColor
     if direction == "received" then
         dirText = "Received"
@@ -489,7 +489,7 @@ function Module:BuildMailLogData()
 end
 
 ------------------------------------------------------------------------
--- Summary Bar Update (Story 5.2, Task 6)
+-- Summary Bar Update
 ------------------------------------------------------------------------
 
 function Module:UpdateSummaryBar(data)
@@ -515,7 +515,7 @@ function Module:UpdateSummaryBar(data)
 end
 
 ------------------------------------------------------------------------
--- Refresh Integration (Story 5.2, Task 8)
+-- Refresh Integration
 ------------------------------------------------------------------------
 
 function Module:RefreshLogTable()

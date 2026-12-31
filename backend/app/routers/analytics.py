@@ -21,15 +21,6 @@ router = APIRouter(prefix="/analytics", tags=["Analytics"])
 TimeZone = Annotated[str | None, Query(max_length=64, description="Whose hours, days and months these are. Without it, the ones of UTC")]
 
 
-@router.get("/summary")
-async def get_analytics_summary(
-    db: AsyncSession = Depends(get_db),
-    current_user: User = require_permission(MANAGE_ORDERS)
-):
-    """Get quick summary stats for the analytics dashboard."""
-    return await analytics_service.get_dashboard_summary(db)
-
-
 @router.get("/orders")
 async def get_order_volume(
     days: int = Query(default=30, ge=1, le=365, description="Number of days to analyze"),

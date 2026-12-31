@@ -477,6 +477,10 @@ class Order(Base):
             return f"{service.name} · {self.raid_run.name}"
         return service.name if service else self.custom_name or CUSTOM_ORDER
 
+    def shown_as(self, service: "Service | None") -> str:
+        """The same for anybody who looks at the website: what the customer of a custom order asked for is not said."""
+        return self.sold_as(service) if service or self.bundle else CUSTOM_ORDER
+
     @property
     def custom_name(self) -> str | None:
         """What to call an order without a service of the catalogue, as Discord does. None: nobody wrote it."""

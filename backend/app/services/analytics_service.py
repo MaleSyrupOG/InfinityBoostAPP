@@ -570,77 +570,14 @@ class AnalyticsService:
                 {'month': name, **of, 'percent': round(of['came_back'] / of['customers'] * 100, 1) if of['customers'] >= ENOUGH else None}
                 for name, of in sorted(months.items(), reverse=True)
             ],
-            # Anonymized: no IDs of the customers, and only the beginning of their names
             'top_customers': [
                 {
-                    'id': str(place), 'name': row.name[:2] + '***' if len(row.name) > 2 else '***',
+                    'id': str(place), 'name': row.name,
                     'tier': tier.value, 'tier_name': names.get(tier, tier.value.capitalize()), 'total_gold_spent': int(row.gold), 'order_count': row.orders,
                     'avg_order_value': round(int(row.gold) / row.orders), 'first_order': row.first.date().isoformat(), 'last_order': row.last.date().isoformat(),
                 }
                 for place, (row, tier) in enumerate(zip(rows[:50], tiers), 1)
             ],
-        }
-
-    async def get_dashboard_summary(
-        self, db: AsyncSession
-    ) -> dict:
-        """Get a quick summary for the analytics dashboard."""
-        now = datetime.now(timezone.utc).replace(tzinfo=None)
-        today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
-        week_start = today_start - timedelta(days=today_start.weekday())
-        month_start = today_start.replace(day=1)
-
-        # Today's stats
-        today_result = await db.execute(
-            select(
-                func.count(Order.id).label('orders'),
-                func.sum(case((Order.status == OrderStatus.COMPLETED, Order.gold_paid), else_=0)).label('revenue')
-            )
-            .where(Order.created_at >= today_start)
-        )
-        today = today_result.one()
-
-        # This week
-        week_result = await db.execute(
-            select(
-                func.count(Order.id).label('orders'),
-                func.sum(case((Order.status == OrderStatus.COMPLETED, Order.gold_paid), else_=0)).label('revenue')
-            )
-            .where(Order.created_at >= week_start)
-        )
-        week = week_result.one()
-
-        # This month
-        month_result = await db.execute(
-            select(
-                func.count(Order.id).label('orders'),
-                func.sum(case((Order.status == OrderStatus.COMPLETED, Order.gold_paid), else_=0)).label('revenue')
-            )
-            .where(Order.created_at >= month_start)
-        )
-        month = month_result.one()
-
-        # Active orders
-        active_result = await db.execute(
-            select(func.count(Order.id))
-            .where(Order.status.in_([OrderStatus.PENDING, OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS]))
-        )
-        active_orders = active_result.scalar() or 0
-
-        return {
-            'today': {
-                'orders': today.orders or 0,
-                'revenue': today.revenue or 0
-            },
-            'this_week': {
-                'orders': week.orders or 0,
-                'revenue': week.revenue or 0
-            },
-            'this_month': {
-                'orders': month.orders or 0,
-                'revenue': month.revenue or 0
-            },
-            'active_orders': active_orders
         }
 
 

@@ -11,7 +11,6 @@ export interface NavItem {
   to: string
   icon: LucideIcon
   end?: boolean
-  badge?: number
 }
 
 export interface NavSection {
@@ -54,7 +53,7 @@ export const ADMIN_PAGES: NavSection[] = [
   },
   {
     title: 'People',
-    helpText: 'Manage users, answer the applications, and read the reviews.',
+    helpText: 'Manage users, answer the applications, and read the reviews or hide them.',
     items: [
       { label: 'Users', to: ROUTES.adminPeopleUsers, icon: Users },
       { label: 'Applications', to: ROUTES.adminPeopleApplications, icon: FileText },

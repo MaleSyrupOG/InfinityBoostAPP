@@ -399,8 +399,6 @@ export const ordersApi = {
   getActiveRolls: () => api.get('/orders/rolling/active'),
   roll: (id: string, role: GameRole) => api.post<RollResult>(`/orders/${id}/roll`, { role }),
   getRolls: (id: string) => api.get<OrderRoll[]>(`/orders/${id}/rolls`),
-  startRoll: (id: string, durationMinutes: number = 5) =>
-    api.post(`/orders/${id}/start-roll`, { roll_duration_minutes: durationMinutes }),
   endRoll: (id: string) => api.post(`/orders/${id}/end-roll`),
   // Payment submission
   /** `paidAdvertiser`: the gold went to the advertiser of the order, and not to an admin. The advertiser says it too. */
@@ -410,7 +408,6 @@ export const ordersApi = {
   // Multi-booster assembly
   teamAction: (id: string, action: string, data?: { booster_id: string; role: string | null }) =>
     api.post(`/orders/${id}/team/${action}`, data),
-  getBoosters: (id: string) => api.get(`/orders/${id}/boosters`),
   // Cancel order
   cancel: (id: string) => api.post(`/orders/${id}/cancel`),
   sendRefund: (id: string, amount: number, reissue: boolean) =>

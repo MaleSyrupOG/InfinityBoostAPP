@@ -28,7 +28,7 @@ These are not deleted with it: your messages in Discord, the messages of our bot
 - A partner who books an order for you sees that order. The friend whose code you used sees your Discord name. An affiliate whose code you used sees the first four letters of it, when you used the code and how many of your orders counted for them.
 - Anybody can read the reviews that you leave public, with your Discord name, and the profiles of the boosters.
 We also give it if the law asks us to.
-7. Cookies: This website uses no cookies. Your browser keeps these things in its own storage: your sign-in, which ends when you sign out, when you leave the page open for 30 minutes without using it, or after 7 days without coming back; the code of the link that brought you, for 30 days; your region, the game that you chose and the notices that you closed; a number that stops an order from being made twice; and the files of the website, to open it faster. None of it is used to show you adverts.
+7. Cookies: This website uses no cookies. Your browser keeps these things in its own storage: your sign-in, which ends when you sign out, when you leave the page open for 30 minutes without using it, or after 7 days without coming back; the code of the link that brought you, for 30 days; your region and the notices that you closed; a number that stops an order from being made twice; and the files of the website, to open it faster. None of it is used to show you adverts.
 8. Security: Reasonable measures are applied to protect stored data.
 9. Changes: This policy may be updated. Continued use implies acceptance.
 10. Jurisdiction: Spain

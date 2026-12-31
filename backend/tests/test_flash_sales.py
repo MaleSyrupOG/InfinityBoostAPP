@@ -515,3 +515,14 @@ class TestFlashSaleAudit:
         )
         log = result.scalar_one_or_none()
         assert log is not None
+
+
+@pytest.mark.parametrize("method, path, body, says", [
+    ("PUT", "/marketing/flash-sales/no-id", {"name": "Another"}, "Flash sale not found"), ("DELETE", "/marketing/flash-sales/no-id", None, "Flash sale not found"),
+    ("GET", "/marketing/flash-sales/for-service/no-id", None, "Service not found"),
+])
+async def test_what_is_no_id_is_of_no_sale(method, path, body, says, admin_client):
+    """An address that was written badly is as one of a sale that is gone, and not a fault of ours."""
+    answer = await admin_client.request(method, path, json=body)
+
+    assert (answer.status_code, answer.json()["detail"]) == (404, says)

@@ -836,16 +836,12 @@ async def test_the_team_reads_the_dispute_and_answers_it(
     for user, takes_part in ((booster_user, True), (mdps, True), (other, True), (left, False), (stranger, False)):
         mine = (await _ok(as_user(user).get("/operations/disputes/my")))["disputes"]
         assert [row["id"] for row in mine] == ([str(opened.id)] if takes_part else []), user.discord_username
-        answers = [
-            await as_user(user).get(path),
-            await as_user(user).post(f"{path}/messages", json={"message": "It was not me"}),
-        ]
-        assert {answer.status_code for answer in answers} == {200 if takes_part else 403}, user.discord_username
+        assert (await as_user(user).get(path)).status_code == (200 if takes_part else 403), user.discord_username
         evidence = await as_user(user).post(f"{path}/evidence", files={"file": ("a.png", VALID_PNG, "image/png")})
         assert evidence.status_code == (200 if takes_part else 403), user.discord_username
-    db_session.expire(opened, ["messages", "evidence"])  # every real request reads them again
+    db_session.expire(opened, ["evidence"])  # every real request reads it again
     page = await _ok(admin_client.get(path))
-    assert len(page["messages"]) == len(page["evidence"]) == 3
+    assert len(page["evidence"]) == 3
 
 
 async def test_the_channel_of_the_dispute_is_for_the_team_of_now(replaced, solo, dispute, told, booster_user):  # noqa: F811
@@ -927,12 +923,11 @@ async def test_the_leaderboard_counts_the_share_of_each_one(replaced, solo, bot_
 
 
 async def _workload(admin_client, booster: User, order: Order) -> tuple:
-    capacity = await _ok(admin_client.get(f"/operations/capacity/booster/{booster.id}"))
     listed = (await _ok(admin_client.get(
         f"/operations/booster-recommendations/{order.id}", params={"limit": 20},
     )))["recommendations"]
     row = next(row for row in listed if row["booster_id"] == str(booster.id))
-    return capacity["current"], row["current_orders"], row["score"]
+    return row["current_orders"], row["score"]
 
 
 async def test_the_workload_counts_the_teams_they_are_in(
@@ -945,7 +940,7 @@ async def test_the_workload_counts_the_teams_they_are_in(
 
     busy = await _workload(admin_client, mdps, looking)
 
-    assert idle[:2] == (0, 0) and busy == (1, 1, idle[2] - 4)  # 20% of the score is how free they are
+    assert idle[0] == 0 and busy == (1, idle[1] - 4)  # 20% of the score is how free they are
     assert await _workload(admin_client, free, looking) == idle  # who was only invited is not busy
     await _ok(take_out("web", order, healer))
     assert await _workload(admin_client, healer, looking) == idle
