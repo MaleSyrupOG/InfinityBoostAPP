@@ -16,6 +16,13 @@ pytestmark = pytest.mark.asyncio(loop_scope="session")
 SAYS = "We cannot check who is signed in right now. Nothing is lost: try again in a minute"
 
 
+@pytest.fixture(autouse=True)
+def nothing_left_in_it():
+    """It gives the methods of the client of now. A test that puts one of them in it by its name, and takes it out with setattr, leaves the one of
+    the client of then: use setitem(vars(redis_client), ...)."""
+    assert vars(our_redis.redis_client).keys() == {"_client"}
+
+
 @pytest.fixture
 async def no_redis(monkeypatch):
     """The real client, with an address where nobody answers."""

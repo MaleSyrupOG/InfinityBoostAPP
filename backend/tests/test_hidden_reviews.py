@@ -105,11 +105,11 @@ async def test_who_reads_the_profile_while_it_is_hidden_does_not_leave_it_there(
     keep = redis_client.setex
 
     async def late(key, *rest):
-        monkeypatch.setattr(redis_client, "setex", keep, raising=False)
+        monkeypatch.setitem(vars(redis_client), "setex", keep)
         await _ok(put(admin, bad))
         return await keep(key, *rest)
 
-    monkeypatch.setattr(redis_client, "setex", late, raising=False)
+    monkeypatch.setitem(vars(redis_client), "setex", late)
     assert (await _ok(client.get(profile)))["total"] == 1
 
     assert (await _ok(client.get(profile)))["total"] == 0
