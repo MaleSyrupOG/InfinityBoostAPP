@@ -172,7 +172,7 @@ test('a date that is still being written, or hours that nobody means, do not bre
   await form.getByRole('button', { name: 'Save changes' }).click();
   await expect(form.getByLabel('Starts')).toBeVisible();
   await form.getByLabel('Starts').fill('2099-07-04T20:00');
-  await form.getByLabel('The sales close, hours before').fill('99999999999999');
+  await form.getByLabel('Sales Close (Hours Before the Start)').fill('99999999999999');
   await form.getByRole('button', { name: 'Save changes' }).click();
 
   await expect(form.getByLabel('Starts')).toBeVisible();
@@ -230,7 +230,7 @@ test('a run that is empty is edited, and its times go back as they were', async 
   await page.getByRole('button', { name: 'Edit RUN-12' }).click();
   const form = panel(page);
   await expect(form.getByLabel('Starts')).toHaveValue(await inField(page, ADMIN_RUN.start_at));
-  await expect(form.getByLabel('Cancel for the gold until, hours before')).toHaveValue('24');
+  await expect(form.getByLabel('Refund Until (Hours Before the Start)')).toHaveValue('24');
   await expect(form.getByLabel('Class')).toHaveValue('paladin');
   await form.getByRole('spinbutton', { name: 'Seats', exact: true }).fill('10');
 
@@ -284,7 +284,7 @@ test('a copy is a new run with everything but its date, and without what is off 
   await page.getByRole('button', { name: 'Copy RUN-12' }).click();
   const form = panel(page);
   await expect(form.getByLabel('Starts')).toHaveValue('');
-  await expect(form.getByLabel('Cancel for the gold until, hours before')).toHaveValue('72');
+  await expect(form.getByLabel('Refund Until (Hours Before the Start)')).toHaveValue('72');
   await expect(form.getByText('Not in the price list now, so not copied: Old type.')).toBeVisible();
   await form.getByLabel('Starts').fill('2099-07-04T20:00');
 
@@ -329,7 +329,7 @@ test('where an admin has a seat that can no longer be cancelled, another one can
   await expect(page.getByRole('button', { name: 'Cancel RUN-12' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Cancel RUN-13' })).toBeVisible();
   await page.getByRole('button', { name: 'Edit RUN-12' }).click();
-  await expect(panel(page).getByLabel('Cancel for the gold until, hours before')).toBeDisabled();
+  await expect(panel(page).getByLabel('Refund Until (Hours Before the Start)')).toBeDisabled();
   await expect(panel(page).getByText('You have a seat in it: another admin, or the owner, changes this.')).toBeVisible();
   await panel(page).getByRole('button', { name: 'Cancel', exact: true }).click();
 

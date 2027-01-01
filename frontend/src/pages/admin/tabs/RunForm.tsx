@@ -185,12 +185,12 @@ export default function RunForm({ offers, run, isCopy = false, onSaved, onCancel
       </Field>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <Field
-          label="Cancel for the gold until, hours before" required
+          label="Refund Until (Hours Before the Start)" required
           hint={edited?.cannot_cancel ? 'You have a seat in it: another admin, or the owner, changes this.' : cancelUntil && formatMoment(cancelUntil)}
         >
           {(control) => <input {...control} type="number" className="input" min={0} step="any" value={cancelHours} onChange={(e) => setCancelHours(e.target.value)} disabled={!!edited?.cannot_cancel} required />}
         </Field>
-        <Field label="The sales close, hours before" required hint={salesCloseAt && formatMoment(salesCloseAt)}>
+        <Field label="Sales Close (Hours Before the Start)" required hint={salesCloseAt && formatMoment(salesCloseAt)}>
           {(control) => <input {...control} type="number" className="input" min={0} step="any" value={salesHours} onChange={(e) => setSalesHours(e.target.value)} required />}
         </Field>
       </div>

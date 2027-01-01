@@ -273,7 +273,7 @@ for (const [gives_back, says] of [
     const dispute = { ...DISPUTE, status: 'open', resolution_type: null };
     const gold = { run: null, gives_back, is_own: false };
     await open(page, 'admin', '/admin/orders/disputes', { ...PANEL, '/operations/disputes': { disputes: [{
-      ...dispute, customer_id: 'u', customer_name: 'Eva', booster_id: null, booster_name: null, assigned_to: null, assigned_name: null, evidence_count: 0, message_count: 0,
+      ...dispute, customer_id: 'u', customer_name: 'Eva', booster_id: null, booster_name: null, assigned_to: null, assigned_name: null, evidence_count: 0,
       team: null, ...gold,
     }] }, '/operations/disputes/dispute-1': alone(dispute, gold) });
     await page.getByText('Late', { exact: true }).first().click();

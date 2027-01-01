@@ -54,9 +54,9 @@ const written = (review: Review): Written => ({
   rating: review.rating, communication_rating: review.communication_rating || 0, speed_rating: review.speed_rating || 0, skill_rating: review.skill_rating || 0,
   comment: review.comment || '', would_recommend: review.would_recommend ?? true, is_public: review.is_public,
 })
-/** What was not said is left out. */
+/** What was not said is left out, but for the comment: one that they emptied is taken off the review. */
 const toSend = ({ communication_rating, speed_rating, skill_rating, comment, ...rest }: Written): Omit<CreateReviewData, 'order_id'> => ({
-  ...rest, comment: comment || undefined, communication_rating: communication_rating || undefined, speed_rating: speed_rating || undefined, skill_rating: skill_rating || undefined,
+  ...rest, comment: comment.trim() || null, communication_rating: communication_rating || undefined, speed_rating: speed_rating || undefined, skill_rating: skill_rating || undefined,
 })
 
 export default function FeedbackSurvey({ orderId, orderStatus, boosters, hasReview, onReviewSubmitted }: FeedbackSurveyProps) {

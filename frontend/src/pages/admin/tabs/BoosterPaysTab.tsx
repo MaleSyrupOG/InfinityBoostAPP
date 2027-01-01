@@ -1,5 +1,5 @@
 import Avatar from '../../../components/Avatar'
-import { formatGold } from '../../../utils/format'
+import { formatGold, utcDate } from '../../../utils/format'
 import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { refreshPayouts } from '../../../utils/payouts'
@@ -22,7 +22,6 @@ import StartPayoutPanel from './StartPayoutPanel'
 import BoosterEarningsSummary from './BoosterEarningsSummary'
 import EarningDetailPanel from './EarningDetailPanel'
 import type { EarningRow } from './EarningDetailPanel'
-import { deadline } from '../../booster/shared/RollCountdown'
 import { apiReason } from '../../../utils/apiError'
 import { orderStatus, stateOf } from '../../../utils/status'
 
@@ -168,7 +167,7 @@ export default function BoosterPaysTab() {
         id: e.order_booster_id ?? `${e.order_id}-${e.booster_id}`,
       }))
       .filter((e) => {
-        const date = e.created_at ? deadline(e.created_at) : null
+        const date = e.created_at ? utcDate(e.created_at) : null
         if (earningsDateRange.from && date && date < earningsDateRange.from) return false
         if (earningsDateRange.to && date && date > earningsDateRange.to) return false
         return true
@@ -184,7 +183,7 @@ export default function BoosterPaysTab() {
   const paymentRows: PaymentRow[] = useMemo(() => {
     const payments = (boosterPaymentsData?.data?.payments ?? []) as PaymentRow[]
     return payments.filter((p) => {
-      const date = p.created_at ? deadline(p.created_at) : null
+      const date = p.created_at ? utcDate(p.created_at) : null
       if (paymentsDateRange.from && date && date < paymentsDateRange.from) return false
       if (paymentsDateRange.to && date && date > paymentsDateRange.to) return false
       return true

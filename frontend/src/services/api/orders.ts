@@ -159,6 +159,8 @@ export interface Order {
   /** The names of who does it, the leader first. Only its page has them. */
   booster_names?: string[]
   order_boosters?: OrderBooster[]
+  /** It is kept for this booster, who has not accepted it. Only the lists of a booster say it. */
+  waits_for_answer?: boolean
   /** The kind of service and how long it lasts. The lists of a booster have both in the order, and its own page in its service. */
   service_category?: string | null
   estimated_minutes?: number | null

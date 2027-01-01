@@ -12,6 +12,9 @@ import JoinDiscord from '../components/JoinDiscord'
 import { ROUTES } from '../constants/routes'
 import { categoryIcon } from '../utils/categories'
 
+/** The card of what opens another page from here: a service, or a booster. The ones of a row have the same height. */
+const CARD = 'block h-full card card-interactive ethereal-glow hover:border-midnight-ethereal/50 border border-midnight-purple/20 transition-all duration-300 p-4 sm:p-6'
+
 function Home() {
   const heroRef = useRef<HTMLDivElement>(null)
   const { scrollY } = useScroll()
@@ -146,7 +149,7 @@ function Home() {
                 <ScrollReveal key={feature.title} delay={index * 100}>
                   <Link
                     to={`${ROUTES.services}?category=${feature.category}`}
-                    className="block card card-interactive ethereal-glow hover:border-midnight-ethereal/50 border border-midnight-purple/20 transition-all duration-300 p-4 sm:p-6"
+                    className={CARD}
                   >
                     <div className={`w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-gradient-to-br ${feature.gradientFrom} ${feature.gradientTo} flex items-center justify-center mb-3 sm:mb-4`}>
                       <Icon className={`w-6 h-6 sm:w-7 sm:h-7 ${feature.iconColor}`} />
@@ -170,7 +173,7 @@ function Home() {
             <p className="text-midnight-silver/70 text-center mb-8 sm:mb-12 max-w-xl mx-auto">
               Experienced players ready to help you achieve your goals
             </p>
-            <BoosterProfiles />
+            <BoosterProfiles card={CARD} />
           </div>
         </section>
       </ScrollReveal>

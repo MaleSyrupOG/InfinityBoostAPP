@@ -165,7 +165,7 @@ async def test_a_customer_buys_a_seat(shop, chooses, event, fake_api):  # noqa: 
 
     fields = embed_fields(sent["embed"])
     assert (sent["embed"].title, fields["Seat"], fields["Item"]) == ("Review Your Seat", "VIP · 1,200,000g", "Voidheart · 200,000g")
-    assert fields["Character"] == "Eva-Draenor (EU Horde), Paladin" and fields["Total"] == "1,400,000g"
+    assert fields["Character"] == "Eva-Draenor (EU Horde), Paladin" and fields["You Pay"] == "1,400,000g"
     assert _labels(sent["view"]) == ["Order for 1,400,000g", "Cancel"]
     assert fake_api.called("buy_seat") == []
 
@@ -186,9 +186,9 @@ async def test_a_customer_buys_a_seat(shop, chooses, event, fake_api):  # noqa: 
 async def test_the_balance_is_used_only_if_they_choose_it(shop, chooses, event, fake_api):  # noqa: F811
     shop.price = price(loyalty_balance=1_400_000)
     _, sent = said(await chooses())
-    assert _labels(sent["view"]) == ["Use Milestone Balance (1,400,000g)", "Order for 1,400,000g", "Cancel"]
+    assert _labels(sent["view"]) == ["Use My Milestone Balance (1,400,000g)", "Order for 1,400,000g", "Cancel"]
     shop.price = price(loyalty_balance=1_400_000, loyalty_balance_used=1_400_000, to_pay=0)
-    await button(sent["view"], "Use Milestone Balance (1,400,000g)").callback(event())
+    await button(sent["view"], "Use My Milestone Balance (1,400,000g)").callback(event())
     assert fake_api.called("get_seat_price")[-1][0][2]["use_loyalty_balance"] is True
 
     shop.order = {**shop.order, "status": "confirmed", "total_gold": 0, "paid_with_balance": True, "loyalty_balance_used": 1_400_000}

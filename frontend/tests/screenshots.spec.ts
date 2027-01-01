@@ -253,7 +253,7 @@ const WHO = { customer: { id: 'user-1', name: 'Eva', avatar: null }, booster: { 
 const PANEL = {
   '/operations/disputes': { disputes: [{
     ...DISPUTE, customer_id: 'user-1', customer_name: 'Eva', booster_id: 'booster-1', booster_name: 'Ana', assigned_to: null,
-    assigned_name: null, evidence_count: 2, message_count: 0, team: null,
+    assigned_name: null, evidence_count: 2, team: null,
   }] },
   '/operations/disputes/stats': { total: 1, open: 1, resolved: 0, resolution_rate: 0, by_category: {} },
 };

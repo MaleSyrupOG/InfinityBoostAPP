@@ -178,7 +178,7 @@ function MyOrdersPage() {
                   { name: 'Service', value: soldAs(order) },
                   { name: 'Character', value: characterOf(order) },
                   { name: 'Customer', value: order.customer_name },
-                  { name: 'Total', value: formatGold(order.total_gold) },
+                  { name: 'Total', value: <span className="text-wow-gold">{formatGold(order.total_gold)}</span> },
                   { name: 'Commission', value: <Commission order={order} /> },
                   { name: 'Date', value: formatDateTime(order.created_at) },
                 ]}
@@ -213,13 +213,13 @@ function MyOrdersPage() {
                       <div className="text-sm">{soldAs(order)}</div>
                       <div className="text-xs text-gray-400">{characterOf(order)}</div>
                       <div className="lg:hidden text-xs text-gray-400">for {order.customer_name}</div>
-                      <div className="lg:hidden text-xs text-gray-300">Total {formatGold(order.total_gold)}</div>
+                      <div className="lg:hidden text-xs text-gray-300">Total <span className="text-wow-gold">{formatGold(order.total_gold)}</span></div>
                     </td>
                     <td className="py-3 pr-4 text-sm [overflow-wrap:anywhere] max-lg:hidden">{order.customer_name}</td>
                     <td className="py-3 pr-4 max-lg:hidden">
                       <CustomerStatusBadge order={order} />
                     </td>
-                    <td className="py-3 pr-4 text-right font-medium max-lg:hidden">{formatGold(order.total_gold)}</td>
+                    <td className="py-3 pr-4 text-right font-medium text-wow-gold max-lg:hidden">{formatGold(order.total_gold)}</td>
                     <td className="py-3 text-right">
                       <Commission order={order} />
                       {collectedMark(order)}

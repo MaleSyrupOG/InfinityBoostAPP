@@ -174,7 +174,7 @@ async def test_asking_what_it_costs_takes_nothing(clients, catalogue, with_tier,
     await _fill(clients, 40000, 20000)
 
     assert await _quote(clients, service, milestones=False) == {
-        "price": PRICE, "loyalty_discount_gold": 5000, "loyalty_discount_display": "5% Gold tier discount (-5,000g)",
+        "price": PRICE, "loyalty_discount_gold": 5000, "loyalty_discount_display": "Gold discount (5%)",
         "affiliate_balance": 40000, "loyalty_balance": 20000,
         "affiliate_balance_used": 40000, "loyalty_balance_used": 0, "to_pay": 55000,
     }

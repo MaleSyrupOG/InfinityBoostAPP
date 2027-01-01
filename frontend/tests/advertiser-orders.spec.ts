@@ -88,6 +88,17 @@ test.describe('Advertiser: My Orders', () => {
     await expect(statusFilter(page)).toHaveValue('');
   });
 
+  for (const width of [390, 768, 1366]) {
+    test(`the total of an order is gold, as every amount, at ${width} px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await openMyOrders(page, () => ({ code: 200, orders: [ORDER] }));
+
+      const main = page.getByRole('main'), colour = (text: string) => main.getByText(text, { exact: true }).filter({ visible: true }).evaluate((one) => getComputedStyle(one).color);
+      await expect(main.getByText('50,000g', { exact: true }).filter({ visible: true })).toBeVisible();
+      expect(await colour('50,000g')).toBe(await colour('5,000g'));  // their commission
+    });
+  }
+
   test('a failed load is reported as an error and can be retried', async ({ page }) => {
     let failing = true;
     await openMyOrders(page, () => (failing ? { code: 500 } : { code: 200, orders: [ORDER] }));

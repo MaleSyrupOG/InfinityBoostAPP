@@ -103,6 +103,9 @@ services:
       - ../frontend/src/utils/status.ts:/frontend/src/utils/status.ts:ro
       - ../frontend/src/utils/boostSteps.ts:/frontend/src/utils/boostSteps.ts:ro
       - ../frontend/src/utils/payouts.ts:/frontend/src/utils/payouts.ts:ro
+      - ../frontend/src/components/PriceSum.tsx:/frontend/src/components/PriceSum.tsx:ro
+      - ../frontend/src/components/OrderModal.tsx:/frontend/src/components/OrderModal.tsx:ro
+      - ../frontend/src/components/raids/BuySeat.tsx:/frontend/src/components/raids/BuySeat.tsx:ro
       - ../frontend/src/services/api/services.ts:/frontend/src/services/api/services.ts:ro
       # The names of the pages that its messages link to
       - ../frontend/src/utils/panels.ts:/frontend/src/utils/panels.ts:ro

@@ -3,7 +3,7 @@ import { Service, Game } from '../../../services/api'
 import { SlidePanel } from '../../../components/admin/shared'
 import Field from '../../../components/ui/Field'
 import { REGIONS, REGION_LABELS } from '../../../types/region'
-import { deadline } from '../../booster/shared/RollCountdown'
+import { utcDate } from '../../../utils/format'
 import BundleServices, { readIncludedServices } from './BundleServices'
 import { ON_OR_OFF } from './CatalogButtons'
 import { ImageField } from './CatalogImage'
@@ -68,7 +68,7 @@ export default function BundleForm({
           }
           const startsAt = readDate('starts_at')
           const endsAt = readDate('ends_at')
-          if (startsAt && endsAt && deadline(endsAt) <= deadline(startsAt)) {
+          if (startsAt && endsAt && utcDate(endsAt) <= utcDate(startsAt)) {
             setError('The end has to be after the start.')
             return
           }

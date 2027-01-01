@@ -16,6 +16,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from sqlalchemy import func, select
 
+from app.config import get_settings
 from app.models.notification import PushSubscription
 from app.routers.push import MOST_BROWSERS
 from app.services import push_service
@@ -46,6 +47,16 @@ KEYS = {
 
 async def _subscribe(client, endpoint):
     return await client.post("/push/subscribe", json={"endpoint": endpoint, **KEYS})
+
+
+@pytest.mark.parametrize("key, said", [("a-public-key", "a-public-key"), ("", None)])
+async def test_an_installation_without_keys_says_so_and_it_is_no_failure(key, said, client, monkeypatch):
+    """Every page of somebody signed in asks for it, and an error would count for the alarms."""
+    monkeypatch.setattr(get_settings(), "vapid_public_key", key)
+
+    answer = await client.get("/push/vapid-public-key")
+
+    assert (answer.status_code, answer.json()) == (200, {"publicKey": said})
 
 
 @pytest.mark.parametrize("endpoint", [

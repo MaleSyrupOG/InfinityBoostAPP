@@ -1168,7 +1168,7 @@ async def test_a_name_that_is_a_word_does_not_break_what_the_app_reads_back(name
 
 
 async def test_a_payout_is_about_who_it_pays(account, admin_user, admin_client, db_session):  # noqa: F811
-    """Its line in the Audit Log only has the id of the payout, and a name that is a word goes only from what is about them."""
+    """Its line in the Audit Log has the id of the payout and their name, and a name that is a word goes only from what is about them."""
     now = _now()
     db_session.add(Notification(user_id=admin_user.id, type=NotificationType.ORDER_CREATED, title="Hi", message="Some gold came", created_at=now - timedelta(days=9)))
     guest = await account("gold", created_at=now - timedelta(days=1))
@@ -1178,12 +1178,15 @@ async def test_a_payout_is_about_who_it_pays(account, admin_user, admin_client, 
     ]
     db_session.add_all(payouts)
     await db_session.flush()
-    db_session.add_all(AuditLog(user_id=admin_user.id, action="payout_sent", resource_type="payment", resource_id=str(one.id), details={"booster_name": "gold"}) for one in payouts)
+    db_session.add_all(AuditLog(
+        user_id=admin_user.id, action="payout_sent", resource_type="payment", resource_id=str(one.id), resource_name="gold", details={"booster_name": "gold"},
+    ) for one in payouts)
     await db_session.commit()
 
     assert (gone := await _delete(admin_client, guest)).status_code == 200, gone.text
 
-    assert list(await db_session.scalars(select(AuditLog.details).where(AuditLog.action == "payout_sent"))) == [{"booster_name": DELETED_USER}] * 2
+    lines = await db_session.execute(select(AuditLog.resource_name, AuditLog.details).where(AuditLog.action == "payout_sent"))
+    assert [tuple(line) for line in lines] == [(DELETED_USER, {"booster_name": DELETED_USER})] * 2
 
 
 @pytest.mark.parametrize("text_, left", [

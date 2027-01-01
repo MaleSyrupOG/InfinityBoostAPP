@@ -122,7 +122,7 @@ export default function SeatOfOrder({ order, seat, isTheirs, onChange }: {
                   : 'The limit to cancel has passed, so your gold is not given back. Its leader will know that you cannot come, and your seat stays in the run.'}
               </p>
               <div className="flex gap-3">
-                <button type="button" onClick={asks.close} className="btn-secondary flex-1">Keep it</button>
+                <button type="button" onClick={asks.close} className="btn-secondary flex-1">Keep It</button>
                 <button type="button" onClick={() => change.mutate()} disabled={change.isPending} className="btn-danger flex-1">
                   {change.isPending ? 'Saving...' : cancels ? 'Yes, cancel my seat' : "Yes, I can't come"}
                 </button>

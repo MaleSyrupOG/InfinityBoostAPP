@@ -42,7 +42,7 @@ async function open(page: Page, { refuse }: { refuse?: string } = {}) {
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true });
 const what = (page: Page) => field(page, 'Service or Bundle (optional)');
 const inRegion = (page: Page, name: string) => page.getByRole('radio', { name, exact: true }).check();
-const gold = (page: Page) => field(page, 'Total Gold *');
+const gold = (page: Page) => field(page, 'Total *');
 const name = (page: Page) => field(page, 'Custom Service Name (optional)');
 const offered = async (page: Page) => (await what(page).locator('optgroup[label=Bundles] option').allTextContents()).map((text) => text.trim());
 

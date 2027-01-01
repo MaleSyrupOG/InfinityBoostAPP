@@ -2,13 +2,12 @@ interface SEOProps {
   title: string;
   description: string;
   keywords: string;
-  canonical?: string;
   ogImage?: string;
   noIndex?: boolean;
   jsonLd?: Record<string, unknown>;
 }
 
-const BASE_URL = 'https://infinityboost.me';
+const BASE_URL = import.meta.env.SITE_URL;
 const DEFAULT_IMAGE = `${BASE_URL}/og-image.png`;
 
 /** Escape < to prevent </script> injection in inline JSON-LD blocks */
@@ -20,13 +19,12 @@ export function SEO({
   title,
   description,
   keywords,
-  canonical,
   ogImage = DEFAULT_IMAGE,
   noIndex = false,
   jsonLd
 }: SEOProps) {
   const fullTitle = title.includes('Infinity Boost') ? title : `${title} | Infinity Boost`;
-  const canonicalUrl = canonical || `${BASE_URL}${window.location.pathname}`;
+  const canonicalUrl = `${BASE_URL}${window.location.pathname}`;
 
   return (
     <>

@@ -268,6 +268,7 @@ class TestCheckAndAwardMilestones:
         )
         logs = result.scalars().all()
         assert len(logs) >= 1
+        assert {one.resource_name for one in logs} == {"AuditTestCustomer"}
 
 
 class TestApplyMilestoneReward:

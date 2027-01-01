@@ -128,9 +128,9 @@ const FORMS: Record<string, Form> = {
       await sayWhere(page, { faction: 'Horde' });
       await field(page, 'Character Name *').fill('Arthas');
       await field(page, 'Realm *').fill('Silvermoon');
-      await field(page, 'Total Gold *').fill('70000');
+      await field(page, 'Total *').fill('70000');
     },
-    change: (page) => field(page, 'Total Gold *').fill('80000'),
+    change: (page) => field(page, 'Total *').fill('80000'),
     send: (page) => page.getByRole('button', { name: 'Book Order' }).click(),
   },
   'the form of an admin': {

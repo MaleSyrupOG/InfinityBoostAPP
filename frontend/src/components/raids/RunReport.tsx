@@ -4,7 +4,8 @@ import { useInPlace } from '../../hooks/useInPlace'
 import { useCrewChange } from '../../hooks/useRunCrew'
 import { apiReason } from '../../utils/apiError'
 import { ITEM_RESULTS } from '../../utils/status'
-import { characterOf, plays, Section, WENT } from './RunFacts'
+import { characterOf } from '../../utils/format'
+import { plays, Section, WENT } from './RunFacts'
 
 const isIn = (row: TableRow) => ['accepted', 'finished'].includes(row.status)
 /** What was written of a booster is of no use once they leave, or are back. */

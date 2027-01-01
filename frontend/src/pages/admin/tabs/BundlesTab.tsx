@@ -10,8 +10,7 @@ import StatusBadge from '../../../components/ui/StatusBadge'
 import { useAuth } from '../../../context/AuthContext'
 import { Bundle, categoryName, FlashSale, Game, gamesApi, marketingApi, Service, servicesApi } from '../../../services/api'
 import { hasRole } from '../../../services/api/auth'
-import { counted, formatDateTime, formatGold, formatPercent } from '../../../utils/format'
-import { deadline } from '../../booster/shared/RollCountdown'
+import { counted, formatDateTime, formatGold, formatPercent, utcDate } from '../../../utils/format'
 import BundleForm from './BundleForm'
 import CardGridSkeleton, { CARD_GRID } from './CardGridSkeleton'
 import CatalogButtons from './CatalogButtons'
@@ -164,7 +163,7 @@ export default function BundlesTab() {
             <div className={CARD_GRID}>
               {flashSales.map((sale) => {
                 const now = new Date()
-                const isOver = deadline(sale.ends_at) <= now, isUpcoming = deadline(sale.starts_at) > now
+                const isOver = utcDate(sale.ends_at) <= now, isUpcoming = utcDate(sale.starts_at) > now
                 const state = isOver ? 'over' : !sale.is_active ? 'off' : isUpcoming ? 'upcoming' : 'on'
 
                 return (

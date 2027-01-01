@@ -3,7 +3,7 @@ import { categoryName, categoryOptions, FlashSale, Service } from '../../../serv
 import { SlidePanel } from '../../../components/admin/shared'
 import Field from '../../../components/ui/Field'
 import { marketingApi } from '../../../services/api'
-import { deadline } from '../../booster/shared/RollCountdown'
+import { utcDate } from '../../../utils/format'
 import { ON_OR_OFF } from './CatalogButtons'
 import { fieldTime, readFieldTime } from './fieldTime'
 import { apiReason } from '../../../utils/apiError'
@@ -68,7 +68,7 @@ export default function FlashSaleForm({
           }
           const startsAt = readFieldTime(formData.get('starts_at') as string, editingFlashSale?.starts_at)
           const endsAt = readFieldTime(formData.get('ends_at') as string, editingFlashSale?.ends_at)
-          if (deadline(endsAt) <= deadline(startsAt)) {
+          if (utcDate(endsAt) <= utcDate(startsAt)) {
             setError('The end has to be after the start.')
             return
           }

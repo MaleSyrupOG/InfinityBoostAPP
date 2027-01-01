@@ -79,8 +79,8 @@ test('a raid run with eight customers and twenty boosters, from the calendar to 
   await admin.goto('/admin/raids');
   await admin.getByRole('button', { name: 'Schedule Run' }).click();
   await admin.getByLabel(/^Starts/).fill(inMinutes(50));
-  await admin.getByLabel('Cancel for the gold until, hours before').fill('0.5');
-  await admin.getByLabel('The sales close, hours before').fill('0.25');
+  await admin.getByLabel('Refund Until (Hours Before the Start)').fill('0.5');
+  await admin.getByLabel('Sales Close (Hours Before the Start)').fill('0.25');
   await admin.getByRole('spinbutton', { name: 'Seats', exact: true }).fill('8');
   await admin.getByRole('spinbutton', { name: 'Boosters', exact: true }).fill('20');
   for (const [role, places] of [['Tank', 2], ['Healer', 4], ['Melee DPS', 6], ['Ranged DPS', 8]] as const) {

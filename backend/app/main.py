@@ -974,6 +974,7 @@ async def stale_payment_monitoring_task():
                             action=AuditAction.PAYOUT_STALE_ALERT,
                             resource_type="booster_payment",
                             resource_id=str(payment.id),
+                            resource_name=payment.booster.discord_username if payment.booster else None,
                             details={
                                 "amount": payment.amount,
                                 "admin_name": payment.admin.discord_username if payment.admin else "Unknown",
@@ -1064,7 +1065,7 @@ async def review_reminder_task():
                             user=None,
                             resource_type="order",
                             resource_id=order_id,
-                            details={"order_number": order_number},
+                            resource_name=order_number,
                         )
                         await db.commit()
                     except Exception:

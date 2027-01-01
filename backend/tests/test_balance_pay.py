@@ -649,5 +649,5 @@ async def test_an_order_made_before_keeps_its_figures(customer_client, customer_
 
     shown = await _ok(customer_client.get(f"/orders/{order.id}"))
 
-    assert (shown["total_gold"], shown["loyalty_discount_display"]) == (57000, "5% Silver tier discount (-3,000g)")
+    assert (shown["total_gold"], shown["loyalty_discount_display"]) == (57000, "Silver discount (5%)")
     assert order.booster_pay_base == 97000

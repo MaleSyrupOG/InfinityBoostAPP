@@ -1,4 +1,4 @@
-import { counted, formatDateTime, formatGold } from '../../../utils/format'
+import { counted, formatDateTime, formatGold, utcDate } from '../../../utils/format'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -13,7 +13,6 @@ import PageHead from '../../../components/admin/PageHead'
 import StatusBadge from '../../../components/ui/StatusBadge'
 import { ANOTHER_ADMIN_PAYS, paysThemselves } from '../../../utils/permissions'
 import { ALL_TIME, DataTable, type Column, DetailRow, OnlySome, SlidePanel, DateRangePicker, Tabs, tabPanel, useToast } from '../../../components/admin/shared'
-import { deadline } from '../../booster/shared/RollCountdown'
 import Field from '../../../components/ui/Field'
 import QueryError from '../../../components/ui/QueryError'
 import { QUERY_KEYS } from '../../../constants/queryKeys'
@@ -211,7 +210,7 @@ export default function AdvertiserPaysTab() {
   const paymentRows: AdvertiserPayout[] = useMemo(() => {
     const payments = advertiserPaymentsData?.data?.payments ?? []
     return payments.filter((p) => {
-      const date = p.created_at ? deadline(p.created_at) : null
+      const date = p.created_at ? utcDate(p.created_at) : null
       if (paymentsDateRange.from && date && date < paymentsDateRange.from) return false
       if (paymentsDateRange.to && date && date > paymentsDateRange.to) return false
       return true

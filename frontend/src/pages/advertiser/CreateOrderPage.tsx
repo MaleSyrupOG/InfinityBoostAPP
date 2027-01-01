@@ -165,7 +165,7 @@ function CreateOrderPage() {
   const whyNot = /^\d*$/.test(customer.trim()) ? `This one has ${counted(customer.trim().length, 'digit')}` : 'It can only have digits'
   const left = [
     !isIdRight && 'Customer Discord ID', !createForm.region && 'Region', !createForm.faction && 'Faction', !createForm.character_name && 'Character Name',
-    !createForm.character_realm && 'Realm', createForm.total_gold <= 0 && 'Total Gold',
+    !createForm.character_realm && 'Realm', createForm.total_gold <= 0 && 'Total',
   ].filter((name) => name !== false)
   /** The menu says Custom Order, and nothing else says what it is. */
   const isCustom = !!createForm.region && !servicesQuery.isLoading && !service_id && !bundle_id
@@ -294,7 +294,7 @@ function CreateOrderPage() {
           </Field>
         </div>
 
-        <Field label="Total Gold" required>
+        <Field label="Total" required>
           {(control) => (
             <input
               {...control} type="number" value={createForm.total_gold || ''} min="1" className="input"

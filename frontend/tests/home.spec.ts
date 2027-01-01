@@ -55,6 +55,25 @@ for (const width of [390, 768, 1366]) {
   });
 }
 
+for (const width of [768, 1366]) {
+  test(`the services have the same height, and the boosters are in the same card, at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await open(page, '/', { user: null, answers: { '/customer/boosters': ['Ana', 'Bea'].map((discord_username) => ({
+      id: discord_username, discord_username, discord_avatar: null, booster_bio: null, booster_specialties: [], total_completed: 1, average_rating: 5, is_available: true, badges: [],
+    })) } });
+    const main = page.getByRole('main'), services = main.getByRole('link').filter({ has: page.getByRole('heading', { level: 3 }) }).filter({ hasText: /Dungeons|Raid Boosts|PvP Services/ });
+    const booster = main.getByRole('link').filter({ has: page.getByRole('heading', { name: 'Ana' }) });
+    await expect(services).toHaveCount(3);
+    await expect(booster).toBeVisible();
+
+    const heights = await services.evaluateAll((all) => all.map((one) => Math.round(one.getBoundingClientRect().height)));
+    expect(new Set(heights).size, heights.join()).toBe(1);
+    const card = (one: Element) => { const { borderTopColor, borderTopWidth, backgroundColor, borderTopLeftRadius, paddingTop } = getComputedStyle(one); return { borderTopColor, borderTopWidth, backgroundColor, borderTopLeftRadius, paddingTop }; };
+    expect(await booster.evaluate(card)).toEqual(await services.first().evaluate(card));
+  });
+}
+
 test('it does not say that somebody has just bought something', async ({ page }) => {
   await page.clock.install();
   const { asked } = await open(page, '/', { user: null, answers: { '/orders/recent-purchases': [{ name: 'Tes***', service: 'Mythic+ 10' }] } });

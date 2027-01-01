@@ -71,6 +71,7 @@ from app.routers.orders._helpers import (
     reads_who_bought_it,
     refuse_unless_opens,
     tell_paid_with_balance,
+    waits_for_answer,
 )
 
 logger = logging.getLogger(__name__)
@@ -195,6 +196,7 @@ async def list_orders(
             resp.order_boosters = [OrderBoosterResponse.model_validate(ob) for ob in o.order_boosters]
         if booster_orders:
             resp.my_payout, resp.my_role = my_share(o, user.id), my_role(o, user.id)
+            resp.waits_for_answer = waits_for_answer(o, user.id)
             if o.service:
                 resp.service_category, resp.estimated_minutes = o.service.category.value, o.service.estimated_minutes
         if o.customer:

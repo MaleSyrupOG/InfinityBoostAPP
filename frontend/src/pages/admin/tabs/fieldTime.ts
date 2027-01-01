@@ -1,9 +1,8 @@
-import { deadline } from '../../booster/shared/RollCountdown'
 import { utcDate } from '../../../utils/format'
 
 /** A time of the API as a date field takes it, on the clock of whoever reads it. */
 export function fieldTime(value: string): string {
-  const time = deadline(value)
+  const time = utcDate(value)
   return new Date(time.getTime() - time.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
 }
 

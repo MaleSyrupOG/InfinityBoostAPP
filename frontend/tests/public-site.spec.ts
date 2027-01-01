@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
+import { siteOf, withItsAddress } from '../site';
 import { BUNDLE, BUYER, fitsTheScreen, open, sayWhere, SERVICE } from './shop';
 
 /** The public pages: the list of services, its bundles and its Custom Order, what the home page leads to, what does not exist, and what the
@@ -383,6 +384,42 @@ test('the search of the search engines is the one of Services', async ({ page })
   }
 });
 
+test('what a search engine and a shared link read of a page has the address of the website that it is in', async ({ page }) => {
+  // The one of the setting to sign in, also in what is there before the page is drawn
+  const SITE = 'http://127.0.0.1:49321';
+  await open(page, `/service/${SERVICE.id}`, { user: null });
+  await expect(page.getByRole('heading', { level: 1, name: SERVICE.name })).toBeVisible();
+
+  await expect(page.locator('link[rel="canonical"]').last()).toHaveAttribute('href', `${SITE}/service/${SERVICE.id}`);
+  await expect(page.locator('meta[property="og:url"]').last()).toHaveAttribute('content', `${SITE}/service/${SERVICE.id}`);
+  const head = await page.locator('head').innerHTML();
+  expect(head).toContain(`<link rel="canonical" href="${SITE}/">`);
+  expect(head).toContain(`"logo": "${SITE}/icons/icon.svg"`);
+  expect(head).not.toMatch(/infinityboost\.me|%SITE_URL%/);
+});
+
+test('the address of the website is written once, and it is the one of today when the build does not say another', () => {
+  const API = 'https://api.infinityboost.me', SITE = 'https://infinityboost.me';
+  expect(siteOf({})).toBe(SITE);
+  expect(siteOf({ VITE_DISCORD_REDIRECT_URI: '/auth/callback' })).toBe(SITE);
+  expect(siteOf({ VITE_DISCORD_REDIRECT_URI: 'https://boost.example/auth/callback' })).toBe('https://boost.example');
+
+  // The files that the build copies as they are, but for the address
+  const [robots, sitemap] = ['robots.txt', 'sitemap.xml'].map((file) => readFileSync(`public/${file}`, 'utf8'));
+  const env = { VITE_DISCORD_REDIRECT_URI: 'https://boost.example/auth/callback', VITE_API_URL: 'https://api.boost.example' };
+  expect(withItsAddress(robots, {})).toBe(robots);
+  // An API that is a path of the website, which is also what the pages call when nobody says another: the list is the one of the website
+  for (const url of ['/api', '', undefined]) expect(withItsAddress(robots, { ...env, VITE_API_URL: url })).toContain('Sitemap: https://boost.example/sitemap.xml');
+  expect(withItsAddress(robots, env)).toContain('Sitemap: https://api.boost.example/sitemap.xml');
+  expect(withItsAddress(sitemap, env)).toContain('<loc>https://boost.example/services</loc>');
+  for (const file of [robots, sitemap]) for (const url of [env.VITE_API_URL, '/api', undefined]) expect(withItsAddress(file, { ...env, VITE_API_URL: url })).not.toContain('infinityboost.me');
+
+  // The legal texts are of this website, and name it
+  const code = [...readdirSync('src', { recursive: true, encoding: 'utf8' }).filter((file) => !/(LegalNotice|PrivacyPolicy|TermsOfService)\.tsx$/.test(file)).map((file) => `src/${file}`),
+    'index.html', 'vite.config.ts', 'serveHeaders.ts', 'site.ts'];
+  expect(code.filter((file) => /\.(tsx?|js|html)$/.test(file) && readFileSync(file, 'utf8').includes('infinityboost.me'))).toEqual(['site.ts']);
+});
+
 test('nothing that a search engine or a shared link reads sells gold or promises anything', () => {
   // Gold is only how an order is paid. The API has its own (backend/tests/test_seo.py)
   const wrong = /wow gold|gold (boost|raid|payment)|(for|earn) (in-game |wow )?gold|\b(best|fast|safe|legit|reliable|premium|guaranteed?)\b|100%/i;
@@ -410,7 +447,7 @@ test('the pages, and the picture of a link that is shared, are for Midnight', as
   }
   for (const path of ['/', '/services']) {
     await open(page, path, { user: null });
-    await expect(page.locator('meta[property="og:image"]').last()).toHaveAttribute('content', 'https://infinityboost.me/og-image.png');
+    await expect(page.locator('meta[property="og:image"]').last()).toHaveAttribute('content', 'http://127.0.0.1:49321/og-image.png');  // the website of this build
   }
   await page.goto('/');
   await expect(page.getByRole('main')).toContainText('for Midnight');

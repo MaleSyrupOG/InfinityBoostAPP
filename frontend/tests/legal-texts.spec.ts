@@ -87,7 +87,7 @@ test('the browser keeps what the Privacy Policy says, and no cookies', async ({ 
     'hooks/useReferral.ts': 'the code of the link that brought you', 'hooks/useRegion.ts': 'your region',
     'hooks/useOrderId.ts': 'a number that stops an order from being made twice',
     'components/HiringBanner.tsx': 'the notices that you closed', 'components/InstallPrompt.tsx': 'the notices that you closed',
-    'components/NotificationPrompt.tsx': 'the notices that you closed', 'sw.js': 'the files of the website, to open it faster',
+    'hooks/useNotificationsHere.ts': 'the notices that you closed', 'sw.js': 'the files of the website, to open it faster',
     'pages/CustomOrderForm.tsx': 'what you wrote in a custom order until you sign in',
   };
   const sources = (folder: string, kind: RegExp) => readdirSync(folder, { recursive: true, encoding: 'utf8' })

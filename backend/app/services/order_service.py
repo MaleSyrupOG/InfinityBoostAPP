@@ -17,7 +17,7 @@ from app.models.marketing import (
 )
 from app.models.operations import Dispute
 from app.models.order import (
-    CUSTOM_ORDER, CUSTOM_REQUEST, Order, OrderBooster, OrderBoosterStatus, OrderStatus, OrderTransitionHistory, loyalty_discount_text,
+    CUSTOM_ORDER, CUSTOM_REQUEST, Order, OrderBooster, OrderBoosterStatus, OrderStatus, OrderTransitionHistory, loyalty_discount_name,
 )
 from app.models.raid import RaidRun
 from app.models.service import MAX_QUANTITY, OptionType, Service, ServiceOption
@@ -383,8 +383,8 @@ class TierDiscount:
     gold: int
 
     @property
-    def text(self) -> str:
-        return loyalty_discount_text(self.percentage, self.tier, self.gold)
+    def name(self) -> str:
+        return loyalty_discount_name(self.percentage, self.tier)
 
 
 @dataclass(frozen=True)

@@ -35,7 +35,7 @@ const MOCK_SERVICE = {
   price_kr: 40000,
   price_tw: 40000,
   is_active: true,
-  image_url: null,
+  image_url: null as string | null,
   sort_order: 1,
   default_boosters_required: 1,
   game_id: null,
@@ -62,25 +62,16 @@ async function mockServiceApi(page: Page, serviceData = MOCK_SERVICE) {
   });
 }
 
-/** What the page tells the search engines about the service: the offer, or nothing if it has none. */
-const offered = async (page: Page) => {
-  const about = (await page.locator('script[type="application/ld+json"]').allTextContents()).map((text) => JSON.parse(text));
-  return about.find((one) => one['@type'] === 'Product')?.offers;
-};
-
-for (const [what, raid, price] of [
-  ['a service', {}, { '@type': 'Offer', price: '50000' }],
-  ['a raid', { raid_max_players: 30, raid_prices: [] }, { '@type': 'AggregateOffer', lowPrice: '50000' }],
-] as const) {
-  test(`${what} is not offered for nothing in a region where it is not sold`, async ({ page }) => {
-    await mockServiceApi(page, { ...MOCK_SERVICE, price_us: 0, ...raid });
+for (const [what, raid] of [['a service', {}], ['a raid', { raid_max_players: 30, raid_prices: [] }]] as const) {
+  test(`the search engines read what ${what} is, and no price: the gold of the game is no currency`, async ({ page }) => {
+    await mockServiceApi(page, { ...MOCK_SERVICE, ...raid, image_url: '/uploads/services/one.png' });
     await page.goto(`/service/${MOCK_SERVICE.id}`);
-    await expect.poll(() => offered(page)).toMatchObject(price);
+    await expect(page.getByText(/50,000g/).first()).toBeVisible();  // the page says it, in gold
 
-    await page.getByRole('button', { name: 'US region' }).first().click();
-
-    await expect.poll(() => offered(page)).toBeUndefined();
-    await expect.poll(async () => (await page.locator('script[type="application/ld+json"]').allTextContents()).join()).toContain(MOCK_SERVICE.name);
+    const read = (await page.locator('script[type="application/ld+json"]').allTextContents()).map((text) => JSON.parse(text)).find((one) => one['@type'] === 'Product');
+    expect(read).toMatchObject({ name: MOCK_SERVICE.name, image: 'http://localhost:8000/uploads/services/one.png' });
+    expect(read.description).toBeTruthy();
+    expect(JSON.stringify(read)).not.toMatch(/offers|price|currency|XAU|50000/i);
   });
 }
 

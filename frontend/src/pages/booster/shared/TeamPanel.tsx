@@ -12,9 +12,9 @@ import StatusBadge from '../../../components/ui/StatusBadge'
 import { GAME_ROLES, GAME_ROLE_LABELS } from '../../../utils/wow-constants'
 import { stateOf } from '../../../utils/status'
 import { rolesText } from '../../../utils/team'
-import RollCountdown, { deadline } from './RollCountdown'
+import RollCountdown from './RollCountdown'
 import { apiReason } from '../../../utils/apiError'
-import { counted } from '../../../utils/format'
+import { counted, utcDate } from '../../../utils/format'
 
 interface Team {
   leader: boolean
@@ -122,7 +122,7 @@ export default function TeamPanel({ order, showGold = false }: { order: Order; s
   const leader = team.members.find(m => m.role === 'lead')
   // None if they left the list since they were chosen: the panel is read again every few seconds.
   const nextLeader = team.members.find(m => m.booster_id === choice)?.name ?? chosen?.name
-  const isLate = !!team.deadline && deadline(team.deadline) <= new Date()
+  const isLate = !!team.deadline && utcDate(team.deadline) <= new Date()
 
   const askToLeave = (m: Team['members'][number]) => {
     const isInvited = m.status === 'invited'

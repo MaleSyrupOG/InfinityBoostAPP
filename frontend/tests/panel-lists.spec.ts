@@ -40,7 +40,7 @@ test('there is one card for the boosters who wait for gold, with the payouts tha
 
 for (const [name, many, address, how] of [
   ['Pending Orders', 31, '/admin/orders?status=pending', (page) => expect(page.getByText('Showing 1-25 of 31 results')).toBeVisible()],
-  ['Late Orders', 4, '/admin/orders?sla=late', (page) => expect(rows(page)).toHaveCount(4)],
+  ['Late or At Risk', 4, '/admin/orders?sla=late', (page) => expect(rows(page)).toHaveCount(4)],
   ['Disputes Not Settled', 3, '/admin/orders/disputes?status=unresolved', (page) => expect(rows(page)).toHaveCount(3)],
   ['Open Applications', 4, '/admin/people/applications?boosters=pending&advertisers=pending', async (page) => {
     await expect(rows(page)).toHaveCount(3);

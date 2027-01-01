@@ -67,9 +67,7 @@ class ReviewCreate(BaseModel):
     @field_validator('comment')
     @classmethod
     def validate_comment(cls, v):
-        if v is None:
-            return v
-        return sanitize_string(v, max_length=1000)
+        return sanitize_string(v or "", max_length=1000) or None  # one that was emptied is none
 
 
 class ReviewUpdate(BaseModel):
@@ -93,9 +91,7 @@ class ReviewUpdate(BaseModel):
     @field_validator('comment')
     @classmethod
     def validate_comment(cls, v):
-        if v is None:
-            return v
-        return sanitize_string(v, max_length=1000)
+        return sanitize_string(v or "", max_length=1000) or None  # one that was emptied is none
 
 
 class ReviewResponse(BaseModel):

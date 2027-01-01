@@ -22,6 +22,7 @@ import BackLink from '../components/ui/BackLink'
 import { FailedQuery } from '../components/ui/QueryError'
 import { getRegionPrice, REGION_LABELS } from '../types/region'
 import { isBundleOrder } from '../utils/bundle'
+import { whatTheyWrote } from '../utils/notes'
 import { afterLoyalty, modifierLabel, salePrice, saleText } from '../utils/price'
 import { isNotThere } from '../utils/apiError'
 import { loginAndGoTo } from '../utils/discordLogin'
@@ -128,7 +129,7 @@ function ServiceDetail() {
     faction: reorderOrder.faction,
     region: reorderOrder.region,
     selected_options: reorderOrder.selected_options,
-    notes: reorderOrder.notes,
+    notes: whatTheyWrote(reorderOrder.notes),
     reorder_from_id: reorderOrder.id,
     from: `order ${reorderOrder.order_number}`,
   } : favorite ? {
@@ -216,6 +217,7 @@ function ServiceDetail() {
   const isRaid = !!service.raid_max_players
   const soldHere = (service.raid_prices ?? []).filter((price) => price.is_active && getRegionPrice(price, region) > 0)
 
+  // Without a price: the gold of the game has no code of a currency, and the page says it
   const serviceJsonLd: Record<string, unknown> = {
     "@context": "https://schema.org",
     "@type": "Product",
@@ -223,16 +225,6 @@ function ServiceDetail() {
     "description": service.plain_description || service.description?.slice(0, 300) || `${service.name} boost service from Infinity Boost.`,
     "category": category,
     "brand": { "@type": "Organization", "name": "Infinity Boost" },
-    // Without a price it is not sold in this region, and it would be offered for nothing
-    ...(originalPrice > 0 ? {
-      "offers": {
-        ...(isRaid
-          ? { "@type": "AggregateOffer", "lowPrice": String(discountedPrice) }
-          : { "@type": "Offer", "price": String(discountedPrice) }),
-        "priceCurrency": "XAU",
-        "availability": "https://schema.org/InStock",
-      },
-    } : {}),
     ...(service.image_url ? { "image": `${API_URL}${service.image_url}` } : {}),
   }
 
@@ -242,7 +234,6 @@ function ServiceDetail() {
         title={`${service.name} | Infinity Boost`}
         description={service.plain_description || service.description?.slice(0, 160) || `${service.name} boost service from Infinity Boost.`}
         keywords={`WoW boost, ${category}, World of Warcraft, ${service.name}`}
-        canonical={`https://infinityboost.me/service/${service.id}`}
         ogImage={service.image_url ? `${API_URL}${service.image_url}` : undefined}
         jsonLd={serviceJsonLd}
       />

@@ -3,6 +3,7 @@ import { useLocation } from 'react-router'
 import { toast } from 'sonner'
 import { useAuth } from '../context/AuthContext'
 import { show } from '../hooks/useInPlace'
+import { useNotificationsHere } from '../hooks/useNotificationsHere'
 import { ABOUT_SPECIALTIES, authApi, NO_SPECIALTIES, SPECIALTIES, type User } from '../services/api'
 import { hasRole } from '../services/api/auth'
 import { ConfirmAction } from '../components/admin/shared/ConfirmAction'
@@ -182,8 +183,39 @@ function SettingsForm({ user }: { user: User }) {
         <SavedCharacters />
       </div>
 
+      <NotificationsHere />
       <SignOutEverywhere />
     </div>
+  )
+}
+
+/** What the box of every page offers (NotificationPrompt), and the way to stop it. */
+function NotificationsHere() {
+  const { state, turn } = useNotificationsHere()
+  if (!state) return null
+  const isOn = state === 'on'
+  const press = () => {
+    if (turn.isPending) return
+    turn.mutate(!isOn, { onSuccess: (isDone) => { if (isDone) toast.success(isOn ? 'Notifications are off' : 'Notifications are on') } })
+  }
+
+  return (
+    <section aria-labelledby="notifications-title" className={`mt-6 ${CARD}`}>
+      <h2 id="notifications-title" className={TITLE}>Notifications of This Browser</h2>
+      <p className="text-sm text-gray-400">
+        {state === 'blocked' ? 'This browser blocks them for this website. Allow them in its settings, and then turn them on here.'
+          : `What changes in your orders, also when this website is closed. They are ${state} now.`}
+      </p>
+      {/* It is not disabled while it waits: the keyboard would lose it */}
+      {state !== 'blocked' && (
+        <button type="button" onClick={press} aria-disabled={turn.isPending} className={`btn-secondary mt-4 ${turn.isPending ? 'opacity-50 cursor-not-allowed' : ''}`}>
+          {turn.isPending ? 'Saving...' : isOn ? 'Turn Off' : 'Turn On'}
+        </button>
+      )}
+      {turn.data === false && state !== 'blocked' && !turn.isPending && (
+        <p role="alert" className="mt-3 text-sm text-red-400">They could not be turned {turn.variables ? 'on' : 'off'}. Please try again.</p>
+      )}
+    </section>
   )
 }
 
@@ -211,7 +243,7 @@ function SignOutEverywhere() {
     <section aria-labelledby="sessions-title" className={`mt-6 ${CARD}`}>
       <h2 id="sessions-title" className={TITLE}>Where You Are Signed In</h2>
       <p className="text-sm text-gray-400 mb-4">
-        If you left your account open on another computer or phone, sign out of all of them at once. It also stops the notices of each browser.
+        If you left your account open on another computer or phone, sign out of all of them at once. It also stops the notifications of each browser.
       </p>
       <button type="button" onClick={() => setIsAsking(true)} className="btn-danger">
         Sign Out Everywhere

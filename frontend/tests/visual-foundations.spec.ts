@@ -124,6 +124,34 @@ test('an icon of the web is drawn, and no emoji that each device draws in its ow
   expect(byHand.filter((name) => ![...ofOurs, ...still].includes(name))).toEqual([]);
 });
 
+test('one word for one thing, with its capitals: a menu says Choose, and what an order costs is its Total', () => {
+  const files = readdirSync('src', { recursive: true, encoding: 'utf8' }).filter((name) => /\.tsx?$/.test(name)).map((name) => name.replace(/\\/g, '/'));
+  const with_ = (rule: RegExp) => files.filter((name) => rule.test(readFileSync(join('src', name), 'utf8')));
+
+  expect(with_(/<option\b[^>]*>[^<]*\bSelect\b|placeholder=["'{][^>]*\bSelect\b/), 'Choose ...').toEqual([]);
+  expect(with_(/Keep it["'`<]/), 'Keep It').toEqual([]);
+  expect(with_(/Confirm refund|Sign out everywhere/), 'Confirm Refund, Sign Out Everywhere').toEqual([]);
+  expect(with_(/>Total (?:Gold|Price|Gold Price)<|["'`]Total (?:Gold|Price|Gold Price)["'`]/), 'Total').toEqual([]);
+});
+
+test('each thing is taken from where it is made, and no page gives again what is of another', () => {
+  // But for the two doors of a folder, which are for that
+  const files = readdirSync('src', { recursive: true, encoding: 'utf8' }).filter((name) => /\.tsx?$/.test(name)).map((name) => name.replace(/\\/g, '/'))
+    .filter((name) => !name.endsWith('/index.ts') && name !== 'services/api.ts');
+  const again = files.flatMap((name) => {
+    const code = readFileSync(join('src', name), 'utf8');
+    const names = (list: string) => list.split(',').map((one) => one.trim().replace(/^type /, '').split(' as ').pop()!).filter(Boolean);
+    const taken = [...code.matchAll(/^import (?:type )?(?:\w+, )?\{([^}]*)\} from/gm)].flatMap(([, list]) => names(list));
+    return [
+      ...[...code.matchAll(/^export (?:type )?(?:\*|\{[^}]*\}) from .*$/gm)].map(([line]) => `${name}: ${line}`),
+      ...[...code.matchAll(/^export (?:type )?\{([^}]*)\}(?! from)/gm)].flatMap(([, list]) => names(list)).filter((one) => taken.includes(one)).map((one) => `${name}: ${one}`),
+    ];
+  });
+
+  expect(files.length).toBeGreaterThan(100);
+  expect(again).toEqual([]);
+});
+
 /** The panels of the boosters and of the advertisers, with what they share with nobody else. */
 const PANELS = ['pages/booster', 'pages/advertiser', 'components/booster', 'components/advertiser', 'components/MyPayouts.tsx'];
 

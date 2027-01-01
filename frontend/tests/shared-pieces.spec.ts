@@ -533,7 +533,7 @@ for (const [size, viewport] of Object.entries({ 'a laptop': LAPTOP, 'a phone': P
     });
     await main(page).getByText('Hugo').click();
     const panel = page.getByRole('dialog', { name: 'Hugo' });
-    await panel.getByRole('button', { name: 'Sign out everywhere' }).click();
+    await panel.getByRole('button', { name: 'Sign Out Everywhere' }).click();
     await page.getByRole('alertdialog').getByRole('button').last().click();
     await expect(page.locator('[data-sonner-toast]')).toContainText('Hugo has just signed in again');
     await page.locator('[data-sonner-toast]').evaluate((one) => Promise.all(one.getAnimations().map((each) => each.finished)));

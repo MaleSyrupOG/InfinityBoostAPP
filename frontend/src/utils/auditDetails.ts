@@ -20,7 +20,7 @@ const INITIALS = ['eu', 'us', 'kr', 'tw', 'id', 'ids', 'ip']
 const NAMES: Record<string, string> = {
   is_active: 'On', min_completed_orders: 'Completed Orders Needed', min_orders_30d: 'Orders Needed in 30 Days', min_completion_rate: 'Completion Rate Needed', order_threshold: 'Completed Orders',
   threshold: 'Completed Orders', max_sold: 'At Most', start_at: 'Starts', starts_at: 'Starts', ends_at: 'Ends', sales_close_at: 'Sales Close', boosters_rate_bp: "Boosters' Part", leader_extra_bp: "Leader's Extra",
-  rate_limit_per_minute: 'Requests per Minute', max_unpaid_orders: 'Unpaid Orders at Once', says_it: 'Said By', new_timeout_at: 'New Time Limit', ...GAME_ROLE_LABELS,
+  total_gold: 'Total', old_total_gold: 'Old Total', new_total_gold: 'New Total', rate_limit_per_minute: 'Requests per Minute', max_unpaid_orders: 'Unpaid Orders at Once', says_it: 'Said By', new_timeout_at: 'New Time Limit', ...GAME_ROLE_LABELS,
 }
 /** "refunded_gold" is "Refunded Gold", and "price_eu" is "Price EU". */
 const nameOf = (key: string) => (

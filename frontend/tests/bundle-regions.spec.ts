@@ -62,10 +62,9 @@ async function fillCharacter(page: Page) {
 const region = (page: Page, name: string) => page.getByRole('button', { name: `${name} region` });
 const order = (page: Page) => page.getByRole('button', { name: /Order This Bundle|Order for/ });
 const NO_PRICE = /(?<![\d,])0g/;
-/** The price that search engines read, if the page gives one. */
-const pricesForSearch = async (page: Page) =>
-  (await page.locator('script[type="application/ld+json"]').allTextContents())
-    .map((text) => JSON.parse(text)).filter((data) => data['@type'] === 'Product').map((data) => data.offers?.price ?? null);
+/** What search engines read of the bundle. The gold of the game is no currency, so it has no price. */
+const forSearch = async (page: Page) =>
+  (await page.locator('script[type="application/ld+json"]').allTextContents()).map((text) => JSON.parse(text)).filter((data) => data['@type'] === 'Product');
 
 test('the page of a bundle says where it is not sold, instead of 0g', async ({ page }) => {
   await open(page, '/bundle/bundle-1?region=kr');
@@ -74,7 +73,6 @@ test('the page of a bundle says where it is not sold, instead of 0g', async ({ p
   await expect(order(page)).toHaveCount(0);
   await expect(page.getByText(NO_PRICE)).toHaveCount(0);
   await expect(page.getByText(/save|Regular Price|at checkout/i)).toHaveCount(0);
-  expect(await pricesForSearch(page)).toEqual([null]);
 
   await region(page, 'US').click();
 
@@ -83,7 +81,9 @@ test('the page of a bundle says where it is not sold, instead of 0g', async ({ p
   await expect(page.getByText('Save 20,000g', { exact: true })).toBeVisible();
   await expect(order(page)).toBeEnabled();
   await expect(page.getByText('not available')).toHaveCount(0);
-  expect(await pricesForSearch(page)).toEqual(['108000']);
+  const [read, ...more] = await forSearch(page);
+  expect([read.name, typeof read.description, more]).toEqual([BUNDLE.name, 'string', []]);
+  expect(JSON.stringify(read)).not.toMatch(/offers|price|currency|XAU|108000/i);
 });
 
 test('a form that was open cannot order in a region without a price', async ({ page }) => {

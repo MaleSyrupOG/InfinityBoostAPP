@@ -3,6 +3,7 @@ import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 import { withTheApi } from './serveHeaders'
+import { DOMAIN, siteOf, withItsAddress } from './site'
 
 // The invitation to the Discord server, for the pages and for index.html: the one of the bot and the e-mails, that never expires
 const DISCORD_INVITE_URL = 'https://discord.gg/sNNhdhGRXB'
@@ -12,15 +13,21 @@ export default defineConfig(({ mode }) => ({
     'import.meta.env.VITE_DISCORD_INVITE_URL': JSON.stringify(
       loadEnv(mode, '.', 'VITE_DISCORD_INVITE_URL').VITE_DISCORD_INVITE_URL || DISCORD_INVITE_URL,
     ),
+    // For the pages and for index.html. It is no setting: it comes from the ones that there are
+    'import.meta.env.SITE_URL': JSON.stringify(siteOf(loadEnv(mode, '.', 'VITE_'))),
   },
   plugins: [
     react(),
     {
-      // The headers of the static server, beside the pages that it serves (Dockerfile)
+      // The headers of the static server, beside the pages that it serves (Dockerfile), and what tells the search engines where the pages are
       name: 'serve-headers',
       apply: 'build',
       generateBundle() {
-        this.emitFile({ type: 'asset', fileName: 'serve.json', source: withTheApi(readFileSync('serve.json', 'utf8'), loadEnv(mode, '.', 'VITE_')) })
+        const env = loadEnv(mode, '.', 'VITE_')
+        this.emitFile({ type: 'asset', fileName: 'serve.json', source: withTheApi(readFileSync('serve.json', 'utf8'), env) })
+        for (const fileName of ['robots.txt', 'sitemap.xml']) {
+          this.emitFile({ type: 'asset', fileName, source: withItsAddress(readFileSync(`public/${fileName}`, 'utf8'), env) })
+        }
       },
     },
     VitePWA({
@@ -37,7 +44,7 @@ export default defineConfig(({ mode }) => ({
   ],
   server: {
     port: 3000,
-    allowedHosts: ['.ngrok-free.app', 'infinityboost.me', '.infinityboost.me'],
+    allowedHosts: ['.ngrok-free.app', DOMAIN, `.${DOMAIN}`],
     proxy: {
       '/api': {
         target: 'http://backend:8000',

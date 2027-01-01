@@ -148,9 +148,10 @@ def without_marks(name: str) -> str:
     return name
 
 
-def loyalty_discount_text(percentage: int, tier: str, gold: int) -> str:
-    """The discount as the customer reads it, before and after they order."""
-    return f"{percent(percentage)} {tier.capitalize()} tier discount (-{gold:,}g)"
+def loyalty_discount_name(percentage: int, tier: str) -> str:
+    """What the line of the discount is called in the sum of an order, before and after they order, as on the page of the order (discountName of
+    price.ts). `tier`: its key, which is what an order keeps."""
+    return f"{tier.capitalize()} discount ({percent(percentage)})"
 
 
 class Order(Base):
@@ -532,12 +533,10 @@ class Order(Base):
 
     @property
     def loyalty_discount_display(self) -> str | None:
-        """Human-readable loyalty discount summary for API responses."""
+        """The name of its line, for Discord. Its gold is loyalty_discount_gold."""
         if not self.loyalty_discount_gold or not self.loyalty_tier_at_creation:
             return None
-        return loyalty_discount_text(
-            self.loyalty_discount_percentage, self.loyalty_tier_at_creation, self.loyalty_discount_gold
-        )
+        return loyalty_discount_name(self.loyalty_discount_percentage, self.loyalty_tier_at_creation)
 
     def __repr__(self):
         return f"<Order {self.order_number} ({self.status.value})>"

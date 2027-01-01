@@ -524,8 +524,17 @@ test('the button to pay and its question are the ones of Discord', async ({ page
   await expect(page.getByText(/sent the gold\. An admin is checking it\.$/)).toBeVisible();
 });
 
+test('the notes are what its customer wrote, without who booked it', async ({ page }) => {
+  await lookup(page, { notes: '[Booked by advertiser: Bruno]\nAfter 08:00 PM' });
+  await expect(page.getByRole('heading', { name: 'Notes' }).locator('xpath=following-sibling::p')).toHaveText('After 08:00 PM');
+
+  await lookup(page, { notes: '[Booked by an admin]\n' });
+  await expect(page.getByRole('heading', { name: 'Order Details' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Notes' })).toHaveCount(0);
+});
+
 test('what the balance paid of an order is on its page', async ({ page }) => {
-  await lookup(page, { affiliate_balance_used: 40000, loyalty_balance_used: 5000, loyalty_discount_gold: 4000, loyalty_discount_percentage: 5, loyalty_tier_at_creation: 'silver', loyalty_discount_display: '5% Silver tier discount (-4,000g)' });
+  await lookup(page, { affiliate_balance_used: 40000, loyalty_balance_used: 5000, loyalty_discount_gold: 4000, loyalty_discount_percentage: 5, loyalty_tier_at_creation: 'silver', loyalty_discount_display: 'Silver discount (5%)' });
 
   await expect(fact(page, 'Affiliate balance')).toHaveText('−40,000g');
   await expect(fact(page, 'Milestone balance')).toHaveText('−5,000g');

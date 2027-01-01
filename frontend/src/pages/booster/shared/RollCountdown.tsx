@@ -1,9 +1,7 @@
 import { useState, useEffect } from 'react'
-import { utcDate as deadline } from '../../../utils/format'
+import { utcDate } from '../../../utils/format'
 
-export { deadline }
-
-const isOver = (until: string | null | undefined) => !!until && deadline(until).getTime() < Date.now()
+const isOver = (until: string | null | undefined) => !!until && utcDate(until).getTime() < Date.now()
 
 /** If a time ran out, from the second that it does. */
 export function useIsOver(until: string | null | undefined): boolean {
@@ -30,7 +28,7 @@ export default function RollCountdown({ endTime, onEnd }: { endTime: string; onE
 
   useEffect(() => {
     const updateTimer = () => {
-      const left = deadline(endTime).getTime() - Date.now()
+      const left = utcDate(endTime).getTime() - Date.now()
       setTimeLeft(left > 0 ? clock(left) : 'Ended')
       if (left <= 0) onEnd?.()
     }

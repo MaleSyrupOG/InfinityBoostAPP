@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { customerExperienceApi } from '../../../services/api'
 import { apiReason } from '../../../utils/apiError'
-import { BOOST_STEPS } from './boosterHelpers'
+import { BOOST_STEPS } from '../../../utils/boostSteps'
 
 /** Moves an order to its next stage. When it is refused it says why, and reads the stage that the order has now. */
 export function useUpdateStage() {

@@ -164,7 +164,7 @@ class ReviewSeatView(BalanceView):
         if how := (self.run.get("gets_in") or {}).get(order["faction"]):
             embed.add_field(name="How You Get In", value=as_text(how), inline=False)
         embed.add_field(name="Cancel for Your Gold", value=until_when_it_is_cancelled(self.run), inline=False)
-        add_total(embed, {**quote, "total_gold": quote["to_pay"]})
+        add_total(embed, {**quote, "total_gold": quote["to_pay"]}, "You Pay")
         return embed
 
     async def ask(self, uses: dict) -> dict | None:

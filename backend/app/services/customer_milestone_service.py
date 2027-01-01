@@ -100,6 +100,7 @@ async def check_and_award_milestones(
             action=AuditAction.MILESTONE_ACHIEVED,
             resource_type="user",
             resource_id=str(user_id),
+            resource_name=await db.scalar(select(User.discord_username).where(User.id == user_id)),
             details={
                 "milestone": milestone.value,
                 "threshold": config.order_threshold,

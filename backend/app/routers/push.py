@@ -78,13 +78,10 @@ class PushSubscriptionResponse(BaseModel):
 async def get_vapid_public_key():
     """
     Get the VAPID public key for push subscription.
-    This is needed by the frontend to subscribe to push notifications.
+    This is needed by the frontend to subscribe to push notifications. It is null in an installation that has none, and then the
+    website offers them to nobody: that is no failure, and an error would count for the alarms.
     """
-    public_key = get_settings().vapid_public_key
-    if not public_key:
-        raise HTTPException(status_code=503, detail="Push notifications not configured")
-
-    return {"publicKey": public_key}
+    return {"publicKey": get_settings().vapid_public_key or None}
 
 
 @router.post("/subscribe", response_model=PushSubscriptionResponse)

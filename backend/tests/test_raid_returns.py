@@ -448,9 +448,9 @@ async def test_what_a_dispute_decided_later_waits_since_then(started, night, rep
 
 
 @pytest.mark.parametrize("killed, says", [
-    (6, "100,000g goes back to you. 2 of 8 bosses were left. An admin gives you 100,000g in the game, with a code to confirm that you have it. "
+    (6, "is over: 6 of 8 bosses died. 100,000g goes back to you. An admin gives you 100,000g in the game, with a code to confirm that you have it. "
         "You had also paid 10,000g too much, so it is 110,000g in all. Tell us how it went"),
-    (8, "You had paid 10,000g too much, so an admin gives it back to you in the game, with a code to confirm that you have it. Tell us how it went"),
+    (8, "is over: 8 of 8 bosses died. You had paid 10,000g too much, so an admin gives it back to you in the game, with a code to confirm that you have it. Tell us how it went"),
 ])
 async def test_gold_that_came_twice_is_said_apart(killed, says, started, night, reports, closes, admin_client, leo, told, db_session):  # noqa: F811
     await started()

@@ -9,8 +9,6 @@ import { GAME_ROLE_LABELS, nameOfKey } from '../../utils/wow-constants'
 /** "Fire Mage". */
 export const plays = ({ character_class, spec }: { character_class: string; spec: string }) => `${nameOfKey(spec)} ${nameOfKey(character_class)}`
 
-export { characterOf }  // where the pages of the raids look for it
-
 /** Who had a spot when it started, or since then: the report has a line for each of them. */
 export const WENT = ['accepted', 'finished', 'absent', 'left']
 

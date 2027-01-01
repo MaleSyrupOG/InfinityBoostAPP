@@ -265,7 +265,7 @@ test('the operations and the disputes say each state with its name', async ({ pa
     '/operations/disputes': { disputes: [['d-1', 'under_review'], ['d-2', 'escalated']].map(([id, status]) => ({
       id, order_id: ORDER.id, order_number: 'WOW-7', customer_id: 'user-1', customer_name: 'Eva', booster_id: null, booster_name: null,
       category: 'behavior', subject: `About ${id}`, status, assigned_to: null, assigned_name: null, resolution_type: null,
-      created_at: at, resolved_at: null, evidence_count: 0, message_count: 0, team: null,
+      created_at: at, resolved_at: null, evidence_count: 0, team: null,
     })) },
     '/operations/disputes/d-1': {
       id: 'd-1', order_id: ORDER.id, order_number: 'WOW-7', customer: { id: 'user-1', name: 'Eva', avatar: null }, booster: null, team: null,

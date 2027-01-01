@@ -173,7 +173,7 @@ test.describe('the Audit Log', () => {
     const lines: [ReturnType<typeof log>, string | RegExp][] = [
       [says(1, { change: 'created', permissions: ['catalog:read'], rate_limit_per_minute: 60, max_unpaid_orders: 20 }), 'Change: Created · Permissions: Read the catalog · Requests per Minute: 60 · Unpaid Orders at Once: 20'],
       [says(2, { step: 'moved', was_paid_to: 'Bankchar-Argent Dawn' }), 'Step: Moved · Was Paid To: Bankchar-Argent Dawn'],  // a name is as they wrote it
-      [says(3, { total_gold: 80000, reorder_from: '6f9c2d54-0000-4000-8000-000000000001' }), 'Total Gold: 80,000g'],
+      [says(3, { total_gold: 80000, reorder_from: '6f9c2d54-0000-4000-8000-000000000001' }), 'Total: 80,000g'],
       [says(4, { milestone: 'fifth_order', threshold: 5, reward_type: 'bonus_gold', reward_value: 50000 }), 'Reward Value: 50,000g · Milestone: Fifth order · Completed Orders: 5 · Reward Type: Bonus gold'],
       [says(5, { changes: { discount_type: { old: 'percentage', new: 'flat' }, discount_value: { old: 15, new: 5000 } } }), 'Discount Type: Percentage → Flat · Discount Value: 15% → 5,000g'],
       // Who it is about and who did it are in the line already, and `bulk` is of the program
@@ -181,6 +181,7 @@ test.describe('the Audit Log', () => {
       [says(7, { old_booster_id: 'id-of-ana', new_booster_id: 'id-of-bea', reason: 'Shift change' }), 'Reason: Shift change'],
       [says(8, { gold_amount: 50000 }, { user_name: 'System', user_role: 'system' }), 'Gold Amount: 50,000g'],
       [says(9, { limit: 50000, min_completion_rate: 0.8, history_kept: true }), 'Limit: 50,000g · Completion Rate Needed: 80% · History Kept: Yes'],
+      [says(10, { old_total_gold: 80000, new_total_gold: 70000 }), 'Old Total: 80,000g · New Total: 70,000g'],
     ];
     await go(page, '/admin/system/audit', { ...AUDIT, '/admin/audit-logs': { logs: lines.map(([line]) => line), total: lines.length, orders: {} } });
 

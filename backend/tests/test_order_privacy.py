@@ -210,7 +210,7 @@ async def test_what_the_customer_paid_is_still_listed(client, order):
 
 MONEY_OF_THE_CUSTOMER = {
     "affiliate_balance_used": 1111, "loyalty_discount_percentage": 7, "loyalty_tier_at_creation": "gold",
-    "loyalty_discount_gold": 2222, "loyalty_discount_display": "7% Gold tier discount (-2,222g)",
+    "loyalty_discount_gold": 2222, "loyalty_discount_display": "Gold discount (7%)",
     "payment_rejection_reason": "It never arrived",
 }
 

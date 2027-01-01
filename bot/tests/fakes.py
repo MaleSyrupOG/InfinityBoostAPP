@@ -70,7 +70,7 @@ def wallet(affiliate=0, milestones=0, *, price=100000, discount=0):
         from_milestones = min(milestones, left - from_affiliate) if asked["use_loyalty_balance"] == "true" else 0
         return 200, {
             "price": price, "loyalty_discount_gold": discount,
-            "loyalty_discount_display": f"5% Gold tier discount (-{discount:,}g)" if discount else None,
+            "loyalty_discount_display": "Gold discount (5%)" if discount else None,
             "affiliate_balance": affiliate, "loyalty_balance": milestones,
             "affiliate_balance_used": from_affiliate, "loyalty_balance_used": from_milestones,
             "to_pay": left - from_affiliate - from_milestones,

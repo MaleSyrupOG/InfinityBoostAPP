@@ -252,12 +252,16 @@ async def tell_seat_over(db: AsyncSession, order: Order, tasks: BackgroundTasks,
     apart."""
     run = await _run_of(db, order)
     seat = await db.scalar(select(RaidSeat).where(RaidSeat.order_id == order.id).execution_options(populate_existing=True))
-    said = [f"{_called(run)} is over: " + (
-        "you did not come, so its gold is not given back." if seat.is_absent and not seat.returned
-        else f"{run.bosses_killed} of {run.bosses_total} bosses died."
-    )]
+    how = "you did not come" if seat.is_absent else f"{run.bosses_killed} of {run.bosses_total} bosses died"
+    if seat.is_absent and not seat.returned:
+        how += ", so its gold is not given back"
+    if back and not seat.is_absent and seat.item_result == "not_given":
+        how += " and your item did not drop"
+    said = [f"{_called(run)} is over: {how}."]
     if back:
-        said.append(what_comes_back(back.gold, back.loyalty + back.affiliate, seat.return_why, paid=order.paid_a_debt))
+        # Why it goes back is in how it went, as on the page of the order. What somebody decided apart from that is not
+        decided = next((why for why in seat.return_why.split(". ") if why.endswith("decided it")), "")
+        said.append(what_comes_back(back.gold, back.loyalty + back.affiliate, decided, paid=order.paid_a_debt))
     if twice := order.gold_to_give_back - (back.gold if back else 0):
         said.append(
             f"You had also paid {twice:,}g too much, so it is {order.gold_to_give_back:,}g in all." if back and back.gold
@@ -281,9 +285,9 @@ def balance_is_back(balance: int, paid: int) -> str:
 
 
 def what_comes_back(gold: int, balance: int, why: str, *, had: int = 0, receipt: bool = True, paid: int = 0) -> str:
-    """For the customer: how much, why, and how they get it. `had`: gold that an admin gave them before. `receipt`: they confirm the gold with
-    a code. `paid`: as in balance_is_back."""
-    said = f"{had + gold + balance:,}g goes back to you. {why}."
+    """For the customer: how much, why if they have not read it yet, and how they get it. `had`: gold that an admin gave them before. `receipt`:
+    they confirm the gold with a code. `paid`: as in balance_is_back."""
+    said = f"{had + gold + balance:,}g goes back to you." + (f" {why}." if why else "")
     if had:
         said += f" You got {had:,}g of it in the game already."
     if gold:

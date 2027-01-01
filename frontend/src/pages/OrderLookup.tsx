@@ -4,6 +4,7 @@ import { isCollected, isWhole, refreshHandOvers } from '../utils/handOver'
 import { formatLocalTime } from '../utils/orderTime'
 import { whatComesBack } from '../utils/comesBack'
 import { copy } from '../utils/copy'
+import { whatTheyWrote } from '../utils/notes'
 import { discountName } from '../utils/price'
 import { isBundleOrder } from '../utils/bundle'
 import { apiReason, isNotThere } from '../utils/apiError'
@@ -517,10 +518,10 @@ function OrderLookup() {
               </section>
             )}
 
-            {order.notes && (
+            {whatTheyWrote(order.notes) && (
               <div className="mt-6 pt-6 border-t border-gray-700">
                 <h3 className="text-lg font-bold mb-2">Notes</h3>
-                <p className="text-gray-400 break-words">{order.notes}</p>
+                <p className="text-gray-400 break-words">{whatTheyWrote(order.notes)}</p>
               </div>
             )}
 

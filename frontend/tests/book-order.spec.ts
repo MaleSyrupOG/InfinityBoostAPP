@@ -28,7 +28,7 @@ async function openForm(page: Page, more: Parameters<typeof open>[2] = {}) {
 }
 
 const box = (page: Page, label: string | RegExp) => page.getByRole('main').getByLabel(label);
-const what = (page: Page) => box(page, /^Service or Bundle/), gold = (page: Page) => box(page, 'Total Gold *');
+const what = (page: Page) => box(page, /^Service or Bundle/), gold = (page: Page) => box(page, 'Total *');
 /** Where the character of the customer plays: the options are in sight, as in the form of the customers. */
 const one = (page: Page, name: string) => page.getByRole('main').getByRole('radio', { name, exact: true });
 const inRegion = (page: Page, name: string) => one(page, name).check(), ofFaction = inRegion;
@@ -120,7 +120,7 @@ test('a pack is not sent with the price of the region of before, also if the one
 
   await expect(gold(page)).toHaveValue('');
   await expect(what(page).locator('option:checked')).toHaveText('Weekly Pack');  // it is still what they chose
-  await expect(missing(page)).toHaveText('Still to choose: Total Gold');
+  await expect(missing(page)).toHaveText('Still to choose: Total');
   await expect(send(page)).toBeDisabled();
   await expect(page.getByText("We couldn't load the bundles of this region.")).toBeVisible();
   await expect(gold(page)).toHaveValue('');
@@ -202,7 +202,7 @@ test('what is not sold in the new region is taken off', async ({ page }) => {
 
 test('what is missing is said over the button, which waits for it, and after an order it asks for all of it again', async ({ page }) => {
   const { booked } = await openForm(page);
-  await expect(missing(page)).toHaveText('Still to choose: Customer Discord ID, Region, Faction, Character Name, Realm, Total Gold');
+  await expect(missing(page)).toHaveText('Still to choose: Customer Discord ID, Region, Faction, Character Name, Realm, Total');
   await fillCustomer(page);
   await gold(page).fill('50000');
   await expect(missing(page)).toHaveText('Still to choose: Region, Faction');

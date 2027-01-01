@@ -592,7 +592,9 @@ async def test_an_admin_closes_it(side, started, night, reports, closes, ana, be
     assert "You earn 370,500g" in (await _bell(db_session, bea)).message
     assert (await heard(eva)) == hears(over)
     said = (await _bell(db_session, eva)).message
-    assert "500,000g goes back to you" in said and "The item did not drop, and 2 of 8 bosses were left" in said
+    # How it went once, as on the page of the order: what goes back of it is because of that
+    assert said.startswith(f"{night['name']} ({night['service']['name']}) is over: 6 of 8 bosses died and your item did not drop. 500,000g goes back to you. ")
+    assert said.count("bosses") == 1
     seat = (await at(side, eva, "GET", night)).json()["seat"]
     assert (seat["returned"], seat["return_why"], seat["can_review"]) == (500_000, "The item did not drop, and 2 of 8 bosses were left", True)
     assert seat["is_back"] is False
@@ -604,9 +606,10 @@ async def test_an_admin_closes_it(side, started, night, reports, closes, ana, be
 
 
 @BOTH
-async def test_what_goes_back_is_what_the_admin_wrote(side, started, night, reports, closes, db_session):
+async def test_what_goes_back_is_what_the_admin_wrote(side, started, night, reports, closes, eva, told, db_session):  # noqa: F811
     await started()
     await reports(killed=6, item="not_given")
+    await _forget(db_session, told)
     first, second = await _orders(db_session, night)
 
     page = await closes(side, returns={str(first.id): 1_400_000, str(second.id): 0})
@@ -617,6 +620,9 @@ async def test_what_goes_back_is_what_the_admin_wrote(side, started, night, repo
     assert {name: gold for name, (_, _, gold) in (await _shares(db_session, first)).items()} == {"Ana": 0, "Bea": 0, "Cruz": 0}
     seat = await _seat(db_session, first)
     assert (seat.to_return, seat.return_why) == (1_400_000, "An admin decided it")
+    # And its customer reads who decided it, after how it went
+    said = (await _bell(db_session, eva)).message
+    assert "is over: 6 of 8 bosses died and your item did not drop. 1,400,000g goes back to you. An admin decided it. " in said and said.count("bosses") == 1
 
 
 @BOTH
@@ -804,6 +810,22 @@ async def test_who_did_not_come_pays_and_does_not_review(side, started, night, r
     assert (await at(side, leo, "GET", night)).json()["seat"]["can_review"] is False
     refused = await web(leo, "POST", "/customer/reviews", json={"order_id": str(order.id), "rating": 1})
     assert _why(refused) == (400, f"You did not come to {night['name']}, so there is nothing to review")
+
+
+async def test_who_did_not_come_reads_what_an_admin_gives_back(started, night, reports, closes, leo, told, db_session):  # noqa: F811
+    await started()
+    order = (await _orders(db_session, night))[1]
+    await db_session.execute(update(Order).where(Order.id == order.id).values(character_name="Ausente"))
+    await db_session.commit()
+    await reports(killed=4, missing=("Ausente",))
+    await _forget(db_session, told)
+
+    assert (await closes(returns={str(order.id): 50_000})).status_code == 200
+
+    assert (await _bell(db_session, leo)).message == (
+        f"{night['name']} ({night['service']['name']}) is over: you did not come. 50,000g goes back to you. An admin decided it. "
+        "An admin gives you 50,000g in the game, with a code to confirm that you have it."
+    )
 
 
 # --------------------------------------------------------------------------------- it did not get anywhere

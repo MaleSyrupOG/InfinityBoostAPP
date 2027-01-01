@@ -112,7 +112,7 @@ async def test_the_answer_says_the_price_the_discount_and_what_is_left(clients, 
 
     for answer in (created, read):
         assert (answer["total_gold"], answer["loyalty_discount_gold"]) == (95000, 5000)
-        assert answer["loyalty_discount_display"] == "5% Gold tier discount (-5,000g)"  # the same text as on the web
+        assert answer["loyalty_discount_display"] == "Gold discount (5%)"  # the name of its line on the web
         assert answer["booster_earnings"] == 95000 * 65 // 100
 
 
@@ -127,7 +127,7 @@ async def test_a_tier_that_changed_with_the_menu_open_is_charged_right(clients, 
     answer = await order(clients, service, menu["price_eu"])
 
     assert (menu["customer_price_eu"], answer.json()["total_gold"]) == (97000, 88000)
-    assert answer.json()["loyalty_discount_display"] == "12% Diamond tier discount (-12,000g)"
+    assert answer.json()["loyalty_discount_display"] == "Diamond discount (12%)"
 
 
 @every_command

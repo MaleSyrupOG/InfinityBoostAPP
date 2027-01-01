@@ -8,10 +8,11 @@ import RunHeading from '../../components/raids/RunHeading'
 import RunNight from '../../components/raids/RunNight'
 import RunTable from '../../components/raids/RunTable'
 import SignupForm from '../../components/raids/SignupForm'
-import { characterOf, paysThem, plays, RunCustomers, RunFacts, RunNeeds, RunPay, RunRoster, Section, WENT } from '../../components/raids/RunFacts'
+import { paysThem, plays, RunCustomers, RunFacts, RunNeeds, RunPay, RunRoster, Section, WENT } from '../../components/raids/RunFacts'
 import { useInPlace } from '../../hooks/useInPlace'
 import { useCrewChange } from '../../hooks/useRunCrew'
 import { apiReason } from '../../utils/apiError'
+import { characterOf } from '../../utils/format'
 import { stateOf } from '../../utils/status'
 
 const SAYS: Record<string, string> = {

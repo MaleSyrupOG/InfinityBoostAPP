@@ -1288,9 +1288,9 @@ async def check_balance():
         try:
             # Part of the price: nothing is taken until they confirm, and the ticket asks for the rest.
             view = await order_form("US")
-            shown = str((await press(view, "Use Affiliate"))["embed"].to_dict())
+            shown = str((await press(view, "Use My Affiliate"))["embed"].to_dict())
             left = view.quote["to_pay"]
-            assert f"-{gold:,}g" in shown and f"{left:,}g" in shown and 0 < left <= 2 * gold, shown
+            assert f"-{gold:,}g" in shown and f"{left:,}g" in shown and "'You Pay'" in shown and 0 < left <= 2 * gold, shown  # as on the web
             assert await balance(changed=False) == gold
             order, shown, ticket = await confirm(view, f"Order for {left:,}g")
             assert (order["status"], order["total_gold"], order["affiliate_balance_used"]) == ("pending", left, gold), order
@@ -1302,7 +1302,7 @@ async def check_balance():
 
             # All of the price: confirmed on its own, and nobody has to pay.
             view = await order_form("EU")
-            await press(view, "Use Affiliate")
+            await press(view, "Use My Affiliate")
             used = view.quote["affiliate_balance_used"]
             order, shown, ticket = await confirm(view, "Order With Your Balance")
             assert order["paid_with_balance"] and order["status"] in ("confirmed", "rolling"), order
@@ -1313,7 +1313,7 @@ async def check_balance():
 
             # Spent on the web while the message of Discord is open: it is refused, with what there is now.
             view = await order_form("US")
-            await press(view, "Use Affiliate")
+            await press(view, "Use My Affiliate")
             order = await call(buyer, "POST", "/orders/", service_id=service["id"], character_name="Balancecheck",
                                character_realm="Silvermoon", faction="horde", region="us", use_affiliate_balance=True)
             assert await balance() == 0

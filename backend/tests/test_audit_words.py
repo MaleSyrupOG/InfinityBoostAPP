@@ -4,6 +4,7 @@ Covers:
 - Each line says its action and its resource in words, and everything that the app writes has them
 - The filters only have what the log has, by those words and in the order of the alphabet, and the search and the order go by them too
 - A line about an order has what opens it, whichever way it was saved: with its id, with its number, or with what was bought next to it
+- Every line names what it is about, and the ones that were saved without a name have it since the migration
 - What the app does by itself is of System, and its details say why: the raid run, or the deadline
 """
 
@@ -15,14 +16,16 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
-from sqlalchemy import distinct, select
+from sqlalchemy import distinct, select, text
 
 import app
 from app import main
 from app.models.audit import AuditAction, AuditLog
 from app.models.booster_payment import BoosterPayment, PaymentStatus, _utc_now_naive
+from app.models.order import OrderStatus
 from app.services.audit_service import RESOURCE_NAMES, action_name, log_audit_event, resource_type_name
-from tests.test_sla_alerts import bot, make_order, run  # noqa: F401  fixtures
+from tests.test_payment_deadline import _migration_sql
+from tests.test_sla_alerts import _ago, bot, make_order, run  # noqa: F401  fixtures
 from tests.test_team_invitations import _ok
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
@@ -103,6 +106,58 @@ async def test_the_orders_that_the_lines_name_come_with_their_ids(admin_client, 
     assert (await customer_client.get(LOGS)).status_code == 403
 
 
+async def test_the_reminder_of_a_review_names_its_order_and_leads_to_it(run, make_order, admin_client):  # noqa: F811
+    """The number was only in its details, and the search did not find it."""
+    order = await make_order(status=OrderStatus.COMPLETED, completed_at=_ago(180))
+
+    await run(main.review_reminder_task, rounds=2)
+
+    read = await _ok(admin_client.get(LOGS, params={"search": order.order_number}))
+    assert [(one["action_name"], one["resource_type_name"], one["resource_name"], one["details"]) for one in read["logs"]] == [
+        ("Review Reminder Sent", "Order", order.order_number, {})]
+    assert read["orders"] == {order.order_number: str(order.id)}
+
+
+def test_every_line_that_the_app_writes_names_what_it_is_about():
+    """But for the import of a file and for the reminder of a day, which are about no order and nobody."""
+    without = {
+        ast.unparse(given["resource_type"]).strip("'") for path in APP.rglob("*.py") for call in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(call, ast.Call) and getattr(call.func, "id", None) in ("log_audit_event", "AuditLog")
+        and "resource_name" not in (given := {one.arg: one.value for one in call.keywords})
+    }
+
+    assert without == {"orders", "payout_reminder"}
+
+
+async def test_the_lines_of_before_have_the_name_of_what_they_are_about(admin_user, booster_user, customer_user, make_order, db_session):  # noqa: F811
+    order = await make_order()
+    payout = BoosterPayment(booster_id=booster_user.id, admin_id=admin_user.id, amount=5_500, order_ids="[]", status=PaymentStatus.CONFIRMED)
+    db_session.add(payout)
+    await db_session.flush()
+
+    def line(of: str, about, details: dict, name: str | None = None) -> AuditLog:
+        return AuditLog(action="a_line_of_before", resource_type=of, resource_id=about and str(about), resource_name=name, details=details)
+
+    lines = [
+        line("order", order.id, {"order_number": order.order_number}), line("order", order.id, {}),
+        line("order", "00000000-0000-4000-8000-000000000001", {"order_number": "WOW-GONE"}), line("booster_payment", payout.id, {"amount": 5_500}),
+        line("user", customer_user.id, {"milestone": "loyal"}), line("order", order.order_number, {}, f"{order.order_number} - Mythic+ 10"),
+        line("payout_reminder", "2026-12-20", {"people": 2}),
+    ]
+    db_session.add_all(lines)
+    await db_session.commit()
+
+    for statement in _migration_sql("094_names_of_the_audit_log", "UPGRADE"):
+        await db_session.execute(text(statement))
+    await db_session.commit()
+
+    named = dict((await db_session.execute(select(AuditLog.id, AuditLog.resource_name).where(AuditLog.action == "a_line_of_before"))).all())
+    assert [named[one.id] for one in lines] == [
+        order.order_number, order.order_number, "WOW-GONE", booster_user.discord_username, customer_user.discord_username,
+        f"{order.order_number} - Mythic+ 10", None,
+    ]
+
+
 def test_everything_that_the_app_writes_has_its_words():
     names = [action_name(action.value) for action in AuditAction]
     assert len(set(names)) == len(names)
@@ -148,6 +203,7 @@ async def test_a_payout_that_waits_too_long_is_of_the_system_and_not_of_who_sent
 
     line, = (await _ok(admin_client.get(LOGS, params={"action": "payout_stale_alert", "resource_id": str(payout.id)})))["logs"]
     assert (line["user_id"], line["user_name"], line["user_role"]) == (None, "System", None)
+    assert line["resource_name"] == booster_user.discord_username  # whose payout it is
     assert (line["details"]["admin_name"], line["details"]["booster_name"]) == (admin_user.discord_username, booster_user.discord_username)
     assert told == [("payment-stale", admin_user.discord_id)]  # who is asked for it is the same
 

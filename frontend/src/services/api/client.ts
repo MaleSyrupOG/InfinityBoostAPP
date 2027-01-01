@@ -5,10 +5,10 @@ import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios'
 export const API_URL = import.meta.env.VITE_API_URL || '/api'
 
 /** Resolve a backend-relative path (e.g. /uploads/screenshots/foo.jpg) to a full URL.
- *  Only allows URLs from the backend origin or known CDN domains. */
+ *  Only allows URLs from the backend origin or known CDN domains: the API gives the path of its own ones, and nothing of another website. */
 export function resolveUploadUrl(path: string): string {
   if (path.startsWith('http')) {
-    const trustedOrigins = [API_URL, 'https://api.infinityboost.me', 'https://cdn.discordapp.com']
+    const trustedOrigins = [API_URL, 'https://cdn.discordapp.com']
     if (trustedOrigins.some(origin => path.startsWith(origin))) return path
     // Untrusted absolute URL — treat as relative to avoid external redirects
     return `${API_URL}${path}`

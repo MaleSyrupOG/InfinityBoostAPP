@@ -157,7 +157,6 @@ function BoosterProfile() {
             : `View ${booster.discord_username}'s booster profile, ratings, and reviews on Infinity Boost.`
         }
         keywords={`WoW boost, ${booster.discord_username}, booster profile, reviews`}
-        canonical={`https://infinityboost.me/boosters/${booster.id}`}
         jsonLd={boosterJsonLd}
       />
       <div className="container mx-auto px-4">

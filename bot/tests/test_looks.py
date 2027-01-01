@@ -3,7 +3,7 @@
 Covers:
 - Each status, each state of a team and each stage is the one of the web, for the staff and for the customers
 - Nobody keeps another table: each message had its own, and the same tick was "paid" in one and "finished" in the next
-- The words that both sides use for the same thing, in every text of the bot
+- The words that both sides use for the same thing, in every text of the bot, and the lines of the sum of an order
 - No text shouts, no colour is written by hand, and the names of what is shown and pressed have a capital in each word
 """
 import ast
@@ -17,13 +17,15 @@ import pytest
 
 import looks
 from cogs.applications import SPECIALTIES
-from cogs.orders import customer_look
+from cogs.orders import BalanceView, customer_look
+from service_prices import add_total
 from views import PaymentSentButton
 
 BOT = Path(__file__).resolve().parents[1]
 WEB = BOT.parent / "frontend" / "src" / "utils"  # in the container, the files that checks.yaml puts there
 STATUS, STAGES, PAYOUTS = [(WEB / name).read_text(encoding="utf-8") for name in ("status.ts", "boostSteps.ts", "payouts.ts")]
 CATEGORIES = (WEB.parent / "services" / "api" / "services.ts").read_text(encoding="utf-8")
+SUM, OF_AN_ORDER, OF_A_SEAT = [(WEB.parent / "components" / name).read_text(encoding="utf-8") for name in ("PriceSum.tsx", "OrderModal.tsx", "raids/BuySeat.tsx")]
 
 
 def _table(name: str) -> str:
@@ -289,6 +291,7 @@ def test_nobody_keeps_another_table():
     (r"View on website|Web Dashboard|Open it on the website", "On the Website, with the name of the page"),
     (r"Payout Phase|Recovery Scan|Flagged|fully loaded", "a plain sentence"),
     (r"\bSelect an? ", "Choose a"),
+    (r"\bLeft to Pay\b|\bUse (Affiliate|Milestone) Balance", "You Pay before they order, Total after it, and Use My ..."),
 ], ids=lambda value: value if len(value) < 40 else "")
 def test_a_thing_has_one_name(instead_of, says):
     """Each name is the one of the web. What is not for people has no space and is in lower case: a path, a key."""
@@ -299,6 +302,26 @@ def test_a_thing_has_one_name(instead_of, says):
     ]
 
     assert found == [], says
+
+
+def test_what_comes_off_an_order_and_what_they_pay_have_the_names_of_the_web():
+    """A name of a line has a capital in each word here, and only in the first one there. The first line is another one: the
+    web begins with "Service" or "Seat" and has the sale and the item in lines apart. In a message those two name what was bought, and Price is all of it."""
+    quote = {
+        "price": 100_000, "to_pay": 60_000, "loyalty_discount_gold": 5000, "loyalty_discount_display": "Gold discount (5%)",
+        "affiliate_balance": 40_000, "loyalty_balance": 20_000, "affiliate_balance_used": 25_000, "loyalty_balance_used": 10_000,
+    }
+    embed = discord.Embed()
+    add_total(embed, {**quote, "total_gold": quote["to_pay"]}, "You Pay")
+    names = [field.name for field in embed.fields]
+
+    assert names == ["Price", "Gold Discount (5%)", "Affiliate Balance", "Milestone Balance", "You Pay"]
+    assert re.search(r"<dt>(You \w+)</dt>", SUM)[1].lower() == names[-1].lower()
+    for window in (OF_AN_ORDER, OF_A_SEAT):
+        assert re.findall(r"\['(\w+ balance)', -", window) == [name.capitalize() for name in names[2:4]]
+    ticks = re.search(r"(Use my \{name\} balance) \(", SUM)[1]
+    view = BalanceView(None, {"name": "A key"}, {}, quote)
+    assert [button.label.split(" (")[0].lower() for button in view.children[:2]] == [ticks.format(name=name).lower() for name in ("affiliate", "milestone")]
 
 
 # What a player reads in the chat of the game is written as they write there, and the form to join has the words of the web

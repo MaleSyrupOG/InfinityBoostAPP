@@ -1300,7 +1300,7 @@ class BalanceView(discord.ui.View):
             if self.quote[f"{name}_balance"]:
                 used = self.uses[name]
                 self._add(
-                    f"{'Using' if used else 'Use'} {called} ({self.quote[f'{name}_balance']:,}g)",
+                    f"{'Using' if used else 'Use'} My {called} ({self.quote[f'{name}_balance']:,}g)",
                     discord.ButtonStyle.primary if used else discord.ButtonStyle.secondary,
                     lambda interaction, name=name: self.choose(interaction, name),
                 )
@@ -1344,7 +1344,7 @@ class BalanceView(discord.ui.View):
         )
         if self.order.get("scheduled_for"):
             embed.add_field(name="Requested Time", value=requested_time(self.order["scheduled_for"]))
-        add_total(embed, {**self.quote, "total_gold": self.quote["to_pay"]})
+        add_total(embed, {**self.quote, "total_gold": self.quote["to_pay"]}, "You Pay")
         add_team(embed, self.service)
         return embed
 

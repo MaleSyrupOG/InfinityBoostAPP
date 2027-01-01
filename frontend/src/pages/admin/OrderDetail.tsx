@@ -432,8 +432,8 @@ export default function OrderDetail() {
           </div>
         )}
 
-        {/* Main content grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* Each card is as tall as what it says, and without a booster there are two columns */}
+        <div className={`grid grid-cols-1 gap-6 items-start ${hasBoosters ? 'lg:grid-cols-3' : 'lg:grid-cols-2'}`}>
           {/* Left column: Progress Tracker */}
           <div className="card p-4 sm:p-6">
             <BlockTitle>Progress</BlockTitle>
@@ -542,15 +542,10 @@ export default function OrderDetail() {
             </div>
           </div>
 
-          {/* Right column: who does it, with their gold */}
-          <div className="space-y-6">
-            {/* The admins build a team with the panel of its leader, and change it once it plays */}
-            {hasOpenTeam ? (
-              <div className="card p-4 sm:p-6"><TeamPanel order={order} showGold /></div>
-            ) : hasBoosters && (
-              <div className="card p-4 sm:p-6"><OrderBoosters order={order} /></div>
-            )}
-          </div>
+          {/* Right column: who does it, with their gold. The admins build a team with the panel of its leader, and change it once it plays */}
+          {hasBoosters && (
+            <div className="card p-4 sm:p-6">{hasOpenTeam ? <TeamPanel order={order} showGold /> : <OrderBoosters order={order} />}</div>
+          )}
         </div>
 
         <ScreenshotGallery orderId={order.id} />

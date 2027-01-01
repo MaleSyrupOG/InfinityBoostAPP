@@ -245,3 +245,25 @@ class TestQueueEndpoint:
         assert await says("/orders/?booster_orders=true", facts, "orders") == facts
         page = (await booster_client.get(f"/orders/{order.id}")).json()
         assert (page["my_role"], page["service"]["estimated_minutes"]) == ("healer", test_service.estimated_minutes)
+
+    @pytest.mark.parametrize("boosters", [1, 3])
+    async def test_the_orders_of_a_booster_say_which_one_waits_for_their_answer(
+        self, boosters, booster_client, admin_client, db_session, customer_user, booster_user, test_service
+    ):
+        """Whoever wins a roll has the order already, and it is not theirs until they accept it: their page cannot offer to start it."""
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id, status=OrderStatus.CONFIRMED, booster_id=booster_user.id, required_boosters=boosters,
+        )
+        place = OrderBooster(order_id=order.id, booster_id=booster_user.id, role=BoosterRole.LEAD, status=OrderBoosterStatus.INVITED)
+        db_session.add(place)
+        await db_session.commit()
+
+        async def waits(client, **asked) -> bool:
+            listed = (await client.get("/orders/", params={"status": "confirmed", "page_size": 100, **asked})).json()["orders"]
+            return next(one["waits_for_answer"] for one in listed if one["id"] == str(order.id))
+
+        assert await waits(booster_client, booster_orders=True) is True
+        assert await waits(admin_client) is False  # it is not their answer
+        place.status = OrderBoosterStatus.ACCEPTED
+        await db_session.commit()
+        assert await waits(booster_client, booster_orders=True) is False

@@ -244,7 +244,7 @@ async def seat_price(db: AsyncSession, number: int, data: SeatChoice, who: User 
     return SeatPrice(
         seat=price.total - (item.price if item else 0), full_seat=line.price, item=item.price if item else 0, price=price.total,
         loyalty_discount_gold=payment.loyalty.gold if payment and payment.loyalty else 0,
-        loyalty_discount_display=payment.loyalty.text if payment and payment.loyalty else None,
+        loyalty_discount_display=payment.loyalty.name if payment and payment.loyalty else None,
         affiliate_balance=affiliate, loyalty_balance=milestones, affiliate_balance_used=payment.affiliate if payment else 0,
         loyalty_balance_used=payment.milestones if payment else 0, to_pay=payment.to_pay if payment else price.total,
     )

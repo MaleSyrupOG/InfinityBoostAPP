@@ -158,9 +158,9 @@ test('an order that is repeated where the service is not sold any more asks for 
   expect(orders(asked)).toEqual([]);
 });
 
-test('the order that they repeat says both', async ({ page }) => {
+test('the order that they repeat says both, and their notes of then without who booked it', async ({ page }) => {
   const { asked } = await open(page, `/service/${SERVICE.id}?reorder=order-9`, { answers: {
-    '/orders/order-9': { ...ORDER, id: 'order-9', status: 'completed', region: 'kr', faction: 'horde', character_class: null, selected_options: null, notes: null },
+    '/orders/order-9': { ...ORDER, id: 'order-9', status: 'completed', region: 'kr', faction: 'horde', character_class: null, selected_options: null, notes: '[Booked by advertiser: Bruno]\nBe quick' },
   } });
   const form = page.getByRole('dialog');
   await expect(form.getByRole('radio', { name: 'KR', exact: true })).toBeChecked();
@@ -168,7 +168,7 @@ test('the order that they repeat says both', async ({ page }) => {
   await form.getByRole('button', { name: /^Order for/ }).click();
 
   await expect(page.getByRole('heading', { name: 'WOW-0100' })).toBeVisible();
-  expect(orders(asked)).toEqual([expect.objectContaining({ region: 'kr', faction: 'horde' })]);
+  expect(orders(asked)).toEqual([expect.objectContaining({ region: 'kr', faction: 'horde', notes: 'Be quick' })]);
 });
 
 test('the window that is closed and opened again has what they said, and nothing else', async ({ page }) => {

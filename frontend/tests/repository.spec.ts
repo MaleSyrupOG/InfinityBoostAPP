@@ -30,6 +30,13 @@ test('the comments of the addon explain themselves, without the numbers of notes
   expect(comments.filter((comment) => /\b(Story|Tasks?|ACs?:?|N?FR-?) ?\d|\b[HMCL]\d+ fix\b/.test(comment))).toEqual([]);
 });
 
+test('the answers that the tests of the pages make up have nothing that the API does not say any more', () => {
+  const GONE = [['message', 'count'].join('_')];  // of a dispute, which has no messages (backend/tests/test_no_tables_of_nobody.py)
+  const found = readdirSync('tests', { recursive: true, encoding: 'utf8' }).filter((file) => GONE.some((name) => readFileSync(join('tests', file), 'utf8').includes(name)));
+
+  expect(found).toEqual([]);
+});
+
 test('the guide names every setting without which nothing starts', () => {
   const read = (file: string) => readFileSync(join(ROOT, file), 'utf8');
   const asked = [...new Set([...read('docker-compose.yml').matchAll(/\$\{(\w+):\?/g)].map(([, name]) => name))];

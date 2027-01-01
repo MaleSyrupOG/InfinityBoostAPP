@@ -6,7 +6,17 @@
 
 import { api } from './api'
 
-const VAPID_PUBLIC_KEY = import.meta.env.VITE_VAPID_PUBLIC_KEY || ''
+let vapidKey: string | null | undefined = import.meta.env.VITE_VAPID_PUBLIC_KEY || undefined
+
+/** What a browser subscribes with: the key of the build, or the one that the API gives. Null in an installation that has none, where nobody gets
+ *  them. It is asked for once while the page is open. */
+async function publicKey(): Promise<string | null> {
+  if (vapidKey === undefined) vapidKey = (await api.get<{ publicKey: string | null }>('/push/vapid-public-key')).data.publicKey
+  return vapidKey
+}
+
+/** An API that does not answer says nothing of its keys. */
+const canBeSent = (): Promise<boolean> => publicKey().then((key) => key !== null, () => true)
 
 /**
  * Check if push notifications are supported
@@ -74,36 +84,26 @@ export async function subscribeToPush(): Promise<boolean> {
     const registration = await navigator.serviceWorker.ready
 
     // Check for existing subscription
-    let subscription = await registration.pushManager.getSubscription()
-
-    if (!subscription) {
-      // Get VAPID key from API if not in env
-      let vapidKey = VAPID_PUBLIC_KEY
-      if (!vapidKey) {
-        try {
-          const response = await api.get('/push/vapid-public-key')
-          vapidKey = response.data.publicKey
-        } catch (e) {
-          console.error('Failed to get VAPID key:', e)
-          return false
-        }
-      }
-
-      // Subscribe to push
-      subscription = await registration.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(vapidKey)
-      })
-    }
+    const existing = await registration.pushManager.getSubscription()
+    const subscription = existing ?? await registration.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(await publicKey() ?? '')
+    })
 
     // Send subscription to backend
     const subscriptionJson = subscription.toJSON()
-    await api.post('/push/subscribe', {
-      endpoint: subscriptionJson.endpoint,
-      p256dh_key: subscriptionJson.keys?.p256dh,
-      auth_key: subscriptionJson.keys?.auth,
-      device_name: getDeviceName()
-    })
+    try {
+      await api.post('/push/subscribe', {
+        endpoint: subscriptionJson.endpoint,
+        p256dh_key: subscriptionJson.keys?.p256dh,
+        auth_key: subscriptionJson.keys?.auth,
+        device_name: getDeviceName()
+      })
+    } catch {
+      // The browser would say that they are on, and nobody sends it any
+      if (!existing) await subscription.unsubscribe()
+      return false
+    }
 
     return true
 
@@ -121,6 +121,30 @@ export async function currentSubscription(): Promise<PushSubscription | null> {
   } catch {
     return null
   }
+}
+
+/** If this browser shows the notifications of the website. Null where it cannot, also without the worker that gets them or the keys that send them:
+ *  they are not offered there. */
+export async function notificationsHere(): Promise<'on' | 'off' | 'blocked' | null> {
+  if (!isPushSupported() || !(await navigator.serviceWorker.getRegistration())) return null
+  if (await currentSubscription()) return 'on'
+  if (!(await canBeSent())) return null
+  return getPermissionStatus() === 'denied' ? 'blocked' : 'off'
+}
+
+/** False if the browser did not do it, and then nothing changed. */
+export async function unsubscribeFromPush(): Promise<boolean> {
+  const subscription = await currentSubscription()
+  if (subscription && !(await subscription.unsubscribe().catch(() => false))) return false
+  // They are off already. Without this the API would know it when the next one does not arrive
+  if (subscription) void forget(subscription.endpoint).catch(() => {})
+  return true
+}
+
+async function forget(endpoint: string) {
+  const { data } = await api.get<{ id: string; endpoint: string }[]>('/push/subscriptions')
+  const one = data.find((browser) => browser.endpoint === endpoint)
+  if (one) await api.delete(`/push/subscriptions/${one.id}`)
 }
 
 /**

@@ -42,6 +42,6 @@ export async function loginAndGoTo(page?: string): Promise<void> {
     })
     window.location.href = `https://discord.com/api/oauth2/authorize?${params}`
   } catch {
-    toast.error('Unable to connect to authentication service. Please try again.')
+    toast.error('We could not take you to Discord to sign in. Please try again.')
   }
 }

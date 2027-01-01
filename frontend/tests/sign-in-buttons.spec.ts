@@ -40,7 +40,7 @@ test('if the login does not answer they read it, and stay where they were', asyn
 
   await page.getByRole('button', { name: 'Sign In to Order', exact: true }).click();
 
-  await expect(page.getByText('Unable to connect to authentication service. Please try again.')).toBeVisible();
+  await expect(page.getByText('We could not take you to Discord to sign in. Please try again.')).toBeVisible();
   await expect(page).toHaveURL(/\/services\?game=game-1$/);
 });
 

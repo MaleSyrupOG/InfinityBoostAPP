@@ -263,7 +263,7 @@ async def _prepare_payment(
     await db.flush()
     await log_audit_event(
         db=db, action=AuditAction.PAYOUT_INITIATED, user=admin,
-        resource_type="booster_payment", resource_id=str(payment.id),
+        resource_type="booster_payment", resource_id=str(payment.id), resource_name=booster.discord_username,
         details={"booster_id": str(booster.id), "booster_name": booster.discord_username,
                  "amount": payment.amount, "order_ids": order_ids, "bulk": bulk},
         ip_address=whose_address(request),
@@ -435,6 +435,7 @@ async def mark_sent(db: AsyncSession, payment: BoosterPayment, admin: User, requ
         user=admin,
         resource_type="booster_payment",
         resource_id=str(payment.id),
+        resource_name=payment.booster.discord_username if payment.booster else None,
         details={
             "booster_name": payment.booster.discord_username if payment.booster else "Unknown",
             "amount": payment.amount,
@@ -471,6 +472,7 @@ async def mark_sent_late(db: AsyncSession, payment: BoosterPayment, admin: User,
         one.cancel()
         await log_audit_event(
             db=db, action=AuditAction.PAYOUT_CANCELLED, user=admin, resource_type="booster_payment", resource_id=str(one.id),
+            resource_name=payment.booster.discord_username,
             details={"booster_name": payment.booster.discord_username, "amount": one.amount, "reason": "its_orders_were_paid_already"},
         )
     payment.status, payment.payment_code = PaymentStatus.PENDING, await _new_code(db)
@@ -539,7 +541,7 @@ async def renew_expired_code(
     payment.expires_at = _utc_now_naive() + timedelta(hours=24)
     await log_audit_event(
         db=db, action=AuditAction.OVERRIDE_STATUS, user=admin,
-        resource_type="booster_payment", resource_id=str(payment.id),
+        resource_type="booster_payment", resource_id=str(payment.id), resource_name=payment.booster.discord_username,
         details={"reason": "expired_receipt_code_renewed", "previous_status": previous,
                  "new_status": payment.status.value, "amount": payment.amount},
         ip_address=whose_address(request),
@@ -584,6 +586,7 @@ async def cancel_payment(
         user=admin,
         resource_type="booster_payment",
         resource_id=str(payment.id),
+        resource_name=payment.booster.discord_username if payment.booster else None,
         details={
             "booster_name": payment.booster.discord_username if payment.booster else "Unknown",
             "amount": payment.amount,
@@ -911,6 +914,7 @@ async def _say_wrong_amount(
         user=user,
         resource_type="booster_payment",
         resource_id=str(payment.id),
+        resource_name=user.discord_username,
         details={
             "amount": payment.amount,
             "reason": reason,
@@ -1042,6 +1046,7 @@ async def _process_payment_confirmation(
         user=user,
         resource_type="booster_payment",
         resource_id=str(payment.id),
+        resource_name=user.discord_username,
         details=details,
     )
 

@@ -53,7 +53,7 @@ export interface Review {
 export interface CreateReviewData {
   order_id: string
   rating: number
-  comment?: string
+  comment?: string | null
   is_public?: boolean
   // Detailed feedback (survey)
   communication_rating?: number
@@ -64,7 +64,7 @@ export interface CreateReviewData {
 
 export interface UpdateReviewData {
   rating?: number
-  comment?: string
+  comment?: string | null
   is_public?: boolean
   communication_rating?: number
   speed_rating?: number

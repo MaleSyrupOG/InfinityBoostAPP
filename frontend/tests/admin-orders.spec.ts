@@ -48,6 +48,34 @@ const nothingOver = async (page: Page) => {
   expect(await main(page).evaluate((one) => one.scrollWidth <= one.clientWidth)).toBe(true);
 };
 
+// ----------------------------------------------------------------------------------------------- how it is laid out
+
+for (const [what, values, columns] of [
+  ['that was cancelled before anybody had it', { status: 'cancelled', gold_paid: 0 }, 2], ['that waits for its payment', { status: 'pending', gold_paid: 0 }, 2],
+  ['that was cancelled with its booster', { ...DOING, status: 'cancelled' }, 3], ['that its booster does', DOING, 3],
+] as const) {
+  test(`the cards of an order ${what} are as tall as what they say, and fill the width`, async ({ page }) => {
+    for (const width of [1024, 1366, 1920]) {
+      await page.setViewportSize({ width, height: 900 });
+      await onPage(page, values);
+      const grid = main(page).getByRole('heading', { name: 'Progress', exact: true }).locator('xpath=ancestor::div[contains(@class, "grid-cols-1")][1]');
+      await expect(grid.getByRole('heading', { name: 'Financials' })).toBeVisible();
+      const { left, right, cards } = await grid.evaluate((one) => {
+        const { left, right } = one.getBoundingClientRect();
+        return { left, right, cards: [...one.querySelectorAll('.card')].map((card) => {
+          const box = card.getBoundingClientRect(), last = card.lastElementChild!.getBoundingClientRect();
+          return { left: Math.round(box.left), right: Math.round(box.right), empty: Math.round(box.bottom - last.bottom) };
+        }) };
+      });
+
+      for (const { empty } of cards) expect(empty).toBeLessThanOrEqual(25);  // the room around what it says
+      expect(new Set(cards.map((card) => card.left)).size).toBe(columns);
+      expect([Math.min(...cards.map((card) => card.left)), Math.max(...cards.map((card) => card.right))]).toEqual([Math.round(left), Math.round(right)]);
+      await nothingOver(page);
+    }
+  });
+}
+
 // ----------------------------------------------------------------------------------------------- what an order says
 
 const GAVE_BACK = { status: 'completed', total_gold: 90000, gold_paid: 60000, refund: { status: 'refunded', amount: 30000, sent_at: null, expires_at: null, confirmed_at: null } };
@@ -111,6 +139,12 @@ test('each fact of an order has a name with capitals, and nothing is said twice'
     await expect(main(page).getByText(/PAY-ABC123XY/)).toHaveCount(1);  // it was at the end of the page again
     await expect(main(page).getByText(/ALLIANCE|Verification/)).toHaveCount(0);
   }
+});
+
+test('an admin reads who booked an order, over what its customer wrote', async ({ page }) => {
+  // No other page says it: a booster and the customer only read what was written for them (booster-panel.spec.ts, order-page.spec.ts)
+  await onPage(page, { ...DOING, notes: '[Booked by advertiser: Bruno]\nAfter 08:00 PM' });
+  await expect(fact(main(page), 'Notes')).toHaveText('[Booked by advertiser: Bruno] After 08:00 PM');
 });
 
 test('who records the gold is said with the name of the permission', async ({ page }) => {
@@ -894,7 +928,7 @@ test('a card with nothing to do has the plain look, and one with something its c
   const look = (name: string) => cards.filter({ hasText: name }).evaluate((one) => getComputedStyle(one).borderTopColor);
   expect(await look('Unpaid Boosters')).toBe(await look('Unpaid Advertisers'));  // gold that is owed
   expect(await cards.evaluateAll((all) => all.map((one) => getComputedStyle(one).animationName))).toEqual(Array(6).fill('none'));
-  const late = cards.filter({ hasText: 'Late Orders' });
+  const late = cards.filter({ hasText: 'Late or At Risk' });  // the name of the filter that it opens. The late ones alone are in Operations
   await expect(late).toContainText(/1\s*At Risk\s*1\s*Almost Late\s*2\s*Late/);
   for (const state of ['warning', 'critical', 'breached']) await isBadge(late, 'sla', state);
 });

@@ -76,15 +76,15 @@ async def test_the_menu_shows_what_this_customer_pays(
 
 @both_commands
 @pytest.mark.parametrize("answer, fields, total", [
-    ({"total_gold": 95000, "loyalty_discount_gold": 5000, "loyalty_discount_display": "5% Gold tier discount (-5,000g)"},
-     {"Price": "100,000g", "Discount": "5% Gold tier discount (-5,000g)", "Total": "95,000g"}, 95000),
+    ({"total_gold": 95000, "loyalty_discount_gold": 5000, "loyalty_discount_display": "Gold discount (5%)"},
+     {"Price": "100,000g", "Gold Discount (5%)": "-5,000g", "Total": "95,000g"}, 95000),
     # Their tier changed while the menu was open: what the API charged is what they read.
     ({"total_gold": 88000, "loyalty_discount_gold": 12000,
-      "loyalty_discount_display": "12% Diamond tier discount (-12,000g)"},
-     {"Price": "100,000g", "Discount": "12% Diamond tier discount (-12,000g)", "Total": "88,000g"}, 88000),
+      "loyalty_discount_display": "Diamond discount (12%)"},
+     {"Price": "100,000g", "Diamond Discount (12%)": "-12,000g", "Total": "88,000g"}, 88000),
     ({"total_gold": 100000, "loyalty_discount_gold": None, "loyalty_discount_display": None}, {"Total": "100,000g"}, 100000),
-    ({"total_gold": 0, "loyalty_discount_gold": 100000, "loyalty_discount_display": "100% Gold tier discount (-100,000g)"},
-     {"Price": "100,000g", "Discount": "100% Gold tier discount (-100,000g)", "Total": "0g"}, 0),
+    ({"total_gold": 0, "loyalty_discount_gold": 100000, "loyalty_discount_display": "Gold discount (100%)"},
+     {"Price": "100,000g", "Gold Discount (100%)": "-100,000g", "Total": "0g"}, 0),
 ], ids=["as in the menu", "another tier", "no discount any more", "nothing left to pay"])
 async def test_the_answer_and_the_ticket_say_what_is_left_to_pay(
     sells, open_form, backend, interact, tickets, command, answer, fields, total,  # noqa: F811
@@ -99,7 +99,7 @@ async def test_the_answer_and_the_ticket_say_what_is_left_to_pay(
     # The API refuses any other price than the one of the service, and takes the discount off itself.
     assert asked_for(backend)["total_gold"] == 100000
     shown = embed_fields(message["embed"])
-    assert {name: shown.get(name) for name in ("Price", "Discount", "Total") if name in shown} == fields
+    assert {name: value for name, value in shown.items() if name in ("Price", "Total") or "Discount" in name} == fields
     assert tickets == [("WOW-0001", total)]
 
 

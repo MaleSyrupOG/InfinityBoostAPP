@@ -1,10 +1,13 @@
 import { useState, useEffect, useRef } from 'react'
 import { Bell, X } from 'lucide-react'
+import { toast } from 'sonner'
 import { useAuth } from '../context/AuthContext'
+import { isTooSoonToOffer, useNotificationsHere, waitToOffer } from '../hooks/useNotificationsHere'
 import { hasRole } from '../services/api/auth'
 import {
   isPushSupported,
   getPermissionStatus,
+  notificationsHere,
   subscribeToPush,
   isSubscribed
 } from '../services/pushNotifications'
@@ -12,7 +15,7 @@ import {
 export function NotificationPrompt() {
   const { isAuthenticated, user } = useAuth()
   const [showPrompt, setShowPrompt] = useState(false)
-  const [isLoading, setIsLoading] = useState(false)
+  const { state, isTooSoon, turn } = useNotificationsHere()
   const saidOf = useRef<string>(undefined)
 
   useEffect(() => {
@@ -47,43 +50,36 @@ export function NotificationPrompt() {
         }
       }
 
-      const dismissed = localStorage.getItem('notification-prompt-dismissed')
-      if (dismissed) {
-        const dismissedDate = new Date(dismissed)
-        const daysSinceDismissal = (Date.now() - dismissedDate.getTime()) / (1000 * 60 * 60 * 24)
-        if (daysSinceDismissal < 7) {
-          setShowPrompt(false)
-          return
-        }
+      if (isTooSoonToOffer()) {
+        setShowPrompt(false)
+        return
       }
 
       // Delay showing prompt
       const delay = hasRole(user, 'booster') || hasRole(user, 'admin') ? 3000 : 10000
-      setTimeout(() => setShowPrompt(true), delay)
+      // Looked at then, and not before: on the first visit its worker is still on its way. Without one they would wait for it for ever
+      setTimeout(async () => { if (await notificationsHere() === 'off') setShowPrompt(true) }, delay)
     }
 
     checkStatus()
   }, [isAuthenticated, user])
 
-  const handleEnable = async () => {
-    setIsLoading(true)
-    try {
-      await subscribeToPush()
-    } catch (error) {
-      console.error('Failed to enable notifications:', error)
-    } finally {
-      setIsLoading(false)
-      setShowPrompt(false)
-      localStorage.setItem('notification-prompt-dismissed', new Date().toISOString())
-    }
-  }
+  const handleEnable = () => turn.mutate(true, {
+    onSuccess: (isOn) => {
+      if (isOn) toast.success('Notifications are on. You can turn them off in Settings')
+      // Whoever said no to the browser knows it
+      else if (getPermissionStatus() === 'granted') toast.error('Notifications could not be turned on. You can try again in Settings.')
+    },
+    onSettled: () => setShowPrompt(false),
+  })
 
   const handleDismiss = () => {
     setShowPrompt(false)
-    localStorage.setItem('notification-prompt-dismissed', new Date().toISOString())
+    waitToOffer()
   }
 
-  if (!showPrompt) return null
+  // They can have chosen in Settings since
+  if (!showPrompt || state === 'on' || isTooSoon) return null
 
   return (
     <div
@@ -102,10 +98,10 @@ export function NotificationPrompt() {
 
         <button
           onClick={handleEnable}
-          disabled={isLoading}
+          disabled={turn.isPending}
           className="px-3 min-h-[36px] max-md:min-h-[44px] bg-midnight-purple text-white text-xs font-medium rounded hover:bg-midnight-purple/80 transition-colors flex-shrink-0 disabled:opacity-50"
         >
-          {isLoading ? 'Enabling...' : 'Enable'}
+          {turn.isPending ? 'Enabling...' : 'Enable'}
         </button>
 
         <button

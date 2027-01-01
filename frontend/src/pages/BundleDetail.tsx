@@ -139,20 +139,13 @@ function BundleDetail() {
   const toPay = afterLoyalty(bundle.price, loyaltyDiscount)
   const isFormOpen = isSoldHere && showOrderForm && isAuthenticated && bundle.is_available
 
+  // Without a price: the gold of the game has no code of a currency, and the page says it
   const bundleJsonLd: Record<string, unknown> = {
     "@context": "https://schema.org",
     "@type": "Product",
     "name": bundle.name,
     "description": bundle.description || `${bundle.name}: several WoW boosting services together, paid with in-game gold.`,
     "brand": { "@type": "Organization", "name": "Infinity Boost" },
-    ...(isSoldHere ? {
-      "offers": {
-        "@type": "Offer",
-        "price": String(bundle.price),
-        "priceCurrency": "XAU",
-        "availability": bundle.is_available ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
-      },
-    } : {}),
     ...(bundle.items.length > 0 ? {
       "isRelatedTo": bundle.items.map((item) => ({
         "@type": "Product",
@@ -168,7 +161,6 @@ function BundleDetail() {
         title={`${bundle.name} | Bundle Deal`}
         description={bundle.description || `${bundle.name}: several WoW boosting services together, paid with in-game gold.`}
         keywords="WoW bundle, WoW boost deal, discount boost, World of Warcraft"
-        canonical={`https://infinityboost.me/bundle/${bundle.id}`}
         ogImage={bundle.image_url ? pictureUrl(bundle.image_url) : undefined}
         jsonLd={bundleJsonLd}
       />

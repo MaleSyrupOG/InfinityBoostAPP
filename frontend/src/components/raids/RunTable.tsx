@@ -2,11 +2,11 @@ import { useState, type ReactNode } from 'react'
 import { crewApi, type RunCrew, type TableRow } from '../../services/api'
 import { useCrewChange } from '../../hooks/useRunCrew'
 import { useClasses } from '../../hooks/useClasses'
-import { formatGold } from '../../utils/format'
+import { characterOf, formatGold } from '../../utils/format'
 import { GAME_ROLE_LABELS, nameOfKey } from '../../utils/wow-constants'
 import { ConfirmAction } from '../admin/shared'
 import StatusBadge from '../ui/StatusBadge'
-import { characterOf, objects, plays, Section } from './RunFacts'
+import { objects, plays, Section } from './RunFacts'
 
 const BUTTON = 'px-3 min-h-[44px] rounded-lg text-sm font-medium disabled:opacity-40 disabled:cursor-not-allowed'
 

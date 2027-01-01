@@ -318,8 +318,8 @@ test('what each one of something costs is said in the same words on the page of 
 
 // -------------------------------------------------------------------------------------------------- one sum (47)
 
-/** An admin gave the tier Silver another name (Moon, in BALANCES), and the sentence of the API has the one of before. */
-const SEAT_PRICE = { seat: 80_000, full_seat: 80_000, item: 0, price: 80_000, loyalty_discount_gold: 2_400, loyalty_discount_display: '3% Silver tier discount (-2,400g)', affiliate_balance: 40_000, loyalty_balance: 500, affiliate_balance_used: 0, loyalty_balance_used: 0, to_pay: 77_600 };
+/** An admin gave the tier Silver another name (Moon, in BALANCES), and the name of the API has the one of before. */
+const SEAT_PRICE = { seat: 80_000, full_seat: 80_000, item: 0, price: 80_000, loyalty_discount_gold: 2_400, loyalty_discount_display: 'Silver discount (3%)', affiliate_balance: 40_000, loyalty_balance: 500, affiliate_balance_used: 0, loyalty_balance_used: 0, to_pay: 77_600 };
 const SUMS: [string, (page: Page) => Promise<Locator>, string][] = [
   ['the window of an order', async (page) => {
     await open(page, `/service/${SERVICE.id}`, { answers: { ...BALANCES, [`/services/${SERVICE.id}/price`]: { total_gold: 80_000, full_price: 90_000, sale_name: 'Winter Sale' } } });
@@ -440,7 +440,7 @@ for (const [who, user, more, says] of [
 const QUESTIONS: [string, (page: Page) => Promise<unknown>, string, string, string][] = [
   ['the payment', (page) => lookup(page), 'I Sent the Gold', 'Not Yet', 'Yes, I Sent It'],
   ['cancelling an order', (page) => lookup(page), 'Cancel this order', 'Keep It', 'Yes, Cancel Order'],
-  ['cancelling a seat', (page) => lookup(page, { ...PAID, seat: SEAT }), 'Cancel seat', 'Keep it', 'Yes, cancel my seat'],
+  ['cancelling a seat', (page) => lookup(page, { ...PAID, seat: SEAT }), 'Cancel seat', 'Keep It', 'Yes, cancel my seat'],
   ['the gold of an advertiser', (page) => lookup(page, { verification_code: undefined, customer_id: 'user-9', advertiser_id: SELLER.id, hand_over: {
     state: 'to_collect', is_cancelled: false, kept: 0, left: 68_000, customer: 'Leo', price: 80_000, keep: 12_000, commission: 12_000, rate_display: '15%', arrived: 0, code: 'PAY-1', is_late: false, only_customer_says: false, can_say_paid: false, owes: 0,
   } }, {}, SELLER), 'I Have the Gold', 'Not Yet', 'Yes'],
@@ -818,6 +818,23 @@ for (const [what, answers, opener, send, says, path] of [
     await expect(it).toHaveCount(0);
   });
 }
+
+test('a review whose comment is emptied has none, and the rest of it stays', async ({ page }) => {
+  let review = REVIEW as object;
+  const { asked } = await lookup(page, DONE, {
+    [HAS_REVIEW]: { has_review: true }, [`/customer/orders/${ORDER.id}/review`]: () => ({ json: review }), 'PUT /customer/reviews/r-1': (body: object) => ({ json: (review = { ...review, ...body }) }),
+  });
+  await expect(main(page).getByText('On time', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Edit Review' }).click();
+  const it = page.getByRole('dialog');
+  await it.getByLabel(/Your Comment/).fill('');
+  await it.getByRole('button', { name: 'Update Review' }).click();
+
+  await expect(page.getByText('Review updated', { exact: true })).toBeVisible();
+  expect(asked.find(({ method, path }) => method === 'PUT' && path === '/customer/reviews/r-1')?.body).toMatchObject({ comment: null, rating: 4 });
+  await expect(main(page).getByText('Your Review')).toBeVisible();
+  await expect(main(page).getByText('On time', { exact: true })).toHaveCount(0);
+});
 
 test('a review says which stars it needs, and what its button waits for', async ({ page }) => {
   await WINDOWS['a review'].go(page);

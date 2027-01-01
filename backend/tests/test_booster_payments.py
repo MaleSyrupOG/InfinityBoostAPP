@@ -511,7 +511,7 @@ async def test_initiate_audit_logged(admin_client, booster_user, db_session, owe
     )
     audit = result.scalar_one_or_none()
     assert audit is not None
-    assert audit.resource_type == "booster_payment"
+    assert (audit.resource_type, audit.resource_name) == ("booster_payment", booster_user.discord_username)
 
 
 # ---------------------------------------------------------------------------

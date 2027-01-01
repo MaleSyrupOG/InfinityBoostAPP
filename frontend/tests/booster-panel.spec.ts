@@ -60,8 +60,8 @@ const main = (page: Page) => page.getByRole('main');
 const group = (page: Page, name: string) => main(page).getByRole('region', { name });
 const row = (page: Page, n: number) => main(page).getByRole('button', { name: new RegExp(`WOW-${String(n).padStart(4, '0')}`) });
 const detail = (page: Page, n: number) => main(page).getByRole('heading', { name: `WOW-${String(n).padStart(4, '0')}`, exact: true });
-/** A confirmed order as the list of the API has it, with the place of the booster in it: whoever won it is there before they answer. */
-const theirs = (n: number, status: 'invited' | 'accepted') => order(n, 'confirmed', { order_boosters: [{ id: `p-${n}`, booster_id: BOOSTER.id, role: 'lead', status, booster_discord_username: BOOSTER.discord_username }] });
+/** A confirmed order as the list of the API has it: whoever won it is there before they answer. */
+const theirs = (n: number, status: 'invited' | 'accepted') => order(n, 'confirmed', { waits_for_answer: status === 'invited' });
 const inMenu = (page: Page, name: string) => page.locator('aside').getByRole('link', { name: new RegExp(`^${name}`) }).filter({ visible: true });
 const top = async (what: Locator) => (await what.boundingBox())!.y;
 
@@ -410,6 +410,26 @@ test('an order that waits for their answer is never one that they accepted, also
 });
 
 // ------------------------------------------------------------------------------------- the detail of an order
+
+test('the notes of an order are what its customer wrote, without who booked it', async ({ page }) => {
+  const BY = '[Booked by advertiser: Ana [x]]';
+  const said: Said = {
+    rolling: [rolling(1, { notes: `${BY}\nAfter 08:00 PM` })], next: [next(2, { notes: `Custom Request: A raid\n\n[Booked by an admin]\nBe quick` })],
+    waiting: [waiting(3, { notes: `${BY}\nWhisper me first` }), waiting(4, { notes: `${BY}\n` })], playing: [order(5, 'in_progress', { notes: `${BY}\nWith a warrior` })],
+  };
+  for (const [path, n, wrote] of [
+    ['/booster/queue', 1, 'After 08:00 PM'], ['/booster/queue', 2, /^Custom Request: A raid\s+Be quick$/], ['/booster/orders', 3, 'Whisper me first'], ['/booster/orders', 4, null], ['/booster/orders', 5, 'With a warrior'],
+  ] as const) {
+    await asBooster(page, path, said);
+    await row(page, n).click();
+    await expect(detail(page, n)).toBeVisible();
+
+    const notes = main(page).getByText('Notes', { exact: true });
+    if (wrote) await expect(notes.locator('xpath=following-sibling::dd')).toHaveText(wrote);
+    else await expect(notes).toHaveCount(0);  // nobody asked for anything
+    await expect(page.getByText(/Booked by/)).toHaveCount(0);
+  }
+});
 
 test('what each booster of a team gets is said once, and it is not a total to share', async ({ page }) => {
   const team = { required_boosters: 4, my_payout: 29_250, payout_gold: 29_250, payout_amount: 29_250 };

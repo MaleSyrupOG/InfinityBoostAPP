@@ -97,7 +97,7 @@ test('a customer reads everything, sees the price and orders a seat', async ({ p
   const answers: Record<string, unknown> = {
     '/raids/12/seat/price': ((body: any) => ({
       json: {
-        ...PRICE, item: body.item_id ? 200000 : 0, price: body.item_id ? 1400000 : 1200000, loyalty_discount_gold: 70000, loyalty_discount_display: '5% Gold tier discount (-70,000g)',
+        ...PRICE, item: body.item_id ? 200000 : 0, price: body.item_id ? 1400000 : 1200000, loyalty_discount_gold: 70000, loyalty_discount_display: 'Gold discount (5%)',
         loyalty_balance_used: body.use_loyalty_balance ? 50000 : 0, to_pay: 1330000 - (body.use_loyalty_balance ? 50000 : 0),
       },
     })) as Answer,
@@ -226,7 +226,7 @@ test('a seat is cancelled in time, and its customer reads what comes back', asyn
   await page.getByRole('button', { name: 'Cancel seat' }).click();
   const asks = page.getByRole('alertdialog', { name: 'Cancel seat' });
   await expect(asks).toContainText('An admin gives you your 1,150,000g back in the game. You have your 50,000g of balance again at once.');
-  await asks.getByRole('button', { name: 'Keep it' }).click();
+  await asks.getByRole('button', { name: 'Keep It' }).click();
   await expect.poll(() => sent).toEqual([]);
 
   await page.getByRole('button', { name: 'Cancel seat' }).click();

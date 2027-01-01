@@ -63,8 +63,8 @@ export default function MyOrdersPage() {
 
   const waitingOrders: AssignedOrder[] = waiting.data?.data ?? []
   // Whoever wins a roll has the order already, and it is not theirs until they accept it. The order says it too: the other list can fail, or be older
-  const confirmedOrders: Order[] = (confirmed.data?.data?.orders ?? []).filter(({ id, order_boosters }: Order) => (
-    !waitingOrders.some((order) => order.id === id) && !order_boosters?.some((place) => place.booster_id === user?.id && place.status === 'invited')
+  const confirmedOrders: Order[] = (confirmed.data?.data?.orders ?? []).filter(({ id, waits_for_answer }: Order) => (
+    !waits_for_answer && !waitingOrders.some((order) => order.id === id)
   ))
   const playingOrders: Order[] = inProgress.data?.data?.orders ?? []
   const jobs = completed.data?.data.jobs ?? []

@@ -76,7 +76,7 @@ test('an advertiser reads what is wrong with the customer', async ({ page }) => 
   await says(page);
   await field(page, 'Character Name *').fill('Thr@ll');
   await field(page, 'Realm *').fill('Draenor');
-  await field(page, 'Total Gold *').fill('70000');
+  await field(page, 'Total *').fill('70000');
 
   await page.getByRole('button', { name: 'Book Order' }).click();
 
@@ -91,7 +91,7 @@ test('and why a service cannot be booked, which comes as a text', async ({ page 
   await says(page);
   await field(page, 'Character Name *').fill('Thrall');
   await field(page, 'Realm *').fill('Draenor');
-  await field(page, 'Total Gold *').fill('70000');
+  await field(page, 'Total *').fill('70000');
 
   await page.getByRole('button', { name: 'Book Order' }).click();
 

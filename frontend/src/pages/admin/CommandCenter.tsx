@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import PageTitle from '../../components/PageTitle'
-import { counted, formatGold, formatPercent, timeAgo } from '../../utils/format'
+import { counted, formatGold, formatPercent, timeAgo, utcDate } from '../../utils/format'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import {
@@ -29,7 +29,6 @@ import HelpTooltip from '../../components/admin/shared/HelpTooltip'
 import StatusBadge from '../../components/ui/StatusBadge'
 import { QUERY_KEYS } from '../../constants/queryKeys'
 import { ROUTES } from '../../constants/routes'
-import { deadline } from '../booster/shared/RollCountdown'
 
 interface Counted { loading: boolean; failed: boolean; value: number }
 
@@ -201,7 +200,7 @@ export default function CommandCenter() {
                 {pendingOrders.slice(0, 3).map((o: Order) => (
                   <div key={o.id} className="flex items-center justify-between text-xs">
                     <span className="text-gray-300 truncate">{o.order_number}</span>
-                    <span className={Date.now() - deadline(o.created_at).getTime() > 86400000 ? 'text-amber-400' : 'text-gray-400'}>
+                    <span className={Date.now() - utcDate(o.created_at).getTime() > 86400000 ? 'text-amber-400' : 'text-gray-400'}>
                       {timeAgo(o.created_at)}
                     </span>
                   </div>
@@ -220,7 +219,7 @@ export default function CommandCenter() {
 
         {managesOrders && (
           <Card
-            to={`${ROUTES.adminOrders}?sla=late`} icon={AlertTriangle} color={late.breached ? 'red' : 'orange'} title="Late Orders"
+            to={`${ROUTES.adminOrders}?sla=late`} icon={AlertTriangle} color={late.breached ? 'red' : 'orange'} title="Late or At Risk"
             help="Orders that are late, or about to be. The time limits are in Operations." loading={slaLoading} failed={slaFailed} value={slaOrders}
           >
             {slaOrders > 0 && (

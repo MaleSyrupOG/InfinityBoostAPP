@@ -269,7 +269,7 @@ async def quote_bot_order(
     return BotQuote(
         price=price,
         loyalty_discount_gold=payment.loyalty.gold if payment.loyalty else 0,
-        loyalty_discount_display=payment.loyalty.text if payment.loyalty else None,
+        loyalty_discount_display=payment.loyalty.name if payment.loyalty else None,
         affiliate_balance=affiliate, loyalty_balance=milestones,
         affiliate_balance_used=payment.affiliate, loyalty_balance_used=payment.milestones, to_pay=payment.to_pay,
     )

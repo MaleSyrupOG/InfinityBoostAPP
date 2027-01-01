@@ -10,8 +10,6 @@ import { copy } from '../utils/copy'
 import Field from './ui/Field'
 import { RefundBadge } from './ui/StatusBadge'
 
-export { RefundBadge }  // where the lists of orders look for it
-
 type Props = {
   order: Order
   admin?: boolean

@@ -16,7 +16,7 @@ from sqlalchemy.orm import selectinload
 
 from app.websocket import manager
 from app.models.order import (
-    FORMER_BOOSTER_STATUSES, Order, OrderStatus, OrderBooster,
+    FORMER_BOOSTER_STATUSES, Order, OrderBooster, OrderBoosterStatus, OrderStatus,
 )
 from app.models.service import Service
 from app.models.user import User
@@ -505,6 +505,12 @@ def my_role(order: Order, user_id: UUID) -> str | None:
     """What this booster plays in the order, for their own screens. None if they are not in it, or nobody asked it when they rolled."""
     slot = _place_of(order, user_id)
     return slot.plays if slot else None
+
+
+def waits_for_answer(order: Order, user_id: UUID) -> bool:
+    """Is it kept for this booster until they accept it? Whoever wins a roll has the order already (Order.booster_id)."""
+    slot = _place_of(order, user_id)
+    return slot is not None and slot.status == OrderBoosterStatus.INVITED
 
 
 def my_share(order: Order, user_id: UUID) -> int | None:

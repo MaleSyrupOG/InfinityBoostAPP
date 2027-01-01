@@ -283,7 +283,7 @@ for (const [width, height] of [[390, 844], [1366, 768]]) {
     await button.click();
     await expect(asks).toBeFocused();
     await isSeen(page, asks);
-    await asks.getByRole('button', { name: 'Keep it' }).click();
+    await asks.getByRole('button', { name: 'Keep It' }).click();
 
     await expect(button).toBeFocused();
   });

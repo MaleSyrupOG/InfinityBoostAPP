@@ -469,6 +469,7 @@ class OrderListEntry(OrderOwnerResponse):
     hand_over: HandOverSummary | None = None  # only for the admins
     service_category: str | None = None  # only in the orders of a booster, who read both before they took it
     estimated_minutes: int | None = None
+    waits_for_answer: bool = False  # only there too: it is kept for them, and they have not said yes
 
 
 class OrderListResponse(BaseModel):

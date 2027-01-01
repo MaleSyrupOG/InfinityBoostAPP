@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import Fact from '../../../components/ui/Fact'
 import { categoryName, type AssignedOrder, type Order, type QueueOrder, type TeamNeeded } from '../../../services/api'
 import { characterIn, formatDuration, orderPrice, payoutEach } from '../../../utils/format'
+import { whatTheyWrote } from '../../../utils/notes'
 import { formatLocalTime } from '../../../utils/orderTime'
 import { soldAs } from '../../../utils/status'
 import { rolesText } from '../../../utils/team'
@@ -38,6 +39,7 @@ interface OrderFactsProps {
 export default function OrderFacts({ order, payout, hasTeamPanel = false }: OrderFactsProps) {
   const isTeam = order.required_boosters > 1, roles = isTeam ? order.required_roles ?? ('role_template_override' in order ? order.role_template_override : null) : null
   const category = order.service_category ?? order.service?.category, minutes = order.estimated_minutes ?? order.service?.estimated_minutes
+  const notes = whatTheyWrote(order.notes)
   const facts: [string, ReactNode][] = [
     ['Your Payout', <span className="font-medium text-wow-gold">{payoutEach(payout, order.required_boosters)}</span>],
     ['Total', <span className={order.needs_price ? 'text-purple-400' : 'text-wow-gold'}>{orderPrice(order)}</span>],
@@ -55,10 +57,10 @@ export default function OrderFacts({ order, payout, hasTeamPanel = false }: Orde
   return (
     <dl className="grid grid-cols-1 xl:grid-cols-2 gap-x-10 gap-y-2 text-sm">
       {facts.map(([name, says]) => says && <Fact key={name} name={name}>{says}</Fact>)}
-      {order.notes && (
+      {notes && (
         <div className="xl:col-span-2 mt-1">
           <dt className="text-gray-400">Notes</dt>
-          <dd className="mt-1 p-3 bg-midnight-void/50 rounded text-gray-300 break-words">{order.notes}</dd>
+          <dd className="mt-1 p-3 bg-midnight-void/50 rounded text-gray-300 break-words">{notes}</dd>
         </div>
       )}
     </dl>

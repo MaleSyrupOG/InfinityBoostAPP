@@ -13,7 +13,8 @@ import { counted } from '../utils/format'
 
 const HOMEPAGE_DISPLAY_LIMIT = 6
 
-function BoosterProfiles() {
+/** `card`: the look of each one, which is the one of the other cards of the page. */
+function BoosterProfiles({ card }: { card: string }) {
   const query = useQuery({
     queryKey: ['boosters'],
     queryFn: async () => {
@@ -41,7 +42,7 @@ function BoosterProfiles() {
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
       {displayed.map((booster) => (
-        <Link key={booster.id} to={`/boosters/${booster.id}`} className="card hover:border-wow-gold/50 transition-colors block">
+        <Link key={booster.id} to={`/boosters/${booster.id}`} className={card}>
           <div className="flex items-start space-x-4">
             <Avatar src={booster.discord_avatar} name={booster.discord_username} className="w-16 h-16 text-2xl" />
             <div className="flex-1 min-w-0">

@@ -76,7 +76,7 @@ Before anything is ordered:
 
 - If the price changes before the order is sent, nothing is bought and a new menu shows the new price.
 - Whoever has affiliate or milestone balance, the same one as on the web, gets one more step: how much there is, which balance they
-  use, and what is left to pay. Nothing is ordered or taken before they confirm it.
+  use, and what they pay, in the lines of the web. Nothing is ordered or taken before they confirm it.
 - If the balance changed meanwhile, the order is refused and the message shows the new figures.
 - If the balance covers everything, the order is confirmed on its own and has no payment ticket.
 - Cancelling the order gives the balance back.
@@ -87,7 +87,7 @@ Before anything is ordered:
   run included. With more, the answer says which ones wait.
 - A custom order waits for an admin to write its price. A customer can have three of them waiting at once, whoever asked for them.
 
-The answer lists the price, the discount and what is left to pay, and leads to the payment ticket, which asks for that gold:
+The answer lists the price, what comes off it and the total, and leads to the payment ticket, which asks for that gold:
 
 - The ticket says how to pay in the steps of the web: which character gets the gold, the code to whisper and until when.
 - **I Sent the Gold** is the button of the page of the order, for whoever ordered. It asks once if they are sure. Then the admins are

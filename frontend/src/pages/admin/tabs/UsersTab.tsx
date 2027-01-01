@@ -361,7 +361,7 @@ export default function UsersTab() {
         onClick={() => setSignOutTarget(selectedUser)}
         className="btn-secondary text-sm"
       >
-        Sign out everywhere
+        Sign Out Everywhere
       </button>}
 
       {!selectedUser.is_owner && <button
@@ -609,7 +609,7 @@ export default function UsersTab() {
         onCancel={() => setSignOutTarget(null)}
         title="Sign Out Everywhere"
         message={`${signOutTarget?.discord_username} is signed out of every computer and phone. They can sign in again with Discord. To keep them out, ${hasRole(signOutTarget, 'admin') ? 'take away their admin role in the Discord server, and then ' : ''}ban them.`}
-        confirmLabel="Sign out everywhere"
+        confirmLabel="Sign Out Everywhere"
         isPending={signOutMutation.isPending}
       />
 

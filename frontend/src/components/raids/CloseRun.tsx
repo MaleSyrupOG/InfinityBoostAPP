@@ -3,10 +3,10 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { crewApi, type ClosingSeat, type RunClosing, type RunCrew, type SeatReturns } from '../../services/api'
 import { useCrewChange } from '../../hooks/useRunCrew'
 import { apiReason } from '../../utils/apiError'
-import { formatGold } from '../../utils/format'
+import { characterOf, formatGold } from '../../utils/format'
 import { ITEM_RESULTS } from '../../utils/status'
 import { ConfirmAction } from '../admin/shared'
-import { characterOf, objects, Section } from './RunFacts'
+import { objects, Section } from './RunFacts'
 
 /** A seat, with what goes back of it. Another amount is worked out by the API as soon as it is written. Null: the one of the report again.
  *  `wrote`: what the admin wrote, also if the API refuses it. */

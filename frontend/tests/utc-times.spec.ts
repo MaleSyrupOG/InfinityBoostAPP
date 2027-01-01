@@ -224,7 +224,7 @@ test('no page reads a time of the API by itself', () => {
   expect(files.length).toBeGreaterThan(100);
   // What these ones read is of the browser: what somebody chose in a field, or when they closed a notice.
   expect(alone.sort()).toEqual([
-    'components/InstallPrompt.tsx', 'components/NotificationPrompt.tsx', 'components/admin/shared/DateRangePicker.tsx',
+    'components/InstallPrompt.tsx', 'components/admin/shared/DateRangePicker.tsx',
     'components/booster/DateRangeFilter.tsx', 'pages/admin/tabs/fieldTime.ts', 'pages/booster/PerformancePage.tsx', 'utils/format.ts',
   ]);
 });

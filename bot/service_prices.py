@@ -54,17 +54,19 @@ def balance_used(order: dict | None) -> int:
     return sum((order or {}).get(name) or 0 for name in ("affiliate_balance_used", "loyalty_balance_used"))
 
 
-def add_total(embed: discord.Embed, order: dict) -> None:
-    """What is left to pay of an order and, if the customer has a discount or uses their balance, where it comes from."""
+def add_total(embed: discord.Embed, order: dict, name: str = "Total") -> None:
+    """What an order costs and, if the customer has a discount or uses their balance, where it comes from. What comes off it and the last line have
+    the names of the web: before they order that one is what they pay (components/PriceSum.tsx), and then it is the total of their order
+    (OrderLookup.tsx). Price is only here: it is the service, or the seat and its item, with their sale, which the web says in lines apart."""
     discount, balance = order.get("loyalty_discount_gold") or 0, balance_used(order)
     if discount or balance:
         embed.add_field(name="Price", value=f"{order['total_gold'] + discount + balance:,}g", inline=True)
     if discount:
-        embed.add_field(name="Discount", value=order["loyalty_discount_display"], inline=True)
-    for name, used in (("Affiliate Balance", "affiliate_balance_used"), ("Milestone Balance", "loyalty_balance_used")):
+        embed.add_field(name=order["loyalty_discount_display"].replace("discount", "Discount"), value=f"-{discount:,}g", inline=True)
+    for called, used in (("Affiliate Balance", "affiliate_balance_used"), ("Milestone Balance", "loyalty_balance_used")):
         if order.get(used):
-            embed.add_field(name=name, value=f"-{order[used]:,}g", inline=True)
-    embed.add_field(name="Left to Pay" if balance else "Total", value=f"{order['total_gold']:,}g", inline=True)
+            embed.add_field(name=called, value=f"-{order[used]:,}g", inline=True)
+    embed.add_field(name=name, value=f"{order['total_gold']:,}g", inline=True)
 
 
 def loyalty_notice(services: list[dict]) -> str | None:

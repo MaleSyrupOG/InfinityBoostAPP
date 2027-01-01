@@ -66,7 +66,7 @@ const PAGES: Record<string, Record<string, string>> = {
   MANAGE_SYSTEM: { Partners: '/admin/system/partners' },
 };
 const CARDS: Record<string, string[]> = {
-  MANAGE_ORDERS: ['Pending Orders', 'Late Orders', 'Disputes Not Settled'],
+  MANAGE_ORDERS: ['Pending Orders', 'Late or At Risk', 'Disputes Not Settled'],
   MANAGE_PAYMENTS: ['Unpaid Boosters', 'Unpaid Advertisers'],
   MANAGE_RECRUITMENT: ['Open Applications'],
 };
@@ -322,7 +322,7 @@ test('the owner signs somebody out everywhere, after a question', async ({ page 
     return route.fulfill({ json: { message: 'Hugo is signed out everywhere' } });
   });
   await page.getByRole('row').filter({ hasText: 'Hugo' }).click();
-  const press = () => detail(page).getByRole('button', { name: 'Sign out everywhere' }).click();
+  const press = () => detail(page).getByRole('button', { name: 'Sign Out Everywhere' }).click();
   const question = page.getByRole('alertdialog');
 
   await press();
@@ -331,7 +331,7 @@ test('the owner signs somebody out everywhere, after a question', async ({ page 
   await question.getByRole('button', { name: 'Cancel' }).click();
   expect(asked).toEqual([]);
   await press();
-  await question.getByRole('button', { name: 'Sign out everywhere' }).click();
+  await question.getByRole('button', { name: 'Sign Out Everywhere' }).click();
 
   await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Hugo is signed out everywhere' })).toBeVisible();
   await expect(question).toHaveCount(0);
@@ -341,7 +341,7 @@ test('the owner signs somebody out everywhere, after a question', async ({ page 
 test('the question about somebody who is no admin says that a ban keeps them out', async ({ page }) => {
   await open(page, '/admin/people/users', [], { '/admin/users': [SELLER] }, OWNER);
   await page.getByRole('row').filter({ hasText: 'Seller' }).click();
-  await detail(page).getByRole('button', { name: 'Sign out everywhere' }).click();
+  await detail(page).getByRole('button', { name: 'Sign Out Everywhere' }).click();
 
   await expect(page.getByRole('alertdialog')).toContainText('They can sign in again with Discord. To keep them out, ban them.');
 });
@@ -350,13 +350,13 @@ test('no other admin signs somebody out, and the owner does it from Settings for
   await open(page, '/admin/people/users', Object.keys(PERMISSIONS), { '/admin/users': [SELLER] });
   await page.getByRole('row').filter({ hasText: 'Seller' }).click();
   await expect(detail(page).getByRole('button', { name: 'Ban User' })).toBeVisible();
-  await expect(detail(page).getByRole('button', { name: 'Sign out everywhere' })).toHaveCount(0);
+  await expect(detail(page).getByRole('button', { name: 'Sign Out Everywhere' })).toHaveCount(0);
 
   await page.unrouteAll();
   await open(page, '/admin/people/users', [], PEOPLE, OWNER);
   await page.getByRole('row').filter({ hasText: 'Olga' }).click();
   await expect(detail(page)).toContainText('The owner of the website');
-  await expect(detail(page).getByRole('button', { name: 'Sign out everywhere' })).toHaveCount(0);
+  await expect(detail(page).getByRole('button', { name: 'Sign Out Everywhere' })).toHaveCount(0);
 });
 
 test('nobody else changes the owner, and the panel says who they are', async ({ page }) => {

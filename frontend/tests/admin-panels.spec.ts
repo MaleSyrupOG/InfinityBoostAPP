@@ -35,7 +35,7 @@ const STATS = { total_orders: 25, orders_by_status: { completed: 20, pending: 3,
 const DISPUTE = {
   id: 'dispute-1', order_id: ID, order_number: 'WOW-0020', customer_id: 'user-1', customer_name: 'Zoë', booster_id: 'booster-1', booster_name: 'Ana', team: null,
   category: 'service_quality', subject: 'Half of the keys', status: 'open', assigned_to: null, assigned_name: null, resolution_type: null,
-  created_at: '2026-12-26T10:00:00', resolved_at: null, evidence_count: 0, message_count: 0,
+  created_at: '2026-12-26T10:00:00', resolved_at: null, evidence_count: 0,
 };
 const DETAIL = {
   id: 'dispute-9', order_id: ID, order_number: 'WOW-0009', customer: { id: 'user-1', name: 'Zoë', avatar: null }, booster: { id: 'booster-1', name: 'Ana' }, team: null,

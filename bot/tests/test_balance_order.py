@@ -76,7 +76,7 @@ def _ordered(backend) -> list[dict]:  # noqa: F811
 def _made(**changes) -> tuple[int, dict]:
     return 200, {
         "order_number": "WOW-0001", "status": "pending", "total_gold": 35000, "paid_with_balance": False,
-        "loyalty_discount_gold": 5000, "loyalty_discount_display": "5% Gold tier discount (-5,000g)",
+        "loyalty_discount_gold": 5000, "loyalty_discount_display": "Gold discount (5%)",
         "affiliate_balance_used": 40000, "loyalty_balance_used": 20000, "required_boosters": 1, **changes,
     }
 
@@ -103,20 +103,20 @@ async def test_who_has_balance_reads_how_much_and_nothing_is_ordered_yet(review,
     asked = await review(wallet(40000, 20000, discount=5000), command)
 
     assert asked.labels() == [
-        "Use Affiliate Balance (40,000g)", "Use Milestone Balance (20,000g)", "Order for 95,000g", "Cancel",
+        "Use My Affiliate Balance (40,000g)", "Use My Milestone Balance (20,000g)", "Order for 95,000g", "Cancel",
     ]
     embed = asked.message["embed"]
     assert embed.title == "Review Your Order" and "Nothing is ordered" in embed.description
     assert embed_fields(embed) == {
         "Service": "Mythic+ 10", "Character": "Thrall-Draenor (EU Horde)",
         **({"Requested Time": "<t:3786984000:f> (Jan 1, 2090, 20:00 UTC)"} if command is OrdersCog.schedule_boost else {}),
-        "Price": "100,000g", "Discount": "5% Gold tier discount (-5,000g)", "Total": "95,000g",
+        "Price": "100,000g", "Gold Discount (5%)": "-5,000g", "You Pay": "95,000g",
     }
     assert (_ordered(backend), tickets) == ([], [])
 
 
 @pytest.mark.parametrize("affiliate, milestones, label", [
-    (40000, 0, "Use Affiliate Balance (40,000g)"), (0, 20000, "Use Milestone Balance (20,000g)"),
+    (40000, 0, "Use My Affiliate Balance (40,000g)"), (0, 20000, "Use My Milestone Balance (20,000g)"),
 ])
 async def test_only_the_balance_that_there_is_can_be_chosen(review, affiliate, milestones, label):
     assert (await review(wallet(affiliate, milestones))).labels() == [label, "Order for 100,000g", "Cancel"]
@@ -125,22 +125,22 @@ async def test_only_the_balance_that_there_is_can_be_chosen(review, affiliate, m
 async def test_each_balance_is_chosen_on_its_own_and_the_api_works_it_out(review, backend, tickets):  # noqa: F811
     asked = await review(wallet(40000, 20000, discount=5000))
 
-    (shown,) = (await asked.press("Use Affiliate")).shown
+    (shown,) = (await asked.press("Use My Affiliate")).shown
     assert [label for label, _ in shown["buttons"]] == [
-        "Using Affiliate Balance (40,000g)", "Use Milestone Balance (20,000g)", "Order for 55,000g", "Cancel",
+        "Using My Affiliate Balance (40,000g)", "Use My Milestone Balance (20,000g)", "Order for 55,000g", "Cancel",
     ]
     fields = embed_fields(shown["embed"])
-    assert (fields["Affiliate Balance"], fields["Left to Pay"]) == ("-40,000g", "55,000g")
+    assert (fields["Affiliate Balance"], fields["You Pay"]) == ("-40,000g", "55,000g")
     assert "Milestone Balance" not in fields and "Total" not in fields
 
-    (shown,) = (await asked.press("Use Milestone")).shown
+    (shown,) = (await asked.press("Use My Milestone")).shown
     fields = embed_fields(shown["embed"])
     assert (fields["Affiliate Balance"], fields["Milestone Balance"]) == ("-40,000g", "-20,000g")
-    assert (fields["Price"], fields["Left to Pay"]) == ("100,000g", "35,000g")
+    assert (fields["Price"], fields["You Pay"]) == ("100,000g", "35,000g")
 
-    (shown,) = (await asked.press("Using Affiliate")).shown
+    (shown,) = (await asked.press("Using My Affiliate")).shown
     fields = embed_fields(shown["embed"])
-    assert "Affiliate Balance" not in fields and fields["Left to Pay"] == "75,000g"
+    assert "Affiliate Balance" not in fields and fields["You Pay"] == "75,000g"
     assert [path for path, _ in backend.asked].count("/bot/quote") == 4  # it keeps no figure: it asks each time
     assert (_ordered(backend), tickets) == ([], [])
 
@@ -149,19 +149,19 @@ async def test_what_was_spent_on_the_web_meanwhile_is_read_at_the_next_press(rev
     asked = await review(wallet(40000, 20000))
     backend.answers["/bot/quote"] = wallet(0, 20000)
 
-    (shown,) = (await asked.press("Use Affiliate")).shown
+    (shown,) = (await asked.press("Use My Affiliate")).shown
 
-    assert [label for label, _ in shown["buttons"]] == ["Use Milestone Balance (20,000g)", "Order for 100,000g", "Cancel"]
+    assert [label for label, _ in shown["buttons"]] == ["Use My Milestone Balance (20,000g)", "Order for 100,000g", "Cancel"]
 
 
 async def test_a_choice_that_the_api_does_not_answer_changes_nothing(review, backend):  # noqa: F811
     asked = await review(wallet(40000))
     backend.answers["/bot/quote"] = UNREACHABLE
 
-    click = await asked.press("Use Affiliate")
+    click = await asked.press("Use My Affiliate")
 
     assert click.said == [NO_ANSWER]
-    assert asked.labels() == ["Use Affiliate Balance (40,000g)", "Order for 100,000g", "Cancel"]
+    assert asked.labels() == ["Use My Affiliate Balance (40,000g)", "Order for 100,000g", "Cancel"]
 
 
 @pytest.mark.parametrize("answer, said", [
@@ -196,8 +196,8 @@ async def test_who_cancels_orders_nothing(review, backend, tickets):  # noqa: F8
 @every_command
 async def test_the_order_takes_what_they_confirmed_and_asks_for_what_is_left(review, backend, tickets, command):  # noqa: F811
     asked = await review(wallet(40000, 20000, discount=5000), command)
-    await asked.press("Use Affiliate")
-    await asked.press("Use Milestone")
+    await asked.press("Use My Affiliate")
+    await asked.press("Use My Milestone")
     backend.answers["/bot/orders"] = _made(scheduled_for="2090-01-01T20:00:00" if command is OrdersCog.schedule_boost else None)
 
     click = await asked.press("Order for 35,000g")
@@ -212,9 +212,9 @@ async def test_the_order_takes_what_they_confirmed_and_asks_for_what_is_left(rev
     assert all(disabled for _, disabled in waiting["buttons"])
     assert (done["embed"].title, done["view"], done["content"]) == ("📦 Order Created", None, None)
     fields = embed_fields(done["embed"])
-    assert {name: fields[name] for name in ("Price", "Discount", "Affiliate Balance", "Milestone Balance", "Left to Pay")} == {
-        "Price": "100,000g", "Discount": "5% Gold tier discount (-5,000g)", "Affiliate Balance": "-40,000g",
-        "Milestone Balance": "-20,000g", "Left to Pay": "35,000g",
+    assert {name: fields[name] for name in ("Price", "Gold Discount (5%)", "Affiliate Balance", "Milestone Balance", "Total")} == {
+        "Price": "100,000g", "Gold Discount (5%)": "-5,000g", "Affiliate Balance": "-40,000g",
+        "Milestone Balance": "-20,000g", "Total": "35,000g",
     }
     assert fields["Status"] == "⏳ Pending Payment"
     assert tickets == [("WOW-0001", 35000)]
@@ -236,7 +236,7 @@ async def test_who_has_balance_can_keep_it(review, backend, tickets):  # noqa: F
 
 async def test_nothing_left_to_pay_has_no_ticket_and_says_that_it_is_paid(review, backend, tickets):  # noqa: F811
     asked = await review(wallet(150000))
-    await asked.press("Use Affiliate")
+    await asked.press("Use My Affiliate")
     backend.answers["/bot/orders"] = _made(
         status="confirmed", total_gold=0, paid_with_balance=True, affiliate_balance_used=100000, loyalty_balance_used=0,
         loyalty_discount_gold=None,
@@ -245,22 +245,22 @@ async def test_nothing_left_to_pay_has_no_ticket_and_says_that_it_is_paid(review
     click = await asked.press("Order With Your Balance")
 
     fields = embed_fields(click.shown[-1]["embed"])
-    assert (fields["Status"], fields["Left to Pay"]) == ("✅ Paid with balance", "0g")
+    assert (fields["Status"], fields["Total"]) == ("✅ Paid with balance", "0g")
     assert fields["Next Steps"] == f"{COVERED} Check your order with `/my-status WOW-0001`."
     assert (tickets, click.said) == ([], [])
 
 
 async def test_a_refusal_shows_the_new_figures_to_confirm_again(review, backend, tickets):  # noqa: F811
     asked = await review(wallet(40000))
-    await asked.press("Use Affiliate")
+    await asked.press("Use My Affiliate")
     backend.answers |= {"/bot/orders": LESS, "/bot/quote": wallet(10000)}
 
     shown = (await asked.press("Order for 60,000g")).shown[-1]
 
     assert shown["content"] == LESS[1]["detail"]
-    assert embed_fields(shown["embed"])["Left to Pay"] == "90,000g"
+    assert embed_fields(shown["embed"])["You Pay"] == "90,000g"
     assert shown["buttons"] == [
-        ("Using Affiliate Balance (10,000g)", False), ("Order for 90,000g", False), ("Cancel", False),
+        ("Using My Affiliate Balance (10,000g)", False), ("Order for 90,000g", False), ("Cancel", False),
     ]
     assert tickets == []
 
@@ -292,7 +292,7 @@ async def test_a_refusal_without_new_figures_ends_there(review, backend, tickets
 async def test_a_refusal_that_no_figure_changes_ends_there(review, backend, tickets, status, reason):  # noqa: F811
     """Nothing of what they can choose here is wrong, so the same button would be refused every time."""
     asked = await review(wallet(40000))
-    await asked.press("Use Affiliate")
+    await asked.press("Use My Affiliate")
     backend.answers["/bot/orders"] = (status, {"detail": reason})
 
     shown = (await asked.press("Order for 60,000g")).shown[-1]
@@ -308,7 +308,7 @@ async def test_a_refusal_that_no_figure_changes_ends_there(review, backend, tick
 @pytest.mark.parametrize("lost", [UNREACHABLE, BROKEN], ids=["no answer", "error"])
 async def test_a_lost_answer_is_asked_again_as_the_same_order(review, backend, tickets, lost):  # noqa: F811
     asked = await review(wallet(40000))
-    await asked.press("Use Affiliate")
+    await asked.press("Use My Affiliate")
     backend.answers["/bot/orders"] = lost
 
     shown = (await asked.press("Order for 60,000g")).shown[-1]
@@ -428,18 +428,18 @@ async def test_the_ticket_says_what_the_balance_paid_and_asks_for_the_rest(
 ):
     """Also the one of an order of the web, which the staff sees with the rest of the price missing."""
     order = make_order(status="pending", total_gold=35000, affiliate_balance_used=40000, loyalty_balance_used=20000,
-                       loyalty_discount_gold=5000, loyalty_discount_display="5% Gold tier discount (-5,000g)")
+                       loyalty_discount_gold=5000, loyalty_discount_display="Gold discount (5%)")
 
     fields = await _ticket(fake_bot, fake_guild, customer_member, order, 35000)
 
-    assert (fields["Price"], fields["Affiliate Balance"], fields["Milestone Balance"], fields["Left to Pay"]) == (
+    assert (fields["Price"], fields["Affiliate Balance"], fields["Milestone Balance"], fields["Total"]) == (
         "100,000g", "-40,000g", "-20,000g", "35,000g"
     )
-    assert "Total" not in fields
+    assert "You Pay" not in fields  # it is an order already, as on its page
 
 
 async def test_the_ticket_without_balance_is_as_before(fake_bot, fake_guild, customer_member, make_order):
     fields = await _ticket(
         fake_bot, fake_guild, customer_member, make_order(status="pending", loyalty_discount_gold=5000), 95000,
     )
-    assert fields["Total"] == "95,000g" and not {"Price", "Left to Pay"} & fields.keys()
+    assert fields["Total"] == "95,000g" and not {"Price", "You Pay"} & fields.keys()
