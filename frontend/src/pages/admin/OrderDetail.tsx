@@ -253,6 +253,8 @@ export default function OrderDetail() {
   // And that it ends once it has begun, or after the limit of a seat. The API refuses one that was taken back since then too
   const cannotCancel = isOwn && (['in_progress', 'completed'].includes(order.status)
     || !!order.seat && order.status !== 'pending' && utcDate(order.seat.cancel_until) <= new Date())
+  // A part of a seat goes back once its run is closed
+  const isToGiveBack = !!order.refund && order.refund.status !== 'refunded'
   const isBeingDone = order.status === 'in_progress' && !order.seat
   const canEnd = !['cancelled', 'completed'].includes(order.status) && !(order.seat && order.status === 'in_progress')
   const canCancel = canEnd && !cannotCancel
@@ -496,7 +498,7 @@ export default function OrderDetail() {
                 )}
                 {gold?.state === 'handed_over' && <p className="text-sm text-gray-300">{names.advertiser} says that they handed it over.</p>}
                 {gold && gold.kept > 0 && <DetailRow label="Kept by Its Advertiser" value={formatGold(gold.kept)} />}
-                {another && hasGoldToWrite(order) && !isPaidWithBalance(order) && <p className="text-sm text-gray-400">{another}</p>}
+                {another && (hasGoldToWrite(order) || isToGiveBack) && !isPaidWithBalance(order) && <p className="text-sm text-gray-400">{another}</p>}
                 {gold && !managesPayments && !another && (collected ? gold.state !== 'arrived' : gold.can_say_paid) && (
                   <p className="text-xs text-gray-400">An admin with Manage Payments records this gold. {whoGives('MANAGE_PAYMENTS')}</p>
                 )}

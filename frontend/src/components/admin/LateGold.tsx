@@ -16,8 +16,9 @@ export const PaymentBox = ({ children }: { children: ReactNode }) => (
 )
 
 /** Gold that arrives for an order that is cancelled already. It does not pay the order: once it is written down, OrderRefund
- *  gives it back with its receipt. While a return waits for its customer the API takes no more. */
-export default function LateGold({ order }: { order: Order }) {
+ *  gives it back with its receipt. While a return waits for its customer the API takes no more. `isFirst`: the order goes on, or is done, and
+ *  nobody wrote its gold down. That goes before what a dispute gave back of it. */
+export default function LateGold({ order, isFirst = false }: { order: Order; isFirst?: boolean }) {
   const queryClient = useQueryClient()
   const [isOpen, setIsOpen] = useState(false)
   const [code, setCode] = useState(NO_CODE)
@@ -34,6 +35,7 @@ export default function LateGold({ order }: { order: Order }) {
       ...whatArrived(arrived),
       arrived_before: order.gold_paid,
       ...cameWith(code),
+      ...(isFirst && { given_by: 'customer' as const }),  // its advertiser can have collected it before, and then the API asks
     }),
     onSuccess: () => close(),
     onSettled: () => {
@@ -51,10 +53,10 @@ export default function LateGold({ order }: { order: Order }) {
 
   const left = [...missingOf(arrived), !saysCode(code) && PAYMENT_CODE]
 
-  if (order.status !== 'cancelled' || ['awaiting_confirmation', 'expired'].includes(order.refund?.status ?? '')) return null
+  if (!isFirst && order.status !== 'cancelled' || ['awaiting_confirmation', 'expired'].includes(order.refund?.status ?? '')) return null
   if (!isOpen) {
     return (
-      <button type="button" onClick={() => setIsOpen(true)} className="btn-secondary w-full text-sm">
+      <button type="button" onClick={() => setIsOpen(true)} className={`btn-secondary text-sm ${isFirst ? '' : 'w-full'}`}>
         Record Payment
       </button>
     )
@@ -72,7 +74,8 @@ export default function LateGold({ order }: { order: Order }) {
         }}
       >
         <p className="text-gray-300">
-          This order is cancelled, and stays so. Write down the gold that arrived for it, and then give it back to the customer.
+          {isFirst ? 'Write down the gold that its customer paid. What goes back of it is given after that.'
+            : 'This order is cancelled, and stays so. Write down the gold that arrived for it, and then give it back to the customer.'}
         </p>
         <ArrivedGold value={arrived} onChange={setArrived} />
         <GoldCode order={order} value={code} onChange={setCode} />

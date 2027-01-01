@@ -372,6 +372,35 @@ test('who only manages the payments gives the gold back from the list, and gets 
   expect(await fitsTheScreen(page)).toBe(true);
 });
 
+test('a refund of an order whose gold nobody wrote down records that first, and then it is given as any other', async ({ page }) => {
+  const waits = { ...refund(1, 'unwritten', { status: 'completed', gold_paid: 0 }), to_write: { total_gold: 80000, verification_code: 'PAY-WAITS01' } };
+  let all: any[] = [waits, { ...refund(2, 'unwritten', { status: 'completed', gold_paid: 0, another_writes: 'You do this order, or rolled for it' }), to_write: waits.to_write }];
+  const { asked } = await go(page, '/admin/payments/transactions', {
+    '/admin/refunds': () => ({ json: { refunds: all } }),
+    'POST /transactions': () => { all = [refund(1, 'by_hand', { status: 'completed', gold_paid: 80000 }), all[1]]; return { json: {} }; },
+  }, CLERK);
+  const row = rowOf(page, 'WOW-0101'), says = 'Nobody has written down the gold of this order, which costs 80,000g.';
+  await expect(row).toContainText(`${says} Record it first, and then give this back.`);
+  await expect(row.getByRole('button')).toHaveText(['Record Payment']);
+  await expect(rowOf(page, 'WOW-0102')).toContainText('You do this order, or rolled for it');
+  await expect(rowOf(page, 'WOW-0102').getByRole('button')).toHaveCount(0);
+
+  await row.getByRole('button', { name: 'Record Payment' }).click();
+  await expect(row).toContainText('PAY-WAITS01');  // also for who cannot open the order
+  await expect(row).not.toContainText('This order is cancelled');
+  await row.getByLabel('Gold that arrived').fill('80000');
+  await row.getByLabel('Character that received it').fill('Bank');
+  await row.getByLabel('Its realm').fill('Draenor');
+  await row.getByLabel('Code that came with the gold').fill('PAY-WAITS01');
+  await row.getByRole('button', { name: 'Record Payment' }).click();
+
+  await expect(row.getByRole('button')).toHaveText(['Give It Back']);
+  await expect(row).not.toContainText(says);
+  expect(asked.find(({ method, path }) => method === 'POST' && path === '/transactions')!.body).toMatchObject({
+    order_id: 'o-1', type: 'payment', gold_amount: 80000, payment_code: 'PAY-WAITS01', arrived_before: 0, given_by: 'customer' });
+  expect(await fitsTheScreen(page)).toBe(true);
+});
+
 test('the fields of a refund are its own when another one is open too', async ({ page }) => {
   await go(page, '/admin/payments/transactions', { '/admin/refunds': { refunds: [refund(1, 'by_hand', { status: 'completed' }), refund(2, 'by_hand', { status: 'completed' })] } }, CLERK);
   const [first, second] = ['WOW-0101', 'WOW-0102'].map((number) => rowOf(page, number));

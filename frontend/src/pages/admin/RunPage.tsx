@@ -21,7 +21,9 @@ export default function AdminRunPage() {
             <RunNeeds crew={crew} />
             <RunPay crew={crew} isForAdmin />
             <p className="text-sm text-gray-400">
-              To boost in it yourself, <Link to={ROUTES.boosterRaidRun(crew.run.number)} className="text-wow-gold hover:underline">open it as a booster</Link>.
+              {crew.kept_out ? `${crew.kept_out}.` : (
+                <>To boost in it yourself, <Link to={ROUTES.boosterRaidRun(crew.run.number)} className="text-wow-gold hover:underline">open it as a booster</Link>.</>
+              )}
             </p>
           </div>
           <div className="space-y-4 sm:space-y-6 min-w-0">

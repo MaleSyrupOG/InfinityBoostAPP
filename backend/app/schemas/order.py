@@ -460,7 +460,6 @@ class OrderDetailResponse(OrderOwnerResponse):
     open_dispute_id: UUID | None = None  # an admin opens one for its customer only if it has none
     customer_is_deleted: bool = False  # nobody hears of one then
     another_writes: str | None = None  # why another admin writes down its gold and its price, for whoever asks (permissions.who_else_writes)
-    another_prices: str | None = None  # and why another one changes its price alone (payment_deadline.who_else_prices)
 
 
 class OrderListEntry(OrderOwnerResponse):

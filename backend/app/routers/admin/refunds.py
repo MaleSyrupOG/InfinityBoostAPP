@@ -19,6 +19,12 @@ from app.services.refunds_to_give import How, to_give_back
 router = APIRouter()
 
 
+class ToWrite(BaseModel):
+    """What whoever writes down the gold of an order needs of it, where nobody has done it."""
+    total_gold: int
+    verification_code: str
+
+
 class RefundRow(BaseModel):
     """What whoever gives it needs: to whom, where in the game, how much and why."""
     id: UUID
@@ -39,6 +45,7 @@ class RefundRow(BaseModel):
     refund: RefundSummary | None  # with its code. None: it is written down by hand, or it cannot be given yet
     gold_to_give: int  # what is written down by hand, as in the page of the order
     gold_paid: int  # and what is written down of it already: whoever writes more says that they saw it (services/ledger.py)
+    to_write: ToWrite | None  # the gold of its order goes first
     another_writes: str | None  # why another admin gives it, for whoever asks
     seat: SeatOfOrder | None = None
 
@@ -59,6 +66,7 @@ async def list_refunds(admin: User = require_permission(MANAGE_PAYMENTS), db: As
         advertiser=order.advertiser.discord_username if order.was_collected else None,
         gold=one.gold, since=one.since, how=one.how, refund=order.refund, gold_to_give=one.gold if one.how == "by_hand" else 0,
         gold_paid=order.gold_paid or 0, another_writes=others.get(order.id),
+        to_write=ToWrite(total_gold=order.total_gold, verification_code=order.verification_code) if one.how == "unwritten" else None,
     ) for one in waiting for order in [one.order]]
     await say_which_seat(db, *zip((one.order for one in waiting), rows))
     return RefundList(refunds=rows)

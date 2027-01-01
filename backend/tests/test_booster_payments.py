@@ -275,7 +275,7 @@ async def test_open_payment_reserves_only_its_orders_across_single_and_bulk(
     current = state["active_payments"][0]
     assert current["id"] == original["id"] and "payment_code" not in current
     assert current["order_numbers"] == [first.order_number]
-    assert current["orders"] == [{"order_number": first.order_number, "order_id": str(first.id), "run_number": None}]  # what opens it
+    assert current["orders"] == [{"order_number": first.order_number, "order_id": str(first.id), "run_number": None, "confirmed_its_gold": False}]  # what opens it
     assert current["status"] == ("awaiting_confirmation" if sent else "pending")
     totals = (await admin_client.get("/admin/booster-earnings")).json()["booster_totals"][0]
     assert totals["total_unpaid"] == 7000 and totals["pending_payout"] == 32500

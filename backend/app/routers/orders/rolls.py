@@ -18,7 +18,7 @@ from app.schemas.order import (
     RollingOrderResponse, RollWinnerResponse,
 )
 from app.services.auth import get_booster_or_admin
-from app.permissions import require_permission, said_its_gold, what_they_do_not_do, writes_gold, MANAGE_ORDERS
+from app.permissions import require_permission, what_they_do_not_do, writes_gold, MANAGE_ORDERS
 from app.services.roll_service import add_roll, close_roll, load_rolls, roll_state
 
 from app.routers.orders._helpers import (
@@ -181,7 +181,7 @@ async def get_active_rolls(
         .limit(100)
     )
     orders = result.scalars().all()
-    not_theirs = await what_they_do_not_do(db, user, *orders) if writes_gold(user) else set()
+    not_theirs = await what_they_do_not_do(db, user, *orders) if writes_gold(user) else {}
 
     # Add roll_count to each order response
     responses = []
@@ -189,8 +189,8 @@ async def get_active_rolls(
         response = RollingOrderResponse(**OrderResponse.model_validate(order).model_dump() | what_it_takes(order))
         response.roll_count = len(order.rolls)
         response.my_payout = booster_share(order)
-        if order.id in not_theirs:
-            response.cannot_roll = said_its_gold("You")
+        if why := not_theirs.get(order.id):
+            response.cannot_roll = f"You {why}"
         responses.append(for_a_booster(response, order, user, taken=False))
 
     return responses

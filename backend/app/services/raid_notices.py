@@ -22,7 +22,7 @@ from app.services.admin_notices import Discord, tell_admins
 from app.services.bot_webhook import TICKET_RETRIES, tell_bot
 from app.services import email_service
 from app.services.collected_orders import HAND_OVERS
-from app.services.dispute_refunds import gold_to_give
+from app.services.dispute_refunds import gold_to_give, gold_without_its_order
 from app.services.notification_service import notify_person, order_page
 from app.services.payment_deadline import waits_for_receiver
 from app.services.push_service import push_soon
@@ -460,19 +460,22 @@ async def tell_seat_ended(db: AsyncSession, order: Order, tasks: BackgroundTasks
 async def tell_gold_to_give_back(db: AsyncSession, order_ids: list[UUID], tasks: BackgroundTasks) -> None:
     """The gold of some seats of a run that goes back, all of it or a part: who pays hears it once for all of them. Of an order that is not a
     seat, all of it if it is cancelled, and if not what its disputes gave back and nobody has written down as given
-    (dispute_refunds.gold_to_give)."""
+    (dispute_refunds.gold_to_give), also if the gold of the order is not written down."""
     found = (await db.execute(
         select(Order, User.discord_username).join(User, User.id == Order.customer_id).where(Order.id.in_(order_ids)).order_by(Order.created_at)
     )).all()
-    by_hand = await gold_to_give(db, *(order for order, _ in found))
+    orders = [order for order, _ in found]
+    unwritten = {order_id: gold for order_id, (gold, _) in (await gold_without_its_order(db, *orders)).items()}
+    by_hand = await gold_to_give(db, *orders) | unwritten
     rows = [(order, name, gold) for order, name in found if (gold := order.gold_to_give_back or by_hand.get(order.id, 0))]
     if not rows:
         return
     first, total = rows[0][0], sum(gold for *_, gold in rows)
     whose, page = ", ".join(f"{order.order_number} ({name}) {gold:,}g" for order, name, gold in rows), refund_page(first.order_number)
     if first.id in by_hand:
-        message = f"{total:,}g that a dispute gave back is still to be given to its customer: {whose}. Give it in the game, and write it down in " \
-            "Transactions on the website."
+        message = f"{total:,}g that a dispute gave back is still to be given to its customer: {whose}. " + (
+            "Nobody has written down the gold of the order: record it first in Transactions on the website, and then give it in the game."
+            if first.id in unwritten else "Give it in the game, and write it down in Transactions on the website.")
     else:
         run = await _run_of(db, first) if first.raid_run_id else None
         what = "an order" if run is None else "a seat" if len(rows) == 1 else f"{len(rows)} seats"

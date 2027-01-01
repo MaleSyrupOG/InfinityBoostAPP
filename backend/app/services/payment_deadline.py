@@ -20,7 +20,7 @@ from app.models.audit import AuditAction
 from app.models.order import Order, OrderStatus, OrderTransitionHistory, _utc_now_naive
 from app.models.raid import RaidSeat
 from app.models.user import User
-from app.permissions import pays_themselves, refuse_gold_of_ones_own
+from app.permissions import refuse_gold_of_ones_own
 from app.services.audit_service import log_order_event
 
 # Saved in the history of the order. It is also how the bot knows what to tell the customer.
@@ -60,14 +60,6 @@ def restart_period(order: Order) -> None:
     )
 
 
-def who_else_prices(admin: User, order: Order) -> str | None:
-    """Why another admin changes the price of this seat: whoever leads its run gets a part of it. None: they can, or it is no seat. The price of
-    any other order is a part of its gold (permissions.who_else_writes)."""
-    if order.raid_run and pays_themselves(admin, order.raid_run.leader_id):
-        return f"You lead {order.raid_run.name}: another admin, or the owner, changes what a seat of it costs."
-    return None
-
-
 async def set_price(
     db: AsyncSession, order: Order, total_gold: int, admin: User, source: str, *, given_back: int = 0, **details,
 ) -> bool:
@@ -93,8 +85,6 @@ async def set_price(
     if total_gold == order.total_gold:
         return False
     await refuse_gold_of_ones_own(db, admin, order)
-    if why := who_else_prices(admin, order):
-        raise HTTPException(403, why)
     if order.gold_with_advertiser:
         customer, advertiser = await db.get(User, order.customer_id), await db.get(User, order.advertiser_id)
         raise HTTPException(

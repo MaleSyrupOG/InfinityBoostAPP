@@ -365,12 +365,15 @@ If the advertiser of the order collects its gold, or did:
 
 Nobody writes down the gold of their own order, as its customer or as its advertiser, nor of an order that they do: writing it down, giving it
 back and changing the price are for another admin, unless it is the owner of the website. The command says so before it asks for anything. An
-admin does an order if they have it, a place in its team or an invitation to it, or if they rolled for it and the roll is open.
+admin does an order if they have it, a place in its team or an invitation to it, or if they rolled for it and the roll is open. And nobody writes down
+the gold of a seat of a raid run where they boost or wait for an answer.
 
 All the gold of an order that nobody does yet goes back by cancelling it: writing down a refund of all of it says so, and so does its dispute. If
 nobody wrote that gold down when the order was confirmed, an admin with Manage Payments does it once the order is cancelled, and then it goes back
 with a code: until then its dispute says that it waits for that. What a dispute decided to give back is written down as always, while a balance still
-pays for the order.
+pays for the order. If nobody wrote down the gold of an order that goes on, or is done, what its dispute gives back is in Refunds to Send all the same:
+there an admin records the gold of the order first, or with `/admin confirm`, and then gives that back. If the order is cancelled after that, it stays
+there with all of its gold.
 
 ### The rules of the other admin commands
 
@@ -381,7 +384,8 @@ pays for the order.
 `/admin assign`
 - Only somebody who is a booster on the website already, and is not suspended. The command gives nobody the role, and says how they get it.
 - A paid order starts at once, and one that is not paid starts when it is. Everybody in it is told, as from the web, and its ticket changes hands.
-- Whoever said that an order was paid, or raised its price after that, does not do it: neither with this command, nor with a roll, nor in its team.
+- Whoever said that an order was paid, raised its price after that, or lowered how many boosters share its gold, does not do it: neither with this
+  command, nor with a roll, nor in its team.
 - An admin gives themselves an order that nobody has. The one of another booster is given to them by another admin, or by the owner.
 - The booster of a team is its leader: use `/leader`.
 
@@ -395,7 +399,8 @@ pays for the order.
 - The customer is told each time that it changes, and the payment ticket says it, with how to pay it.
 - A price that the customer has paid already confirms the order, as a payment does.
 - While an advertiser has the gold of the customer the price does not change: first an admin writes down the hand-over.
-- Whoever does the order does not change its price, and neither does whoever leads the run of a seat: another admin does, or the owner.
+- Whoever does the order does not change its price, and neither does whoever boosts in the run of a seat, or signed up for it: another admin does, or
+  the owner.
 
 `/admin refund`
 - It shows the character, the service and how much. After the admin says that they traded it back in the game, it gives the code of the return,
@@ -439,8 +444,8 @@ pays for the order.
 - Nobody makes themselves the leader: another admin does it, or the owner. An admin who is in a team does not let it start with fewer either.
 
 `/payout-export`
-- It says who gets a payout, how much and with which character, and if the account of one of them is suspended. When the admin says yes, it
-  opens them with the rules of Booster Payouts and gives the list for `/ib gold-list` in the game.
+- It says who gets a payout, how much and with which character, if the account of one of them is suspended, and if they confirmed themselves the gold
+  that pays them. When the admin says yes, it opens them with the rules of Booster Payouts and gives the list for `/ib gold-list` in the game.
 - Of a run, everybody who finished it gets one payout for all of its seats, and the order of a seat alone is not paid.
 - What they had open already and nobody has sent is in the list too. Each one is paid in the character of `/set-payout-alt`, if they chose one.
 - A list is for one region: what is of another one waits for the next list.
@@ -469,7 +474,7 @@ see it there, and who takes care of it. Each one links to the page that the bell
 | Somebody asks for help with `/ticket` and it cannot be opened | The channel | Yes |
 | An order was completed and somebody has to be paid for it: who, and how much | The channel, one message for each order | No |
 | An order that was paid is cancelled: how much gold goes back, and to whom. Not while an advertiser has it. It opens Refunds to Send, in Transactions, or Gold With Advertisers, in Advertiser Payouts, if its advertiser collected it | The channel | Yes |
-| A dispute gave back gold that nobody has given yet: how much, and to whom. It opens Refunds to Send, in Transactions | The channel | Yes |
+| A dispute gave back gold that nobody has given yet: how much, to whom, and if the gold of the order has to be written down first. It opens Refunds to Send, in Transactions | The channel | Yes |
 | Somebody has waited for their gold for more than 24 hours: who, how much and since when. And the advertisers who have not handed over the gold of a customer in that time | The channel, once a day | Yes |
 | An advertiser says that they handed over the gold of a customer: how much, of which order and to which character. Of several orders at once with the code of the addon, in one message | The channel. Never the ticket: the customer reads it | Yes |
 | An admin says with the code of the addon that they sent gold, and no payout waits for it: it was cancelled, or its orders were paid | The channel, once for each payout | Yes |
@@ -511,9 +516,9 @@ can do is of the account on the web: they do the same as `/booster/raids` and `/
 | Button | Who | What it does |
 |--------|-----|--------------|
 | **Buy a seat** | Everybody but the boosters of the run | Says everything that a customer has to know before they pay: the date, until when a seat is cancelled for its gold, what is left, who gets what and what is not given back. Then it asks for the type of seat, an item if they want one, the class, the faction and the character, and shows the price with the balance that they choose to use. A run of only one faction says it and does not ask for theirs. A customer whom the leader may not be able to invite, because they play the other faction, reads there how they get in. Nothing is ordered before they confirm it. The seat is theirs when its payment is confirmed. It says "Full" when no seat is left and "Sales closed" after its hour |
-| **Sign up** | Boosters and admins | Says what the run pays whoever reads it, at least, how long it lasts and what is missing. Then it asks for the class, the faction of their character, the specialization, the character, whether it has killed bosses of the raid this week, and a note, which is for the leader. The faction is the one of the character that they linked, if they do not choose another. A run of only one asks for it only when the form comes with a character whose faction nobody has said. It also corrects what was written while nobody has answered. Whoever an admin named the leader writes theirs here too |
+| **Sign up** | Boosters and admins | Says what the run pays whoever reads it, at least, how long it lasts and what is missing. Then it asks for the class, the faction of their character, the specialization, the character, whether it has killed bosses of the raid this week, and a note, which is for the leader. The faction is the one of the character that they linked, if they do not choose another. A run of only one asks for it only when the form comes with a character whose faction nobody has said. It also corrects what was written while nobody has answered. Whoever an admin named the leader writes theirs here too. An admin who said that a seat of the run was paid does not boost in it, and one who wrote what it pays, if it is not the usual, is put in it by another admin, who makes them its leader or accepts them after that |
 | **My raid** | Whoever signed up or has a seat | A booster reads how they are in the run and what they get for it, with **Edit** (**Add your character**, if an admin named them the leader without it, and **Add your faction**, for who signed up before it was asked), **Withdraw** or **I can't come**, which asks first. A customer reads how their seat is, who leads the run and who invites them, or how they get in if the leader may not be able to, with **Cancel seat** until the limit of the run (they get everything back) and **I can't come (no gold back)** after it |
-| **Manage** | The leader of the run and the admins with the permission of the orders | Who waits, who goes and what is missing, and who may not be invited by the leader because they play the other faction. Accept, accept instead of somebody, decline, take out and another specialization. An admin also chooses another leader (if what the leader or the boosters get is not the usual, they do not choose themselves: another admin, or the owner, does), reads the payments that wait and the gold that has to go back, changes the number of seats (**Seats**), gives the run another date (**Move**) and cancels it (**Cancel the run**), which gives everything back to its customers. An admin with a seat in it that can no longer be cancelled for gold only delays the run, 3 hours at most: another admin, or the owner, does the rest. The night of the run is here too: [Start, how it went and Close](#the-night-of-a-run). A role that is full or another armor is a warning, and the number of spots the only limit |
+| **Manage** | The leader of the run and the admins with the permission of the orders | Who waits, who goes and what is missing, and who may not be invited by the leader because they play the other faction. Accept, accept instead of somebody, decline, take out and another specialization. Of somebody who cannot be put in the run it says why, in place of the buttons. An admin also chooses another leader (they do not choose themselves if what the leader or the boosters get is not the usual, if they said that a seat was paid, or once the run has started with them in it: another admin, or the owner, does), reads the payments that wait and the gold that has to go back (if they boost in the run, it says that another admin writes that down), changes the number of seats (**Seats**), gives the run another date (**Move**) and cancels it (**Cancel the run**), which gives everything back to its customers. An admin with a seat in it that can no longer be cancelled for gold only delays the run, 3 hours at most: another admin, or the owner, does the rest. The night of the run is here too: [Start, how it went and Close](#the-night-of-a-run). A role that is full or another armor is a warning, and the number of spots the only limit |
 | **This is not right** | Who was in the run | Under the private message that says how it went for them, and in **My raid**. They write what happened, once for each report, and the leader and the admins read it |
 | **I can't come** | Who goes | Under the private message of an hour before. A customer who can still cancel is offered that, and does not lose their gold with it |
 
@@ -535,7 +540,7 @@ All of it is in **Manage**, and on the page of the run on the web.
    It needs a leader who is there, two boosters and a seat that is reserved. The orders that nobody paid are cancelled. If a customer said
    that they paid and no admin has checked it, it says how many there are and asks first: after that they have no seat, and their gold goes back.
 2. **While they play** the leader takes out who leaves, and accepts somebody else in their place. The run does not stop, and **Sign up** stays open for it.
-   Whoever does not finish it is not paid for it.
+   Whoever does not finish it is not paid for it. An admin who boosts in the run is made its leader by another one from now on.
 3. **Say how it went**: how many bosses died, a note for the admins, and then who did not finish it, which customers did not come and what
    happened with each item that was paid for. Each one reads their own line. The leader can correct it (**Correct the report**) until it is closed.
    An admin can write it too, but not one who has a seat in the run or was in it as a booster without leading it: what they get is worked out with it.

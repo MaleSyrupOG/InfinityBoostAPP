@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.models.order import AssemblyStatus, BoosterRole, Order, OrderStatus
 from app.models.user import User
-from app.permissions import MANAGE_ORDERS, has_permission, refuse_unless_can, said_its_gold, who_does_not_do_it, writes_gold
+from app.permissions import MANAGE_ORDERS, has_permission, refuse_unless_can, who_does_not_do_it, writes_gold
 from app.schemas.user import GameRole
 from app.services.assembly_service import NotEligibleError, assembly_service, free_roles, open_orders, problem_of, why_not_join
 from app.services.auth import get_booster_or_admin, has_role
@@ -75,7 +75,7 @@ async def get_team(
         found = (await db.scalars(query)).all()
         out = await who_does_not_do_it(db, order, *filter(writes_gold, found))
         if user.id in (one.id for one in found):
-            cannot_join = said_its_gold("You") if user.id in out else why_not_join(order.order_boosters, user)
+            cannot_join = f"You {out[user.id]}" if user.id in out else why_not_join(order.order_boosters, user)
         found = [one for one in found if one.id not in out and not (cannot_join and one.id == user.id)]
         busy = await open_orders(db, [u.id for u in found])
         candidates = [

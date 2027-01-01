@@ -6,6 +6,7 @@ import { adminApi, type Order, type RefundRow } from '../../../services/api'
 import { QUERY_KEYS } from '../../../constants/queryKeys'
 import { ROUTES } from '../../../constants/routes'
 import DisputeRefund from '../../../components/admin/DisputeRefund'
+import LateGold from '../../../components/admin/LateGold'
 import OrderLink from '../../../components/admin/OrderLink'
 import OrderRefund from '../../../components/OrderRefund'
 import BlockTitle from '../../../components/ui/BlockTitle'
@@ -32,6 +33,7 @@ function Row({ row, isAsked, isAskedAlone }: { row: RefundRow; isAsked: boolean;
   }, [isOpen])
 
   const isGivenHere = row.how === 'receipt' || row.how === 'by_hand', canGive = isGivenHere && !row.another_writes
+  const goesFirst = row.how === 'unwritten' && row.to_write
   return (
     <li ref={place} aria-label={row.order_number} className={`p-3 rounded-lg border bg-wow-accent/40 space-y-2 break-words scroll-my-4 ${isAsked ? 'border-wow-gold/60' : 'border-gray-700/50'}`}>
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
@@ -52,7 +54,13 @@ function Row({ row, isAsked, isAskedAlone }: { row: RefundRow; isAsked: boolean;
         </p>
       )}
       {row.how === 'after_run' && <p className="text-sm text-gray-300">A dispute gave it back. It is given once {row.seat?.run_name} is closed.</p>}
-      {isGivenHere && row.another_writes && <p className="text-sm text-gray-400">{row.another_writes}</p>}
+      {goesFirst && (
+        <p className="text-sm text-gray-300">
+          Nobody has written down the gold of this order, which costs {formatGold(goesFirst.total_gold)}. Record it first, and then give this back.
+        </p>
+      )}
+      {goesFirst && !row.another_writes && <LateGold order={{ ...asOrder(row), ...goesFirst }} isFirst />}
+      {(isGivenHere || goesFirst) && row.another_writes && <p className="text-sm text-gray-400">{row.another_writes}</p>}
       {canGive && (
         <button
           type="button" aria-expanded={!!isOpen} onClick={() => setIsOpen(!isOpen)}

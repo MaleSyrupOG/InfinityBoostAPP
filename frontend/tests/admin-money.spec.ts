@@ -355,3 +355,35 @@ test('what is pressed in the pages of the money has room for a finger', async ({
     for (const one of await buttons.all()) expect((await one.boundingBox())!.height, `${path}: ${await one.textContent()}`).toBeGreaterThanOrEqual(43.9);
   }
 });
+
+// --------------------------------------------------------------------------- who confirmed the gold that pays them
+
+test('Booster Payouts says it if whoever is paid confirmed that gold, before it goes out', async ({ page }) => {
+  const order = (n: number, confirmed_its_gold: boolean) => ({ order_ids: [`o-${n}`], order_number: `WOW-000${n}`, run_number: null, payout_amount: 15000, completed_at: null, confirmed_its_gold });
+  const waits = (id: string, booster_name: string, ...unpaid_orders: object[]) => ({
+    booster_id: id, booster_name, booster_discord_id: id, total_unpaid_gold: 15000 * unpaid_orders.length, order_count: unpaid_orders.length, problem: null, unpaid_orders,
+  });
+  const run = { ...order(3, true), order_ids: ['o-3', 'o-4'], order_number: 'RUN-12 (2 seats)', run_number: 12 };
+  const pays = (order_number: string, confirmed_its_gold: boolean) => ({ order_number, order_id: 'o-9', run_number: null, confirmed_its_gold });
+  const many = waits('b-3', 'Dan', ...[6, 7, 8, 9].map((n) => order(n, true)));
+  const draft = { ...PREPARED, booster_name: 'Cid', orders: [pays('WOW-0008', true), pays('WOW-0009', false)], order_numbers: ['WOW-0008', 'WOW-0009'] };
+  const { asked } = await go(page, '/admin/payments/booster', {
+    '/booster-payments/queue': { queue: [waits('b-1', 'Ana', order(1, true), order(2, false), run), waits('b-2', 'Bea', order(5, false)), many], active_payments: [draft] },
+    'POST /booster-payments/initiate': { ...draft, payment_code: 'PAY-1' },
+  });
+  const says = 'Ana confirmed the gold of WOW-0001, RUN-12 (2 seats): look at it before you pay.';
+
+  await expect(queue(page).getByRole('listitem').filter({ hasText: 'Ana' })).toContainText(says);
+  await expect(queue(page).getByRole('listitem').filter({ hasText: 'Bea' })).not.toContainText('confirmed the gold');
+  await expect(queue(page).getByRole('listitem').filter({ hasText: 'Dan' })).toContainText('Dan confirmed the gold of WOW-0006, WOW-0007, WOW-0008 and 1 more: look at it before you pay.');
+  await expect(region(page, 'Active Payouts').getByRole('listitem')).toContainText('Cid confirmed the gold of WOW-0008: look at it before you pay.');
+  await region(page, 'Active Payouts').getByRole('button', { name: 'Manage' }).click();
+  await expect(panel(page, 'Payout Detail')).toContainText('Cid confirmed the gold of WOW-0008: look at it before you pay.');
+  await panel(page, 'Payout Detail').getByRole('button', { name: 'Close', exact: true }).click();
+
+  // It stops nothing
+  await queue(page).getByRole('listitem').filter({ hasText: 'Ana' }).getByRole('button', { name: 'Start Payout' }).click();
+  await expect(panel(page, /^Start Payout: /)).toContainText(says);
+  await panel(page, /^Start Payout: /).getByRole('button', { name: 'Start Payout' }).click();
+  await expect.poll(() => asked.find(({ path }) => path.endsWith('/initiate'))?.body).toMatchObject({ amount: 45000, order_ids: ['o-1', 'o-2', 'o-3', 'o-4'] });
+});

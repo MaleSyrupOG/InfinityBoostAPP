@@ -40,9 +40,10 @@ const IN_THE_NIGHT: Record<string, string> = {
 }
 
 /** How they are in the run, in a sentence. Discord says the same (_how_they_are in bot/run_buttons.py). */
-function howTheyAre({ run, me, is_leader, cannot_sign_up }: RunCrew): string {
+function howTheyAre({ run, me, is_leader, cannot_sign_up, kept_out }: RunCrew): string {
   const { status } = me!
   if (run.status === 'cancelled') return `This run is cancelled, ${WENT.includes(status) ? 'so nobody is paid for it.' : 'and your sign-up is over.'}`
+  if (kept_out) return 'You are not in it.'  // why is said under it, and their leader cannot take them
   if (is_leader && run.status === 'in_progress') return 'You lead it, and it has started. When it ends, say how it went.'
   const how = IN_THE_NIGHT[`${status} ${run.status}`]
   if (how) return is_leader ? `You lead it. ${how}` : how
@@ -78,7 +79,7 @@ function Me({ crew, number, isLost, button, onWrite }: {
       {missing === 'character' && <p className="text-yellow-400 mt-2">Write your character, so that the others know whom to look for.</p>}
       {missing === 'faction' && <p className="text-yellow-400 mt-2">Say the faction of your character: the game may not let Alliance and Horde invite each other.</p>}
       {isLost ? <p role="alert" className="text-yellow-400 mt-2">What you wrote was not saved. {whyNot}</p>
-        : isNew && whyNot && (!me || isGoing(crew)) && <p className="text-yellow-400">{whyNot}</p>}
+        : (isNew || crew.kept_out) && whyNot && (!me || isGoing(crew)) && <p className={me ? 'text-yellow-400 mt-2' : 'text-yellow-400'}>{whyNot}</p>}
       {(writes || isInLine(crew)) && (
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 mt-2">
           {/* The same button also once it says something else, so that whoever wrote is still on it */}

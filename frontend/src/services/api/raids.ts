@@ -161,6 +161,8 @@ export interface AdminRun extends Omit<RaidRun, 'seats_left' | 'sales' | 'sale' 
   cannot_cancel?: string | null
   /** Why another admin has to make whoever asks its leader. Null: they can do it. */
   cannot_lead?: string | null
+  /** Why another admin writes what it pays: whoever asks leads it, or has a place in it. Null: they can. */
+  cannot_write_pay?: string | null
 }
 
 export interface RunData {
@@ -237,6 +239,10 @@ export interface TableRow extends CrewMember {
   /** They said it of a report that was corrected since then. */
   objected_before?: boolean
   is_you?: boolean
+  /** Why whoever reads it does not put them in the run: what they said of its gold, or wrote that it pays. */
+  kept_out?: string | null
+  /** And why nobody makes them its leader, if they have a place in it. */
+  cannot_lead?: string | null
 }
 
 export interface RunCustomer {
@@ -270,6 +276,8 @@ export interface SeatForAdmins extends RunCustomer {
   to_give_back: number
   /** Gold and balance that went back when the run was closed, or since then. */
   returned?: number
+  /** Why another admin writes down its gold and gives it back. Null: whoever asks can. */
+  another_writes?: string | null
 }
 
 /** A run as a booster reads it before they sign up. */
@@ -305,6 +313,8 @@ export interface LinkedCharacter {
 export interface RunCrew extends RunForBooster {
   my_character: LinkedCharacter | null
   cannot_sign_up: string | null
+  /** As in TableRow, of whoever asks: their leader does not put them in it either. */
+  kept_out?: string | null
   can_manage: boolean
   can_choose_leader: boolean
   crew: CrewMember[] | null

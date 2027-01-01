@@ -373,6 +373,24 @@ test('whoever leads a run leaves what it pays to another admin', async ({ page }
   await expect(panel(page).getByText(says)).toHaveCount(0);
 });
 
+test('and so does whoever boosts in it', async ({ page }) => {
+  const why = 'You boost in this run: another admin, or the owner, writes what its leader and its boosters get.';
+  const server = await open(page, '/admin/raids', { runs: [{ ...ADMIN_RUN, leader_extra_bp: 1000, cannot_write_pay: why }] }, { ...ADMIN, is_owner: false, admin_permissions: ['MANAGE_ORDERS'] });
+  await page.getByRole('button', { name: 'Edit RUN-12' }).click();
+  const extra = panel(page).getByLabel("Leader's extra (%)"), part = panel(page).getByLabel('Part of the boosters (%)');
+  await expect(extra).toHaveValue('10');
+  for (const box of [extra, part]) await expect(box).toBeDisabled();
+  await expect(panel(page).getByText(why)).toBeVisible();
+  await panel(page).getByRole('spinbutton', { name: 'Seats', exact: true }).fill('9');
+  await panel(page).getByRole('button', { name: 'Save changes' }).click();
+  await expect.poll(() => server.sent[0]?.body).toMatchObject({ seats: 9, leader_extra_bp: 1000, boosters_rate_bp: 6500 });
+
+  // A new one is not that run
+  await page.getByRole('button', { name: 'Schedule Run' }).click();
+  await expect(extra).toBeEnabled();
+  await expect(panel(page).getByText(why)).toHaveCount(0);
+});
+
 test('nobody chooses themselves for a run that does not pay the usual, and its form says who does', async ({ page }) => {
   const form = { ...FORM, boosters: [{ id: ADMIN.id, name: 'Boss' }, ...FORM.boosters] }, helper = { ...ADMIN, is_owner: false, admin_permissions: ['MANAGE_ORDERS'] };
   const why = 'What the leader or the boosters of RUN-12 get is not the usual: another admin, or the owner, makes you its leader';
@@ -389,6 +407,17 @@ test('nobody chooses themselves for a run that does not pay the usual, and its f
   await page.getByRole('button', { name: 'Schedule Run' }).click();
   await expect(leads.getByRole('option', { name: 'Boss' })).toHaveCount(1);
   await expect(leads).toHaveAccessibleDescription(usual);
+});
+
+test('the form of a run with seats says who does not lead it', async ({ page }) => {
+  const says = 'Whoever said that one of its seats was paid does not lead it.', leads = panel(page).getByLabel('Who leads it');
+  await open(page, '/admin/raids', { runs: [{ ...ADMIN_RUN, bought: true, seats_taken: 1 }, { ...ADMIN_RUN, number: 13, name: 'RUN-13' }] });
+
+  for (const [run, isSaid] of [['RUN-12', true], ['RUN-13', false]] as const) {
+    await page.getByRole('button', { name: `Edit ${run}` }).click();
+    await expect(leads).toHaveAccessibleDescription(`They have one of the places of the boosters. You can choose them later.${isSaid ? ` ${says}` : ''}`);
+    await panel(page).getByRole('button', { name: 'Cancel', exact: true }).click();
+  }
 });
 
 test('a change that is refused says why, and the list is read again', async ({ page }) => {

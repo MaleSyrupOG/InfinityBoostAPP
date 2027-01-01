@@ -265,6 +265,8 @@ def _how_they_are(page: dict) -> str:
     status, waiting = page["me"]["status"], page["waiting"]
     if page["run"]["status"] == "cancelled":
         return "This run is cancelled, " + ("so nobody is paid for it." if status in looks.WENT else "and your sign-up is over.")
+    if page.get("kept_out"):  # and their leader cannot take them
+        return f"You are not in it. {page['kept_out']}."
     if page["is_leader"] and page["run"]["status"] == "in_progress":
         return "You lead it, and it has started. When it ends, press **Manage** and say how it went."
     if how := IN_THE_NIGHT.get((status, page["run"]["status"])):
@@ -285,7 +287,8 @@ def _character(who: dict) -> str | None:
 async def _my_raid(interaction: discord.Interaction, page: dict, classes: list[dict]) -> None:
     me, run = page["me"], page["run"]
     if not me:
-        await _say(interaction, f"You are not in **{_name(page)}**. To boost in it, press **Sign up**.")
+        how = f"{page['kept_out']}." if page.get("kept_out") else "To boost in it, press **Sign up**."
+        await _say(interaction, f"You are not in **{_name(page)}**. {how}")
         return
     embed = discord.Embed(title=run_title(run), description=_how_they_are(page), color=looks.RUN[run["status"]].color)
     embed.add_field(name="When", value=when(run), inline=False)
@@ -412,14 +415,16 @@ def _customer(customer: dict, is_reported: bool) -> str:
 
 
 def _payment(seat: dict) -> str:
-    """A seat that is not reserved, or whose gold has to go back: only an admin of the orders reads it."""
+    """A seat that is not reserved, or whose gold has to go back: only an admin of the orders reads it. Without the command if it would say no:
+    table_embed says who does it."""
+    is_theirs = not seat.get("another_writes")
     if seat["to_give_back"]:
-        how = f"{seat['to_give_back']:,}g to give back with `/admin refund`"
+        how = f"{seat['to_give_back']:,}g to give back" + (" with `/admin refund`" if is_theirs else "")
     elif seat["no_seat_left"]:
-        how = f"{seat['no_seat_left']}. If its {seat['total_gold']:,}g arrived, use `/admin confirm`: it gives it back"
+        how = f"{seat['no_seat_left']}. If its {seat['total_gold']:,}g arrived, " + ("use `/admin confirm`: it gives it back" if is_theirs else "it goes back")
     else:
         how = f"{seat['total_gold']:,}g, " + (
-            "they say that they sent it: `/admin confirm`" if seat["is_sent"]
+            f"they say that they sent it{': `/admin confirm`' if is_theirs else ''}" if seat["is_sent"]
             else f"and only {seat['gold_paid']:,}g of it arrived" if seat["gold_paid"] else "not paid"
         )
     return f"**{seat['order_number']}** · {as_text(seat['customer'], 60)} · {as_text(seat['seat'], 60)} · {how}"
@@ -450,10 +455,13 @@ def table_embed(page: dict) -> discord.Embed:
         customers = [_customer(one, bool(page.get("report"))) for one in page["customers"]]
         embed.add_field(name="Customers", value=_as_many(customers, FIELD, "on the website"), inline=False)
     # Not the ones that are reserved, but for the gold that goes back of them once the run is closed
-    if payments := [_payment(one) for one in page.get("seats") or () if not one["is_reserved"] or one["to_give_back"]]:
-        embed.add_field(name="Payments", value=_as_many(payments, FIELD, "on the website"), inline=False)
-    # They have a seat in it, and it is late for that seat, or what they get of it is worked out with its report
-    if others := [page[why] for why in ("cannot_cancel", "cannot_report") if page.get(why)]:
+    waits = [one for one in page.get("seats") or () if not one["is_reserved"] or one["to_give_back"]]
+    if waits:
+        embed.add_field(name="Payments", value=_as_many([_payment(one) for one in waits], FIELD, "on the website"), inline=False)
+    # They have a seat in it, and it is late for that seat, or what they get of it is worked out with its report or is a part of that gold
+    others = [page[why] for why in ("cannot_cancel", "cannot_report") if page.get(why)]
+    others += dict.fromkeys(one["another_writes"] for one in waits if one.get("another_writes"))
+    if others:
         embed.add_field(name="For Another Admin", value="\n".join(others), inline=False)
     return embed
 
@@ -530,7 +538,8 @@ class TableView(PagedMenu):
         await interaction.response.edit_message(content=None, embed=person_embed(self.page, row), view=PersonView(self.page, self.classes, row))
 
     async def another_leader(self, interaction: discord.Interaction) -> None:
-        not_them = f"\n{self.page['cannot_lead']}." if self.page.get("cannot_lead") else ""
+        not_them = " Not whoever said that one of its seats was paid." if self.page.get("seats") else ""
+        not_them += f"\n{self.page['cannot_lead']}." if self.page.get("cannot_lead") else ""
         await interaction.response.edit_message(content=f"Who leads it from now on? It can be somebody who is not in it.{not_them}", embed=None,
                                                 view=NewLeaderView(self.page, self.classes))
 
@@ -608,7 +617,7 @@ def person_embed(page: dict, row: dict) -> discord.Embed:
         name="Plays", value=" · ".join(filter(None, (plays(row), ROLE_LABELS[row["role"]], row["armor"], _character(row)))), inline=False,
     )
     look_at = [
-        *filter(None, [row["problem"]]), *row["warnings"], *filter(None, [row.get("other_faction")]),
+        *filter(None, [row["problem"], row.get("kept_out"), row.get("cannot_lead")]), *row["warnings"], *filter(None, [row.get("other_faction")]),
         *(["Has killed bosses of it this week"] if row["killed_bosses"] else []),
     ]
     if look_at:
@@ -636,7 +645,8 @@ class PersonView(discord.ui.View):
         self.page, self.classes, self.row, self.number = page, classes, row, page["run"]["number"]
         status, leads, style, buttons = row["status"], row["is_leader"], discord.ButtonStyle, []
         is_played, can_change = page["run"]["status"] == "reported", page["run"]["status"] in WHILE_THEY_GO
-        if status in ("applied", "declined", "absent", "left") and can_change:
+        kept_out = row.get("kept_out")  # the reason is over the buttons
+        if status in ("applied", "declined", "absent", "left") and can_change and not kept_out:
             buttons += [("Accept", style.success, self.accept), ("Accept instead of...", style.primary, self.choose_who_leaves)]
         if status == "applied" and can_change:
             buttons.append(("Decline", style.danger, self.decline))
@@ -644,7 +654,8 @@ class PersonView(discord.ui.View):
             buttons.append(("Take out", style.danger, self.decline))
         if status == "accepted":
             buttons.append(("Another specialization", style.primary, self.choose_spec))
-        if page["can_choose_leader"] and not leads and not _leads_with_another(page, row) and (status == "finished" if is_played else status != "withdrawn" and can_change):
+        is_kept = kept_out or row.get("cannot_lead") or _leads_with_another(page, row)
+        if page["can_choose_leader"] and not leads and not is_kept and (status == "finished" if is_played else status != "withdrawn" and can_change):
             buttons.append(("Make them the leader", style.secondary, self.lead))
         add_buttons(self, [*buttons, ("Back", style.secondary, self.back)])
 

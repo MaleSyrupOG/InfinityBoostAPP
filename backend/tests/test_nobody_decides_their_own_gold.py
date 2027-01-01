@@ -4,10 +4,12 @@ Covers:
 - Whoever does an order does not change its price, nor lets their team start with fewer, so their share is the one that somebody else decided
 - Whoever leads a run does not write what its leader and its boosters get, nor makes themselves the leader of one where it is not the usual
 - Whoever said that an order was paid, or raised its price after that, does not do it: with a roll, given to them, in its team or leading it
+- Nor does whoever lowered how many boosters share its gold, until another admin says how many they are
 - An order that has a booster is not taken by the admin who gives it, nor the place of somebody in a team
 - The owner of the website can: they may be the only admin. And another admin can do each of them
 
-Whoever does an order does not write down its gold either: each way of doing it is in test_gold_of_ones_own_order.py.
+Whoever does an order does not write down its gold either: each way of doing it is in test_gold_of_ones_own_order.py. The gold of a raid run is in
+test_gold_of_a_raid_run.py.
 """
 
 from __future__ import annotations
@@ -224,11 +226,11 @@ async def test_nor_makes_herself_the_leader_of_one_that_pays_another_thing(where
 
 @SIDES
 async def test_nor_changes_what_a_seat_of_it_costs(side, schedule, buys, leo, raises, goldie, admin_user, web, db_session):  # noqa: F811
+    """It is a part of its gold, which another admin writes down (test_gold_of_a_raid_run.py)."""
     run = await schedule(leader=_leads(goldie))
     seat = await buys(leo, run)
-    before, why = (await _again(db_session, seat)).total_gold, f"You lead {run['name']}: another admin, or the owner, changes what a seat of it costs."
-    for who, says in ((goldie, why), (admin_user, None)):
-        assert (await _ok(web(who, "GET", f"/orders/{seat.id}")))["another_prices"] == says
+    before = (await _again(db_session, seat)).total_gold
+    why = f"You boost in {run['name']}, or signed up for it: another admin, or the owner, writes down the gold and the price of its seats."
 
     assert _refusal(await raises(side, goldie, seat, before + 5)) == (403, why)
 
@@ -521,3 +523,113 @@ async def test_nor_if_they_were_invited_again_and_it_came_to_nothing(side, ends,
     assert "Goldie" not in await _places(db_session, order)
     assert (await _is_offered(as_user(goldie), order), await _is_offered(as_user(boris), order)) == ((False, SOMEBODY_LEFT), (True, None))
     await _ok(invite(side, order, goldie, by=boris))
+
+
+# --------------------------------------------------------------------------------- who lowered how many share its gold
+
+FEWER = "{} lowered how many boosters share the gold of this order, so somebody else does it"
+
+
+@pytest.fixture
+def for_so_many(bought, customer_user, web, db_session):  # noqa: F811
+    """An order that is paid and waits for five boosters, and how many it needs after each admin changed it."""
+    async def make(*changes: tuple[User, int]) -> Order:
+        order = await bought(customer_user, 1_000_000, status=OrderStatus.CONFIRMED, booster_id=None, started_at=None, required_boosters=5)
+        for who, boosters in changes:
+            await _ok(web(who, "PUT", f"/admin/orders/{order.id}/team", json={"required_boosters": boosters}))
+        return await _again(db_session, order)
+    return make
+
+
+@pytest.mark.parametrize("way", ["assign", "the order", "discord"])
+async def test_who_lowered_how_many_boosters_share_it_is_not_given_it(way, goldie, person, for_so_many, given, admin_user, owns_it, db_session):  # noqa: F811
+    order, boris = await for_so_many((goldie, 1)), await person("Boris")
+
+    assert _refusal(await given(way, goldie, order, goldie)) == (400, FEWER.format("You"))
+    assert _refusal(await given(way, admin_user, order, goldie)) == (400, FEWER.format("Goldie"))
+
+    assert (await _again(db_session, order)).booster_id is None
+    await _ok(given(way, goldie, order, boris))
+    owns_it()
+    await _ok(given(way, goldie, await for_so_many((goldie, 1)), goldie))
+
+
+@pytest.mark.parametrize("how", [
+    lambda she, other: ((she, 1), (other, 2), (other, 1)), lambda she, other: ((other, 1),), lambda she, other: ((other, 2), (she, 3), (she, 1)),
+    lambda she, other: ((she, 1), (she, 5)),
+], ids=["another admin said it after her", "another admin did it", "she raised it before", "she put it back"])
+async def test_it_is_of_who_says_how_many_they_are_now(how, goldie, for_so_many, as_user, admin_client, admin_user, db_session):  # noqa: F811
+    """As with the price: what another admin said since then is looked at."""
+    order = await for_so_many(*how(goldie, admin_user))
+    lowered = order.required_boosters == 1 and how(goldie, admin_user)[-1][0] is goldie
+    await _ok(admin_client.patch(f"/orders/{order.id}", json={"status": "rolling"}))
+
+    answer = await as_user(goldie).post(f"/orders/{order.id}/roll", json={"role": "mdps"})
+
+    assert answer.status_code == (403 if lowered else 200), answer.text
+
+
+@SIDES
+async def test_nor_rolls_for_it_and_her_page_says_it(side, goldie, person, for_so_many, paid_by, as_user, bot_client, admin_client, owns_it, db_session):  # noqa: F811
+    hers, said, boris = await for_so_many((goldie, 2)), await paid_by(goldie), await person("Boris")
+    for order in (hers, said):
+        await _ok(admin_client.patch(f"/orders/{order.id}", json={"status": "rolling"}))
+
+    async def rolls(who: User):
+        if side == "web":
+            return await as_user(who).post(f"/orders/{hers.id}/roll", json={"role": "mdps"})
+        return await bot_client.post(f"/bot/orders/{hers.order_number}/roll", json={"discord_id": who.discord_id, "role": "mdps"})
+
+    async def reads(who: User) -> dict[str, str | None]:
+        return {row["id"]: row["cannot_roll"] for row in await _ok(as_user(who).get("/orders/rolling/active"))}
+
+    assert await reads(goldie) == {str(hers.id): FEWER.format("You"), str(said.id): YOU_SAID_SO}
+    assert set((await reads(boris)).values()) == {None}
+    assert _refusal(await rolls(goldie)) == (403, FEWER.format("You"))
+    assert await db_session.scalar(select(func.count(OrderRoll.id)).where(OrderRoll.order_id == hers.id)) == 0
+    await _ok(rolls(boris))
+    owns_it()
+    await _ok(rolls(goldie))
+
+
+async def test_the_list_asks_once_who_lowered_it(goldie, for_so_many, as_user, admin_client, db_engine):  # noqa: F811
+    orders = [await for_so_many((goldie, 2)) for _ in range(4)]
+    for order in orders:
+        await _ok(admin_client.patch(f"/orders/{order.id}", json={"status": "rolling"}))
+    asked = []
+
+    def record(connection, cursor, statement, *rest):
+        if "audit_logs" in statement:
+            asked.append(statement)
+
+    event.listen(db_engine.sync_engine, "before_cursor_execute", record)
+    try:
+        rows = await _ok(as_user(goldie).get("/orders/rolling/active"))
+    finally:
+        event.remove(db_engine.sync_engine, "before_cursor_execute", record)
+
+    assert {row["cannot_roll"] for row in rows} == {FEWER.format("You")} and len(rows) == 4
+    assert len(asked) <= 2  # who changed something of them, and what it was
+
+
+@SIDES
+async def test_nor_takes_a_place_in_a_team_that_started_with_fewer(side, goldie, person, team_of, invite, leader_named, admin_user, as_user, db_session):  # noqa: F811
+    """She let it start with the three that it had. One of them leaves, and she does not take their place."""
+    boris, mia, leo = await person("Boris"), await person("Mia"), await person("Leo")
+    order = await team_of(boris, mia, leo)
+    await _ok(as_user(goldie).post(f"/admin/orders/{order.id}/assembly/partial-approve"))
+    assert (await _again(db_session, order)).required_boosters == 3
+    place = await db_session.scalar(select(OrderBooster).where(OrderBooster.order_id == order.id, OrderBooster.booster_id == mia.id))
+    await _ok(as_user(boris).post(f"/orders/{order.id}/team/{place.id}/remove"))
+
+    refused = await invite(side, order, goldie, role="mdps", by=boris)
+
+    if side == "web":
+        assert _refusal(refused) == (409, FEWER.format("Goldie"))
+        assert await _is_offered(as_user(boris), order) == (False, None)
+        assert await _is_offered(as_user(goldie), order) == (False, FEWER.format("You"))
+    else:
+        assert refused.json() == {"invited": [], "errors": [{"discord_id": goldie.discord_id, "error": FEWER.format("Goldie")}]}
+    assert _refusal(await leader_named(side, admin_user, order, goldie)) == (409, FEWER.format("Goldie"))
+    assert "Goldie" not in await _places(db_session, order)
+    await _ok(invite(side, order, mia, role="mdps", by=boris))

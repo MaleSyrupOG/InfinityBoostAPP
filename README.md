@@ -341,14 +341,18 @@ sign somebody out of every computer and phone, as everybody can do for themselve
 An admin can also be a booster, a customer or an advertiser. What they get themselves is then for another admin, or for the owner, who may be the
 only one:
 
-- The gold and the price of an order that they do, buy or bring. Whoever said that an order was paid, or raised its price after that, does not do it.
+- The gold and the price of an order that they do, buy or bring, and of the seats of a raid run where they boost or signed up. Whoever said that an
+  order was paid, raised its price after that, or lowered how many boosters share its gold, does not do it. Whoever said that a seat was paid does
+  not boost in its run.
 - To give them an order that has a booster, to make them the leader of a team, and to let their team start with fewer.
-- What the leader and the boosters of a raid run get, if they lead it, and to make them its leader if that is not the usual. And its report, if they
-  have a seat in it or were in it without leading it.
+- What the leader and the boosters of a raid run get, if they lead it. If they wrote it and it is not the usual, to put them in the run.
+- To make them the leader of a run that does not pay the usual, or that has started with them in it. And its report, if they have a seat in it or were
+  in it without leading it.
 - What their own tier gets, as an advertiser or as a customer, and to give them another tier.
 - To send their payout, and to solve a dispute about what they did.
 
-The pages say it where the button would be. If all of your admins boost too, keep two of them with each permission.
+The pages say it where the button would be. If all of your admins boost too, keep two of them with each permission. **Booster Payouts** says it next to
+what is paid to somebody who confirmed its gold themselves, as the owner can: whoever pays looks at it first.
 
 The reward of a milestone has a limit for everybody, as the rates have: what the orders that it asks for leave to the platform at least, less what the
 other milestones give. **Rates & Rewards** says how much that is.

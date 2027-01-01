@@ -14,7 +14,7 @@ from app.models.order import (
 )
 from app.models.user import User
 from app.owner import is_owner
-from app.permissions import MANAGE_ORDERS, has_permission, refuse_unless_can, said_its_gold, who_does_not_do_it
+from app.permissions import MANAGE_ORDERS, has_permission, refuse_unless_can, who_does_not_do_it
 from app.services.assembly_service import IN_TEAM, assembly_service, share_to_lock
 from app.services.audit_service import log_audit_event
 from app.services.auth import NOT_A_BOOSTER, has_role, refuse_unless_booster
@@ -52,8 +52,8 @@ async def refuse_unfit_booster(db: AsyncSession, order: Order, booster: User | N
     is_themselves = admin is not None and admin.id == booster.id
     if order.booster_id and is_themselves and not is_owner(admin.discord_id):
         raise HTTPException(403, "This order has a booster: another admin, or the owner, gives it to you.")
-    if await who_does_not_do_it(db, order, booster):
-        raise HTTPException(400, said_its_gold("You" if is_themselves else booster.discord_username))
+    if why := (await who_does_not_do_it(db, order, booster)).get(booster.id):
+        raise HTTPException(400, f"{'You' if is_themselves else booster.discord_username} {why}")
 
 
 def refuse_if_finished(order: Order) -> None:

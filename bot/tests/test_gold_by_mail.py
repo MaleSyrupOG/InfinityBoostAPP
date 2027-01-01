@@ -146,6 +146,32 @@ async def test_a_suspended_account_is_said_before_anybody_pays_it(export, fake_a
     assert "Look at This" not in embed_fields(shown.said[0])
 
 
+async def test_who_confirmed_the_gold_that_pays_them_is_said_before_it_goes_out(export, fake_api):
+    """With a line for each of them, next to the suspended ones. It stops nothing."""
+    fake_api.responses["open_payouts"] = _list(MAIL)
+    both = {"problem": "Their account is suspended", "confirmed_gold_of": ["WOW-0001", "RUN-3 (2 seats)"]}
+
+    shown = await export([{**OPEN, "problem": None, "confirmed_gold_of": []}, {**OPEN, "name": "Bea", **both}])
+
+    says = "**Bea**: They confirmed the gold of WOW-0001, RUN-3 (2 seats) themselves"
+    assert embed_fields(shown.said[0])["Look at This"] == f"**Bea**: Their account is suspended\n{says}"
+    assert [one.label for one in shown.view.children] == ["Open 2 Payouts"]
+    shown = await export(open_already=[{**ALREADY, "problem": None, "confirmed_gold_of": ["WOW-0009"]}])
+    before, gives = shown.said
+    assert embed_fields(before)["Look at This"] == "**Boris**: They confirmed the gold of WOW-0009 themselves" and "Code" in embed_fields(gives)
+
+
+async def test_many_orders_of_one_leave_room_for_the_others(export):
+    """Three of their numbers and how many more there are, and whoever is suspended goes first."""
+    many = {"problem": None, "confirmed_gold_of": [f"WOW-{n:04}" for n in range(1, 121)]}
+
+    shown = await export([*({**OPEN, "name": f"Booster number {n}", **many} for n in range(20)), {**OPEN, "name": "Bea", "problem": "Their account is suspended"}])
+
+    first, second, *_ = embed_fields(shown.said[0])["Look at This"].split("\n")
+    assert first == "**Bea**: Their account is suspended"
+    assert second == "**Booster number 0**: They confirmed the gold of WOW-0001, WOW-0002, WOW-0003 and 117 more themselves"
+
+
 @pytest.mark.parametrize("left_out", [[], [LEFT]])
 async def test_nothing_to_open(left_out, export, fake_api):
     shown = await export(left_out=left_out)

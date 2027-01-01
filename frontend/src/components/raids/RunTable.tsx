@@ -72,7 +72,7 @@ export default function RunTable({ crew, number }: { crew: RunCrew; number: stri
   const canBePaid = (row: TableRow) => isOver && crew.can_choose_leader && ['absent', 'left'].includes(row.status)
   const isFull = crew.spots_taken >= crew.run.boosters
 
-  const accept = (row: TableRow) => (
+  const accept = (row: TableRow) => row.kept_out ? <p className="w-full text-yellow-400 break-words">{row.kept_out}.</p> : (
     <>
       <button
         type="button" disabled={isFull || change.isPending} className={`${BUTTON} bg-green-600 hover:bg-green-500 text-white`}

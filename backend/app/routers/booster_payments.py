@@ -20,7 +20,9 @@ from app.services.booster_payouts import (
 )
 from app.middleware import rate_limit_payment_mutations, verify_bot_key, whose_address
 from app.services.auth import ACCOUNT_IS_SUSPENDED, get_current_user, has_role
-from app.permissions import discord_admin, discord_permission, refuse_to_pay_oneself, require_permission, MANAGE_PAYMENTS
+from app.permissions import (
+    discord_admin, discord_permission, refuse_to_pay_oneself, require_permission, said_the_gold_that_pays_them, MANAGE_PAYMENTS,
+)
 from app.services.audit_service import log_audit_event
 from app.services.bot_webhook import tell_bot
 from app.services.gold_by_mail import MOST_OPENED, ForTheAddon, LeftOut, payouts_by_mail
@@ -71,6 +73,7 @@ class PaidOrder(BaseModel):
     order_number: str
     order_id: UUID | None
     run_number: int | None
+    confirmed_its_gold: bool = False  # as in UnpaidOrderInfo
 
 
 class PaymentResponse(BaseModel):
@@ -160,6 +163,7 @@ class UnpaidOrderInfo(BaseModel):
     run_number: int | None
     payout_amount: int
     completed_at: datetime | None
+    confirmed_its_gold: bool  # whoever gets it said that the order was paid: whoever pays looks at it
 
 
 class PayoutQueueItem(BaseModel):
@@ -203,6 +207,7 @@ async def _public_payments(db: AsyncSession, payments: list[BoosterPayment]) -> 
     ids = {p.id: payout_order_ids(p) for p in payments}
     names = await names_of(db, (oid for values in ids.values() for oid in values))
     wrong = await _wrong_amounts(db, list(ids))
+    said = await said_the_gold_that_pays_them(db, {(oid, p.booster_id) for p in payments for oid in ids[p.id]})
     return [
         PaymentResponse(
             id=p.id, booster_id=p.booster_id, booster_name=p.booster.discord_username,
@@ -211,7 +216,8 @@ async def _public_payments(db: AsyncSession, payments: list[BoosterPayment]) -> 
             created_at=p.created_at, sent_at=p.sent_at, confirmed_at=p.confirmed_at,
             expires_at=p.expires_at, notes=p.notes,
             order_numbers=what_it_pays([names.get(oid, ("Unknown", None)) for oid in ids[p.id]]),
-            orders=what_opens_it({oid: names[oid] for oid in ids[p.id] if oid in names}), wrong_amount=wrong.get(str(p.id)),
+            orders=what_opens_it({oid: names[oid] for oid in ids[p.id] if oid in names}, {oid for oid, who in said if who == p.booster_id}),
+            wrong_amount=wrong.get(str(p.id)),
         )
         for p in payments
     ]
@@ -334,6 +340,7 @@ async def get_payout_queue(
     theirs: dict[UUID, list[OrderBooster]] = {}
     for place in await owed_places(db, active):
         theirs.setdefault(place.booster_id, []).append(place)
+    said = await said_the_gold_that_pays_them(db, {(place.order_id, place.booster_id) for places in theirs.values() for place in places})
     queue = []
     for booster_id, places in theirs.items():
         booster, jobs = places[0].booster, jobs_of(places)
@@ -343,7 +350,7 @@ async def get_payout_queue(
             unpaid_orders=[UnpaidOrderInfo(
                 order_ids=[str(place.order_id) for place in one.places], order_number=one.name, payout_amount=one.gold,
                 run_number=run.number if (run := one.places[0].order.raid_run) else None,
-                completed_at=one.places[0].completed_at,
+                completed_at=one.places[0].completed_at, confirmed_its_gold=any((place.order_id, booster_id) in said for place in one.places),
             ) for one in jobs],
         ))
     return PayoutQueueResponse(queue=queue, active_payments=await _public_payments(db, active))

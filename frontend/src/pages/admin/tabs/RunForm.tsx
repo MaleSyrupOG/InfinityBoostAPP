@@ -4,6 +4,7 @@ import { raidsApi, type AdminRun, type RaidPrice, type RunData, type RunFormData
 import { RolePlaces } from '../../../components/admin/TeamFields'
 import Field from '../../../components/ui/Field'
 import ClassAndSpec from '../../../components/raids/ClassAndSpec'
+import { NOT_WHO_CONFIRMED_A_SEAT } from '../../../components/raids/LeaderForm'
 import { REGIONS, REGION_LABELS, getRegionPrice, type Region } from '../../../types/region'
 import { formatGold, formatMoment } from '../../../utils/format'
 import { useAuth } from '../../../context/AuthContext'
@@ -97,9 +98,10 @@ export default function RunForm({ offers, run, isCopy = false, onSaved, onCancel
   const people = (Number(seats) || 0) + (Number(boosters) || 0)
   const fits = !raid || people <= raid.raid_max_players
   const formerLeader = edited?.leader && edited.leader.user_id !== leader.user_id ? edited.leader : null
-  // Whoever leads it, before this form or after it, leaves what it pays as it is: as it was saved, or as in every run
+  // Whoever leads it, before this form or after it, or boosts in it, leaves what it pays as it is: as it was saved, or as in every run
   const leads = paysThemselves(user, leader.user_id) || !!edited?.leader && paysThemselves(user, edited.leader.user_id)
-  const pays = leads ? { leader_extra_bp: edited?.leader_extra_bp ?? USUAL_EXTRA_BP, boosters_rate_bp: edited?.boosters_rate_bp ?? offers.boosters_rate_bp }
+  const another = leads ? 'You lead this run: another admin, or the owner, writes what its leader and its boosters get.' : edited?.cannot_write_pay
+  const pays = another ? { leader_extra_bp: edited?.leader_extra_bp ?? USUAL_EXTRA_BP, boosters_rate_bp: edited?.boosters_rate_bp ?? offers.boosters_rate_bp }
     : { leader_extra_bp: basisPoints(extra), boosters_rate_bp: basisPoints(rate) }
   // Nor do they choose themselves, if what it pays is not the usual
   const canLead = offers.boosters.filter((one) => !(edited?.cannot_lead && one.id === user?.id))
@@ -276,7 +278,8 @@ export default function RunForm({ offers, run, isCopy = false, onSaved, onCancel
         <legend className="px-1 font-semibold">Leader</legend>
         <Field
           label="Who leads it" optional
-          hint={`They have one of the places of the boosters. You can choose them later.${canLead.length < offers.boosters.length ? ` ${edited?.cannot_lead}.` : ''}`}
+          hint={['They have one of the places of the boosters. You can choose them later.', isBought && NOT_WHO_CONFIRMED_A_SEAT,
+            canLead.length < offers.boosters.length && `${edited?.cannot_lead}.`].filter(Boolean).join(' ')}
         >
           {(control) => (
             <select {...control} className="select" value={leader.user_id} onChange={(e) => setLeader({ ...leader, user_id: e.target.value })}>
@@ -296,13 +299,13 @@ export default function RunForm({ offers, run, isCopy = false, onSaved, onCancel
       </fieldset>
 
       {isRead && <p className="text-sm text-yellow-400">A booster has signed up and read what it pays: these two cannot change.</p>}
-      {leads && !isRead && <p className="text-sm text-gray-400">You lead this run: another admin, or the owner, writes what its leader and its boosters get.</p>}
+      {another && !isRead && <p className="text-sm text-gray-400">{another}</p>}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <Field label="Leader's extra (%)" required hint="Of the part of the boosters.">
-          {(control) => <input {...control} type="number" className="input" min={0} max={100} step="0.01" value={leads ? percent(pays.leader_extra_bp) : extra} onChange={(e) => setExtra(e.target.value)} disabled={isRead || leads} required />}
+          {(control) => <input {...control} type="number" className="input" min={0} max={100} step="0.01" value={another ? percent(pays.leader_extra_bp) : extra} onChange={(e) => setExtra(e.target.value)} disabled={isRead || !!another} required />}
         </Field>
         <Field label="Part of the boosters (%)" required hint="Of what the customers pay. They share it equally.">
-          {(control) => <input {...control} type="number" className="input" min={0} max={100} step="0.01" value={leads ? percent(pays.boosters_rate_bp) : rate} onChange={(e) => setRate(e.target.value)} disabled={isRead || leads} required />}
+          {(control) => <input {...control} type="number" className="input" min={0} max={100} step="0.01" value={another ? percent(pays.boosters_rate_bp) : rate} onChange={(e) => setRate(e.target.value)} disabled={isRead || !!another} required />}
         </Field>
       </div>
 

@@ -108,6 +108,17 @@ def _payout(one: dict) -> str:
     return f"**{_name(one['name'])}**: {one['amount']:,}g to `{as_text(one['to'])}` ({', '.join(numbers[:3])}{'...' if len(numbers) > 3 else ''})"
 
 
+def what_to_look_at(payouts: list[dict]) -> list[str]:
+    """What an admin reads before they pay these, as in Booster Payouts. It stops nothing. The accounts go first: the field of a message has room for
+    some lines only."""
+    lines = [f"**{_name(one['name'])}**: {one['problem']}" for one in payouts if one.get("problem")]
+    for one in payouts:
+        if said := one.get("confirmed_gold_of"):
+            which = ", ".join(said) if len(said) < 4 else f"{', '.join(said[:3])} and {len(said) - 3} more"
+            lines.append(f"**{_name(one['name'])}**: They confirmed the gold of {which} themselves")
+    return lines
+
+
 def what_it_opens(seen: dict) -> dict:
     """Before anything is open: who, how much, and what is left out."""
     new, old = seen["to_open"], seen["open_already"]
@@ -117,9 +128,8 @@ def what_it_opens(seen: dict) -> dict:
     ]
     embed = discord.Embed(title="Payout Export", color=discord.Color.gold())
     # Apart and first: among twenty payouts it can stay in the file, and the admin has to read it before the gold goes out
-    look_at = [f"**{_name(one['name'])}**: {one['problem']}" for one in (*new, *old) if one.get("problem")]
     parts = {
-        "Look at This": look_at, "To Open": [_payout(one) for one in new], "Open Already": [_payout(one) for one in old], "Not Exported": left_out,
+        "Look at This": what_to_look_at([*new, *old]), "To Open": [_payout(one) for one in new], "Open Already": [_payout(one) for one in old], "Not Exported": left_out,
     }
     if new:
         several = len(new) != 1

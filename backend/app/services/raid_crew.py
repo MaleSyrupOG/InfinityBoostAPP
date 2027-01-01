@@ -18,7 +18,8 @@ from app.models.audit import AuditAction
 from app.models.order import Faction, Order, OrderBooster, OrderStatus, _utc_now_naive
 from app.models.raid import ENDED, IN_THE_RUN, TAKES_A_SEAT, WENT, RaidRun, RaidRunPrice, RaidSeat, RaidSignup
 from app.models.user import User
-from app.permissions import MANAGE_ORDERS, MANAGE_PAYMENTS, has_permission, refuse_unless_can
+from app.owner import is_owner
+from app.permissions import MANAGE_ORDERS, MANAGE_PAYMENTS, has_permission, refuse_unless_can, who_else_writes, who_said_its_seats_were_paid
 from app.schemas.raid import (
     AcceptBooster, BotRun, ChannelMember, CrewMember, LeaderChoice, LinkedCharacter, MySignup, PaidTicket, PublicRun, ReportRead, RoleCount,
     RunChannel, RunCrew, RunCustomer, RunForBooster, RunLeader, RunPay, SeatForAdmins, SignupWrite, SpecChange, TableRow,
@@ -27,13 +28,14 @@ from app.schemas.user import ROLE_LABELS
 from app.services.auth import refuse_outside_the_server
 from app.services.raid_pay import GoesBack, goes_back, share_of
 from app.services.raid_runs import (
-    IS_OVER, STARTS_BEFORE, WHILE_THEY_GO, as_public, comes, has_a_seat, how_it_is, is_coming, linked_character, lock_run, log_run,
-    may_not_be_invited, name_leader, new_leader, out_of, people_in, places_left, read_runs, refuse_other_faction, run_of_number, signups_of,
-    who_else_cancels, why_not_lead, why_not_play,
+    IS_OVER, STARTS_BEFORE, WHILE_THEY_GO, as_public, comes, has_a_seat, how_it_is, is_coming, kept_out, linked_character, lock_run, log_run,
+    may_not_be_invited, name_leader, new_leader, out_of, people_in, places_left, read_runs, refuse_other_faction, refuse_who_said_it_was_paid,
+    run_of_number, said_so, signups_of, who_else_cancels, why_not_lead, why_not_play,
 )
 from app.wow_classes import CLASSES, check_spec, role_of
 
 ROLES = ("tank", "healer", "mdps", "rdps")
+IN_LINE = ("applied", "accepted")
 SUSPENDED = "Your account has been suspended"
 ONLY_BOOSTERS = (
     "This is for the boosters. You can apply to be one: /apply-booster in Discord, or Join Team on the website"
@@ -72,12 +74,15 @@ def _has_a_spot(run: RaidRun) -> str:
     return f"You have a spot in {run.name} already. Its leader can change what you play"
 
 
-async def why_not_sign_up(db: AsyncSession, run: RaidRun, who: User, signup: RaidSignup | None) -> str | None:
-    """Why this booster cannot sign up for a run now, or correct what they wrote. None: they can."""
+async def why_not_sign_up(db: AsyncSession, run: RaidRun, who: User, signup: RaidSignup | None, out: str | None) -> str | None:
+    """Why this booster cannot sign up for a run now, or correct what they wrote. None: they can. `out`: why they do not put themselves in it
+    (kept_out)."""
     if run.status not in WHILE_THEY_GO:
         return f"{how_it_is(run)}, so nobody signs up for it"
     if await has_a_seat(db, run, who):
         return f"You have a seat in {run.name}, so you cannot be a booster of it too"
+    if out and (signup is None or signup.status not in IN_LINE):  # whoever waits or has a place only corrects what they wrote
+        return out
     if signup is None or signup.is_named or run.leader_id == who.id:
         return None  # an admin named them without knowing it all: they can write it, also after somebody else leads the run
     if signup.status == "accepted" and signup.faction is None:
@@ -99,13 +104,13 @@ async def sign_up(db: AsyncSession, number: int, data: SignupWrite, who: User) -
     what the admin did not know. The caller commits."""
     _refuse_outsiders(who)
     before = await run_of_number(db, number)
-    if why := await why_not_sign_up(db, before, who, await db.get(RaidSignup, (before.id, who.id))):
+    if why := await why_not_sign_up(db, before, who, await db.get(RaidSignup, (before.id, who.id)), (await kept_out(db, before, who, who)).get(who.id)):
         raise HTTPException(409, why)
     await db.commit()  # it only read: Discord can take seconds, and neither the run nor a connection waits for it
     await refuse_outside_the_server(who.discord_id, TO_SIGN_UP)
     run = await lock_run(db, number, states=WHILE_THEY_GO)
     signup = (await signups_of(db, run)).get(who.id)
-    if why := await why_not_sign_up(db, run, who, signup):
+    if why := await why_not_sign_up(db, run, who, signup, (await kept_out(db, run, who, who)).get(who.id)):
         raise HTTPException(409, why)
     refuse_other_faction(run.faction, data.faction)
     if signup and signup.status == "accepted" and not signup.is_named and run.leader_id != who.id \
@@ -131,7 +136,7 @@ async def withdraw(db: AsyncSession, number: int, who: User) -> RaidRun:
         raise HTTPException(403, SUSPENDED)
     run = await lock_run(db, number, states=WHILE_THEY_GO)
     signup = (await signups_of(db, run)).get(who.id)
-    if not signup or signup.status not in ("applied", "accepted"):
+    if not signup or signup.status not in IN_LINE:
         raise HTTPException(409, f"You are not in {run.name}")
     left = run.status == "in_progress" and signup.status == "accepted"
     signup.status, signup.decided_by_id = "left" if left else "withdrawn", who.id
@@ -201,6 +206,8 @@ async def accept(db: AsyncSession, number: int, booster_id: uuid.UUID, data: Acc
     refuse_other_faction(run.faction, signup.faction, name)
     if await has_a_seat(db, run, who):
         raise HTTPException(409, f"{name} has a seat in {run.name}: they cannot be a booster of it too")
+    if why := (await kept_out(db, run, by, who)).get(who.id):
+        raise HTTPException(403, why)
     taken = sum(one.status == "accepted" for one in signups.values()) - bool(leaves)
     if taken >= run.boosters:
         raise HTTPException(409, f"{run.name} has its {run.boosters} boosters. Take somebody out first, or swap them in one step")
@@ -215,7 +222,7 @@ async def decline(db: AsyncSession, number: int, booster_id: uuid.UUID, by: User
     """They were not chosen, or they are out of the run. They can be accepted later. The caller commits."""
     run, _, signup, who = await _managed(db, number, booster_id, by)
     _refuse_the_leader(run, who)
-    if signup.status not in ("applied", "accepted"):
+    if signup.status not in IN_LINE:
         raise HTTPException(409, f"{who.discord_username} is not in {run.name}")
     if signup.status == "accepted":
         await _answer(db, run, signup, who, out_of(run), by)
@@ -258,9 +265,10 @@ async def choose_leader(db: AsyncSession, number: int, data: LeaderChoice, by: U
     signup, before = signups.get(who.id), run.leader_id
     if run.status == "reported" and (signup is None or signup.status != "finished"):
         raise HTTPException(409, f"{name} did not finish {run.name}: its leader is one of the ones who did")
-    if who.id == by.id and (why := why_not_lead(run, by)):
+    if who.id == by.id and (why := why_not_lead(run, by, (await who_said_its_seats_were_paid(db, run.id))[run.id], signup)):
         raise HTTPException(403, why)
     if run.status == "reported":
+        await refuse_who_said_it_was_paid(db, run, who)
         run.leader_id = who.id
     else:
         if data.character_class is None and signup is None:
@@ -311,7 +319,7 @@ async def _customers_of(db: AsyncSession, runs: Sequence[RaidRun]) -> dict[uuid.
     return found
 
 
-async def _seats_for_admins(db: AsyncSession, run: RaidRun) -> list[SeatForAdmins]:
+async def _seats_for_admins(db: AsyncSession, run: RaidRun, who: User) -> list[SeatForAdmins]:
     """Every seat of a run with its order: the ones that are reserved, the payments that wait, and the gold that has to go back."""
     from app.services.raid_seats import seats_of  # it imports what imports this module
 
@@ -319,7 +327,7 @@ async def _seats_for_admins(db: AsyncSession, run: RaidRun) -> list[SeatForAdmin
         select(Order).where(Order.raid_run_id == run.id, or_(Order.status != OrderStatus.CANCELLED, Order.gold_paid > 0))
         .options(selectinload(Order.customer)).order_by(Order.created_at)
     ))
-    seats, rows = await seats_of(db, orders), []
+    seats, others, rows = await seats_of(db, orders), await who_else_writes(db, who, *orders), []
     for order in sorted(orders, key=lambda order: order.status not in TAKES_A_SEAT):
         seat, wears = seats[order.id], CLASSES.get(order.character_class or "")
         rows.append(SeatForAdmins(
@@ -330,7 +338,7 @@ async def _seats_for_admins(db: AsyncSession, run: RaidRun) -> list[SeatForAdmin
             seat=seat.seat, item=seat.item, is_absent=seat.is_absent, item_result=seat.item_result, total_gold=order.total_gold,
             gold_paid=order.gold_paid or 0,
             balance_used=order.balance_used, is_reserved=order.status in TAKES_A_SEAT, is_sent=order.payment_submitted_at is not None,
-            no_seat_left=seat.no_seat_left, to_give_back=order.gold_to_give_back, returned=seat.returned,
+            no_seat_left=seat.no_seat_left, to_give_back=order.gold_to_give_back, returned=seat.returned, another_writes=others.get(order.id),
         ))
     return rows
 
@@ -438,8 +446,11 @@ def _warnings(run: RaidRun, member: dict, roles: Sequence[RoleCount]) -> list[st
     return said
 
 
-def _table(run: RaidRun, boosters: Boosters, roles: Sequence[RoleCount], leads: Faction | None, who: User) -> list[TableRow]:
-    """Everybody, for who answers them: first who waits, then who goes, and then who is out."""
+def _table(
+    run: RaidRun, boosters: Boosters, roles: Sequence[RoleCount], leads: Faction | None, who: User, out: dict[uuid.UUID, str], said: set[uuid.UUID],
+) -> list[TableRow]:
+    """Everybody, for who answers them: first who waits, then who goes, and then who is out. `out`: who they do not put in it, and why. `said`: who
+    said that a seat of it was paid."""
     signups, order = {signup.booster_id: signup for signup, _ in boosters}, ("applied", *IN_THE_RUN)
     people = {who.id: who for _, who in boosters}
     going = _crew(run, boosters)
@@ -451,6 +462,9 @@ def _table(run: RaidRun, boosters: Boosters, roles: Sequence[RoleCount], leads: 
             problem=why_not_play(people[row["booster_id"]]), objection=signup.objection, objected_before=objected_before(run, signup),
             warnings=[] if signup.status in IN_THE_RUN else _warnings(run, row, roles),
             other_faction=may_not_be_invited(run, leads, signup.faction), is_you=row["booster_id"] == who.id,
+            kept_out=out.get(row["booster_id"]) if signup.status not in IN_THE_RUN else None,
+            cannot_lead=said_so(row["name"], run) if signup.status in IN_THE_RUN and row["booster_id"] in said - {who.id, run.leader_id}
+            and not is_owner(people[row["booster_id"]].discord_id) else None,
         ) for row in rows
     ]
 
@@ -507,13 +521,18 @@ async def crew_of(db: AsyncSession, number: int, who: User) -> RunCrew:
     if manages:
         for customer in customers:
             customer.other_faction = may_not_be_invited(run, leads, customer.faction)
+    out = await kept_out(db, run, who, who, *(one for _, one in boosters)) if run.status in WHILE_THEY_GO else {}
+    of_orders = has_permission(who, MANAGE_ORDERS)
+    gets_a_leader = of_orders and run.status in (*WHILE_THEY_GO, "reported")
+    said = (await who_said_its_seats_were_paid(db, run.id))[run.id] if gets_a_leader else set()
     return RunCrew(
         **common, my_character=LinkedCharacter(
             name=linked.character_name, realm=linked.character_realm, faction=linked.known_faction) if linked else None,
-        cannot_sign_up=await why_not_sign_up(db, run, who, signup), can_manage=manages,
-        can_choose_leader=has_permission(who, MANAGE_ORDERS), crew=[CrewMember(**one) for one in _crew(run, boosters)] if goes else None,
-        customers=customers, table=_table(run, boosters, common["roles"], leads, who) if manages else None,
-        seats=await _seats_for_admins(db, run) if (of_orders := has_permission(who, MANAGE_ORDERS)) else None,
+        cannot_sign_up=await why_not_sign_up(db, run, who, signup, out.get(who.id)), can_manage=manages,
+        kept_out=out.get(who.id) if signup is None or signup.status not in IN_LINE else None,
+        can_choose_leader=of_orders, crew=[CrewMember(**one) for one in _crew(run, boosters)] if goes else None,
+        customers=customers, table=_table(run, boosters, common["roles"], leads, who, out, said) if manages else None,
+        seats=await _seats_for_admins(db, run, who) if of_orders else None,
         version=run.version if manages else None, can_start_from=run.start_at - STARTS_BEFORE,
         cannot_start=await raid_night.why_not_start(db, run, [
             one.id for signup, one in boosters if signup.status == "accepted" and one.id != run.leader_id and why_not_play(one)
@@ -525,8 +544,8 @@ async def crew_of(db: AsyncSession, number: int, who: User) -> RunCrew:
         objection=mine.objection if mine else None, can_object=mine is not None and raid_night.can_object(run, mine),
         closing=await raid_night.closing_of(db, run, by=who) if of_orders and run.status == "reported" else None,
         cannot_cancel=(await who_else_cancels(db, [run], who)).get(run.id) if of_orders else None,
-        cannot_lead=why_not_lead(run, who) if of_orders and run.leader_id != who.id and (
-            run.status in WHILE_THEY_GO or run.status == "reported" and signup is not None and signup.status == "finished") else None,
+        cannot_lead=why_not_lead(run, who, said, signup) if gets_a_leader and run.leader_id != who.id and (
+            run.status != "reported" or signup is not None and signup.status == "finished") else None,
         cannot_report=raid_night.who_else_reports(
             run, who, [one.id for signup, one in boosters if signup.status in WENT], [one.id for _, one in bought],
         ) if manages and run.status in ("in_progress", "reported") else None,

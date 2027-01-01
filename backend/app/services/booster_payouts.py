@@ -23,7 +23,7 @@ from app.models.order import PaymentStatus as SharePaymentStatus
 from app.models.raid import NOT_CLOSED, RaidRun
 from app.models.transaction import Transaction, TransactionType
 from app.models.user import User
-from app.permissions import NOBODY_PAYS_THEMSELVES, is_their_own, pays_themselves, refuse_to_pay_oneself
+from app.permissions import NOBODY_PAYS_THEMSELVES, is_their_own, pays_themselves, refuse_to_pay_oneself, said_the_gold_that_pays_them
 from app.services.assembly_service import estimated_share, share_to_lock
 from app.services.auth import ACCOUNT_IS_SUSPENDED, has_role
 from app.services.character_service import is_character_of
@@ -81,11 +81,13 @@ def what_it_pays(names: Sequence[tuple[str, int | None]]) -> list[str]:
     return list(dict.fromkeys(job_name(number, run, seats[run]) for number, run in names))
 
 
-def what_opens_it(orders: dict[UUID, tuple[str, int | None]]) -> list[dict]:
-    """The same, each one with what opens it: its order, or the raid run of its seats. `orders`: names_of, in the order of the payout."""
-    seats = Counter(run for _, run in orders.values() if run is not None)
+def what_opens_it(orders: dict[UUID, tuple[str, int | None]], said: set[UUID]) -> list[dict]:
+    """The same, each one with what opens it: its order, or the raid run of its seats. `orders`: names_of, in the order of the payout. `said`: the
+    ones that whoever gets it said that were paid."""
+    seats, runs = Counter(run for _, run in orders.values() if run is not None), {run for order_id, (_, run) in orders.items() if order_id in said}
     return list({run or order_id: {
         "order_number": job_name(number, run, seats[run]), "order_id": order_id if run is None else None, "run_number": run,
+        "confirmed_its_gold": order_id in said if run is None else run in runs,
     } for order_id, (number, run) in orders.items()}.values())
 
 
@@ -217,7 +219,8 @@ async def payouts_to_send(db: AsyncSession, numbers: list[str], admin: User) -> 
     """What /payout-export pays for these orders and raid runs, and what is left out and why: nobody is forgotten nor paid twice.
 
     `to_open` are the payouts that it opens if the admin says so, one for each booster, and `open_already` the ones that this admin has
-    opened and not sent. `problem` is why they look at an account before they pay it, as in Booster Payouts. It changes nothing by itself.
+    opened and not sent. `problem` is why they look at an account before they pay it, and `confirmed_gold_of` what they said themselves that was
+    paid, as in Booster Payouts. It changes nothing by itself.
     """
     asked = await _asked(db, numbers)
     orders = [order for one in asked for order in one.orders]
@@ -229,6 +232,7 @@ async def payouts_to_send(db: AsyncSession, numbers: list[str], admin: User) -> 
     where = await regions_of(db, [order.id for order in orders] + [
         one for payment in {reserved.get((place.booster_id, order.id)) for order in orders for place in order.order_boosters} - {None}
         for one in payout_order_ids(payment)])
+    said = await said_the_gold_that_pays_them(db, {(order.id, place.booster_id) for order in orders for place in order.order_boosters})
 
     to_open: dict[UUID, dict] = {}
     theirs: dict[UUID, dict] = {}
@@ -260,7 +264,8 @@ async def payouts_to_send(db: AsyncSession, numbers: list[str], admin: User) -> 
             job = Job(job_name(what.name, what.run.number if what.run else None, len(owed)), owed)
             character = characters.get(who.discord_id)
             to = character and f"{character.payout_name}-{character.payout_realm}"
-            about = {"name": who.discord_username, "to": to, "problem": ACCOUNT_IS_SUSPENDED if who.is_banned else None}
+            about = {"name": who.discord_username, "to": to, "problem": ACCOUNT_IS_SUSPENDED if who.is_banned else None, "confirmed_gold_of": []}
+            looks_at = [job.name] if any((place.order_id, who.id) in said for place in owed) else []
             if payment and payment.sent_at:
                 reason = "sent, and not confirmed yet"
             elif owed and pays_themselves(admin, who.id):
@@ -279,6 +284,7 @@ async def payouts_to_send(db: AsyncSession, numbers: list[str], admin: User) -> 
             elif payment:
                 one = theirs.setdefault(payment.id, {**about, "payment_id": str(payment.id), "amount": payment.amount, "orders": []})
                 one["orders"].append({"order_number": job.name, "amount": job.gold})
+                one["confirmed_gold_of"] += looks_at
                 continue
             elif owed:
                 one = to_open.setdefault(who.id, {
@@ -287,6 +293,7 @@ async def payouts_to_send(db: AsyncSession, numbers: list[str], admin: User) -> 
                 one["amount"] += job.gold
                 one["orders"].append({"order_number": job.name, "amount": job.gold})
                 one["order_ids"] += [str(place.order_id) for place in owed]
+                one["confirmed_gold_of"] += looks_at
                 continue
             else:
                 reason = (

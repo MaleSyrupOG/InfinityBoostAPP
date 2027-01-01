@@ -236,6 +236,23 @@ async def test_my_raid_of_somebody_who_is_not_in_it(press, asked):
     assert said(await press("mine"))[0] == "You are not in **RUN-12**. To boost in it, press **Sign up**."
 
 
+KEPT_OUT = "You said that a seat of RUN-12 was paid, so somebody else boosts in it"
+
+
+async def test_who_said_that_a_seat_was_paid_reads_that_somebody_else_boosts_in_it(press, asked):
+    """Neither the button, nor that their leader can still take them."""
+    asked.page = crew(cannot_sign_up=KEPT_OUT, kept_out=KEPT_OUT)
+    assert said(await press("signup"))[0] == KEPT_OUT
+    assert said(await press("mine"))[0] == f"You are not in **RUN-12**. {KEPT_OUT}."
+
+    for status, run_status in (("declined", "scheduled"), ("withdrawn", "scheduled"), ("left", "in_progress"), ("absent", "in_progress")):
+        asked.page = crew(me={**ME, "status": status}, cannot_sign_up=KEPT_OUT, kept_out=KEPT_OUT)
+        asked.page["run"] |= {"status": run_status}
+        _, sent = said(await press("mine"))
+        assert sent["embed"].description == f"You are not in it. {KEPT_OUT}."
+        assert "view" not in sent or not [one for one in sent["view"].children if getattr(one, "label", None) in ("Edit", "Sign up")]
+
+
 @pytest.mark.parametrize("me, says, buttons", [
     (ME, "You wait for an answer.", ["Edit", "Withdraw"]),
     ({**ME, "status": "accepted"}, "You have a spot.", ["I can't come"]),
@@ -394,6 +411,9 @@ TABLE = [
 ]
 
 
+SEAT = {"order_number": "WOW-0001", "customer": "Eva", "seat": "VIP", "item": None, "is_reserved": True, "to_give_back": 0}
+
+
 @pytest.fixture
 def manage(press, asked):
     async def open_it(**more):
@@ -447,6 +467,40 @@ async def test_what_can_be_done_with_each_one(ident, admin, buttons, manage, eve
     shown = await _choose(manage, event, ident, can_choose_leader=admin)
 
     assert [one.label for one in shown["view"].children] == buttons
+
+
+async def test_who_is_not_put_in_the_run_has_no_button_for_it(manage, event):
+    """They said that a seat of it was paid, or wrote what it pays: the reason is where the button would be."""
+    why = "Dana said that a seat of RUN-12 was paid, so somebody else boosts in it"
+    for ident, status, buttons in (("b-4", "declined", ["Back"]), ("b-2", "applied", ["Decline", "Back"])):
+        table = [{**one, "kept_out": why, "status": status} if one["booster_id"] == ident else one for one in TABLE]
+        shown = await _choose(manage, event, ident, can_choose_leader=True, table=table)
+
+        assert [one.label for one in shown["view"].children] == buttons
+        assert why in embed_fields(shown["embed"])["Look at This"].split("\n")
+
+
+@pytest.mark.parametrize("run_status, status, buttons", [
+    ("scheduled", "accepted", ["Take out", "Another specialization", "Back"]), ("reported", "finished", ["Back"]),
+])
+async def test_who_has_a_place_and_cannot_lead_it_keeps_the_other_buttons(run_status, status, buttons, manage, event):
+    why = "Cruz said that a seat of RUN-12 was paid, so somebody else boosts in it"
+    for cannot_lead, more in ((why, []), (None, ["Make them the leader"])):
+        table = [{**one, "cannot_lead": cannot_lead, "problem": None, "status": status} if one["booster_id"] == "b-3" else one for one in TABLE]
+        shown = await _choose(manage, event, "b-3", can_choose_leader=True, table=table, run={**crew()["run"], "status": run_status})
+
+        assert [one.label for one in shown["view"].children] == [*buttons[:-1], *more, "Back"]
+        assert embed_fields(shown["embed"]).get("Look at This") == cannot_lead
+
+
+async def test_another_leader_says_who_it_cannot_be(manage, event):
+    """It is asked before the menu, which has everybody of the server. Of a run without seats there is nothing to say."""
+    asks = "Who leads it from now on? It can be somebody who is not in it."
+    for seats, says in (([], asks), ([SEAT], f"{asks} Not whoever said that one of its seats was paid.")):
+        sent = await manage(can_choose_leader=True, seats=seats)
+        click = event()
+        await button(sent["view"], "Another leader").callback(click)
+        assert click.response.edit_message.call_args.kwargs["content"] == says
 
 
 async def test_somebody_of_the_table(manage, event):

@@ -26,6 +26,8 @@ export interface ShownPayout {
   wrong_amount?: string | null
   /** What it pays, or what it was if nobody sent it. */
   what?: [name: string, value: ReactNode]
+  /** What to look at before its gold is sent. */
+  warns?: ReactNode
   /** Written down at once, and not sent by anybody: it has no steps. */
   isWrittenDown?: boolean
 }
@@ -172,6 +174,7 @@ export default function PayoutPanel({ kind, payout, started, onClose, onChanged 
             <div className="space-y-3">
               <DetailRow label={kind === 'booster' ? 'Booster' : 'Advertiser'} value={payout.payee.name} />
               {payout.what && <DetailRow label={payout.what[0]}><span className="text-sm text-white text-right min-w-0 break-words">{payout.what[1]}</span></DetailRow>}
+              {payout.warns}
               <DetailRow label="Amount" value={gold} gold />
               <DetailRow label="Status"><StatusBadge kind="payout" status={payout.status} /></DetailRow>
               {payout.isWrittenDown && <DetailRow label="Written Down" value={`${formatDateTime(payout.created_at)} by ${payout.admin_name}`} />}

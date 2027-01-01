@@ -218,6 +218,67 @@ for (const [status, says] of [
   });
 }
 
+const KEPT_OUT = 'You said that a seat of RUN-12 was paid, so somebody else boosts in it';
+for (const [name, me, status] of [
+  ['who did not sign up', null, 'scheduled'], ['who was not chosen', 'declined', 'scheduled'], ['who withdrew', 'withdrawn', 'scheduled'], ['who left it', 'left', 'in_progress'],
+] as const) {
+  test(`an admin who said that a seat was paid reads that somebody else boosts in it: ${name}`, async ({ page }) => {
+    await open(page, PAGE, { crew: { ...CREW, run: { ...RUN, status }, me: me && { ...MY_SIGNUP, status: me }, cannot_sign_up: KEPT_OUT, kept_out: KEPT_OUT } });
+    const mine = page.getByRole('region', { name: 'You', exact: true });
+
+    await expect(mine).toContainText(KEPT_OUT);
+    if (me) await expect(mine).toContainText('You are not in it.');
+    await expect(mine).not.toContainText(/still be accepted|take you back/);
+    await expect(mine.getByRole('button')).toHaveCount(0);
+  });
+}
+
+test('and the page of the admins says it in place of the way to boost in it', async ({ page }) => {
+  const admin = { ...TABLE, me: null, is_leader: false, can_choose_leader: true }, ways = page.getByRole('link', { name: 'open it as a booster' });
+  const server = await open(page, '/admin/raids/12', { user: ADMIN, crew: admin });
+  await expect(ways).toBeVisible();
+
+  server.crew = { ...admin, cannot_sign_up: KEPT_OUT, kept_out: KEPT_OUT };
+  await page.reload();
+  await expect(page.getByText(`${KEPT_OUT}.`)).toBeVisible();
+  await expect(ways).toHaveCount(0);
+});
+
+test('the table says why somebody is not put in the run where the button would be', async ({ page }) => {
+  const [says, pays] = ['Dana said that a seat of RUN-12 was paid, so somebody else boosts in it', 'Bea wrote what RUN-12 pays, and it is not the usual: another admin, or the owner, puts them in it'];
+  const table = TABLE.table.map((one) => ({ ...one, kept_out: { 'b-4': says, 'b-2': pays }[one.booster_id] ?? null }));
+  await open(page, PAGE, { crew: { ...TABLE, table } });
+  const waits = page.getByRole('region', { name: 'Waiting' }).getByRole('listitem', { name: 'Bea' }), out = page.getByRole('region', { name: 'Out of the run' }).getByRole('listitem', { name: 'Dana' });
+
+  await expect(waits).toContainText(`${pays}.`);
+  await expect(out).toContainText(`${says}.`);
+  await expect(waits.getByRole('button')).toHaveText(['Decline']);  // that is still for who answers them
+  await expect(waits.getByRole('combobox')).toHaveCount(0);
+  await expect(out.getByRole('button')).toHaveCount(0);
+});
+
+test('nor does the form of its leader offer them, and it says who else it cannot be', async ({ page }) => {
+  const table = TABLE.table.map((one) => ({ ...one, kept_out: one.booster_id === 'b-2' ? 'Bea said that a seat of RUN-12 was paid, so somebody else boosts in it' : null }));
+  const server = await open(page, '/admin/raids/12', { user: ADMIN, crew: { ...TABLE, me: null, is_leader: false, can_choose_leader: true, table, seats: [] } });
+  const form = page.getByRole('region', { name: 'Leader' }), says = 'Whoever said that one of its seats was paid does not lead it.';
+  await form.getByRole('button', { name: 'Choose another leader' }).click();
+  await expect(form.getByLabel('Who leads it').getByRole('option')).toHaveText(['Choose a booster']);
+  await expect(form).not.toContainText(says);  // nobody has bought any
+
+  // Nor whoever has a place in it and cannot lead it
+  server.crew = { ...server.crew, table: TABLE.table.map((one) => (one.booster_id === 'b-2' ? { ...one, status: 'accepted', cannot_lead: 'Bea said that a seat of RUN-12 was paid, so somebody else boosts in it' } : one)) };
+  await page.reload();
+  await form.getByRole('button', { name: 'Choose another leader' }).click();
+  await expect(form.getByLabel('Who leads it').getByRole('option')).toHaveText(['Choose a booster']);
+
+  server.crew = { ...server.crew, seats: [{
+    ...THRALL, seat_id: 'o-9', order_id: 'o-9', order_number: 'WOW-0009', customer: 'Leo', total_gold: 400000, gold_paid: 400000, balance_used: 0, is_reserved: true, is_sent: false, no_seat_left: null, to_give_back: 0, returned: 0,
+  }] };
+  await page.reload();
+  await form.getByRole('button', { name: 'Choose another leader' }).click();
+  await expect(form).toContainText(says);
+});
+
 test('a leader that an admin named writes what they play, also when somebody else leads it', async ({ page }) => {
   const named = { ...MY_SIGNUP, character_name: null, character_realm: null, faction: null, note: '', status: 'accepted' };
   const server = await open(page, PAGE, { crew: { ...CREW, leader: 'Bea', me: named, crew: TABLE.crew, customers: [] } });

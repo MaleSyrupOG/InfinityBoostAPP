@@ -222,7 +222,7 @@ export interface HandOverRow extends Pick<
 }
 
 /** Gold that goes back to a customer. `how`: with the code of a receipt, written down by hand, in Advertiser Payouts because its advertiser
- *  collected the order, or not until its raid run is closed. */
+ *  collected the order, not until its raid run is closed, or not until somebody writes down the gold of its order. */
 export interface RefundRow extends Pick<
   Order, 'id' | 'order_number' | 'status' | 'character_name' | 'character_realm' | 'region' | 'faction' | 'customer_id' | 'advertiser_id' | 'seat' | 'gold_paid'
 > {
@@ -232,9 +232,11 @@ export interface RefundRow extends Pick<
   advertiser: string | null
   gold: number
   since: string
-  how: 'receipt' | 'by_hand' | 'advertiser' | 'after_run'
+  how: 'receipt' | 'by_hand' | 'advertiser' | 'after_run' | 'unwritten'
   refund: Refund | null
   gold_to_give: number
+  /** What whoever writes down the gold of its order needs, if that goes first. */
+  to_write?: Pick<Order, 'total_gold' | 'verification_code'> | null
   /** Why another admin gives it. Null: whoever asks can. */
   another_writes: string | null
 }

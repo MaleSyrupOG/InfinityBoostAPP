@@ -263,7 +263,7 @@ test.describe('Admin Reassign Booster (Story 2.9)', () => {
 
       const box = page.getByRole('combobox', { name: 'New Booster' });
       await expect(box.getByRole('option', { name: /NewBooster/ })).toHaveCount(isOwner ? 1 : 0);
-      const says = 'Whoever said that it was paid, or raised its price after that, cannot do it.';  // the menu is the same for every order
+      const says = 'Whoever said that it was paid, raised its price after that, or lowered how many boosters share it, cannot do it.';  // the menu is the same for every order
       await expect(box).toHaveAccessibleDescription(isOwner ? says : `${says} If it is for you, another admin, or the owner, gives it to you.`);
     });
   }

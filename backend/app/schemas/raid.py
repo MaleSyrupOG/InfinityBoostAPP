@@ -442,6 +442,8 @@ class TableRow(CrewMember):
     objection: str | None = None  # why they do not agree with the report
     objected_before: bool = False  # with one of before: it was corrected since
     is_you: bool = False
+    kept_out: str | None = None  # why whoever reads it does not put them in the run: what they said of its gold, or wrote that it pays
+    cannot_lead: str | None = None  # and why nobody makes them its leader, if they have a place in it. Their own is in RunCrew
 
 
 class RunCustomer(BaseModel):
@@ -472,6 +474,7 @@ class SeatForAdmins(RunCustomer):
     no_seat_left: str | None
     to_give_back: int  # this gold is still here, and it is not of the platform any more
     returned: int  # gold and balance that went back when the run was closed, or since then
+    another_writes: str | None  # why another admin writes down its gold and gives it back, for whoever asks
 
 
 class RunForBooster(BaseModel):
@@ -540,6 +543,7 @@ class RunCrew(RunForBooster):
     """The page of a run for who boosts in it, leads it or manages it. What they may not read is null."""
     my_character: LinkedCharacter | None
     cannot_sign_up: str | None
+    kept_out: str | None  # as in TableRow, of whoever asks: their leader does not put them in it either
     can_manage: bool
     can_choose_leader: bool
     crew: list[CrewMember] | None
@@ -649,6 +653,7 @@ class AdminRun(BaseModel):
     signed_up: bool
     cannot_cancel: str | None  # why another admin has to: whoever asks has a seat in it, and it is late for that seat
     cannot_lead: str | None  # why another admin has to make whoever asks its leader, as in RunCrew
+    cannot_write_pay: str | None  # and why another one writes what it pays: whoever asks leads it, or has a place in it
 
 
 class AdminRuns(BaseModel):

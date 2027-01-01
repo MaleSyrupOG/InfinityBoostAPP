@@ -106,7 +106,7 @@ async def rank_boosters(db: AsyncSession, wanted: set[str], order: Order | None 
         )
     )
     ranked, found = [], rows.all()
-    out = await who_does_not_do_it(db, order, *(booster for booster, _ in found)) if order else set()
+    out = await who_does_not_do_it(db, order, *(booster for booster, _ in found)) if order else {}
     for booster, minutes in found:
         if order and (booster.id in out or why_unfit(order, booster)):
             continue

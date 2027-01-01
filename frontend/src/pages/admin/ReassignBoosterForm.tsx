@@ -61,7 +61,7 @@ export default function ReassignBoosterForm({
       >
         <Field
           label="New Booster" required
-          hint={`Whoever said that it was paid, or raised its price after that, cannot do it.${canGet.length < others.length ? ' If it is for you, another admin, or the owner, gives it to you.' : ''}`}
+          hint={`Whoever said that it was paid, raised its price after that, or lowered how many boosters share it, cannot do it.${canGet.length < others.length ? ' If it is for you, another admin, or the owner, gives it to you.' : ''}`}
         >
           {(control) => (
             <select {...control} value={reassignBoosterId} onChange={(e) => setReassignBoosterId(e.target.value)} className="select w-full" required>

@@ -16,7 +16,7 @@ from app.models.user import User
 from app.services.booster_payouts import open_payout_filter, open_payouts, owed_places, paid_orders
 from app.services.collected_orders import what_they_have
 from app.services.commission_service import open_commission_filter, waiting_commissions
-from app.services.dispute_refunds import gold_to_give
+from app.services.dispute_refunds import gold_to_give, gold_without_its_order
 from app.services.operations_service import takes_part
 
 OVER = (OrderStatus.COMPLETED, OrderStatus.CANCELLED)
@@ -67,12 +67,14 @@ async def _work(db: AsyncSession, who: User) -> list[str]:
 
 async def _to_give_back(db: AsyncSession, who: User) -> list[str]:
     """The gold of their orders that they wait for."""
-    orders = list(await db.scalars(select(Order).where(
-        Order.customer_id == who.id, or_(Order.status.in_(OVER), exists().where(Dispute.order_id == Order.id, Dispute.refund_amount > 0)),
+    by_a_dispute = exists().where(Dispute.order_id == Order.id, Dispute.refund_amount > 0)
+    orders = list(await db.scalars(select(Order).where(Order.customer_id == who.id, or_(by_a_dispute, and_(
+        Order.status.in_(OVER),
         or_(Order.gold_paid > 0, Order.gold_with_advertiser, and_(Order.refund_sent_at.is_not(None), Order.refund_confirmed_at.is_(None))),
-    )))
+    )))))
     refunds = [order.order_number for order in orders if order.gold_with_advertiser or order.refund and order.refund["status"] != "refunded"]
-    decided = await gold_to_give(db, *(order for order in orders if order.order_number not in refunds))
+    others = [order for order in orders if order.order_number not in refunds]
+    decided = await gold_to_give(db, *others) | await gold_without_its_order(db, *others)
     return [
         *_these(refunds, "A refund is not over", "Refunds are not over"),
         *_these([order.order_number for order in orders if order.id in decided],

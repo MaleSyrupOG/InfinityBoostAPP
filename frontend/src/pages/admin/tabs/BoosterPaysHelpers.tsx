@@ -28,6 +28,14 @@ export function payoutBadges({ status, wrong_amount }: { status: string; wrong_a
   )
 }
 
+/** What of a payout whoever gets it said themselves that was paid: whoever pays looks at it first. It stops nothing. Of many it names three, as
+ *  Discord does: the owner can have all of theirs here. */
+export function ConfirmedTheirs({ name, orders }: { name: string; orders: { order_number: string; confirmed_its_gold?: boolean }[] }) {
+  const theirs = orders.filter((one) => one.confirmed_its_gold).map((one) => one.order_number)
+  const which = theirs.length > 3 ? `${theirs.slice(0, 3).join(', ')} and ${theirs.length - 3} more` : theirs.join(', ')
+  return theirs.length > 0 && <p className="mt-1 text-xs text-yellow-400 break-words">{name} confirmed the gold of {which}: look at it before you pay.</p>
+}
+
 /** A day of a payout in its table, or a dash if it has not come. */
 export const payoutDay = (value: string | null) => <span className={`text-sm ${value ? 'text-gray-400' : 'text-gray-500'}`}>{value ? formatDateTime(value) : '—'}</span>
 

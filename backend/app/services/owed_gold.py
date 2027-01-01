@@ -133,15 +133,23 @@ async def _advertisers(db: AsyncSession, before: datetime) -> list[Waiting]:
     return waiting
 
 
+# How an admin gives what a dispute gave back, by what the list of the refunds says of it (refunds_to_give.How)
+_BY_HAND = {
+    "by_hand": "give it in the game and write it down in Transactions",
+    "unwritten": "write down the gold of the order first, in Transactions, and then give it in the game",
+}
+
+
 async def _customers(db: AsyncSession, before: datetime) -> list[Waiting]:
     """Whoever has to get their gold back, and nobody has given it: with a code, of a cancelled order or a part of a seat of a raid run, or
-    written down by hand, what a dispute gave back of another order. What waits for its run or for its advertiser is not there."""
+    written down by hand, what a dispute gave back of another order, also if its gold has to be written down before that. What waits for its run or
+    for its advertiser is not there."""
     return [
         Waiting(
             order.customer.discord_username, one.gold if by_hand else order.refund["amount"], f"as the refund of {order.order_number}", one.since,
             HAND_OVERS if order.was_collected and not by_hand else refund_page(order.order_number),
-            "give it in the game and write it down in Transactions" if by_hand else f"/admin refund {order.order_number}",
-        ) for one in await to_give_back(db) for order, by_hand in [(one.order, one.how == "by_hand")]
+            by_hand or f"/admin refund {order.order_number}",
+        ) for one in await to_give_back(db) for order, by_hand in [(one.order, _BY_HAND.get(one.how))]
         if one.since < before and (by_hand or order.refund and order.refund["status"] == "pending")  # once it was sent, it waits for the customer
     ]
 

@@ -27,7 +27,7 @@ export default function AssignBoosterForm({ order, recommendations, assignBooste
       {found && (
         <p className="text-sm text-gray-400 mb-4">
           <span className="text-white">{soldAs(found)}</span>{found.service_category && ` · ${categoryName(found.service_category)}`} · {counted(found.total_available, 'booster')} available.
-          {' '}Whoever said that it was paid, or raised its price after that, is not in the list.
+          {' '}Whoever said that it was paid, raised its price after that, or lowered how many boosters share it, is not in the list.
         </p>
       )}
 

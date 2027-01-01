@@ -25,9 +25,11 @@ export interface Dispute {
   run?: { name: string; is_closed: boolean; price: number } | null
   /** While it is not solved: what a full refund gives back, less what went back or was decided already. The gold of a cancelled order goes back
    *  with a receipt, and the API refuses a refund of it that is written by hand. `cancel_first`: nobody does the order now, so all of it goes back
-   *  by cancelling it, and not with the dispute. `is_recorded`: false if nobody wrote its gold down, so that waits for it, also once it is
-   *  cancelled. */
+   *  by cancelling it, and not with the dispute. `is_recorded`: false if nobody wrote its gold down, so what goes back waits for that, also once it
+   *  is cancelled. */
   gives_back?: { gold: number; balance: number; is_cancelled: boolean; cancel_first?: boolean; is_recorded?: boolean } | null
+  /** The order is cancelled, and its advertiser still has this gold of it. */
+  with_advertiser?: { name: string; gold: number } | null
   /** Why another admin decides what gold it gives back. Null: whoever looks at it can. */
   another_writes?: string | null
   /** The admin who opened it for the customer. Null: the customer did. */

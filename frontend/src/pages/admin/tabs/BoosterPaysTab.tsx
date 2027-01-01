@@ -14,7 +14,7 @@ import { ALL_TIME, DataTable, type Column, OnlySome, DateRangePicker, Tabs, tabP
 import QueryError from '../../../components/ui/QueryError'
 import StatusBadge from '../../../components/ui/StatusBadge'
 import ActivePayouts from './ActivePayouts'
-import { paymentStatusBadge, paymentStatusName, payoutBadges, payoutDay } from './BoosterPaysHelpers'
+import { ConfirmedTheirs, paymentStatusBadge, paymentStatusName, payoutBadges, payoutDay } from './BoosterPaysHelpers'
 import PayoutFigures from './PayoutFigures'
 import PayoutPanel, { type PayoutCode } from './PayoutPanel'
 import PayoutQueue, { howManyStarted, nameOf, type StartedPayout, type WhoWaits } from './PayoutQueue'
@@ -198,6 +198,8 @@ export default function BoosterPaysTab() {
   const selectedPayment = activePayments.find(row => row.id === selectedPaymentId)
     ?? paymentRows.find(row => row.id === selectedPaymentId) ?? null
   const openPayment = (row: PaymentRow) => setSelectedPaymentId(row.id)
+  // Once its gold is sent there is nothing to look at before
+  const lookAt = ({ status, booster_name, orders }: PaymentRow) => status === 'pending' && <ConfirmedTheirs orders={orders} name={booster_name} />
 
   // -------------------------------------------------------------------------
   // Column definitions
@@ -332,6 +334,7 @@ export default function BoosterPaysTab() {
             id: item.booster_id, name: item.booster_name, gold: item.total_unpaid_gold, problem: item.problem,
             orderIds: item.unpaid_orders.flatMap(({ order_ids }) => order_ids), orders: item.unpaid_orders.map(({ order_number, payout_amount }) => [order_number, payout_amount]),
             what: <PaidOrders orders={item.unpaid_orders.map(({ order_ids, order_number, run_number }) => ({ order_number, order_id: order_ids[0], run_number }))} />,
+            warns: <ConfirmedTheirs orders={item.unpaid_orders} name={item.booster_name} />,
           }))}
           isLoading={queueQuery.isLoading}
           toSend={activePayments.filter(({ status }) => status === 'pending').map(({ booster_id, amount }) => ({ payee: booster_id, amount }))}
@@ -344,7 +347,8 @@ export default function BoosterPaysTab() {
         />
 
         <ActivePayouts
-          kind="booster" payouts={activePayments} isLoading={queueQuery.isLoading} who={(payment) => payment.booster_name} what={(payment) => <PaidOrders orders={payment.orders} />}
+          kind="booster" payouts={activePayments} isLoading={queueQuery.isLoading} who={(payment) => payment.booster_name}
+          what={(payment) => <><PaidOrders orders={payment.orders} />{lookAt(payment)}</>}
           onManage={openPayment} onSaid={() => void refresh()}
         />
 
@@ -406,6 +410,7 @@ export default function BoosterPaysTab() {
         kind="booster"
         payout={selectedPayment && {
           ...selectedPayment, payee: { id: selectedPayment.booster_id, name: selectedPayment.booster_name }, what: ['Orders', <PaidOrders orders={selectedPayment.orders} />],
+          warns: lookAt(selectedPayment),
         }}
         started={started}
         onClose={() => {

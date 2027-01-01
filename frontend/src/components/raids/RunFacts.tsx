@@ -161,18 +161,22 @@ export function RunCustomers({ customers, isReported = false }: { customers: Non
   )
 }
 
-/** The seats with their orders, for the admins: which payments wait for one of them, and whose gold has to go back. */
+/** The seats with their orders, for the admins: which payments wait for one of them, and whose gold has to go back. Of the ones that another admin
+ *  writes down it does not say to do it. */
 export function RunSeats({ seats }: { seats: SeatForAdmins[] }) {
+  // Whoever boosts in the run leaves all of them to somebody else, and a customer only theirs
+  const ofAll = seats.every((one) => one.another_writes) ? seats[0]?.another_writes : null
   const how = (one: SeatForAdmins): [string, string] => {
     if (one.to_give_back) return [`${one.is_reserved ? 'Closed' : 'Cancelled'}: ${formatGold(one.to_give_back)} to give back`, 'text-yellow-400']
     if (one.returned) return [`${formatGold(one.returned)} went back`, 'text-gray-300']
     if (one.is_reserved) return ['Reserved', 'text-green-400']
-    if (one.no_seat_left) return [`${one.no_seat_left}. Give its gold back, or make room for it`, 'text-red-400']
-    if (one.is_sent) return ['They say that they paid: check it', 'text-yellow-400']
+    if (one.no_seat_left) return [`${one.no_seat_left}. ${one.another_writes ? 'Make room for it, or another admin gives its gold back' : 'Give its gold back, or make room for it'}`, 'text-red-400']
+    if (one.is_sent) return [`They say that they paid${one.another_writes ? '' : ': check it'}`, 'text-yellow-400']
     return one.gold_paid ? [`Only ${formatGold(one.gold_paid)} of it arrived`, 'text-yellow-400'] : ['Not paid', 'text-gray-400']
   }
   return (
     <Section name="Seats and payments" note="Only the admins read this.">
+      {ofAll && <p className="text-sm text-gray-400 mb-3">{ofAll}</p>}
       {seats.length === 0 ? <p className="text-sm text-gray-400">Nobody has ordered a seat.</p> : (
         <ul className="space-y-2">
           {seats.map((one) => {
@@ -185,6 +189,7 @@ export function RunSeats({ seats }: { seats: SeatForAdmins[] }) {
                 </div>
                 <span className="block text-gray-400">{[one.customer, characterOf(one), one.seat, one.item].filter(Boolean).join(' · ')}</span>
                 <span className={`block ${color}`}>{says}</span>
+                {!ofAll && one.another_writes && <span className="block text-gray-400">{one.another_writes}</span>}
               </li>
             )
           })}

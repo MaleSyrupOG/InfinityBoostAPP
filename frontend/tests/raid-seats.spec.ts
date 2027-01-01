@@ -379,6 +379,7 @@ test('an admin gives back the gold of a seat that is taken, with its code', asyn
 });
 
 const TAKEN = 'No seat left: the last seat of RUN-12 is taken';
+const PENDING = { status: 'pending', amount: 1200000, sent_at: null, expires_at: null, confirmed_at: null };
 const ofAdmin = (more: object = {}) => ({ ...ORDER, customer: CUSTOMER, booster: null, service: null, customer_discord_username: 'Carla', ...more });
 
 test('the window of a payment offers to give the gold back when the seat is taken while it is open', async ({ page }) => {
@@ -422,23 +423,18 @@ test('gold that is recorded for a seat that is taken goes back', async ({ page }
   expect(body).not.toHaveProperty('total_gold');
 });
 
-test('whoever leads the run records the gold of a seat, and leaves its price to another admin', async ({ page }) => {
-  const why = 'You lead RUN-12: another admin, or the owner, changes what a seat of it costs.';
-  const sent = await open(page, '/admin/orders/o-1', {
-    '/orders/o-1': ofAdmin({ seat: { ...SEAT, can_pay: false }, another_prices: why }), '/admin/boosters': [], 'POST /transactions': (() => ({ json: { id: 't-1' } })) as Answer,
-  }, ADMIN);
-  await page.getByRole('button', { name: 'Record Payment' }).click();
-  const form = page.locator('form').filter({ hasText: 'Gold that arrived' }), total = form.getByLabel('Total', { exact: true });
-  await expect(total).toBeDisabled();
-  await expect(total).toHaveAccessibleDescription(why);
-  await form.locator('input[name="character"]').fill('Bank');
-  await form.locator('input[name="realm"]').fill('Draenor');
-  await form.getByLabel('Code that came with the gold').fill('PAY-SEAT01');
-  await form.getByRole('button', { name: 'Record Payment' }).click();
+const IN_IT = 'You boost in RUN-12, or signed up for it: another admin, or the owner, writes down the gold and the price of its seats.';
+for (const [name, more] of [
+  ['that waits for its payment', { payment_submitted_at: '2026-12-29T11:00:00' }], ['that is cancelled, with its gold', { status: 'cancelled', gold_paid: 1200000, refund: PENDING }],
+  ['whose run is closed, with a part to give back', { status: 'completed', gold_paid: 1200000, total_gold: 1000000, refund: { ...PENDING, amount: 200000 } }],
+] as const) {
+  test(`whoever boosts in the run leaves the gold of a seat to another admin: one ${name}`, async ({ page }) => {
+    await open(page, '/admin/orders/o-1', { '/orders/o-1': ofAdmin({ seat: { ...SEAT, can_pay: false }, ...more, another_writes: IN_IT }), '/admin/boosters': [] }, ADMIN);
 
-  await expect(page.getByText('Payment recorded')).toBeVisible();
-  expect(sent.find(({ path }) => path === '/transactions')!.body).not.toHaveProperty('total_gold');
-});
+    await expect(page.getByText(IN_IT)).toBeVisible();
+    await expect(page.getByRole('button', { name: /Confirm Payment|Reject Payment|Record Payment|Generate Refund Code/ })).toHaveCount(0);
+  });
+}
 
 test('the last seat can go while its payment is recorded, and then another price is not sent with the gold that goes back', async ({ page }) => {
   let isTaken = false;
@@ -518,6 +514,34 @@ test('an admin reads which payments wait for a seat, and whose gold has to go ba
   }
   await expect(seats.getByRole('link', { name: 'WOW-0044' })).toHaveAttribute('href', '/admin/orders/id-WOW-0044');
   await expect(page.getByRole('region', { name: 'Customers' })).toContainText('Cannot come');
+});
+
+const ITS_GOLD = 'You boost in RUN-12, or signed up for it: another admin, or the owner, writes down the gold and the price of its seats.';
+const THEIR_OWN = 'It is your own order: another admin, or the owner, writes down its gold and its price.';
+test('whoever boosts in the run reads how each payment is, and that another admin does it', async ({ page }) => {
+  const seat = (number: string, more: object = {}) => ({
+    order_id: `id-${number}`, order_number: number, customer: 'Carla', character_name: 'Thrall', character_realm: 'Draenor', character_class: 'paladin', armor: 'plate', seat: 'VIP', item: null,
+    is_absent: false, total_gold: 1200000, gold_paid: 0, balance_used: 0, is_reserved: false, is_sent: true, no_seat_left: null, to_give_back: 0, another_writes: ITS_GOLD, ...more,
+  });
+  const taken = { no_seat_left: 'No seat left: the last seat of RUN-12 is taken' };
+  const crew = {
+    run: OPEN, leader: 'Ana', leader_extra_bp: 500, spots_taken: 1, roles: [], armor_filled: 1, pay: { sold: 1, seats: 8, share: 1, leader: 1 }, me: null, is_leader: false, waiting: 0,
+    my_character: null, cannot_sign_up: null, can_manage: true, can_choose_leader: false, crew: [], table: [], customers: [], seats: [seat('WOW-0042'), seat('WOW-0044', taken)],
+  };
+  await open(page, '/admin/raids/12', { '/booster/raids/12/crew': () => ({ json: crew }) }, ADMIN);
+  const seats = page.getByRole('region', { name: 'Seats and payments' }), one = (number: string) => seats.getByRole('listitem', { name: number });
+
+  await expect(seats.getByText(ITS_GOLD)).toHaveCount(1);  // once for all of them
+  await expect(one('WOW-0042')).toContainText('They say that they paid');
+  await expect(one('WOW-0042')).not.toContainText('check it');
+  await expect(one('WOW-0044')).toContainText('No seat left: the last seat of RUN-12 is taken. Make room for it, or another admin gives its gold back');
+
+  // And whoever has a seat in it leaves only theirs
+  crew.seats = [seat('WOW-0042', { another_writes: null }), seat('WOW-0043', { another_writes: THEIR_OWN })];
+  await page.reload();
+  await expect(one('WOW-0043')).toContainText(THEIR_OWN);
+  await expect(one('WOW-0042')).toContainText('They say that they paid: check it');
+  await expect(seats.getByText(THEIR_OWN)).toHaveCount(1);
 });
 
 for (const width of [390, 1440]) {

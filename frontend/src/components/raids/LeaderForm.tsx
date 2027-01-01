@@ -10,6 +10,9 @@ import { FailedQuery } from '../ui/QueryError'
 import ClassAndSpec from './ClassAndSpec'
 import { Section } from './RunFacts'
 
+/** The menus have every booster. The API refuses these, with their name. */
+export const NOT_WHO_CONFIRMED_A_SEAT = 'Whoever said that one of its seats was paid does not lead it.'
+
 function Form({ crew, number, ref, onDone }: { crew: RunCrew; number: string; ref: Ref<HTMLFormElement>; onDone: () => void }) {
   const id = useId()
   const { user } = useAuth()
@@ -23,7 +26,8 @@ function Form({ crew, number, ref, onDone }: { crew: RunCrew; number: string; re
   if (offers.isLoadingError) return <FailedQuery query={offers} what="the boosters" />
   if (!offers.data && !isPlayed) return <p className="text-gray-400">Loading...</p>
   const leads = crew.table?.find((row) => row.is_leader)?.booster_id
-  const canLead = offers.data?.data.boosters ?? (crew.table ?? []).filter((row) => row.status === 'finished').map((row) => ({ id: row.booster_id, name: row.name }))
+  const boosters = offers.data?.data.boosters ?? (crew.table ?? []).filter((row) => row.status === 'finished').map((row) => ({ id: row.booster_id, name: row.name }))
+  const canLead = boosters.filter((one) => one.id !== leads && !(crew.cannot_lead && one.id === user?.id) && !crew.table?.some((row) => row.booster_id === one.id && (row.kept_out || row.cannot_lead)))
 
   /** Somebody who signed up plays what they wrote, unless the admin says something else. */
   const choose = (next: string) => {
@@ -42,8 +46,9 @@ function Form({ crew, number, ref, onDone }: { crew: RunCrew; number: string; re
         <label htmlFor={`${id}-who`} className="block text-sm mb-1">Who leads it</label>
         <select id={`${id}-who`} className="select" value={who} onChange={(e) => choose(e.target.value)} required>
           <option value="">Choose a booster</option>
-          {canLead.filter((one) => one.id !== leads && !(crew.cannot_lead && one.id === user?.id)).map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}
+          {canLead.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}
         </select>
+        {!!crew.seats?.length && <p className="mt-1 text-xs text-gray-400">{NOT_WHO_CONFIRMED_A_SEAT}</p>}
         {crew.cannot_lead && <p className="mt-1 text-xs text-gray-400">{crew.cannot_lead}.</p>}
       </div>
       {!isPlayed && <ClassAndSpec value={plays} onChange={setPlays} />}

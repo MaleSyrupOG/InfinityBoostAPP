@@ -31,6 +31,7 @@ from app.services.booster_ranking import ABOUT_UNKNOWN, FACTORS, MAX_ORDERS, MIN
 from app.services.bot_webhook import has_bot, tell_bot
 from app.services.operations_service import WITH_TEAM, about_them, operations_service, takes_part, team_of
 from app.services.booster_stats import led_by
+from app.services.collected_orders import collected_by
 from app.services.dispute_refunds import all_went_back, give_balance, given_before, left_of, nobody_does_it, not_recorded
 from app.services.order_notices import announce_dispute_for_them, announce_no_dispute_ticket
 from app.services.raid_notices import refresh_pages, tell_gold_to_give_back, what_comes_back
@@ -399,13 +400,14 @@ async def get_dispute(
 
 async def _about_its_gold(db: AsyncSession, admin: User, *disputes: Dispute) -> dict[uuid.UUID, dict]:
     """What an admin knows before they settle each of these disputes, by its id. The raid run of its order, whose close gives the gold back. What
-    a full refund gives back, while it is not solved. And why another admin decides what gold it gives back, or if they did the order, because
-    another admin solves it."""
+    a full refund gives back, while it is not solved, and who still has the gold of one that is cancelled. And why another admin decides what gold it
+    gives back, or if they did the order, because another admin solves it."""
     did, others = await about_them(db, admin, *(one.order_id for one in disputes)), await who_else_writes(db, admin, *(one.order for one in disputes))
     left = await left_of(db, *(one for one in disputes if one.status not in (DisputeStatus.RESOLVED, DisputeStatus.CLOSED)))
     waiting = await nobody_does_it(db, *(one.order for one in disputes if one.id in left))
-    unwritten = await not_recorded(db, *(
-        one.order for one in disputes if one.id in left and (one.order_id in waiting or one.order.status == OrderStatus.CANCELLED)))
+    unwritten = await not_recorded(db, *(one.order for one in disputes if one.id in left and one.order.status != OrderStatus.PENDING))
+    with_them = await collected_by(db, [
+        one.order for one in disputes if one.id in left and one.order.status == OrderStatus.CANCELLED and one.order.gold_with_advertiser])
     about = {}
     for dispute in disputes:
         order, goes_back = dispute.order, left.get(dispute.id)
@@ -417,8 +419,9 @@ async def _about_its_gold(db: AsyncSession, admin: User, *disputes: Dispute) -> 
                 "gold": goes_back.gold, "balance": goes_back.loyalty + goes_back.affiliate,
                 "is_cancelled": order.status == OrderStatus.CANCELLED,  # then its gold goes back with a receipt
                 "cancel_first": order.id in waiting,  # nobody does it now: all of it goes back by cancelling it, and not with the dispute
-                "is_recorded": order.id not in unwritten,  # if not, its gold goes back once it is cancelled and somebody writes it down
+                "is_recorded": order.id not in unwritten,  # if not, its gold goes back once somebody writes it down, and one that waits is cancelled first
             },
+            "with_advertiser": {"name": who.name, "gold": who.has} if goes_back and (who := with_them.get(order.id)) else None,
             "another_writes": others.get(order.id),
             "is_about_them": order.id in did,
         }
@@ -611,7 +614,7 @@ async def resolve_dispute(
     if order and order.id in await about_them(db, current_user, order.id):
         raise HTTPException(403, "You did this order, or led it, so another admin solves its dispute.")
     if order and (data.refund_amount or data.resolution_type in (DisputeResolution.FULL_REFUND, DisputeResolution.PARTIAL_REFUND)):
-        await refuse_gold_of_ones_own(db, current_user, order)
+        await refuse_gold_of_ones_own(db, current_user, order, is_locked=False)
     try:
         dispute = await operations_service.resolve_dispute(
             db, dispute_id,

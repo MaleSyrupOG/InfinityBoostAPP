@@ -964,7 +964,7 @@ async def check_notices():
                 assert "An admin will look at it" in click.followup.send.call_args.args[0], click.followup.send.call_args
                 marked = [(row["wrong_amount"], row["orders"]) for row in (await call(boss, "GET", "/booster-payments/queue"))["active_payments"]
                           if row["id"] == payout["id"]]
-                assert marked == [("I got less", [{"order_number": number, "order_id": order_id, "run_number": None}])], marked
+                assert marked == [("I got less", [{"order_number": number, "order_id": order_id, "run_number": None, "confirmed_its_gold": False}])], marked
                 await buttons[0].callback(click)
                 assert click.followup.send.call_args.args[0] == "Your payout is confirmed.", click.followup.send.call_args
         finally:
@@ -3364,6 +3364,90 @@ async def check_raid_seats():
           "reserved with its ticket closed, cancelled by its customer and with its run, and each notice once")
 
 
+async def check_gold_of_a_run():
+    """An admin who boosts too leaves the gold of a run where they signed up to another one, and does not boost in the run of a seat that they
+    confirmed: the command, the button and the web say the same. Local Booster 4 is an admin for a moment, and Local Admin the owner."""
+    from run_buttons import RunButton
+
+    api, who = bot.shared_api, 900000000000000007
+    async with web_client() as web, web_client() as theirs, web_client() as others:
+        (boss, _), (helper, _), (buyer, _) = await sign_in(web, "admin"), await sign_in(theirs, "booster4"), await sign_in(others, "customer")
+
+        async def call(method, path, session=boss, status=200, **body):
+            async with web.request(method, path, headers=session, json=body or None) as response:
+                assert response.status == status, (path, response.status, await response.text())
+                return await response.json()
+
+        async def in_the_server(admin):
+            async with web.post(f"/local/server-admin/booster4?admin={str(admin).lower()}", headers={
+                "Origin": "http://127.0.0.1:13000", "X-Local-Demo": "1",
+            }) as response:
+                assert response.status == 200, await response.text()
+
+        async def confirms(order):
+            """/admin confirm, and what it answers."""
+            written = (order["order_number"], order["total_gold"], "Bank", "Draenor", "trade", None, order["verification_code"])
+            answer = (await invoke("admin confirm", "admin", *written, user_id=who)).followup.send.call_args
+            return answer.args[0] if answer.args else answer.kwargs["embed"].description
+
+        async def presses(what, number, part="content"):
+            click = SimpleNamespace(user=FakeMember(who, "Local Booster 4"), client=bot, data={}, response=AsyncMock(), followup=AsyncMock(), guild=None)
+            await RunButton(what, number).callback(click)
+            return click.followup.send.call_args.kwargs[part]
+
+        async def scheduled():
+            """A run with a seat whose customer says that it is paid."""
+            run = await call("POST", "/admin/raids", service_id=raid["id"], region="eu", start_at=start, seats=1, boosters=3, sells=sells)
+            line = {"price_id": run["sells"][0]["id"]}
+            price = await call("POST", f"/raids/{run['number']}/seat/price", buyer, **line)
+            order = await call("POST", f"/raids/{run['number']}/seat", buyer, **line, **{
+                "character_name": "Weber", "character_realm": "Draenor", "character_class": "paladin", "faction": "horde",
+                "expected_price": price["price"], "expected_to_pay": price["to_pay"]})
+            await call("POST", f"/orders/{order['id']}/submit-payment", buyer)
+            return run, order
+
+        plays = {"character_name": "Cuatro", "character_realm": "Draenor", "character_class": "mage", "spec": "fire", "faction": "horde"}
+        raid = next(one for one in await call("GET", "/services/all") if one["name"] == "Raid check")
+        await call("PUT", f"/services/{raid['id']}", is_active=True)
+        start = (datetime.now(timezone.utc).replace(microsecond=0) + timedelta(days=8)).isoformat()
+        sells, made = [{"raid_price_id": raid["raid_prices"][0]["id"], "price": 100_000}], []
+        ident = (await call("GET", "/auth/me", helper))["id"]
+        await in_the_server(admin=True)
+        try:
+            await call("PATCH", f"/admin/users/{ident}/permissions", permissions=["MANAGE_ORDERS", "MANAGE_PAYMENTS"])
+            # They confirm the seat, so they do not boost in it
+            first, seat = await scheduled()
+            made.append((first["number"], seat))
+            assert "the seat is reserved" in await confirms(seat)
+            why = f"You said that a seat of {first['name']} was paid, so somebody else boosts in it"
+            assert await presses("signup", first["number"]) == why
+            assert (await call("PUT", f"/booster/raids/{first['number']}/signup", helper, 409, **plays))["detail"] == why
+            named = {"user_id": ident, "character_class": "mage", "spec": "fire"}
+            assert (await call("POST", f"/booster/raids/{first['number']}/leader", status=403, **named))["detail"] == why.replace("You", "Local Booster 4")
+            # And where they signed up, another admin confirms it
+            second, seat = await scheduled()
+            made.append((second["number"], seat))
+            await call("PUT", f"/booster/raids/{second['number']}/signup", helper, **plays)
+            why = f"You boost in {second['name']}, or signed up for it: another admin, or the owner, writes down the gold and the price of its seats."
+            assert await confirms(seat) == why
+            shown = {field.name: field.value for field in (await presses("manage", second["number"], "embed")).fields}
+            assert shown["For Another Admin"] == why and seat["order_number"] in shown["Payments"] and "/admin" not in shown["Payments"], shown
+            code = {"payment_code": seat["verification_code"], "left": seat["total_gold"]}
+            assert (await call("POST", f"/admin/orders/{seat['id']}/confirm-payment", helper, 403, **code))["detail"] == why
+            assert (await call("GET", f"/orders/{seat['id']}", helper))["another_writes"] == why
+            await call("POST", f"/admin/orders/{seat['id']}/confirm-payment", **code)
+        finally:
+            for number, seat in made:  # cancelled, and nobody waits for their gold after this
+                run = next(one for one in (await call("GET", "/admin/raids"))["runs"] if one["number"] == number)
+                await call("POST", f"/admin/raids/{number}/cancel", version=run["version"])
+                if paid := (await api.get_order(seat["order_number"]))["gold_paid"]:
+                    back = await call("POST", f"/orders/{seat['id']}/refund/send", amount=paid)
+                    assert (await api.confirm_refund(seat["order_number"], "900000000000000001", back["code"]))[0] == 200
+            await in_the_server(admin=False)
+            await call("PUT", f"/services/{raid['id']}", is_active=False)
+    print("OK The gold of a raid run: who boosts in it leaves it to another admin, and who confirmed a seat does not sign up, in Discord and on the web")
+
+
 async def check_raid_night():
     """A whole run against the real API, from the day it is scheduled to its last payout, with each step on one side or the other: the leader
     starts it and says how it went in Discord, a customer and a booster do not agree, the leader corrects it on the web, and an admin closes it
@@ -4091,6 +4175,7 @@ async def main():
         await check_raid_runs()
         await check_raid_boosters()
         await check_raid_seats()
+        await check_gold_of_a_run()
         await check_raid_night()
         await check_whole_run()
         await check_missed_hour(missed)

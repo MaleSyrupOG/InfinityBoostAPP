@@ -8,7 +8,7 @@ import discord
 from addon_text import WHICH
 from cogs.base import BaseCog, RoleNeeded, can_act_as, refused
 from discord import app_commands
-from gold_by_mail import OpenPayoutsView, open_and_list, what_it_opens, what_was_said
+from gold_by_mail import OpenPayoutsView, open_and_list, what_it_opens, what_to_look_at, what_was_said
 from talk import NO_ANSWER
 
 
@@ -56,7 +56,7 @@ class PayoutExportCog(BaseCog):
             more = {"view": OpenPayoutsView(api, seen)} if seen["to_open"] else {}
             await interaction.followup.send(**what_it_opens(seen), **more, ephemeral=True)
             return
-        if seen["left_out"] or any(one.get("problem") for one in seen["open_already"]):
+        if seen["left_out"] or what_to_look_at(seen["open_already"]):
             await interaction.followup.send(**what_it_opens(seen), ephemeral=True)
         await open_and_list(interaction, api, seen)  # they are open already: there is nothing to ask
 

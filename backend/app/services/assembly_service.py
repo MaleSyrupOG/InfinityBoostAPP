@@ -22,7 +22,7 @@ from app.models.order import (
 from app.config import get_settings
 from app.models.audit import AuditAction
 from app.models.user import User
-from app.permissions import pays_themselves, said_its_gold, who_does_not_do_it
+from app.permissions import pays_themselves, who_does_not_do_it
 from app.schemas.user import ROLE_LABELS
 from app.services.audit_service import log_order_event
 from app.services.auth import ACCOUNT_IS_SUSPENDED, has_role
@@ -618,8 +618,8 @@ class AssemblyService:
         if role is BoosterRole.LEAD:
             raise ValueError("Cannot invite a leader: the leader is chosen when the team starts to be built")
         refuse_unfit(order, booster)
-        if await who_does_not_do_it(db, order, booster):
-            raise AssemblyRuleError(said_its_gold("You" if invited_by and invited_by.id == booster.id else booster.discord_username))
+        if why := (await who_does_not_do_it(db, order, booster)).get(booster.id):
+            raise AssemblyRuleError(f"{'You' if invited_by and invited_by.id == booster.id else booster.discord_username} {why}")
 
         places = await self.places(db, order)
         prior = next((place for place in places if place.booster_id == booster.id), None)

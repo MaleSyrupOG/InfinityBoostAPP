@@ -817,7 +817,7 @@ async def bot_order_gold(order_number: str, db: AsyncSession = Depends(get_db), 
     )
     if not order:
         raise HTTPException(404, "Order not found")
-    await refuse_gold_of_ones_own(db, admin, order)  # here, and not after they have written the code in a window
+    await refuse_gold_of_ones_own(db, admin, order, is_locked=False)  # here, and not after they have written the code in a window
     paid = order.gold_paid or 0
     return BotGold(
         order_number=order.order_number, status=order.status, service_name=order.sold_as(order.service),

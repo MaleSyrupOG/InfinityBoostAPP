@@ -22,6 +22,7 @@ from app.models.order import Order, OrderStatus, OrderTransitionHistory, Transit
 from app.models.raid import RaidRun, RaidSeat
 from app.models.transaction import Transaction, TransactionType
 from app.models.user import User
+from app.services.collected_orders import collected_by
 from app.services.raid_pay import Parts, parts_of
 from app.services.state_machine import first_started_at
 
@@ -183,6 +184,16 @@ async def gold_that_waits(db: AsyncSession, *orders: Order) -> dict[UUID, tuple[
     return {order.id: (min(gold, order.gold_paid), since) for order, (gold, since) in waits.items() if gold and order.gold_paid}
 
 
+async def gold_without_its_order(db: AsyncSession, *orders: Order) -> dict[UUID, tuple[int, datetime]]:
+    """The same of the orders whose gold nobody wrote down, which are paid all the same: it is written down first, and then this is given. Of one
+    that was cancelled after its dispute, all of it is. Not while its advertiser has it: then it waits for them."""
+    asked = {order.id: order for order in orders if not (order.raid_run_id or order.status == OrderStatus.PENDING or order.gold_with_advertiser)}
+    unwritten = await not_recorded(db, *asked.values())
+    waits = {order_id: back.waits() for order_id, back in (await _back_of(db, unwritten)).items()} if unwritten else {}
+    return {order_id: (asked[order_id].total_gold if asked[order_id].status == OrderStatus.CANCELLED else gold, since)
+            for order_id, (gold, since) in waits.items() if gold}
+
+
 async def gold_to_give(db: AsyncSession, *orders: Order) -> dict[UUID, int]:
     """How much it is, without since when."""
     return {order_id: gold for order_id, (gold, _) in (await gold_that_waits(db, *orders)).items()}
@@ -229,7 +240,14 @@ async def split(db: AsyncSession, dispute: Dispute, amount: int | None) -> tuple
     if dispute.order.raid_run_id:
         await db.execute(select(RaidRun.id).where(RaidRun.id == dispute.order.raid_run_id).with_for_update())
     left = (await left_of(db, dispute))[dispute.id]
-    if not sum(left) and dispute.order.status == OrderStatus.CANCELLED and await not_recorded(db, dispute.order):
+    is_cancelled = dispute.order.status == OrderStatus.CANCELLED
+    if not sum(left) and is_cancelled and dispute.order.gold_with_advertiser:
+        who = (await collected_by(db, [dispute.order]))[dispute.order_id]
+        raise ValueError(
+            f"{who.name} still has {who.has:,}g of {dispute.order.order_number}: once an admin with Manage Payments writes down in Gold With "
+            "Advertisers that it was handed over, it goes back with a refund code. Then solve the dispute."
+        )
+    if not sum(left) and is_cancelled and await not_recorded(db, dispute.order):
         raise ValueError(
             f"The gold of {dispute.order.order_number} is not written down: an admin with Manage Payments records it in the order, to give it back "
             "with a refund code. Then solve the dispute."

@@ -13,7 +13,7 @@ What the report and the close write in the seats of a run (raid_night.py) is wri
 """
 import uuid
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -23,14 +23,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.config import get_settings
-from app.models.audit import AuditAction
+from app.models.audit import AuditAction, AuditLog
 from app.models.booster_character import BoosterCharacter
 from app.models.order import Faction, Order, OrderStatus, Region, _utc_now_naive
 from app.models.raid import BOTH, ENDED, IN_THE_RUN, TAKES_A_SEAT, WENT, RaidRun, RaidRunPrice, RaidSeat, RaidSignup
 from app.models.service import Service
 from app.models.user import User
 from app.owner import is_owner
-from app.permissions import pays_themselves
+from app.permissions import MANAGE_ORDERS, has_permission, pays_themselves, who_said_its_seats_were_paid
 from app.schemas.raid import (
     LEADER_EXTRA_BP, AdminRun, FormBooster, FormRaid, LeaderResponse, PublicRun, RunEdit, RunForm, RunLeader, RunMove, RunRaid, RunSale, RunSeats,
     RunSellsResponse, RunVersion, RunWrite, SoldInRun,
@@ -389,26 +389,77 @@ def _usual_pay() -> tuple[int, int]:
     return LEADER_EXTRA_BP, get_settings().booster_earnings_rate_bp
 
 
-def why_not_lead(run: RaidRun, admin: User) -> str | None:
-    """Why this admin does not make themselves the leader of a run: what its leader gets would be what they decided. None: they can. Not for
-    the owner, who may be the only admin."""
+def said_so(name: str, run: RaidRun) -> str:
+    """Why nobody puts them in a run. `name`: "You", if it is themselves who read it."""
+    return f"{name} said that a seat of {run.name} was paid, so somebody else boosts in it"
+
+
+async def who_wrote_its_pay(db: AsyncSession, run: RaidRun) -> set[uuid.UUID]:
+    """Who wrote what the leader or the boosters of a run get now, if it is not the usual. The Audit Log has who changed each of the two: not
+    who only saved the form again."""
+    names = [name for name, usual in zip(("leader_extra_bp", "boosters_rate_bp"), _usual_pay()) if getattr(run, name) != usual]
+    wrote = {}
+    for by, details in await db.execute(select(AuditLog.user_id, AuditLog.details).where(
+        AuditLog.resource_type == "raid_run", AuditLog.resource_id == run.name,
+        AuditLog.action.in_((AuditAction.RAID_RUN_SCHEDULED.value, AuditAction.RAID_RUN_UPDATED.value)),
+    ).order_by(AuditLog.created_at)) if names else ():
+        wrote |= {name: by for name in names if name in details.get("changes", details)}  # a new run has everything that it was written with
+    return set(wrote.values())
+
+
+async def kept_out(db: AsyncSession, run: RaidRun, by: User, *people: User) -> dict[uuid.UUID, str]:
+    """Which of these people `by` does not put among the boosters of a run, and why. Nobody puts in it whoever said that one of its seats was paid,
+    and another admin puts in it whoever wrote what it pays, if it is not the usual. Not the owner, who may be the only admin."""
+    said, wrote = (await who_said_its_seats_were_paid(db, run.id))[run.id], await who_wrote_its_pay(db, run)
+    found, is_admin = {}, has_permission(by, MANAGE_ORDERS)
+    for who in people:
+        name, them = ("You", "you") if who.id == by.id else (who.discord_username, "them")
+        if is_owner(who.discord_id):
+            continue
+        if who.id in said:
+            found[who.id] = said_so(name, run)
+        elif who.id in wrote and (who.id == by.id or not is_admin):
+            found[who.id] = f"{name} wrote what {run.name} pays, and it is not the usual: another admin, or the owner, puts {them} in it"
+    return found
+
+
+def why_not_lead(run: RaidRun, admin: User, said: Collection[uuid.UUID], signup: RaidSignup | None = None) -> str | None:
+    """Why this admin does not make themselves the leader of a run: what its leader gets would be what they decided. None: they can. `said`: who
+    said that its seats were paid. `signup`: theirs, once it has started. Not for the owner, who may be the only admin."""
     if is_owner(admin.discord_id):
         return None
     if run.status == "reported":
         return f"You finished {run.name}, so another admin makes you its leader"
+    if admin.id in said:
+        return said_so("You", run)
+    if run.status == "in_progress" and signup is not None and signup.status in WENT:
+        return f"{run.name} has started and you have been in it, so another admin makes you its leader"
     if (run.leader_extra_bp, run.boosters_rate_bp) != _usual_pay():
         return f"What the leader or the boosters of {run.name} get is not the usual: another admin, or the owner, makes you its leader"
     return None
 
 
-def _refuse_ones_own_pay(run: RaidRun | None, data: RunWrite, admin: User) -> None:
-    """Whoever leads a run, before this form or after it, does not write what it pays to them and to its boosters. None: it is a new one."""
+def _another_writes_pay(run: RaidRun | None, admin: User, leads: bool, signup: RaidSignup | None) -> str | None:
+    """Why another admin writes what a run pays: this one leads it, or has a place in it. Not for the owner, who may be the only admin."""
+    if is_owner(admin.discord_id):
+        return None
+    are = "lead" if leads or run and run.leader_id == admin.id else "boost in" if signup and signup.status == "accepted" else None
+    return are and f"You {are} this run: another admin, or the owner, writes what its leader and its boosters get."
+
+
+async def _refuse_ones_own_pay(
+    db: AsyncSession, run: RaidRun | None, data: RunWrite, admin: User, signups: dict[uuid.UUID, RaidSignup],
+) -> None:
+    """Whoever leads a run, before this form or after it, or has a place in it, does not write what it pays to them and to its boosters. None: it
+    is a new one."""
     leads = data.leader is not None and pays_themselves(admin, data.leader.user_id)
     led = run is not None and pays_themselves(admin, run.leader_id)
     before = (run.leader_extra_bp, run.boosters_rate_bp) if run else _usual_pay()
-    if (leads or led) and before != (data.leader_extra_bp, before[1] if data.boosters_rate_bp is None else data.boosters_rate_bp):
-        raise HTTPException(403, "You lead this run: another admin, or the owner, writes what its leader and its boosters get.")
-    if leads and run and not led and (why := why_not_lead(run, admin)):
+    if before != (data.leader_extra_bp, before[1] if data.boosters_rate_bp is None else data.boosters_rate_bp) and (
+        another := _another_writes_pay(run, admin, leads, signups.get(admin.id))
+    ):
+        raise HTTPException(403, another)
+    if leads and run and not led and (why := why_not_lead(run, admin, (await who_said_its_seats_were_paid(db, run.id))[run.id])):
         raise HTTPException(403, why)
 
 
@@ -419,6 +470,12 @@ class Leads:
     plays: RunLeader | None
     before_stays: bool  # the leader of before is a booster of the run now
     character: BoosterCharacter | None = None  # what they linked, of somebody who has not signed up
+
+
+async def refuse_who_said_it_was_paid(db: AsyncSession, run: RaidRun, who: User) -> None:
+    """For who names them the leader. What they read if it is themselves is in why_not_lead."""
+    if not is_owner(who.discord_id) and who.id in (await who_said_its_seats_were_paid(db, run.id))[run.id]:
+        raise HTTPException(403, said_so(who.discord_username, run))
 
 
 async def new_leader(
@@ -433,6 +490,7 @@ async def new_leader(
             raise HTTPException(400, why)
         if await has_a_seat(db, run, who):
             raise HTTPException(409, f"{who.discord_username} has a seat in {run.name}: they cannot be a booster of it too")
+        await refuse_who_said_it_was_paid(db, run, who)
         signup, place = signups.get(who.id), written or run
         if signup is None:
             character = await linked_character(db, who, place.region)
@@ -561,7 +619,7 @@ async def schedule_run(db: AsyncSession, data: RunWrite, admin: User) -> RaidRun
         id=uuid.uuid4(), created_by_id=admin.id, boosters_rate_bp=get_settings().booster_earnings_rate_bp, status="scheduled",
         version=1,
     )
-    _refuse_ones_own_pay(None, data, admin)
+    await _refuse_ones_own_pay(db, None, data, admin, {})
     _refuse_size(raid, data)
     _refuse_past(data.start_at)
     _check_dates(*_dates(data))
@@ -582,7 +640,7 @@ async def edit_run(db: AsyncSession, number: int, data: RunEdit, admin: User) ->
     people, signups, before = (await people_in(db, [run]))[run.id], await signups_of(db, run), _as_logged(run)
     # Everything that can refuse it goes before anything is written
     _refuse_frozen(run, data, people)
-    _refuse_ones_own_pay(run, data, admin)
+    await _refuse_ones_own_pay(db, run, data, admin, signups)
     if raid.id != run.service_id:  # the runs of a raid that was turned off can still change
         _refuse_off(raid)
     _refuse_size(raid, data)
@@ -791,6 +849,10 @@ async def one_run(db: AsyncSession, number: int) -> PublicRun:
 
 async def admin_runs(db: AsyncSession, runs: Sequence[RaidRun], admin: User) -> list[AdminRun]:
     people, cannot_cancel = await people_in(db, runs), await who_else_cancels(db, runs, admin)
+    can_lead = [run.id for run in runs if run.status == "scheduled" and run.leader_id != admin.id]
+    said = await who_said_its_seats_were_paid(db, *can_lead)
+    theirs = {signup.run_id: signup for signup in await db.scalars(select(RaidSignup).where(
+        RaidSignup.run_id.in_([run.id for run in runs]), RaidSignup.booster_id == admin.id))}
     led = [run.id for run in runs if run.leader_id]
     leaders = {
         signup.run_id: LeaderResponse(
@@ -817,7 +879,8 @@ async def admin_runs(db: AsyncSession, runs: Sequence[RaidRun], admin: User) -> 
             ],
             seats_taken=people[run.id].seats, spots_taken=people[run.id].spots, bought=people[run.id].was_bought,
             signed_up=people[run.id].signed_up, cannot_cancel=cannot_cancel.get(run.id),
-            cannot_lead=why_not_lead(run, admin) if run.status == "scheduled" and run.leader_id != admin.id else None,
+            cannot_lead=why_not_lead(run, admin, said[run.id]) if run.id in can_lead else None,
+            cannot_write_pay=_another_writes_pay(run, admin, False, theirs.get(run.id)),
         ) for run in runs
     ]
 

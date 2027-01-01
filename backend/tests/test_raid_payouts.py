@@ -89,7 +89,7 @@ async def test_a_run_is_one_line_one_code_and_one_receipt(closed, night, bea, ad
     assert opened.status_code == 200, opened.text
     active = (await admin_client.get("/booster-payments/queue")).json()["active_payments"]
     assert [one["order_numbers"] for one in active] == [[f"{night['name']} (2 seats)"]]
-    assert active[0]["orders"] == [{"order_number": f"{night['name']} (2 seats)", "order_id": None, "run_number": night["number"]}]
+    assert active[0]["orders"] == [{"order_number": f"{night['name']} (2 seats)", "order_id": None, "run_number": night["number"], "confirmed_its_gold": False}]
     told.clear()
     assert (await admin_client.post(f"/booster-payments/{opened.json()['id']}/mark-sent")).status_code == 200
     said = told.of("payment-initiated")[0]

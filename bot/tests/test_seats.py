@@ -546,6 +546,24 @@ async def test_an_admin_reads_the_payments_that_wait(runs_it):
     assert [label for label in _labels(sent["view"]) if label != "Another leader"] == ["Seats", "Move", "Cancel the run"]
 
 
+async def test_who_boosts_in_the_run_reads_that_another_admin_does_it(runs_it):
+    """How each payment is, without the command that would say no, and why once for all of them. Nothing while none of them waits."""
+    why = "You boost in RUN-12, or signed up for it: another admin, or the owner, writes down the gold and the price of its seats."
+    theirs = {"another_writes": why}
+    sent = await runs_it(cannot_report="You were in RUN-12", seats=[
+        paying(**theirs), paying("WOW-0045", no_seat_left="No seat left: the last seat of RUN-12 is taken", **theirs), paying("WOW-0046", to_give_back=900_000, **theirs),
+    ])
+
+    fields = embed_fields(sent["embed"])
+    assert [line.rsplit(" · ", 1)[1] for line in fields["Payments"].split("\n")] == [
+        "1,200,000g, they say that they sent it", "No seat left: the last seat of RUN-12 is taken. If its 1,200,000g arrived, it goes back", "900,000g to give back",
+    ]
+    assert fields["For Another Admin"] == f"You were in RUN-12\n{why}"
+
+    sent = await runs_it(seats=[paying(is_reserved=True, **theirs)])
+    assert not {"Payments", "For Another Admin"} & embed_fields(sent["embed"]).keys()
+
+
 async def test_a_leader_has_no_buttons_of_the_admins(runs_it):
     sent = await runs_it(can_choose_leader=False, seats=None, version=None)
 

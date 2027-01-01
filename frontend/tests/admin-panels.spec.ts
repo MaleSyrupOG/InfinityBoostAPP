@@ -150,6 +150,55 @@ for (const [balance, says] of [
   });
 }
 
+test('a part of an order whose gold nobody wrote down waits for that, and the dispute says where', async ({ page }) => {
+  const plays = { ...DETAIL, ...DISPUTE, run: null, gives_back: { gold: 50000, balance: 0, is_cancelled: false, cancel_first: false, is_recorded: false } };
+  await as(page, '/admin/orders/disputes?dispute=dispute-1', { '/operations/disputes/dispute-1': plays });
+  const panel = page.getByRole('dialog', { name: 'Half of the keys' });
+
+  await expect(panel).toContainText(
+    'A full refund of WOW-0020 is 50,000g of gold. Nobody has written down the gold of the order: once it is solved, an admin with Manage Payments records that first in Refunds to Send, and then gives this back.');
+  await expect(panel).not.toContainText('Give the gold in the game');
+  await expect(panel.locator('select[name=resolution_type] option', { hasText: 'Full Refund' })).toHaveCount(1);
+});
+
+for (const [name, user] of [['who manages the payments', ADMIN], ['who does not', { ...ADMIN, admin_permissions: ['MANAGE_ORDERS'] }]] as const) {
+  test(`the gold of a cancelled order that its advertiser still has is not nothing, for an admin ${name}`, async ({ page }) => {
+    const with_them = { ...DETAIL, ...DISPUTE, run: null, booster: null, gives_back: { gold: 0, balance: 0, is_cancelled: true, cancel_first: false, is_recorded: true }, with_advertiser: { name: 'Bruno', gold: 50000 } };
+    await as(page, '/admin/orders/disputes?dispute=dispute-1', { '/operations/disputes/dispute-1': with_them }, user);
+    const panel = page.getByRole('dialog', { name: 'Half of the keys' }), link = panel.getByRole('link', { name: 'Open Gold With Advertisers' });
+
+    await expect(panel).toContainText(
+      'WOW-0020 is cancelled, and Bruno still has 50,000g of it. Once an admin with Manage Payments writes down that it was handed over, it goes back with a refund code. Then solve the dispute.');
+    await expect(panel).not.toContainText('Nothing is left');
+    await expect(panel.locator('select[name=resolution_type] option', { hasText: 'Refund' })).toHaveCount(0);
+    await panel.locator('select[name=resolution_type]').selectOption('No Action Needed');
+    await panel.getByLabel('Resolution Notes').fill('They talk about it with him');
+    await panel.getByRole('button', { name: 'Resolve Dispute' }).click();
+    await expect(page.getByRole('alertdialog', { name: 'Resolve Dispute' })).toContainText('The order is cancelled, and Bruno still has its gold.');
+    await page.getByRole('alertdialog', { name: 'Resolve Dispute' }).getByRole('button', { name: 'Cancel' }).click();
+
+    if (user === ADMIN) await expect(link).toHaveAttribute('href', '/admin/payments/advertiser#gold-with-advertisers');
+    else await expect(link).toHaveCount(0);
+  });
+}
+
+test('and if a part of it has arrived, all of it goes back at once when the rest does', async ({ page }) => {
+  const with_them = { ...DETAIL, ...DISPUTE, run: null, booster: null, gives_back: { gold: 20000, balance: 0, is_cancelled: true, cancel_first: false, is_recorded: true }, with_advertiser: { name: 'Bruno', gold: 30000 } };
+  await as(page, '/admin/orders/disputes?dispute=dispute-1', { '/operations/disputes/dispute-1': with_them });
+  const panel = page.getByRole('dialog', { name: 'Half of the keys' });
+
+  await expect(panel).toContainText('WOW-0020 is cancelled, and Bruno still has 30,000g of it. Once an admin with Manage Payments writes down that it was handed over, it goes back with a refund code, and the 20,000g that arrived with it.');
+  await expect(panel.locator('select[name=resolution_type] option', { hasText: 'Full Refund' })).toHaveCount(1);
+
+  // The last question says the same
+  await panel.locator('select[name=resolution_type]').selectOption('No Action Needed');
+  await panel.getByLabel('Resolution Notes').fill('They talk about it with him');
+  await panel.getByRole('button', { name: 'Resolve Dispute' }).click();
+  const asks = page.getByRole('alertdialog', { name: 'Resolve Dispute' });
+  await expect(asks).toContainText('The order is cancelled, and Bruno still has 30,000g of it: once they hand it over, it goes back to Zoë with the 20,000g that arrived.');
+  await expect(asks).not.toContainText('all of its gold');
+});
+
 test('once it is cancelled the dispute still says that its gold waits for an admin who records it', async ({ page }) => {
   const cancelled = { ...DETAIL, ...DISPUTE, run: null, booster: null, gives_back: { gold: 0, balance: 0, is_cancelled: true, cancel_first: false, is_recorded: false } };
   await as(page, '/admin/orders/disputes?dispute=dispute-1', { '/operations/disputes/dispute-1': cancelled });
