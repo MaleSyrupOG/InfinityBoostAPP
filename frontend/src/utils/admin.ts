@@ -26,7 +26,8 @@ export function cancellationMessage(order: Cancelled | null): string {
     return `${prompt} ${who.name} kept ${formatGold(order.hand_over.kept)} of it. The customer gets all of the ${formatGold(order.gold_paid)} back.`
   }
   return order.gold_paid > 0
-    ? `${prompt} Gold paid: ${formatGold(order.gold_paid)}. Cancelling does not refund in-game gold.`
+    ? `${prompt} Gold paid: ${formatGold(order.gold_paid)}. It goes back to the customer: an admin with Manage Payments gives it in the game, in `
+      + 'Refund, on the page of the order, and the customer confirms it with a code.'
     : prompt
 }
 

@@ -17,7 +17,7 @@ import Field from '../../../components/ui/Field'
 import { FailedQuery } from '../../../components/ui/QueryError'
 import { formatDateTime, formatGold } from '../../../utils/format'
 import { characterName } from '../../../utils/handOver'
-import { ANOTHER_ADMIN_WRITES, leavesItsGold, whoGives } from '../../../utils/permissions'
+import { whoGives } from '../../../utils/permissions'
 
 /** The part of an order that the form and the refund read: whoever only manages the payments cannot ask for the order. */
 const asOrder = (row: HandOverRow) => ({
@@ -36,7 +36,7 @@ function Row({ row, onDecide }: { row: HandOverRow; onDecide: (what: Deciding['w
   const { user } = useAuth()
   const [isWriting, setIsWriting] = useState(false)
   const gold = row.hand_over
-  const isOwn = leavesItsGold(user, { customer_id: row.customer_id, advertiser_id: row.advertiser.id })
+  const another = row.another_writes
   const quiet = 'btn-secondary text-sm'
   return (
     <li aria-label={row.order_number} className={`p-3 rounded-lg border bg-wow-accent/40 space-y-2 break-words ${gold.is_late ? 'border-red-500/50' : 'border-gray-700/50'}`}>
@@ -65,8 +65,8 @@ function Row({ row, onDecide }: { row: HandOverRow; onDecide: (what: Deciding['w
             ? <Link to={`/admin/orders/${row.id}`} className="text-wow-gold hover:underline">Open the order</Link> : whoGives('MANAGE_ORDERS')}
         </p>
       )}
-      {isOwn && <p className="text-sm text-gray-400">{ANOTHER_ADMIN_WRITES}</p>}
-      {gold.since && !isWriting && !isOwn && (
+      {another && <p className="text-sm text-gray-400">{another}</p>}
+      {gold.since && !isWriting && !another && (
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={() => setIsWriting(true)} className="btn-primary text-sm">Record Payment</button>
           {gold.state === 'handed_over' && <button type="button" onClick={() => onDecide('not_arrived')} className={quiet}>It Did Not Arrive</button>}
@@ -81,7 +81,7 @@ function Row({ row, onDecide }: { row: HandOverRow; onDecide: (what: Deciding['w
       {isWriting && (
         <PaymentBox><HandOverForm order={asOrder(row)} onDone={() => setIsWriting(false)} onCancel={() => setIsWriting(false)} /></PaymentBox>
       )}
-      {row.refund && !isOwn && <OrderRefund key={row.id} order={asOrder(row)} admin />}
+      {row.refund && !another && <OrderRefund key={row.id} order={asOrder(row)} admin />}
     </li>
   )
 }

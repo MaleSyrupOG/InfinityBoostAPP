@@ -22,6 +22,7 @@ from app.models.order import (
 from app.config import get_settings
 from app.models.audit import AuditAction
 from app.models.user import User
+from app.permissions import pays_themselves, said_its_gold, who_does_not_do_it
 from app.schemas.user import ROLE_LABELS
 from app.services.audit_service import log_order_event
 from app.services.auth import ACCOUNT_IS_SUSPENDED, has_role
@@ -157,6 +158,16 @@ def problem_of(place: OrderBooster) -> str | None:
     return f"{why}: " + (
         "an admin has to choose another leader" if place.role is BoosterRole.LEAD else "take them out of the team"
     )
+
+
+def why_not_join(places: Iterable[OrderBooster], admin: User) -> str | None:
+    """Why this admin does not invite themselves to this team. None: they can. As with an order that has a booster: whoever takes somebody out
+    does not give themselves what they would earn, also if they were invited again since then and did not come back."""
+    if pays_themselves(admin, admin.id) and any(
+        not place.holds_place and (place.accepted_at or place.had_left) and place.booster_id != admin.id for place in places
+    ):
+        return "Somebody was in this team before: its leader, or another admin, invites you"
+    return None
 
 
 def refuse_unfit(order: Order, booster: User) -> None:
@@ -607,11 +618,15 @@ class AssemblyService:
         if role is BoosterRole.LEAD:
             raise ValueError("Cannot invite a leader: the leader is chosen when the team starts to be built")
         refuse_unfit(order, booster)
+        if await who_does_not_do_it(db, order, booster):
+            raise AssemblyRuleError(said_its_gold("You" if invited_by and invited_by.id == booster.id else booster.discord_username))
 
         places = await self.places(db, order)
         prior = next((place for place in places if place.booster_id == booster.id), None)
         if prior is not None and prior.holds_place:
             raise AssemblyRuleError("Booster already in this order")
+        if invited_by and invited_by.id == booster.id and (why := why_not_join(places, booster)):
+            raise AssemblyRuleError(why)
 
         free = free_roles(order, places)
         if free is not None:

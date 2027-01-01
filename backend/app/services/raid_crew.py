@@ -29,7 +29,7 @@ from app.services.raid_pay import GoesBack, goes_back, share_of
 from app.services.raid_runs import (
     IS_OVER, STARTS_BEFORE, WHILE_THEY_GO, as_public, comes, has_a_seat, how_it_is, is_coming, linked_character, lock_run, log_run,
     may_not_be_invited, name_leader, new_leader, out_of, people_in, places_left, read_runs, refuse_other_faction, run_of_number, signups_of,
-    who_else_cancels, why_not_play,
+    who_else_cancels, why_not_lead, why_not_play,
 )
 from app.wow_classes import CLASSES, check_spec, role_of
 
@@ -256,9 +256,11 @@ async def choose_leader(db: AsyncSession, number: int, data: LeaderChoice, by: U
         raise HTTPException(409, f"{name} leads {run.name} already")
     signups = await signups_of(db, run)
     signup, before = signups.get(who.id), run.leader_id
+    if run.status == "reported" and (signup is None or signup.status != "finished"):
+        raise HTTPException(409, f"{name} did not finish {run.name}: its leader is one of the ones who did")
+    if who.id == by.id and (why := why_not_lead(run, by)):
+        raise HTTPException(403, why)
     if run.status == "reported":
-        if signup is None or signup.status != "finished":
-            raise HTTPException(409, f"{name} did not finish {run.name}: its leader is one of the ones who did")
         run.leader_id = who.id
     else:
         if data.character_class is None and signup is None:
@@ -436,7 +438,7 @@ def _warnings(run: RaidRun, member: dict, roles: Sequence[RoleCount]) -> list[st
     return said
 
 
-def _table(run: RaidRun, boosters: Boosters, roles: Sequence[RoleCount], leads: Faction | None) -> list[TableRow]:
+def _table(run: RaidRun, boosters: Boosters, roles: Sequence[RoleCount], leads: Faction | None, who: User) -> list[TableRow]:
     """Everybody, for who answers them: first who waits, then who goes, and then who is out."""
     signups, order = {signup.booster_id: signup for signup, _ in boosters}, ("applied", *IN_THE_RUN)
     people = {who.id: who for _, who in boosters}
@@ -448,7 +450,7 @@ def _table(run: RaidRun, boosters: Boosters, roles: Sequence[RoleCount], leads: 
             **row, status=(signup := signups[row["booster_id"]]).status, killed_bosses=signup.killed_bosses, note=signup.note,
             problem=why_not_play(people[row["booster_id"]]), objection=signup.objection, objected_before=objected_before(run, signup),
             warnings=[] if signup.status in IN_THE_RUN else _warnings(run, row, roles),
-            other_faction=may_not_be_invited(run, leads, signup.faction),
+            other_faction=may_not_be_invited(run, leads, signup.faction), is_you=row["booster_id"] == who.id,
         ) for row in rows
     ]
 
@@ -500,7 +502,8 @@ async def crew_of(db: AsyncSession, number: int, who: User) -> RunCrew:
     goes = manages or signup is not None and _reads_who_goes(signup, who)
     mine = signup if signup and signup.status in WENT else None
     linked, leads = await linked_character(db, who, run.region), shown[0]["leader_faction"]
-    customers = [customer for customer, _ in (await _customers_of(db, [run]))[run.id]] if goes else None
+    bought = (await _customers_of(db, [run]))[run.id] if goes else []
+    customers = [customer for customer, _ in bought] if goes else None
     if manages:
         for customer in customers:
             customer.other_faction = may_not_be_invited(run, leads, customer.faction)
@@ -509,7 +512,7 @@ async def crew_of(db: AsyncSession, number: int, who: User) -> RunCrew:
             name=linked.character_name, realm=linked.character_realm, faction=linked.known_faction) if linked else None,
         cannot_sign_up=await why_not_sign_up(db, run, who, signup), can_manage=manages,
         can_choose_leader=has_permission(who, MANAGE_ORDERS), crew=[CrewMember(**one) for one in _crew(run, boosters)] if goes else None,
-        customers=customers, table=_table(run, boosters, common["roles"], leads) if manages else None,
+        customers=customers, table=_table(run, boosters, common["roles"], leads, who) if manages else None,
         seats=await _seats_for_admins(db, run) if (of_orders := has_permission(who, MANAGE_ORDERS)) else None,
         version=run.version if manages else None, can_start_from=run.start_at - STARTS_BEFORE,
         cannot_start=await raid_night.why_not_start(db, run, [
@@ -522,6 +525,11 @@ async def crew_of(db: AsyncSession, number: int, who: User) -> RunCrew:
         objection=mine.objection if mine else None, can_object=mine is not None and raid_night.can_object(run, mine),
         closing=await raid_night.closing_of(db, run, by=who) if of_orders and run.status == "reported" else None,
         cannot_cancel=(await who_else_cancels(db, [run], who)).get(run.id) if of_orders else None,
+        cannot_lead=why_not_lead(run, who) if of_orders and run.leader_id != who.id and (
+            run.status in WHILE_THEY_GO or run.status == "reported" and signup is not None and signup.status == "finished") else None,
+        cannot_report=raid_night.who_else_reports(
+            run, who, [one.id for signup, one in boosters if signup.status in WENT], [one.id for _, one in bought],
+        ) if manages and run.status in ("in_progress", "reported") else None,
     )
 
 

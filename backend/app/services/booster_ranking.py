@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.order import Order, OrderBooster
 from app.models.user import BOOSTER_SPECIALTIES, User
+from app.permissions import who_does_not_do_it
 from app.wording import percent
 from app.services.assignment_service import why_unfit
 from app.services.booster_stats import minutes_to_answer
@@ -104,9 +105,10 @@ async def rank_boosters(db: AsyncSession, wanted: set[str], order: Order | None 
             or_(User.roles.contains(["booster"]), User.roles.contains(["admin"])), User.is_available, User.is_banned.is_(False),
         )
     )
-    ranked = []
-    for booster, minutes in rows.all():
-        if order and why_unfit(order, booster):
+    ranked, found = [], rows.all()
+    out = await who_does_not_do_it(db, order, *(booster for booster, _ in found)) if order else set()
+    for booster, minutes in found:
+        if order and (booster.id in out or why_unfit(order, booster)):
             continue
         orders, rating = await current_orders_of(db, booster.id), booster.average_rating
         known = what_is_known(wanted, set(booster.specialties), rating, orders, None if minutes is None else float(minutes))

@@ -2,6 +2,7 @@ import { useId, useState, type FormEvent, type Ref } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { crewApi, raidsApi, type RunCrew } from '../../services/api'
 import { QUERY_KEYS } from '../../constants/queryKeys'
+import { useAuth } from '../../context/AuthContext'
 import { useInPlace } from '../../hooks/useInPlace'
 import { useCrewChange } from '../../hooks/useRunCrew'
 import { apiReason } from '../../utils/apiError'
@@ -11,6 +12,7 @@ import { Section } from './RunFacts'
 
 function Form({ crew, number, ref, onDone }: { crew: RunCrew; number: string; ref: Ref<HTMLFormElement>; onDone: () => void }) {
   const id = useId()
+  const { user } = useAuth()
   // After the report it is one of the ones who finished, and the one of before stays as it says
   const isPlayed = crew.run.status === 'reported'
   const offers = useQuery({ queryKey: QUERY_KEYS.raidRunForm, queryFn: () => raidsApi.form(), gcTime: 0, staleTime: 0, enabled: !isPlayed })
@@ -40,8 +42,9 @@ function Form({ crew, number, ref, onDone }: { crew: RunCrew; number: string; re
         <label htmlFor={`${id}-who`} className="block text-sm mb-1">Who leads it</label>
         <select id={`${id}-who`} className="select" value={who} onChange={(e) => choose(e.target.value)} required>
           <option value="">Choose a booster</option>
-          {canLead.filter((one) => one.id !== leads).map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}
+          {canLead.filter((one) => one.id !== leads && !(crew.cannot_lead && one.id === user?.id)).map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}
         </select>
+        {crew.cannot_lead && <p className="mt-1 text-xs text-gray-400">{crew.cannot_lead}.</p>}
       </div>
       {!isPlayed && <ClassAndSpec value={plays} onChange={setPlays} />}
       {leads && !isPlayed && (

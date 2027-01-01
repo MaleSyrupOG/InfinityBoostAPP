@@ -10,6 +10,7 @@ Covers:
 - A dispute is solved once: it does not open again
 - The panel of the payments counts that gold as of the customers, and the daily reminder says who waits for it, since it was decided
 - Gold that came twice is said apart from what goes back of the seat
+- A seat whose gold all went back gives no reward for a friend, and the code counts for the next order
 - The price of a seat that is reserved is what was paid for it: nobody writes another one, nor a refund, on its own
 - With two connections at once: two admins who solve a dispute, one who solves it while the run is closed, and a receipt that is said twice
 """
@@ -24,6 +25,7 @@ from fastapi import HTTPException, Response
 from sqlalchemy import delete, func, select, update
 
 from app.models.audit import AuditLog
+from app.models.customer import Referral
 from app.models.marketing import Affiliate, AffiliateEarning, AffiliateReferral
 from app.models.notification import Notification
 from app.models.operations import Dispute, DisputeCategory, DisputeResolution, DisputeStatus
@@ -36,7 +38,7 @@ from app.services import owed_gold, raid_night, raid_seats
 from app.services.operations_service import operations_service
 from app.services.order_service import platform_earnings
 from app.services.refunds_to_give import owed_refunds
-from tests.test_friend_reward import account, web  # noqa: F401  fixtures
+from tests.test_friend_reward import account, bought, use, web  # noqa: F401  fixtures
 from tests.test_payment_deadline import _now
 from tests.test_raid_boosters import accepts, ask, bea, booster, cruz, done, signs_up  # noqa: F401  fixtures
 from tests.test_raid_night import (  # noqa: F401  most of them are fixtures
@@ -132,6 +134,30 @@ async def test_gold_goes_back_first_and_then_the_balances(side, crew, account, r
     written = await db_session.scalar(select(AuditLog.details).where(AuditLog.action == "raid_seat_returned"))
     assert {name: written[name] for name in ("gold", "loyalty_balance", "affiliate_balance")} == {
         "gold": 100_000, "loyalty_balance": 200_000, "affiliate_balance": 50_000}
+
+
+@pytest.mark.parametrize("gold, used_up", [(300_000, False), (350_000, False), (299_999, True)], ids=["all its gold", "and some balance", "a part of it"])
+async def test_a_seat_whose_gold_all_went_back_leaves_the_code_of_a_friend(  # noqa: F811
+    gold, used_up, crew, account, use, reserved, done, ana, admin_user, admin_client, ask, bought, db_session,
+):
+    """The reward is a part of the gold, and a balance paid the rest of the seat. The code counts for the next order, as with any other one."""
+    run, friend, who = await crew(), await account("Fran"), await account("Mix", loyalty_balance=100_000)
+    assert (await use("web", who, friend.referral_code)).status_code == 200
+    order = await reserved(who, run, use_loyalty_balance=True)
+    assert (order.total_gold, order.loyalty_balance_used) == (300_000, 100_000)
+    await its_hour(db_session, run)
+    page = await done("web", ana, "POST", run, "start", json={})
+    page = await done("web", ana, "PUT", run, "report", json=said_of(page))
+
+    closed = await ask("web", admin_user, "POST", run, "close", json={
+        "version": page["version"], "returns": [{"seat_id": str(order.id), "gold": gold}]})
+
+    assert closed.status_code == 200, closed.text
+    referral = await db_session.scalar(select(Referral).where(Referral.referred_id == who.id).execution_options(populate_existing=True))
+    assert (referral.reward_claimed, referral.reward_amount) == (used_up, 0)
+    another = await bought(who, 200_000)
+    assert (await admin_client.post(f"/orders/{another.id}/complete")).status_code == 200
+    assert await db_session.scalar(select(User.loyalty_balance).where(User.id == friend.id)) == (0 if used_up else 20_000)
 
 
 async def test_a_dispute_before_the_close_fills_its_line(started, night, reports, closes, disputes, leo, done, admin_user, db_session):  # noqa: F811
@@ -250,19 +276,19 @@ async def test_two_disputes_before_the_close_give_back_no_more_than_the_seat_cos
     await started()
     order = (await _orders(db_session, night))[1]
     solve, reads, _ = await argues(leo, order)
-    assert await reads() == {"gold": 400_000, "balance": 0, "is_cancelled": False}
+    assert await reads() == {"gold": 400_000, "balance": 0, "is_cancelled": False, "cancel_first": False, "is_recorded": True}
     assert (await solve("partial_refund", 150_000)).status_code == 200
 
     solve, reads, balance = await argues(leo, order)
 
-    assert await reads() == {"gold": 250_000, "balance": 0, "is_cancelled": False}
+    assert await reads() == {"gold": 250_000, "balance": 0, "is_cancelled": False, "cancel_first": False, "is_recorded": True}
     too_much = await solve("partial_refund", 250_001)
     assert (too_much.status_code, too_much.json()["detail"]) == (
         400, "Only 250,000g can go back: 250,000g of gold and 0g of balance. The rest was not paid, or went back already",
     )
     assert (await solve("full_refund")).json()["refund_amount"] == 250_000
     solve, reads, _ = await argues(leo, order)
-    assert await reads() == {"gold": 0, "balance": 0, "is_cancelled": False}
+    assert await reads() == {"gold": 0, "balance": 0, "is_cancelled": False, "cancel_first": False, "is_recorded": True}
     nothing = await solve("full_refund")
     assert (nothing.status_code, nothing.json()["detail"]) == (
         400, "Nothing is left to give back of this order. Choose another answer, or write 0 as the refund",
@@ -281,13 +307,13 @@ async def test_a_dispute_of_a_seat_that_is_cancelled_gives_back_only_its_gold(  
     run, who = await crew(), await account("Mix", loyalty_balance=100_000)
     order = await reserved(who, run, use_loyalty_balance=True)
     solve, reads, balance = await argues(who, order)
-    assert await reads() == {"gold": 300_000, "balance": 100_000, "is_cancelled": False}
+    assert await reads() == {"gold": 300_000, "balance": 100_000, "is_cancelled": False, "cancel_first": False, "is_recorded": True}
     cancelled = await admin_client.post(f"/admin/orders/{order.id}/override-status", json={"status": "cancelled", "reason": "They cannot come"})
     assert cancelled.status_code == 200, cancelled.text
     if has_it:
         await gives_back(order, 300_000)
     left = 0 if has_it else 300_000
-    assert await reads() == {"gold": left, "balance": 0, "is_cancelled": True}
+    assert await reads() == {"gold": left, "balance": 0, "is_cancelled": True, "cancel_first": False, "is_recorded": True}
     await _forget(db_session, told)
 
     solved = await solve("full_refund")

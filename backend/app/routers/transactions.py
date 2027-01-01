@@ -25,7 +25,7 @@ from app.schemas.transaction import (
     TransactionListResponse
 )
 from app.services.auth import get_current_user
-from app.permissions import MANAGE_PAYMENTS, has_permission, leaves_its_gold, refuse_unless_can, require_permission
+from app.permissions import MANAGE_PAYMENTS, has_permission, refuse_unless_can, require_permission, who_else_writes
 
 router = APIRouter(prefix="/transactions", tags=["Transactions"])
 
@@ -81,7 +81,7 @@ async def _shown(db: AsyncSession, user: User, rows: Sequence[Row]) -> list[Tran
     orders = {one.id: one for one in await db.scalars(
         select(Order).options(selectinload(Order.service), selectinload(Order.customer)).where(Order.id.in_({row.order_id for row in rows if row.order_id}))
     )}
-    shown = []
+    others, shown = await who_else_writes(db, user, *orders.values()), []
     for row in rows:
         line, payout, order = lines.get(row.id), payouts.get(row.id), orders.get(row.order_id)
         if not line and not payout:  # undone since the list was read
@@ -100,8 +100,8 @@ async def _shown(db: AsyncSession, user: User, rows: Sequence[Row]) -> list[Tran
                     "screenshot_url", "confirmed_by", "confirmed_by_discord_id", "confirmed_at", "notes",
                 )},
             }
-            undone, is_own = line.type == TransactionType.PAYMENT and may_undo(order), leaves_its_gold(user, order)
-            said |= {"can_undo": undone and not is_own, "another_undoes": undone and is_own}
+            undone, why = line.type == TransactionType.PAYMENT and may_undo(order), others.get(row.order_id)
+            said |= {"can_undo": undone and not why, "another_undoes": undone and why or None}
         else:
             said |= {
                 "confirmed_by": payout.advertiser_id if row.kind == "advertiser_payout" else payout.admin_id, "confirmed_at": payout.confirmed_at, "notes": payout.notes, "payment_method": None,

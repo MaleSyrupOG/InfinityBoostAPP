@@ -384,16 +384,17 @@ test('the fields of a refund are its own when another one is open too', async ({
   await expect(first.locator('[name=amount]')).toHaveValue('10000');
 });
 
-test('what nobody can give from there says why, and nobody gives the gold of their own order', async ({ page }) => {
+test('what nobody can give from there says why, and nobody gives the gold of an order of theirs, or that they do', async ({ page }) => {
   await go(page, '/admin/payments/transactions', { '/admin/refunds': { refunds: [
-    refund(1, 'advertiser', { advertiser_id: 'a-1', advertiser: 'Bruno' }), refund(2, 'after_run', { status: 'in_progress', seat: SEAT }), refund(3, 'receipt', { customer_id: CLERK.id }),
-    refund(4, 'by_hand', { advertiser_id: CLERK.id, status: 'completed' }), refund(5, 'receipt', { status: 'completed', seat: { ...SEAT, return_why: 'The item did not drop' } }),
+    refund(1, 'advertiser', { advertiser_id: 'a-1', advertiser: 'Bruno' }), refund(2, 'after_run', { status: 'in_progress', seat: SEAT }), refund(3, 'receipt', { another_writes: 'It is your own order: another admin, or the owner, writes down its gold and its price.' }),
+    refund(4, 'by_hand', { another_writes: 'You do this order, or rolled for it: another admin, or the owner, writes down its gold and its price.', status: 'completed' }), refund(5, 'receipt', { status: 'completed', seat: { ...SEAT, return_why: 'The item did not drop' } }),
   ] } }, CLERK);
 
   await expect(rowOf(page, 'WOW-0101').getByRole('link', { name: 'Gold With Advertisers' })).toHaveAttribute('href', '/admin/payments/advertiser#gold-with-advertisers');
   await expect(rowOf(page, 'WOW-0101')).toContainText('Bruno collected it');
   await expect(rowOf(page, 'WOW-0102')).toContainText('It is given once RUN-12 is closed.');
-  for (const number of ['WOW-0103', 'WOW-0104']) await expect(rowOf(page, number)).toContainText('It is your own order: another admin, or the owner, writes down its gold and its price.');
+  await expect(rowOf(page, 'WOW-0103')).toContainText('It is your own order: another admin, or the owner, writes down its gold and its price.');
+  await expect(rowOf(page, 'WOW-0104')).toContainText('You do this order, or rolled for it: another admin, or the owner, writes down its gold and its price.');
   await expect(block(page).getByRole('button', { name: 'Give It Back' })).toHaveCount(1);
   await rowOf(page, 'WOW-0105').getByRole('button', { name: 'Give It Back' }).click();
   await expect(rowOf(page, 'WOW-0105')).toContainText('a part of this seat. The item did not drop.');

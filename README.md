@@ -133,7 +133,8 @@ its own brand, database and Discord server, from one configuration file.
 
 5. **One owner, eight permissions.** An admin can only open the panel until [the owner](backend/app/owner.py) says what else they can do. A
    Discord command asks for the same permission as its page on the web. [A test](backend/tests/test_who_may_act.py) goes through every
-   route that needs a session, so a new one cannot be forgotten.
+   route that needs a session, so a new one cannot be forgotten. And [nobody decides their own gold](backend/app/permissions.py): an admin who
+   also boosts, buys or brings customers leaves it to another one.
 
 6. **Designed before it is built.** Raid runs have [a design document](docs/superpowers/specs/2026-12-27-runs-de-raid-design.md) (in
    Spanish) with one run told from start to end, its numbers, and what happens when two people act at once. Its main idea is that a seat is
@@ -336,6 +337,21 @@ give them to other admins. Nobody else can change its roles, tier or character, 
 
 Whoever loses the role in Discord loses their permissions with it, and has none if they get it again. In **People > Users** the owner can also
 sign somebody out of every computer and phone, as everybody can do for themselves in Settings.
+
+An admin can also be a booster, a customer or an advertiser. What they get themselves is then for another admin, or for the owner, who may be the
+only one:
+
+- The gold and the price of an order that they do, buy or bring. Whoever said that an order was paid, or raised its price after that, does not do it.
+- To give them an order that has a booster, to make them the leader of a team, and to let their team start with fewer.
+- What the leader and the boosters of a raid run get, if they lead it, and to make them its leader if that is not the usual. And its report, if they
+  have a seat in it or were in it without leading it.
+- What their own tier gets, as an advertiser or as a customer, and to give them another tier.
+- To send their payout, and to solve a dispute about what they did.
+
+The pages say it where the button would be. If all of your admins boost too, keep two of them with each permission.
+
+The reward of a milestone has a limit for everybody, as the rates have: what the orders that it asks for leave to the platform at least, less what the
+other milestones give. **Rates & Rewards** says how much that is.
 
 Discord only shows `/admin`, `/applications` and `/report` to administrators of the server. For anybody else, allow them in Server
 Settings > Integrations. The ticket channels are open to the role of `ADMIN_ROLE_ID` and to administrators of the server: without one of

@@ -11,7 +11,9 @@ from app.models.audit import AuditAction, AuditLog
 from app.models.order import ActorType, Order, OrderStatus, _utc_now_naive
 from app.models.transaction import Transaction, TransactionType
 from app.models.user import User
-from app.permissions import MANAGE_ORDERS, has_permission, leaves_its_gold, refuse_gold_of_ones_own
+from app.permissions import (
+    GOLD_OF_WHAT_YOU_DO, MANAGE_ORDERS, has_permission, leaves_its_gold, pays_themselves, refuse_gold_of_ones_own,
+)
 from app.schemas.transaction import CameWith, ConfirmPayment
 from app.services.state_machine import execute_status_transition, first_started_at
 
@@ -113,10 +115,15 @@ def refuse_refund_of_more(order: Order, kind: TransactionType, gold: int) -> Non
         raise HTTPException(400, f"A refund cannot be of more gold than the customer has paid: {order.gold_paid:,}g")
 
 
-def refuse_to_confirm_ones_own(order: Order, new_status: OrderStatus, admin: User | None) -> None:
-    """For the ways of changing a status: "confirmed" says that the order is paid, also when its gold is not written down."""
+async def refuse_to_confirm_ones_own(
+    db: AsyncSession, order: Order, new_status: OrderStatus, admin: User | None, booster: User | None = None,
+) -> None:
+    """For the ways of changing a status: "confirmed" says that the order is paid, also when its gold is not written down. `booster`: who gets
+    the order in the same step."""
     if admin and (order.status, new_status) == (OrderStatus.PENDING, OrderStatus.CONFIRMED) and (order.gold_paid or 0) < order.total_gold:
-        refuse_gold_of_ones_own(admin, order)
+        await refuse_gold_of_ones_own(db, admin, order)
+        if booster and pays_themselves(admin, booster.id):
+            raise HTTPException(403, GOLD_OF_WHAT_YOU_DO)
 
 
 async def refuse_to_cancel_ones_own(db: AsyncSession, order: Order, new_status: OrderStatus, admin: User | None) -> None:
@@ -156,7 +163,7 @@ async def confirm_payment(
     """
     outstanding = order.total_gold - (order.gold_paid or 0)
     if admin and (outstanding > 0 or said.give_back):  # without gold there is nothing to write down
-        refuse_gold_of_ones_own(admin, order)
+        await refuse_gold_of_ones_own(db, admin, order)
     if admin and outstanding > 0:  # what they looked for in the game: its price can be another one since then
         if said.left is None:
             raise nobody_looked("order")

@@ -25,6 +25,7 @@ from app.models.order import Order, OrderStatus
 from app.models.user import User, generate_referral_code
 from app.permissions import said_that_it_was_paid
 from app.services.audit_service import log_audit_event
+from app.services.dispute_refunds import all_its_gold_went_back
 from app.services.marketing_service import marketing_service
 from app.services.notification_service import notify_person
 from app.services.order_service import refuse_suspended
@@ -238,19 +239,19 @@ async def referral_info(db: AsyncSession, user: User) -> dict:
 
 async def _said_it_was_paid(db: AsyncSession, referral: Referral) -> bool:
     """Did the friend who gave the code write down the gold of the order that gives its reward? Then only the other one gets it."""
-    return await said_that_it_was_paid(db, await db.get(User, referral.referrer_id), referral.reward_order_id)
+    return bool(await said_that_it_was_paid(db, referral.reward_order_id, await db.get(User, referral.referrer_id)))
 
 
 async def pay_reward(db: AsyncSession, order: Order) -> int:
     """An order was completed, or paid after it: if it is the first one that somebody who used a code makes, the two get their
-    gold. Not the one who brought the other, if they wrote down the gold of that order.
+    gold. Not the one who brought the other, if they wrote down the gold of that order. An order whose gold all went back is not that first one.
 
     Returns what each one gets now. It can be called again: an admin can write down a payment once the order is completed,
     and it adds what is missing. The referral is locked first, so two orders of the same friend that end at once wait for each
     other here, and then the two people in the order of their ids (_lock_accounts, in state_machine.py).
     """
-    if order.status != OrderStatus.COMPLETED:
-        return 0
+    if order.status != OrderStatus.COMPLETED or await all_its_gold_went_back(db, order):
+        return 0  # with nothing to give a part of, the code waits for their next order
     referral = await db.scalar(
         select(Referral).where(Referral.referred_id == order.customer_id).with_for_update()
         .execution_options(populate_existing=True)

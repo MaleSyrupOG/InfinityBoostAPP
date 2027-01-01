@@ -8,6 +8,8 @@ Covers:
 - The page of the order says to the admins how much gold a dispute gave back that nobody has written down as given: until then its customer
   cannot be deleted
 - Nobody gets more than they paid: a second dispute, a cancellation and the refund that an admin writes down count what went back already
+- An order that nobody has begun is cancelled, which gives all of it back and takes it out of the queue: neither a dispute nor a refund by hand
+  gives back all of it and leaves it there
 - The price of the order stays, and with it what its boosters, its advertiser and whoever brought the customer earn or lose, as before
 - With two connections at once: two admins who solve it, and one who solves it while another one cancels the order
 """
@@ -281,6 +283,200 @@ async def test_the_figures_count_the_balance_once_and_not_as_gold(paid_with, sol
     assert await platform_earnings(db_session) == earns - 10_000
 
 
+# --------------------------------------------------------------------------------- one that nobody has begun
+
+
+NOT_BEGUN = {
+    "in the queue": {"status": OrderStatus.CONFIRMED, "booster_id": None, "started_at": None},
+    "in its roll": {"status": OrderStatus.ROLLING, "booster_id": None, "started_at": None},
+    "before its booster begins": {"status": OrderStatus.CONFIRMED, "started_at": None},
+}
+not_begun = pytest.mark.parametrize("how", NOT_BEGUN.values(), ids=NOT_BEGUN)
+
+
+def cancel_it(order: Order) -> str:
+    return f"Nobody is doing {order.order_number} now: cancel it, and everything that its customer paid goes back with that."
+
+
+@not_begun
+@pytest.mark.parametrize("answer", [FULL, part(100_000), part(100_000, "redo_service")], ids=["all of it", "all, as a part", "with another answer"])
+async def test_an_order_that_nobody_has_begun_is_cancelled_to_give_it_all_back(answer, how, paid_with, solve, balances, admin_client, db_session):
+    """It would be played for nothing, and its booster paid."""
+    leo, order = await paid_with(**how)
+
+    refused = await solve(order, answer)
+
+    assert (refused.status_code, refused.json()["detail"]) == (400, f"{cancel_it(order)} Then solve the dispute.")
+    assert await balances(leo) == (1_000, 2_000)
+    dispute = await _last_dispute(db_session, order)
+    assert (dispute.status, dispute.refund_amount) == (DisputeStatus.OPEN, None)
+    cancelled = await admin_client.post(f"/admin/orders/{order.id}/override-status", json={"status": "cancelled", "reason": "Nobody can do it"})
+    assert cancelled.status_code == 200, cancelled.text
+    await db_session.refresh(order)
+    assert (await balances(leo), order.refund["amount"]) == ((26_000, 17_000), 60_000)
+    ended = await admin_client.post(f"/operations/disputes/{dispute.id}/resolve", json={"resolution_notes": NOTES, **FULL})
+    assert (ended.status_code, ended.json().get("refund_amount")) == (200, 60_000), ended.text
+    assert await balances(leo) == (26_000, 17_000)
+
+
+async def test_the_page_of_the_dispute_says_it(paid_with, admin_client, db_session):
+    answers = {}
+    for name, how in {**NOT_BEGUN, "being played": {"status": OrderStatus.IN_PROGRESS}, "done": {}, "cancelled": {"status": OrderStatus.CANCELLED}}.items():
+        _, order = await paid_with(**how)
+        db_session.add(Dispute(
+            order_id=order.id, customer_id=order.customer_id, category=DisputeCategory.OTHER, subject="Late", description="Nobody has come"))
+        await db_session.commit()
+        answers[name] = (await _what_an_admin_reads(admin_client, order))["open"]["cancel_first"]
+
+    assert answers == {**dict.fromkeys(NOT_BEGUN, True), "being played": False, "done": False, "cancelled": False}
+
+
+@not_begun
+async def test_a_part_of_it_goes_back_as_before(how, paid_with, solve, balances, db_session):
+    """Its customer pays less for the same: whoever does it is paid on its price, as in any other dispute."""
+    leo, order = await paid_with(**how)
+
+    assert (await solve(order, part(99_999))).status_code == 200
+    last = await solve(order, part(1))
+
+    assert (last.status_code, last.json()["detail"]) == (400, f"{cancel_it(order)} Then solve the dispute.")
+
+
+async def test_one_that_was_begun_and_waits_again_is_as_one_that_is_played(paid_with, solve, balances, admin_client, db_session):
+    """An admin sent it back, and its booster keeps it. Without a booster it is in the queue again, for somebody who begins it from nothing."""
+    leo, order = await paid_with(status=OrderStatus.CONFIRMED, started_at=None)
+    for status in ("in_progress", "confirmed"):
+        sent = await admin_client.post(f"/admin/orders/{order.id}/override-status", json={"status": status, "reason": "By hand"})
+        assert sent.status_code == 200, sent.text
+
+    order.booster_id, booster = None, order.booster_id
+    await db_session.commit()
+    assert (await solve(order, FULL)).status_code == 400
+    order.booster_id = booster
+    await db_session.commit()
+
+    assert (await solve(order, FULL)).status_code == 200
+    assert await balances(leo) == (26_000, 17_000)
+
+
+@pytest.mark.parametrize("side", ["web", "discord"])
+@not_begun
+async def test_nor_does_an_admin_write_all_of_its_gold_down_as_given(how, side, paid_with, admin_client, admin_user, bot_client, db_session):
+    leo, order = await paid_with(**how)
+
+    async def gives(gold: int):
+        await db_session.refresh(order)
+        said = {
+            "order_number": order.order_number, "type": "refund", "gold_amount": gold, "character_received": "Friendly", "realm_received": "Silvermoon",
+            "arrived_before": order.gold_paid}
+        if side == "web":
+            return await admin_client.post("/transactions", json=said)
+        return await bot_client.post("/bot/transactions", json={**said, "confirmed_by_discord_id": admin_user.discord_id})
+
+    refused = await gives(60_000)
+    assert (refused.status_code, refused.json()["detail"]) == (409, cancel_it(order))
+    assert (await gives(20_000)).status_code == 200
+    assert (await gives(40_000)).json()["detail"] == cancel_it(order)
+    await db_session.refresh(order)
+    assert (order.status, order.gold_paid) == (how["status"], 40_000)
+
+
+@pytest.mark.parametrize("side", ["web", "discord"])
+@not_begun
+async def test_the_gold_that_a_dispute_gave_back_is_written_down_while_a_balance_still_pays_it(
+    how, side, paid_with, solve, balances, admin_client, admin_user, bot_client, db_session,
+):
+    """The dispute said that the order goes on. What is left of its balance pays for it."""
+    leo, order = await paid_with(**how)
+    assert (await solve(order, part(70_000))).status_code == 200
+    waits = {row["order_number"]: (row["how"], row["gold"]) for row in (await admin_client.get("/admin/refunds")).json()["refunds"]}
+    assert waits == {order.order_number: ("by_hand", 60_000)}
+
+    for gold in (20_000, 40_000):
+        await db_session.refresh(order)
+        said = {
+            "order_number": order.order_number, "type": "refund", "gold_amount": gold, "character_received": "Friendly", "realm_received": "Silvermoon",
+            "arrived_before": order.gold_paid}
+        written = await admin_client.post("/transactions", json=said) if side == "web" \
+            else await bot_client.post("/bot/transactions", json={**said, "confirmed_by_discord_id": admin_user.discord_id})
+        assert written.status_code == 200, written.text
+
+    await db_session.refresh(order)
+    assert (order.status, order.gold_paid, await balances(leo)) == (how["status"], 0, (11_000, 2_000))
+    last = await solve(order, FULL)  # and what is left goes back by cancelling it
+    assert (last.status_code, last.json()["detail"]) == (400, f"{cancel_it(order)} Then solve the dispute.")
+
+
+async def test_nor_when_it_leaves_nothing_in_an_order_that_waits_for_a_booster_again(paid_with, solve, admin_client, db_session):
+    """A dispute gave back all of it while somebody played it. Now nobody does, and it is in the queue."""
+    _, order = await paid_with(status=OrderStatus.IN_PROGRESS)
+    assert (await solve(order, FULL)).status_code == 200
+    order.status, order.booster_id = OrderStatus.CONFIRMED, None
+    await db_session.commit()
+
+    refused = await admin_client.post("/transactions", json={
+        "order_number": order.order_number, "type": "refund", "gold_amount": 60_000, "character_received": "Friendly", "realm_received": "Silvermoon",
+        "arrived_before": 60_000})
+
+    assert (refused.status_code, refused.json()["detail"]) == (409, cancel_it(order))
+
+
+@not_begun
+async def test_one_that_was_confirmed_without_writing_its_gold_down_says_what_to_do(how, paid_with, solve, balances, admin_client, db_session):
+    """Cancelling it gives its balance back, and its gold once an admin of the payments writes it down. Until then the dispute says that it waits."""
+    leo, order = await paid_with(gold_paid=0, **how)
+
+    refused = await solve(order, FULL)
+
+    assert (refused.status_code, refused.json()["detail"]) == (
+        400, f"Nobody is doing {order.order_number} now, and its gold is not written down: cancel it, and then an admin with Manage Payments records its "
+             "60,000g in it, to give it back with a refund code. Then solve the dispute.")
+    says = (await _what_an_admin_reads(admin_client, order))["open"]
+    assert says == {"gold": 60_000, "balance": 40_000, "is_cancelled": False, "cancel_first": True, "is_recorded": False}
+    cancelled = await admin_client.post(f"/admin/orders/{order.id}/override-status", json={"status": "cancelled", "reason": "Nobody can do it"})
+    assert cancelled.status_code == 200, cancelled.text
+    nothing_yet = {"gold": 0, "balance": 0, "is_cancelled": True, "cancel_first": False}
+    assert (await _what_an_admin_reads(admin_client, order))["open"] == {**nothing_yet, "is_recorded": False}
+    dispute = await _last_dispute(db_session, order)
+    for answer in (FULL, part(60_000)):
+        early = await admin_client.post(f"/operations/disputes/{dispute.id}/resolve", json={"resolution_notes": NOTES, **answer})
+        assert (early.status_code, early.json()["detail"]) == (
+            400, f"The gold of {order.order_number} is not written down: an admin with Manage Payments records it in the order, to give it back with a "
+                 "refund code. Then solve the dispute.")
+    written = await admin_client.post("/transactions", json={
+        "order_number": order.order_number, "type": "payment", "gold_amount": 60_000, "character_received": "Bank", "realm_received": "Draenor",
+        "arrived_before": 0, "without_code": True})
+    assert written.status_code == 200, written.text
+    await db_session.refresh(order)
+    assert (await balances(leo), order.refund["amount"]) == ((26_000, 17_000), 60_000)
+    assert (await _what_an_admin_reads(admin_client, order))["open"] == {**nothing_yet, "gold": 60_000, "is_recorded": True}
+    ended = await admin_client.post(f"/operations/disputes/{dispute.id}/resolve", json={"resolution_notes": NOTES, **FULL})
+    assert (ended.status_code, ended.json().get("refund_amount")) == (200, 60_000), ended.text
+
+
+async def test_one_that_was_cancelled_before_it_was_paid_waits_for_no_gold(paid_with, solve, admin_client):
+    _, order = await paid_with(loyalty=0, affiliate=0, status=OrderStatus.PENDING, gold_paid=0, booster_id=None, started_at=None)
+    cancelled = await admin_client.post(f"/admin/orders/{order.id}/override-status", json={"status": "cancelled", "reason": "They do not want it"})
+    assert cancelled.status_code == 200, cancelled.text
+
+    refused = await solve(order, FULL)
+
+    assert (refused.status_code, refused.json()["detail"].partition(".")[0]) == (400, "Nothing is left to give back of this order")
+    assert (await _what_an_admin_reads(admin_client, order))["open"] == {
+        "gold": 0, "balance": 0, "is_cancelled": True, "cancel_first": False, "is_recorded": True}
+
+
+async def test_one_that_is_not_paid_yet_gives_back_what_arrived(paid_with, admin_client):
+    """It waits for its payment, and is in no queue."""
+    _, order = await paid_with(status=OrderStatus.PENDING, gold_paid=20_000, booster_id=None, started_at=None)
+
+    written = await admin_client.post("/transactions", json={
+        "order_number": order.order_number, "type": "refund", "gold_amount": 20_000, "character_received": "Friendly", "realm_received": "Silvermoon",
+        "arrived_before": 20_000})
+
+    assert written.status_code == 200, written.text
+
+
 # -------------------------------------------------------------------------------------------- who reads what
 
 
@@ -341,7 +537,7 @@ async def _what_an_admin_reads(admin_client, order: Order) -> dict[str, dict]:
     listed = [one for one in (await admin_client.get("/operations/disputes")).json()["disputes"] if one["order_id"] == str(order.id)]
     for one in listed:
         page = (await admin_client.get(f"/operations/disputes/{one['id']}")).json()
-        assert {key: page[key] for key in ("run", "gives_back", "is_own")} == {key: one[key] for key in ("run", "gives_back", "is_own")}
+        assert {key: page[key] for key in ("run", "gives_back", "another_writes")} == {key: one[key] for key in ("run", "gives_back", "another_writes")}
     return {one["status"]: one["gives_back"] for one in listed}
 
 
@@ -353,7 +549,8 @@ async def test_the_admin_reads_what_can_go_back_before_they_decide(paid_with, so
     ))
     await db_session.commit()
 
-    assert await _what_an_admin_reads(admin_client, order) == {"open": {"gold": 0, "balance": 30_000, "is_cancelled": False}, "resolved": None}
+    assert await _what_an_admin_reads(admin_client, order) == {
+        "open": {"gold": 0, "balance": 30_000, "is_cancelled": False, "cancel_first": False, "is_recorded": True}, "resolved": None}
 
 
 async def test_the_gold_of_a_cancelled_order_goes_back_in_another_way(paid_with, admin_client, db_session):
@@ -364,7 +561,8 @@ async def test_the_gold_of_a_cancelled_order_goes_back_in_another_way(paid_with,
     ))
     await db_session.commit()
 
-    assert await _what_an_admin_reads(admin_client, order) == {"open": {"gold": 60_000, "balance": 0, "is_cancelled": True}}
+    assert await _what_an_admin_reads(admin_client, order) == {
+        "open": {"gold": 60_000, "balance": 0, "is_cancelled": True, "cancel_first": False, "is_recorded": True}}
 
 
 async def test_only_the_customer_and_the_admins_read_how_much_was_balance(paid_with, solve, web, booster_user, admin_user, db_session):  # noqa: F811

@@ -116,6 +116,10 @@ export interface Order {
   given_back?: number | null
   /** What a dispute gave back in gold and nobody has written down as given. Only the page of an order has it, for the admins. */
   gold_to_give?: number
+  /** Only for an admin: why another one writes down its gold and its price. Null: they can. */
+  another_writes?: string | null
+  /** And why another one changes the price of this seat: whoever asks leads its run. */
+  another_prices?: string | null
   selected_options: Record<string, unknown> | null
   character_name: string
   character_realm: string
@@ -187,7 +191,10 @@ export interface TeamNeeded {
 }
 
 /** An order that is open for a roll, with what the one of the queue says: who is about to roll reads the same. */
-export interface RollingOrder extends Order, TeamNeeded {}
+export interface RollingOrder extends Order, TeamNeeded {
+  /** Why whoever asks leaves it to somebody else, because of what they said of its gold. Null: they can roll. */
+  cannot_roll?: string | null
+}
 
 export type TransitionType = 'status' | 'step'
 export type ActorType = 'customer' | 'booster' | 'advertiser' | 'partner' | 'admin' | 'system'

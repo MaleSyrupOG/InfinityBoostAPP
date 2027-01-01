@@ -1,8 +1,10 @@
-"""Nobody writes down the gold of their own order, as its customer or as its advertiser: another admin does it, or the owner.
+"""Nobody writes down the gold of their own order, as its customer or as its advertiser, nor of one that they do: another admin does it, or
+the owner.
 
 Covers:
 - Every way of saying that gold came or did not, of giving it back and of changing the price, on the web and in Discord
 - The gold of a seat that somebody else has, an order that starts paid, what was written down by mistake, and the refund of a dispute
+- The same of an order that they do, or have a place in, and its lists offer no button for it
 - The owner of the website can: they may be the only admin
 - What moves no gold stays: an order that a balance covers, one that is paid already, and cancelling while a customer could
 - Cancelling it once somebody has begun it, or a seat after the limit of its run, is for another admin too, also if it was taken back
@@ -26,7 +28,7 @@ from app.models.customer import Referral
 from app.models.marketing import Affiliate, AffiliateEarning, AffiliateReferral
 from app.models.notification import Notification
 from app.models.operations import Dispute, DisputeCategory, DisputeStatus
-from app.models.order import BoosterRole, Order, OrderBooster, OrderBoosterStatus, OrderStatus
+from app.models.order import BoosterRole, Order, OrderBooster, OrderBoosterStatus, OrderRoll, OrderStatus
 from app.models.raid import RaidRun, RaidSignup
 from app.models.transaction import Transaction
 from app.models.user import User, UserRole
@@ -43,6 +45,7 @@ from tests.test_team_invitations import _ok, _refusal, as_user, person  # noqa: 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 WHY = "It is your own order: another admin, or the owner, writes down its gold and its price."
+WHAT_THEY_DO = "You do this order, or rolled for it: another admin, or the owner, writes down its gold and its price."
 BOTH = pytest.mark.parametrize("which", ["customer", "advertiser"])
 
 
@@ -187,15 +190,15 @@ async def test_nor_what_is_decided_of_the_gold_that_an_advertiser_has(which, wha
     assert _refusal(answer) == (403, WHY)
 
 
-async def test_the_list_of_that_gold_says_whose_each_order_is(hers, as_user, goldie, customer_user, advertiser_user):  # noqa: F811
+async def test_the_list_of_that_gold_says_which_ones_are_hers(hers, as_user, goldie, advertiser_user):  # noqa: F811
     """The page offers no button for hers."""
     marked = {**COLLECTED, "payment_submitted_at": _now()}
     bought, brought = await hers("customer", **marked), await hers("advertiser", **marked)
 
     rows = (await _ok(as_user(goldie).get("/admin/hand-overs")))["orders"]
 
-    assert {row["order_number"]: (row["customer_id"], row["advertiser"]["id"]) for row in rows} == {
-        bought.order_number: (str(goldie.id), str(advertiser_user.id)), brought.order_number: (str(customer_user.id), str(goldie.id)),
+    assert {row["order_number"]: (row["advertiser"]["id"], row["another_writes"]) for row in rows} == {
+        bought.order_number: (str(advertiser_user.id), WHY), brought.order_number: (str(goldie.id), WHY),
     }
 
 
@@ -218,7 +221,7 @@ async def test_the_list_of_transactions_offers_no_undo_of_theirs(hers, as_user, 
     path = f"/transactions?order_id={order.id}"
 
     # The panel says there who does it
-    for who, undoes in ((as_user(goldie), (False, True)), (admin_client, (True, False))):
+    for who, undoes in ((as_user(goldie), (False, WHY)), (admin_client, (True, None))):
         one, = (await _ok(who.get(path)))["transactions"]
         assert (one["can_undo"], one["another_undoes"]) == undoes
 
@@ -290,16 +293,127 @@ async def test_another_admin_decides_what_a_dispute_gives_back(which, answer, go
 async def test_a_dispute_without_gold_is_theirs_too_and_the_owner_gives_it_back(which, disputed, goldie, as_user, admin_client, monkeypatch):  # noqa: F811
     first, second = await disputed(which), await disputed(which)
 
-    async def listed(who) -> set[bool]:
+    async def listed(who) -> set[str | None]:
         """The page asks nobody for the gold that they cannot decide. The list says it, and each one alone too."""
         rows = (await _ok(who.get("/operations/disputes")))["disputes"]
-        return {one["is_own"] for one in rows} | {(await _ok(who.get(f"/operations/disputes/{one['id']}")))["is_own"] for one in rows}
+        return {one["another_writes"] for one in rows} | {
+            (await _ok(who.get(f"/operations/disputes/{one['id']}")))["another_writes"] for one in rows}
 
-    assert (await listed(as_user(goldie)), await listed(admin_client)) == ({True}, {False})
+    assert (await listed(as_user(goldie)), await listed(admin_client)) == ({WHY}, {None})
     await _ok(_resolve(as_user(goldie), first, resolution_type="no_action"))
     monkeypatch.setattr(get_settings(), "owner_discord_id", goldie.discord_id)
-    assert await listed(as_user(goldie)) == {False}
+    assert await listed(as_user(goldie)) == {None}
     await _ok(_resolve(as_user(goldie), second, resolution_type="full_refund"))
+
+
+# ------------------------------------------------------------------------------------------- of an order that she does
+
+
+@pytest.fixture
+def boosts(hers, goldie, booster_user, db_session):
+    """An order of somebody else that she does, in one of the ways of being in it."""
+    async def make(how: str, **values) -> Order:
+        order = await hers("nobody", **values)
+        if how == "has it":
+            order.booster_id = goldie.id
+        else:
+            order.booster_id, order.required_boosters = booster_user.id, 2
+            db_session.add(OrderBooster(order_id=order.id, booster_id=goldie.id, role=BoosterRole.MDPS, status=OrderBoosterStatus(how)))
+        await db_session.commit()
+        return order
+    return make
+
+
+@each_way
+async def test_whoever_does_an_order_writes_nothing_of_its_gold(before, way, boosts, does, goldie, admin_user, db_session):
+    order = await boosts("has it", **before)
+    was = (order.status, order.gold_paid, order.total_gold, order.payment_submitted_at, order.refund_sent_at, order.version)
+
+    assert _refusal(await does(goldie, order, way)) == (403, WHAT_THEY_DO)
+
+    await db_session.refresh(order)
+    assert was == (order.status, order.gold_paid, order.total_gold, order.payment_submitted_at, order.refund_sent_at, order.version)
+    assert await db_session.scalar(select(func.count(Transaction.id)).where(Transaction.order_id == order.id)) == 0
+    await _ok(does(admin_user, order, way))
+
+
+@each_way
+async def test_the_owner_can_of_what_they_do_too(before, way, boosts, does, goldie, monkeypatch):
+    monkeypatch.setattr(get_settings(), "owner_discord_id", goldie.discord_id)
+
+    await _ok(does(goldie, await boosts("has it", **before), way))
+
+
+@pytest.mark.parametrize("how, writes", [
+    ("invited", False), ("accepted", False), ("active", False), ("completed", False), ("declined", True), ("reassigned", True),
+])
+async def test_nor_does_whoever_has_a_place_in_its_team(how, writes, boosts, does, goldie):
+    order = await boosts(how)
+
+    for way in (_web(without_code=True), _discord(without_code=True)):
+        answer = await does(goldie, order, way)
+        if writes:
+            assert answer.status_code == 200, answer.text
+            return  # the same gold would be there twice
+        assert _refusal(answer) == (403, WHAT_THEY_DO)
+
+
+async def test_the_command_says_it_before_its_windows_of_what_she_does_too(boosts, does, goldie):
+    def read(order, who):
+        return "GET", f"/bot/orders/{order.order_number}/gold", None
+
+    assert _refusal(await does(goldie, await boosts("has it"), read)) == (403, WHAT_THEY_DO)
+
+
+async def test_and_so_do_the_lists_of_the_gold(boosts, as_user, goldie, admin_client, db_session):  # noqa: F811
+    """No button for what she does: neither the hand-over, nor the refund, nor what undoes a payment."""
+    with_its_advertiser = await boosts("has it", **{**COLLECTED, "payment_submitted_at": _now()})
+    cancelled = await boosts("active", **CANCELLED)
+    arrived = await boosts("has it", **{**COLLECTED, **PAID, "handed_over_at": _now()})
+    db_session.add(Transaction(order_id=arrived.id, type="PAYMENT", gold_amount=100_000, character_received="Bank", realm_received="Draenor"))
+    await db_session.commit()
+
+    for who, another in ((as_user(goldie), WHAT_THEY_DO), (admin_client, None)):
+        rows = {row["order_number"]: row["another_writes"] for row in (await _ok(who.get("/admin/hand-overs")))["orders"]}
+        assert rows == {with_its_advertiser.order_number: another}
+        rows = {row["order_number"]: row["another_writes"] for row in (await _ok(who.get("/admin/refunds")))["refunds"]}
+        assert rows == {cancelled.order_number: another}
+        one, = (await _ok(who.get(f"/transactions?order_id={arrived.id}")))["transactions"]
+        assert (one["can_undo"], one["another_undoes"]) == (another is None, another)
+        assert (await _ok(who.get(f"/orders/{arrived.id}")))["another_writes"] == another
+
+
+@pytest.mark.parametrize("how", ["rolled for it", "is invited to it"])
+@pytest.mark.parametrize("answer", [
+    {"resolution_type": "full_refund"}, {"resolution_type": "partial_refund", "refund_amount": 5_000}, {"resolution_type": "redo_service", "refund_amount": 5_000},
+], ids=["all of it", "a part", "with another answer"])
+async def test_nor_does_she_decide_what_a_dispute_gives_back_of_one_that_could_be_hers(  # noqa: F811
+    answer, how, boosts, hers, as_user, goldie, admin_client, db_session,
+):
+    """Nobody has done it yet, so she can solve it without gold. Whoever did it solves nothing of it."""
+    if how == "rolled for it":
+        order = await hers("nobody", **{**PAID, "status": OrderStatus.ROLLING})
+        db_session.add(OrderRoll(order_id=order.id, booster_id=goldie.id, roll_value=90, role="mdps"))
+    else:
+        order = await boosts("invited", **PAID)
+    db_session.add(dispute := Dispute(
+        order_id=order.id, customer_id=order.customer_id, category=DisputeCategory.TIMING, subject="Late", description="Nobody has come",
+        status=DisputeStatus.OPEN))
+    await db_session.commit()
+
+    for who, another in ((as_user(goldie), WHAT_THEY_DO), (admin_client, None)):
+        listed, = (await _ok(who.get("/operations/disputes")))["disputes"]
+        page = await _ok(who.get(f"/operations/disputes/{dispute.id}"))
+        assert [(one["another_writes"], one["is_about_them"]) for one in (listed, page)] == [(another, False)] * 2
+    assert _refusal(await _resolve(as_user(goldie), dispute, **answer)) == (403, WHAT_THEY_DO)
+    await db_session.refresh(dispute)
+    assert (dispute.status, dispute.refund_amount) == (DisputeStatus.OPEN, None)
+    await _ok(_resolve(as_user(goldie), dispute, resolution_type="no_action"))
+
+
+async def test_what_she_does_is_still_hers_to_cancel(boosts, does, goldie):
+    """Nobody is paid for it then."""
+    await _ok(does(goldie, await boosts("has it", **{**PAID, "status": OrderStatus.IN_PROGRESS}), CANCELS["the status"]))
 
 
 # ------------------------------------------------------------------------------------------------- what stays
@@ -331,15 +445,6 @@ async def test_what_writes_down_no_gold_is_theirs_too(which, before, status, her
     order = await hers(which, **before)
 
     assert (await _ok(does(goldie, order, _button("override-status", status=status, reason="By hand"))))["status"] == status
-
-
-async def test_the_booster_of_an_order_is_nobody_of_these(hers, does, goldie, customer_user, db_session):
-    """Whoever plays it is paid for it, and that is another rule."""
-    order = await hers("customer", booster_id=goldie.id)
-    order.customer_id = customer_user.id
-    await db_session.commit()
-
-    await _ok(does(goldie, order, _web(without_code=True)))
 
 
 # ------------------------------------------------------------------------------------------- once it is being played

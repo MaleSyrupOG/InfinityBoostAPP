@@ -10,10 +10,13 @@ const BEA = member('place-2', 'Bea', 'healer', { booster_id: 'booster-2' });
 const TEAM = [{ ...LEADER, booster_id: 'booster-1' }, BEA];
 const FREE = { mdps: 2, rdps: 1 };
 const region = (page: Page) => page.getByRole('region', { name: 'Order team' });
-const admin = (page: Page, team: object = {}, order: object = {}) => open(page, 'admin', PAGE, {
-  team: { ...AS_ADMIN, members: TEAM, free: FREE, ...team }, answers: { [`/orders/${ORDER.id}`]: { ...ORDER, ...order } },
+const admin = (page: Page, team: object = {}, order: object = {}, answers: object = {}) => open(page, 'admin', PAGE, {
+  team: { ...AS_ADMIN, members: TEAM, free: FREE, ...team }, answers: { [`/orders/${ORDER.id}`]: { ...ORDER, ...order }, ...answers },
 });
 const playing = { status: 'in_progress', assembly_status: 'in_progress', current_step: 'preparing' };
+/** An admin who boosts, and is not the owner. */
+const HELPER = { '/auth/me': { id: 'admin-1', discord_id: '9', discord_username: 'Boss', discord_avatar: null, role: 'admin', roles: ['customer', 'booster', 'admin'], is_owner: false,
+  admin_permissions: ['MANAGE_ORDERS'], is_guild_member: true, is_banned: false, has_seen_walkthrough: true } };
 
 test.describe('The time to complete a team', () => {
   test('is on the panel, and it says when it is over without a reload', async ({ page }) => {
@@ -71,12 +74,37 @@ test.describe('A team that starts with fewer', () => {
     await expect.poll(() => sent.map(({ path }) => path)).toEqual([`/admin${ORDER_PATH}/assembly/partial-approve`]);
   });
 
+  test('is for another admin, if they are in it: they would share the gold among fewer', async ({ page }) => {
+    const members = [TEAM[0], member('place-2', 'Boss', 'healer', { booster_id: 'admin-1', mine: true })];
+    await admin(page, { deadline: inMinutes(10), members }, {}, HELPER);
+
+    await expect(region(page)).toContainText('You are in this team: another admin, or the owner, lets it start with fewer.');
+    await expect(region(page).getByRole('button', { name: 'Start With Fewer' })).toHaveCount(0);
+    // Nor do they take the place of its leader
+    await region(page).getByRole('button', { name: 'Change Leader' }).click();
+    const form = page.getByRole('form', { name: 'Change leader' });
+    await expect(form.getByRole('option', { name: /Boss/ })).toHaveCount(0);
+    await expect(form.getByRole('option', { name: /Cid/ })).toHaveCount(1);
+    await expect(form.getByLabel('New leader')).toHaveAccessibleDescription('If it is you, another admin, or the owner, chooses you.');
+  });
+
   test('has two boosters at least', async ({ page }) => {
     await admin(page, { members: [LEADER, member('place-2', 'Bea', 'healer', { status: 'invited' })] });
 
     await expect(region(page).getByRole('button', { name: 'Change Leader' })).toBeVisible();
     await expect(region(page).getByRole('button', { name: 'Start With Fewer' })).toHaveCount(0);
   });
+});
+
+test('an admin who takes the place of somebody is invited by another one, and the menu says so', async ({ page }) => {
+  const why = 'Somebody was in this team before: its leader, or another admin, invites you';
+  await admin(page, { cannot_join: why }, {}, HELPER);
+  const menu = region(page).getByRole('combobox', { name: 'Booster', exact: true });
+  await expect(menu).toHaveAccessibleDescription(`${why}.`);
+
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await admin(page, { cannot_join: null }, {}, HELPER);
+  await expect(menu).toHaveAccessibleDescription('');
 });
 
 test.describe('Another leader', () => {

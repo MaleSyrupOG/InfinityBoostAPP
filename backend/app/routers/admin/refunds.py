@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.models.order import Faction, OrderStatus, Region
 from app.models.user import User
-from app.permissions import MANAGE_PAYMENTS, require_permission
+from app.permissions import MANAGE_PAYMENTS, require_permission, who_else_writes
 from app.schemas.order import RefundSummary
 from app.schemas.raid import SeatOfOrder
 from app.services.raid_seats import say_which_seat
@@ -39,6 +39,7 @@ class RefundRow(BaseModel):
     refund: RefundSummary | None  # with its code. None: it is written down by hand, or it cannot be given yet
     gold_to_give: int  # what is written down by hand, as in the page of the order
     gold_paid: int  # and what is written down of it already: whoever writes more says that they saw it (services/ledger.py)
+    another_writes: str | None  # why another admin gives it, for whoever asks
     seat: SeatOfOrder | None = None
 
 
@@ -50,13 +51,14 @@ class RefundList(BaseModel):
 async def list_refunds(admin: User = require_permission(MANAGE_PAYMENTS), db: AsyncSession = Depends(get_db)):
     """Every refund that waits: the ones that nobody has given, and the ones whose customer has not confirmed that they have it."""
     waiting = await to_give_back(db)
+    others = await who_else_writes(db, admin, *(one.order for one in waiting))
     rows = [RefundRow(
         id=order.id, order_number=order.order_number, status=order.status, service_name=order.sold_as(order.service),
         character_name=order.character_name, character_realm=order.character_realm, region=order.region, faction=order.faction,
         customer=order.customer.discord_username, customer_id=order.customer_id, advertiser_id=order.advertiser_id,
         advertiser=order.advertiser.discord_username if order.was_collected else None,
         gold=one.gold, since=one.since, how=one.how, refund=order.refund, gold_to_give=one.gold if one.how == "by_hand" else 0,
-        gold_paid=order.gold_paid or 0,
+        gold_paid=order.gold_paid or 0, another_writes=others.get(order.id),
     ) for one in waiting for order in [one.order]]
     await say_which_seat(db, *zip((one.order for one in waiting), rows))
     return RefundList(refunds=rows)

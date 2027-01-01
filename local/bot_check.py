@@ -68,6 +68,17 @@ async def cancel(number):
     assert answer and answer.items() >= {"success": True, "order_number": number, "status": "cancelled"}.items(), answer
 
 
+async def cancel_and_give_back(number):
+    """It ends cancelled, as the orders of the commands, and without gold that somebody has to give back: its customer confirms the receipt. An
+    order that nobody does gives back all of its gold in no other way."""
+    await cancel(number)
+    order = await bot.shared_api.get_order(number)
+    if order["gold_paid"]:
+        back = await bot.shared_api.send_refund(number, order["gold_paid"], False, ADMIN)
+        status, answer = await bot.shared_api.confirm_refund(number, order["customer_discord_id"], back["code"])
+        assert status == 200, answer
+
+
 async def invoke(name, role=None, *written, user_id=None):
     root, _, subcommand = name.partition(" ")
     command = bot.tree.get_command(root)
@@ -285,10 +296,7 @@ async def check_custom_order():
             while (await api.get_order(number))["status"] != "rolling":
                 await asyncio.sleep(0.5)
     finally:
-        # Cancelled like the orders of the commands, and without gold that somebody has to give back.
-        if (await api.get_order(number))["gold_paid"]:
-            assert (await api.create_transaction({**gold, "type": "refund", "arrived_before": gold["gold_amount"]}))["success"]
-        await cancel(number)
+        await cancel_and_give_back(number)
     print("OK Custom Order without a price, first price, payment and roll")
 
 
@@ -627,10 +635,7 @@ async def check_team_invitations():
                 while (await deliveries() - before)["/webhook/team-update"] < 10:
                     await asyncio.sleep(0.25)
         finally:
-            # Cancelled like the orders of the commands, and without gold that somebody has to give back.
-            if (await api.get_order(number))["gold_paid"]:
-                assert (await api.create_transaction({**gold, "type": "refund", "arrived_before": gold["gold_amount"]}))["success"]
-            await cancel(number)
+            await cancel_and_give_back(number)
     print("OK Team invitations from the web to Discord and back, repair, closed messages, removal and ticket access")
     print("OK Another leader, fewer boosters, start, removal after the start and more time")
 
@@ -826,8 +831,7 @@ async def check_team_money():
                     await asyncio.sleep(0.25)
         finally:
             if (await api.get_order(number))["status"] != "completed":  # as in the other checks
-                assert (await api.create_transaction({**gold, "type": "refund", "arrived_before": gold["gold_amount"]}))["success"]
-                await cancel(number)
+                await cancel_and_give_back(number)
             for one in linked:
                 async with bot.api_client.session.delete(f"/bot/characters/{one}?admin_discord_id={ADMIN}") as response:
                     assert response.status == 200, await response.text()
@@ -965,9 +969,7 @@ async def check_notices():
                 assert click.followup.send.call_args.args[0] == "Your payout is confirmed.", click.followup.send.call_args
         finally:
             if (await api.get_order(number))["status"] != "completed":
-                if (await api.get_order(number))["gold_paid"]:
-                    assert (await api.create_transaction({**gold, "type": "refund", "arrived_before": gold["gold_amount"]}))["success"]
-                await cancel(number)
+                await cancel_and_give_back(number)
     print("OK Discord hears an order once, from its payment to its payout, and shows what the backend sends")
 
 
@@ -1140,12 +1142,7 @@ async def check_one_ticket():
             if added:
                 await call(boss, "DELETE", f"/admin/gold-receivers/{added['id']}")
             if number and (await api.get_order(number))["status"] != "completed":
-                if (left := (await api.get_order(number))["gold_paid"]):
-                    assert (await api.create_transaction({
-                        "order_number": number, "gold_amount": left, "type": "refund", "arrived_before": left, "character_received": "Localtest",
-                        "realm_received": "Silvermoon", "confirmed_by_discord_id": str(ADMIN),
-                    }))["success"]
-                await cancel(number)
+                await cancel_and_give_back(number)
     print("OK Whom to pay on both sides, one ticket that changes hands with the booster, and its booster completes it in Discord")
 
 
@@ -1508,8 +1505,7 @@ async def check_screenshots():
                 with patch("cogs.tickets.asyncio.sleep", AsyncMock()):
                     await cog.check_stale_payout_tickets_task.coro(cog)
                     assert not ticket.deleted
-                    assert (await api.create_transaction({**gold, "type": "refund", "arrived_before": gold["gold_amount"]}))["success"]
-                    await cancel(number)
+                    await cancel_and_give_back(number)
                     await cog.check_stale_payout_tickets_task.coro(cog)
                 assert ticket.deleted and ticket.sent[-1].embed.title == "❌ Order Cancelled"
 
@@ -1522,9 +1518,7 @@ async def check_screenshots():
         finally:
             now = await api.get_order(number)
             if now["status"] != "cancelled":  # as in the other checks
-                if now["gold_paid"]:
-                    assert (await api.create_transaction({**gold, "type": "refund", "arrived_before": gold["gold_amount"]}))["success"]
-                await cancel(number)
+                await cancel_and_give_back(number)
     print("OK Pictures from the web to the ticket and from /booster progress to the web, deleted on both sides")
     print("OK The ticket of a cancelled order, found by its name")
 
@@ -1692,10 +1686,7 @@ async def check_solo_discord():
                         break
                     await asyncio.sleep(0.25)
         finally:
-            # Cancelled like the orders of the commands, and without gold that somebody has to give back.
-            if (await api.get_order(number))["gold_paid"]:
-                assert (await api.create_transaction({**gold, "type": "refund", "arrived_before": gold["gold_amount"]}))["success"]
-            await cancel(number)
+            await cancel_and_give_back(number)
     print("OK Solo roll from Discord and the web, closed by the backend, accepted in Discord, one ticket")
 
 
@@ -2522,6 +2513,20 @@ async def check_permissions():
                 assert await says("admin setprice", mine, 5, user_id=ADMIN) == "💰 Price Set"
             finally:
                 await cancel(mine)
+            # And so is the gold of an order that they do, and its price
+            given = (await api.create_order({
+                "discord_id": "900000000000000003", "discord_username": "Local Advertiser", "service_name": "[CUSTOM] For an admin who boosts",
+                "total_gold": 0, "character_name": "Permissions", "character_realm": "Silvermoon", "region": "eu", "faction": "horde",
+            }))["order_number"]
+            try:
+                assert "error" not in await api.assign_booster(given, str(who), "pending", ADMIN)
+                does = "You do this order, or rolled for it: another admin, or the owner, writes down its gold and its price."
+                for name, *written in (("admin confirm", given, 5, "Bank", "Draenor"), ("admin setprice", given, 5)):
+                    said = await says(name, *written)
+                    assert said == does, (name, said)
+                assert await says("admin setprice", given, 5, user_id=ADMIN) == "💰 Price Set"
+            finally:
+                await cancel(given)
             # A payout by hand waits for the end of its order (backend/tests/test_whom_a_payout_by_hand_pays.py says the rest: no order of now
             # ends without the places of its boosters)
             refused = await api.create_transaction({
@@ -2651,14 +2656,8 @@ async def check_friend_reward():
                 assert "error" not in await api.assign_booster(number, str(boosts), "in_progress", ADMIN)
                 await invoke("admin complete", "admin", number)
             finally:
-                order = await api.get_order(number)
-                if order["status"] != "completed":
-                    if order["gold_paid"]:
-                        await api.create_transaction({
-                            "order_number": number, "gold_amount": price, "type": "refund", "arrived_before": order["gold_paid"], "character_received": "Localtest",
-                            "realm_received": "Silvermoon", "confirmed_by_discord_id": str(ADMIN),
-                        })
-                    await cancel(number)
+                if (await api.get_order(number))["status"] != "completed":
+                    await cancel_and_give_back(number)
 
         async def shown(name, *written, user_id=None):
             answer = (await invoke(name, None, *written, user_id=user_id)).followup.send.call_args
@@ -2805,7 +2804,13 @@ async def check_dispute_with_balance():
             async with web.post(f"/operations/disputes/{dispute['id']}/evidence", headers=owner, data=picture_form()) as response:
                 assert response.status == 200, await response.text()  # they answer it
             listed = next(one for one in (await call(boss, "GET", "/operations/disputes"))["disputes"] if one["id"] == dispute["id"])
-            assert listed["gives_back"] == {"gold": gold, "balance": part, "is_cancelled": False}, listed
+            assert listed["gives_back"] == {"gold": gold, "balance": part, "is_cancelled": False, "cancel_first": True, "is_recorded": True}, listed
+            # Nobody does it yet: all of it goes back by cancelling it, or it would stay in the queue. Once somebody does, the dispute gives it
+            answer = {"resolution_type": "full_refund", "resolution_notes": "They are right about it"}
+            async with web.post(f"/operations/disputes/{dispute['id']}/resolve", headers=boss, json=answer) as response:
+                assert response.status == 400 and "cancel it, and everything that its customer paid goes back" in await response.text(), await response.text()
+            assert await balance() == before - part
+            assert "error" not in await api.assign_booster(number, "900000000000000002", "in_progress", ADMIN)
             solved = await call(boss, "POST", f"/operations/disputes/{dispute['id']}/resolve", resolution_type="full_refund", resolution_notes="They are right about it")
             assert solved["refund_amount"] == gold + part and await balance() == before, solved
             its_page = await call(boss, "GET", f"/orders/{order['id']}")

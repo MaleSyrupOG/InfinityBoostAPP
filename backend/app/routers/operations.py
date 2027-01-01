@@ -24,14 +24,14 @@ from app.models.operations import (
 from app.routers.orders._helpers import announce_balance, may_open
 from app.services.auth import get_current_user, has_role
 from app.permissions import (
-    MANAGE_ORDERS, MANAGE_USERS, has_permission, leaves_its_gold, refuse_gold_of_ones_own, refuse_unless_can, require_permission,
+    MANAGE_ORDERS, MANAGE_USERS, has_permission, refuse_gold_of_ones_own, refuse_unless_can, require_permission, who_else_writes,
 )
 from app.services.admin_notices import Discord, tell_admins
 from app.services.booster_ranking import ABOUT_UNKNOWN, FACTORS, MAX_ORDERS, MIN_RATING, asked_by, rank_boosters
 from app.services.bot_webhook import has_bot, tell_bot
 from app.services.operations_service import WITH_TEAM, about_them, operations_service, takes_part, team_of
 from app.services.booster_stats import led_by
-from app.services.dispute_refunds import all_went_back, give_balance, given_before, left_of
+from app.services.dispute_refunds import all_went_back, give_balance, given_before, left_of, nobody_does_it, not_recorded
 from app.services.order_notices import announce_dispute_for_them, announce_no_dispute_ticket
 from app.services.raid_notices import refresh_pages, tell_gold_to_give_back, what_comes_back
 from app.services.raid_seats import BY_A_DISPUTE, decide_return
@@ -399,10 +399,13 @@ async def get_dispute(
 
 async def _about_its_gold(db: AsyncSession, admin: User, *disputes: Dispute) -> dict[uuid.UUID, dict]:
     """What an admin knows before they settle each of these disputes, by its id. The raid run of its order, whose close gives the gold back. What
-    a full refund gives back, while it is not solved. And if the order is theirs, because another admin decides what gold that one gives back, or
-    if they did it, because another admin solves it."""
-    did = await about_them(db, admin, *(one.order_id for one in disputes))
+    a full refund gives back, while it is not solved. And why another admin decides what gold it gives back, or if they did the order, because
+    another admin solves it."""
+    did, others = await about_them(db, admin, *(one.order_id for one in disputes)), await who_else_writes(db, admin, *(one.order for one in disputes))
     left = await left_of(db, *(one for one in disputes if one.status not in (DisputeStatus.RESOLVED, DisputeStatus.CLOSED)))
+    waiting = await nobody_does_it(db, *(one.order for one in disputes if one.id in left))
+    unwritten = await not_recorded(db, *(
+        one.order for one in disputes if one.id in left and (one.order_id in waiting or one.order.status == OrderStatus.CANCELLED)))
     about = {}
     for dispute in disputes:
         order, goes_back = dispute.order, left.get(dispute.id)
@@ -413,8 +416,10 @@ async def _about_its_gold(db: AsyncSession, admin: User, *disputes: Dispute) -> 
             "gives_back": goes_back and {
                 "gold": goes_back.gold, "balance": goes_back.loyalty + goes_back.affiliate,
                 "is_cancelled": order.status == OrderStatus.CANCELLED,  # then its gold goes back with a receipt
+                "cancel_first": order.id in waiting,  # nobody does it now: all of it goes back by cancelling it, and not with the dispute
+                "is_recorded": order.id not in unwritten,  # if not, its gold goes back once it is cancelled and somebody writes it down
             },
-            "is_own": leaves_its_gold(admin, order),
+            "another_writes": others.get(order.id),
             "is_about_them": order.id in did,
         }
     return about
@@ -606,7 +611,7 @@ async def resolve_dispute(
     if order and order.id in await about_them(db, current_user, order.id):
         raise HTTPException(403, "You did this order, or led it, so another admin solves its dispute.")
     if order and (data.refund_amount or data.resolution_type in (DisputeResolution.FULL_REFUND, DisputeResolution.PARTIAL_REFUND)):
-        refuse_gold_of_ones_own(current_user, order)
+        await refuse_gold_of_ones_own(db, current_user, order)
     try:
         dispute = await operations_service.resolve_dispute(
             db, dispute_id,

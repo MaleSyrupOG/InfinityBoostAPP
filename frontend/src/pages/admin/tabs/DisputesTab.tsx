@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import PageHead from '../../../components/admin/PageHead'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { operationsApi, Dispute } from '../../../services/api'
 import { hasPermission } from '../../../services/api/auth'
 import { ROUTES } from '../../../constants/routes'
@@ -22,7 +22,6 @@ import { apiReason } from '../../../utils/apiError'
 import { sendEvidence } from '../../../utils/evidence'
 import { counted, formatGold, formatPercent, refunded } from '../../../utils/format'
 import { formatLocalTime } from '../../../utils/orderTime'
-import { ANOTHER_ADMIN_WRITES } from '../../../utils/permissions'
 
 const TEAM_STATES = { leader: 'Leader', member: null, former: 'Former member' }
 
@@ -37,8 +36,13 @@ function asInTheList(one: any): Dispute {
 const categoryOf = ({ category }: Dispute) => DISPUTE_CATEGORIES[category] ?? category
 
 /** What a full refund is, and what the admin has to do with it. How a seat gives it back is said before this, if it is not cancelled. */
-function whatGoesBack(order: string | null, { gold, balance, is_cancelled }: NonNullable<Dispute['gives_back']>, run: Dispute['run']): string {
+function whatGoesBack(order: string | null, { gold, balance, is_cancelled, cancel_first, is_recorded }: NonNullable<Dispute['gives_back']>, run: Dispute['run']): string {
+  const comesAfter = 'an admin with Manage Payments records its gold on its page, and it goes back with a refund code. Then solve the dispute.'
+  if (is_cancelled && is_recorded === false) return `${order} is cancelled, and its gold is not written down. First ${comesAfter}`
   if (!gold && !balance) return `Nothing is left to give back of ${order}.`
+  // It would stay in the queue, and somebody would play it for nothing
+  if (cancel_first && is_recorded === false) return `Nobody is doing ${order} now, and its gold is not written down. To give everything back, cancel it${balance ? `: its ${formatGold(balance)} of balance goes back with that` : ''}. After that, ${comesAfter}`
+  if (cancel_first) return `Nobody is doing ${order} now. To give everything back, cancel it: ${formatGold(gold + balance)} goes back with that, and it leaves the queue. Then solve the dispute.`
   const parts = [gold && `${formatGold(gold)} of gold`, balance && `${formatGold(balance)} of balance`].filter(Boolean).join(' and ')
   return [
     `A full refund of ${order} is ${gold && balance ? `${formatGold(gold + balance)}: ` : ''}${parts}.`,
@@ -74,7 +78,8 @@ function whatItDoes(dispute: Dispute, { type, refund }: Answer): string {
   const balance = left && amount && amount <= left.gold + left.balance ? Math.max(0, amount - left.gold) : 0
   // Of a cancelled order all of it goes back for that, now and whatever the answer is
   const goesBack = left?.is_cancelled ? `The order is cancelled, ${left.gold
-    ? `so all of its gold, ${formatGold(left.gold)}, goes back to ${customer} in Refund, on the page of the order` : 'and nothing is left to give back'}`
+    ? `so all of its gold, ${formatGold(left.gold)}, goes back to ${customer} in Refund, on the page of the order`
+    : left.is_recorded === false ? 'and none of its gold goes back until an admin records it' : 'and nothing is left to give back'}`
     : amount === undefined ? `All that is left goes back to ${customer}`
     : !amount ? 'No gold goes back'
       : `${formatGold(amount)} goes back to ${customer}${run && !run.is_closed ? ` when ${run.name} is closed` : ''}`
@@ -124,6 +129,9 @@ export default function DisputesTab() {
   // A warning goes to one account, even if a team did the order
   const whoIsWarned = dispute?.team && dispute.booster_name ? ` (${dispute.booster_name})` : ''
   const isOver = !!dispute && ['resolved', 'closed'].includes(dispute.status)
+  const cancelFirst = !!dispute?.gives_back?.cancel_first && dispute.gives_back.gold + dispute.gives_back.balance > 0
+  // It is cancelled, and the gold that it gives back is not in it yet
+  const waitsForGold = !!dispute?.gives_back?.is_cancelled && dispute.gives_back.is_recorded === false
 
   function refresh() {
     // The order says the gold that a dispute gave back
@@ -348,6 +356,7 @@ export default function DisputesTab() {
                   {dispute.gives_back && (
                     <p className="text-sm text-gray-300">{whatGoesBack(dispute.order_number, dispute.gives_back, dispute.run)}</p>
                   )}
+                  {cancelFirst && <Link to={ROUTES.adminOrderDetail(dispute.order_id)} className="btn-secondary text-sm">Open {dispute.order_number} to Cancel It</Link>}
                 </div>
                 {dispute.is_about_them ? (
                   <p className="text-sm text-gray-400">You did this order, or led it, so another admin solves its dispute.</p>
@@ -357,13 +366,13 @@ export default function DisputesTab() {
                       {(control) => (
                         <select {...control} name="resolution_type" required className="select w-full" value={answer.type} onChange={(e) => setAnswer({ ...answer, type: e.target.value })}>
                           <option value="">Choose the resolution</option>
-                          {RESOLUTIONS.filter((type) => !dispute.is_own || !GIVES_BACK.includes(type)).map((type) => (
+                          {RESOLUTIONS.filter((type) => !((dispute.another_writes || waitsForGold) && GIVES_BACK.includes(type)) && !(cancelFirst && type === 'full_refund')).map((type) => (
                             <option key={type} value={type}>{stateOf('resolution', type).label}{type === 'booster_warning' && whoIsWarned}</option>
                           ))}
                         </select>
                       )}
                     </Field>
-                    {dispute.is_own ? <p className="text-sm text-gray-400">{ANOTHER_ADMIN_WRITES}</p> : (
+                    {dispute.another_writes ? <p className="text-sm text-gray-400">{dispute.another_writes}</p> : !waitsForGold && (
                       <Field label="Refund Amount" required={isPart} optional={!isPart} hint={answer.type === 'full_refund' && 'Leave it empty to give back everything that is left.'}>
                         {(control) => (
                           <input

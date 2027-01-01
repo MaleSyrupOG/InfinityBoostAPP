@@ -13,7 +13,8 @@ from app.models.order import (
     _utc_now_naive,
 )
 from app.models.user import User
-from app.permissions import MANAGE_ORDERS, has_permission, refuse_unless_can
+from app.owner import is_owner
+from app.permissions import MANAGE_ORDERS, has_permission, refuse_unless_can, said_its_gold, who_does_not_do_it
 from app.services.assembly_service import IN_TEAM, assembly_service, share_to_lock
 from app.services.audit_service import log_audit_event
 from app.services.auth import NOT_A_BOOSTER, has_role, refuse_unless_booster
@@ -41,10 +42,18 @@ def why_unfit(order: Order, booster: User | None) -> str | None:
     return "Cannot assign a booster whose account is suspended" if booster.is_banned else None
 
 
-def refuse_unfit_booster(order: Order, booster: User | None) -> None:
-    """Call it before any change. None: they have no account."""
+async def refuse_unfit_booster(db: AsyncSession, order: Order, booster: User | None, admin: User | None) -> None:
+    """Call it before any change. None: they have no account. `admin` is who names them: nobody gives themselves the order of somebody else,
+    and nobody does one whose gold they decided. Naming whoever has it already changes nothing."""
     if reason := why_unfit(order, booster):
         raise HTTPException(status_code=400, detail=reason)
+    if order.booster_id == booster.id:
+        return
+    is_themselves = admin is not None and admin.id == booster.id
+    if order.booster_id and is_themselves and not is_owner(admin.discord_id):
+        raise HTTPException(403, "This order has a booster: another admin, or the owner, gives it to you.")
+    if await who_does_not_do_it(db, order, booster):
+        raise HTTPException(400, said_its_gold("You" if is_themselves else booster.discord_username))
 
 
 def refuse_if_finished(order: Order) -> None:

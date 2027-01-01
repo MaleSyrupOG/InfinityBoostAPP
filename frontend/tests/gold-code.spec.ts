@@ -425,8 +425,9 @@ for (const [name, channel, says] of [
 
 // ------------------------------------------------------------------------------------------- the order of the admin who looks at it
 
-/** The words of the API, which refuses all of it (backend/tests/test_gold_of_ones_own_order.py). */
-const ANOTHER = readFileSync('../backend/app/permissions.py', 'utf8').match(/^GOLD_OF_YOUR_OWN = "(.+?)"/m)![1];
+/** The words of the API, which refuses all of it (backend/tests/test_gold_of_ones_own_order.py), and says it with the order. */
+const wordsOf = (name: string) => readFileSync('../backend/app/permissions.py', 'utf8').match(new RegExp(`^${name} = "(.+?)"`, 'm'))![1];
+const ANOTHER = wordsOf('GOLD_OF_YOUR_OWN'), OF_WHAT_THEY_DO = wordsOf('GOLD_OF_WHAT_YOU_DO');
 const BUYER = { ...ADMIN, admin_permissions: ['MANAGE_ORDERS', 'MANAGE_PAYMENTS'] };
 const GOLD_BUTTONS = /Confirm Payment|Reject Payment|Record Payment|Generate Refund Code|Renew Code/;
 
@@ -434,11 +435,11 @@ for (const [name, order] of [
   ['waits for its payment', { ...ORDER, payment_submitted_at: null }], ['says that it was sent', ORDER], ['is cancelled', CANCELLED],
   ['has gold to give back', refund('pending', 45000)], ['waits for the receipt of its gold', refund('expired', 45000)],
 ] as const) {
-  for (const which of ['customer_id', 'advertiser_id']) {
+  for (const [which, says] of [['customer_id', ANOTHER], ['advertiser_id', ANOTHER], ['booster_id', OF_WHAT_THEY_DO]]) {
     test(`an order of theirs that ${name} leaves its gold to another admin (${which})`, async ({ page }) => {
-      await open(page, '/admin/orders/order-1', { order: { ...order, [which]: ADMIN.id } }, BUYER);
+      await open(page, '/admin/orders/order-1', { order: { ...order, [which]: ADMIN.id, another_writes: says } }, BUYER);
 
-      await expect(page.getByText(ANOTHER)).toBeVisible();
+      await expect(page.getByText(says)).toBeVisible();
       await expect(page.getByRole('button', { name: GOLD_BUTTONS })).toHaveCount(0);
     });
   }
@@ -446,21 +447,21 @@ for (const [name, order] of [
 
 for (const status of ['in_progress', 'completed']) {
   test(`one that is ${status} has nothing left to write down`, async ({ page }) => {
-    await open(page, '/admin/orders/order-1', { order: { ...ORDER, status, gold_paid: 80000, customer_id: ADMIN.id } }, BUYER);
+    await open(page, '/admin/orders/order-1', { order: { ...ORDER, status, gold_paid: 80000, customer_id: ADMIN.id, another_writes: ANOTHER } }, BUYER);
     await expect(page.getByText('Gold Paid')).toBeVisible();
     await expect(page.getByText(ANOTHER)).toHaveCount(0);
   });
 }
 
 test('nor is their order confirmed without its gold', async ({ page }) => {
-  const server = { order: { ...ORDER, customer_id: ADMIN.id } as Record<string, unknown> };
+  const server = { order: { ...ORDER, customer_id: ADMIN.id, another_writes: ANOTHER } as Record<string, unknown> };
   await open(page, '/admin/orders/order-1', server, BUYER);
   const statuses = page.getByLabel('New Status').getByRole('option');
   await page.getByRole('button', { name: 'Change Status' }).click();
   await expect(statuses.filter({ hasText: 'Cancelled' })).toBeAttached();
   await expect(statuses.filter({ hasText: 'Confirmed' })).toHaveCount(0);
 
-  server.order = { ...ORDER, customer_id: ADMIN.id, gold_paid: 80000 };  // another admin wrote it down
+  server.order = { ...ORDER, customer_id: ADMIN.id, another_writes: ANOTHER, gold_paid: 80000 };  // another admin wrote it down
   await page.reload();
   await page.getByRole('button', { name: 'Change Status' }).click();
   await expect(statuses.filter({ hasText: 'Confirmed' })).toBeAttached();
@@ -488,13 +489,22 @@ for (const [name, order, whom, cancels] of [
   });
 }
 
+test('whoever does an order cancels it as any other, and the owner writes its gold down too', async ({ page }) => {
+  await open(page, '/admin/orders/order-1', { order: { ...PLAYED, booster_id: ADMIN.id, another_writes: OF_WHAT_THEY_DO } }, BUYER);
+  await expect(page.getByRole('button', { name: 'Cancel Order' })).toBeVisible();
+
+  await page.unrouteAll();
+  await open(page, '/admin/orders/order-1', { order: { ...ORDER, booster_id: ADMIN.id, another_writes: null } });
+  await expect(page.getByRole('button', { name: 'Confirm Payment' })).toBeVisible();
+});
+
 test('the owner does it, and so does whoever has an order that a balance covers', async ({ page }) => {
   await open(page, '/admin/orders/order-1', { order: { ...ORDER, customer_id: ADMIN.id } });
   await expect(page.getByRole('button', { name: 'Confirm Payment' })).toBeVisible();
   await expect(page.getByText(ANOTHER)).toHaveCount(0);
 
   await page.unrouteAll();
-  const covered = { ...ORDER, customer_id: ADMIN.id, total_gold: 0, gold_paid: 0, paid_with_balance: true, payment_submitted_at: null };
+  const covered = { ...ORDER, customer_id: ADMIN.id, another_writes: ANOTHER, total_gold: 0, gold_paid: 0, paid_with_balance: true, payment_submitted_at: null };
   await open(page, '/admin/orders/order-1', { order: covered }, BUYER);
   await expect(page.getByRole('button', { name: 'Confirm Payment' })).toBeVisible();
   await expect(page.getByText(ANOTHER)).toHaveCount(0);

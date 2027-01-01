@@ -302,7 +302,8 @@ test.describe('Order Progress Tracker (Story 2.6)', () => {
     await page.goto('/admin/orders/' + ORDER_ID);
     await page.getByRole('button', { name: 'Cancel Order', exact: true }).click();
     const dialog = page.getByRole('alertdialog');
-    await expect(dialog).toContainText('Cancelling does not refund in-game gold.');
+    await expect(dialog).toContainText(
+      'It goes back to the customer: an admin with Manage Payments gives it in the game, in Refund, on the page of the order, and the customer confirms it with a code.');
     await dialog.getByRole('textbox', { name: 'Type CANCEL to confirm' }).fill('CANCEL');
     await dialog.getByRole('button', { name: 'Cancel Order', exact: true }).click();
     await expect.poll(() => changes.length).toBe(1);

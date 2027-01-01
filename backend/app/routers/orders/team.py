@@ -10,9 +10,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.models.order import AssemblyStatus, BoosterRole, Order, OrderStatus
 from app.models.user import User
-from app.permissions import MANAGE_ORDERS, has_permission, refuse_unless_can
+from app.permissions import MANAGE_ORDERS, has_permission, refuse_unless_can, said_its_gold, who_does_not_do_it, writes_gold
 from app.schemas.user import GameRole
-from app.services.assembly_service import NotEligibleError, assembly_service, free_roles, open_orders, problem_of
+from app.services.assembly_service import NotEligibleError, assembly_service, free_roles, open_orders, problem_of, why_not_join
 from app.services.auth import get_booster_or_admin, has_role
 from app.services.roll_service import change_leader
 from app.services.team_sync import (
@@ -58,7 +58,7 @@ async def get_team(
     builds, admin = may_build(order, user), has_permission(user, MANAGE_ORDERS)
     if not builds and not any(ob.booster_id == user.id for ob in active):
         refuse_unless_can(user, MANAGE_ORDERS, "Not a member of this team")
-    candidates = []
+    candidates, cannot_join = [], None
     has_room = order.assembly_status == AssemblyStatus.ASSEMBLING and len(active) < order.required_boosters
     # An admin can also give a full team to somebody else.
     if builds and (has_room or admin and order.status in OPEN):
@@ -73,6 +73,10 @@ async def get_team(
             query = query.where(User.discord_username.icontains(search.strip(), autoescape=True))
         query = query.order_by(User.is_available.desc(), User.discord_username, User.id).limit(40)
         found = (await db.scalars(query)).all()
+        out = await who_does_not_do_it(db, order, *filter(writes_gold, found))
+        if user.id in (one.id for one in found):
+            cannot_join = said_its_gold("You") if user.id in out else why_not_join(order.order_boosters, user)
+        found = [one for one in found if one.id not in out and not (cannot_join and one.id == user.id)]
         busy = await open_orders(db, [u.id for u in found])
         candidates = [
             {"id": u.id, "name": u.discord_username, "available": u.is_available, "roles": u.wow_roles or [],
@@ -84,6 +88,7 @@ async def get_team(
         "status": order.assembly_status, "required": order.required_boosters, "free": free_roles(order, active),
         "deadline": building_until(order),
         "candidates": candidates,
+        "cannot_join": cannot_join,  # why whoever asks is not one of them, if they would be
         "members": [{
             "id": ob.id, "booster_id": ob.booster_id, "name": ob.booster.discord_username,
             "role": ob.role, "plays": ob.plays, "status": ob.status,

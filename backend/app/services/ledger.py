@@ -9,13 +9,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.order import Order, OrderStatus, _utc_now_naive
 from app.models.transaction import Transaction, TransactionType
 from app.models.user import User
-from app.permissions import refuse_gold_of_ones_own
+from app.permissions import GOLD_OF_YOUR_OWN, leaves_its_gold, refuse_gold_of_ones_own
 from app.schemas.transaction import TransactionCreate
 from app.services.audit_service import log_transaction_event
 from app.services.booster_payouts import guard_manual_payout, paid_by_hand
 from app.services.collected_notices import announce_customer_paid_an_admin, announce_hand_over, announce_lower_commission
 from app.services.collected_orders import refuse_if_it_changed, take_from_advertiser, who_gave_it, write_hand_over
-from app.services.dispute_refunds import all_went_back, gold_to_give
+from app.services.dispute_refunds import all_went_back, balance_left, cancel_it_instead, gold_to_give, nobody_does_it
 from app.services.marketing_service import marketing_service
 from app.services.order_notices import announce_payment, announce_payout_by_hand
 from app.services.payment_confirmation import (
@@ -63,13 +63,26 @@ async def _refuse_more_than_a_dispute_left(db: AsyncSession, order: Order, data:
         )
 
 
+async def _refuse_to_give_all_back(db: AsyncSession, order: Order, data: TransactionCreate) -> None:
+    """As when a dispute gives all of it back: the order would stay in the queue without its gold. What a dispute decided is given, while a
+    balance still pays for the order."""
+    if data.type != TransactionType.REFUND or data.gold_amount != order.gold_paid or not await nobody_does_it(db, order):
+        return
+    decided = (await gold_to_give(db, order)).get(order.id, 0)
+    if data.gold_amount > decided or not sum(await balance_left(db, order)):
+        raise HTTPException(409, await cancel_it_instead(db, order))
+
+
 async def write_down(
     db: AsyncSession, order: Order, data: TransactionCreate, admin: User, source: Source, **mail,
 ) -> Written:
     """A payment, a refund or a payout by hand. The caller has locked the order, commits, and tells it (announce_written). `mail`: who
     sent it and when it arrived, if the addon saw it."""
     before = order.status
-    refuse_gold_of_ones_own(admin, order)
+    if data.type != TransactionType.PAYOUT:
+        await refuse_gold_of_ones_own(db, admin, order)
+    elif leaves_its_gold(admin, order):  # what somebody is paid for doing it has its own rule: guard_manual_payout
+        raise HTTPException(403, GOLD_OF_YOUR_OWN)
     if data.give_back and (data.type != TransactionType.PAYMENT or data.total_gold is not None):
         raise HTTPException(400, "Only gold that arrived for a seat goes back like this, and its price does not change")
     if data.type == TransactionType.PAYMENT and not data.give_back:
@@ -78,6 +91,7 @@ async def write_down(
     refuse_on_cancelled(order, data.type, data.total_gold)
     refuse_refund_of_more(order, data.type, data.gold_amount)
     refuse_refund_of_a_seat(order, data.type, data.gold_amount)
+    await _refuse_to_give_all_back(db, order, data)
     await _refuse_more_than_a_dispute_left(db, order, data)
     giver = await who_gave_it(db, order, data.type, data.gold_amount, data, data.total_gold)
     handed_over = giver is not None and giver.id == order.advertiser_id

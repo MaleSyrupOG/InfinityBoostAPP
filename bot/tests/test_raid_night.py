@@ -230,6 +230,42 @@ async def test_another_leader_after_the_report(manage, event, fake_api):  # noqa
     assert fake_api.called("choose_run_leader") == [((12, 111, {"user_id": "b-2", "keep": False}), {})]
 
 
+async def test_an_admin_who_was_in_it_leaves_its_report_and_its_leader_to_another_one(manage, event):  # noqa: F811
+    """What they earn is worked out with both, so the buttons are not there and it says who does it."""
+    not_them, nor_leads = "You were in RUN-12, so its leader or another admin says how it went", "You finished RUN-12, so another admin makes you its leader"
+    table = [{**one, "is_you": one["booster_id"] == "b-2"} for one in WENT]
+    sent = await manage("reported", table=table, can_choose_leader=True, closing=CLOSING, cannot_report=not_them, cannot_lead=nor_leads)
+    assert _labels(sent["view"]) == ["Another leader", "Close the run"]
+    assert embed_fields(sent["embed"])["For Another Admin"] == not_them
+
+    chosen = event("b-2")
+    await menu(sent["view"]).callback(chosen)
+    assert _labels(_shown(chosen)["view"]) == ["Back"] and embed_fields(_shown(chosen)["embed"])["For Another Admin"] == nor_leads
+    other = event("b-1")
+    await menu(sent["view"]).callback(other)
+    assert "For Another Admin" not in embed_fields(_shown(other)["embed"])
+    asks = event()
+    await button(sent["view"], "Another leader").callback(asks)
+    assert _shown(asks)["content"] == f"Who leads it from now on? It can be somebody who is not in it.\n{nor_leads}."
+
+
+async def test_and_they_read_it_before_the_report_too(manage, event):  # noqa: F811
+    """While they play, who says how it went. Before that, who makes them the leader of a run that does not pay the usual."""
+    not_them = "You have a seat in RUN-12, so its leader or another admin says how it went"
+    playing = await manage("in_progress", table=GOES, can_choose_leader=True, cannot_report=not_them)
+    assert "Say how it went" not in _labels(playing["view"])
+    assert embed_fields(playing["embed"])["For Another Admin"] == not_them
+
+    not_usual = "What the leader or the boosters of RUN-12 get is not the usual: another admin, or the owner, makes you its leader"
+    table = [{**one, "is_you": one["booster_id"] == "b-2"} for one in GOES]
+    sent = await manage("scheduled", table=table, can_choose_leader=True, cannot_lead=not_usual)
+    for who, leads in (("b-2", False), ("b-3", True)):
+        chosen = event(who)
+        await menu(sent["view"]).callback(chosen)
+        assert ("Make them the leader" in _labels(_shown(chosen)["view"])) is leads
+        assert embed_fields(_shown(chosen)["embed"]).get("For Another Admin") == (None if leads else not_usual)
+
+
 # ------------------------------------------------------------------------------------------ how it went
 
 

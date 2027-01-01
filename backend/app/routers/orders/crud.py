@@ -30,7 +30,7 @@ from app.schemas.order import (
     OrderOwnerResponse, SaidPaid,
     CheckoutOrderResponse, OrderCustomerDetail, OrderLookupResponse, OrderMemberDetail,
 )
-from app.permissions import MANAGE_ORDERS, has_permission, refuse_unless_can, require_permission
+from app.permissions import MANAGE_ORDERS, has_permission, refuse_unless_can, require_permission, who_else_writes
 from app.services.auth import get_current_user, has_role
 from app.services.notification_service import STATUS_MESSAGES, order_page, send_discord_notification
 from app.services.order_notices import announce_booster, announce_submitted_payment, open_payment_ticket
@@ -46,7 +46,7 @@ from app.services.collected_orders import say_it_was_handed_over, say_it_was_pai
 from app.services.dispute_refunds import given_back, gold_to_give
 from app.services.operations_service import LATE, open_disputes_of, operations_service
 from app.services.payment_confirmation import confirm_payment, refuse_to_cancel_ones_own, refuse_to_confirm_ones_own
-from app.services.payment_deadline import refuse_without_price
+from app.services.payment_deadline import refuse_without_price, who_else_prices
 from app.services.raid_prices import refuse_raids
 from app.services.raid_seats import refuse_to_cancel, say_which_seat
 from app.services.roll_service import (
@@ -258,6 +258,7 @@ async def get_order(
         resp.gold_to_give = (await gold_to_give(db, order)).get(order.id, 0)
         resp.open_dispute_id = (await open_disputes_of(db, None, order.id)).get(order.id)
         resp.customer_is_deleted = order.customer.deleted_at is not None
+        resp.another_writes, resp.another_prices = (await who_else_writes(db, user, order)).get(order.id), who_else_prices(user, order)
     await say_who_collects(db, user, (order, resp))
     await say_which_seat(db, (order, resp))
     resp.service_name = order.sold_as(order.service)
@@ -784,7 +785,7 @@ async def update_order(
         booster = await db.get(User, data.booster_id)
         if not booster:
             raise HTTPException(status_code=404, detail="Booster not found")
-        refuse_unfit_booster(order, booster)
+        await refuse_unfit_booster(db, order, booster, user)
         refuse_if_finished(order)
         await refuse_if_paid(db, order.id)
     ended = data.status in (OrderStatus.COMPLETED, OrderStatus.CANCELLED)
@@ -808,7 +809,7 @@ async def update_order(
             refuse_if_assigned(order, data.booster_id)
         elif data.status == OrderStatus.IN_PROGRESS and not names_booster:
             refuse_without_booster(order)
-        refuse_to_confirm_ones_own(order, data.status, user)
+        await refuse_to_confirm_ones_own(db, order, data.status, user, booster if names_booster else None)
         await refuse_to_cancel_ones_own(db, order, data.status, user)
         await execute_status_transition(
             db=db,

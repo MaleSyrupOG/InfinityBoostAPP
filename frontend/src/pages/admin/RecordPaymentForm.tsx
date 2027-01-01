@@ -57,8 +57,8 @@ export default function RecordPaymentForm({ order, isPending, onSave, onClose }:
       >
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {!isGone && (
-            <Field label="Total" optional hint="Change it if the final price is another one: what the boosters earn changes too.">
-              {(control) => <input {...control} type="number" name="total_gold" className="input w-full" value={total} onChange={(e) => setTotal(e.target.value)} />}
+            <Field label="Total" optional={!order.another_prices} hint={order.another_prices ?? 'Change it if the final price is another one: what the boosters earn changes too.'}>
+              {(control) => <input {...control} type="number" name="total_gold" className="input w-full" disabled={!!order.another_prices} value={total} onChange={(e) => setTotal(e.target.value)} />}
             </Field>
           )}
           <ArrivedGold value={arrived} onChange={setArrived} />

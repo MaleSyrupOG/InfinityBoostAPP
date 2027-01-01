@@ -21,7 +21,8 @@ from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentSt
 from app.models.marketing import AFFILIATE_TIERS, AdvertiserTier, TierConfig
 from app.models.order import Order, OrderStatus, OrderTransitionHistory, _utc_now_naive
 from app.models.user import User
-from app.wording import percent
+from app.services.tier_service import SMALLEST_THAT_COUNTS
+from app.wording import counted, percent
 
 
 def calculate_commission(gold: int, rate_bp: int) -> int:
@@ -352,6 +353,28 @@ def refuse_reward_at_a_loss(rate_bp: int) -> None:
             f"The boosters get {format_rate_display(boosters)} of the price and an affiliate up to {format_rate_display(HIGHEST_AFFILIATE_RATE_BP)}, so "
             f"each of the two can get {format_rate_display((left + 2 * rate_bp) // 2)} at most: with {format_rate_display(rate_bp)} the platform would "
             f"lose {format_rate_display(-left)} of the order"
+        )
+
+
+def most_of_a_milestone(orders: int, others: Iterable[tuple[int, int]]) -> int:
+    """The most gold that a milestone can give, with the orders that it asks for: what the smallest ones that count leave to the platform, once
+    the boosters and the highest affiliate have their parts. `others`: what each of the other milestones asks for and gives. They count the
+    same orders, so all of them together give no more than that, neither with this one nor with a later one."""
+    others = list(others)
+    each = calculate_commission(SMALLEST_THAT_COUNTS, max(0, platform_rate_bp(HIGHEST_AFFILIATE_RATE_BP)))
+    reached = {orders, *(asks for asks, _ in others if asks > orders)}
+    return max(0, min(asks * each - sum(gold for before, gold in others if before <= asks) for asks in reached))
+
+
+def refuse_milestone_at_a_loss(orders: int, gold: int, others: Iterable[tuple[int, int]]) -> None:
+    """Raise ValueError if the reward of a milestone is more than what its orders leave to the platform (most_of_a_milestone)."""
+    others = list(others)
+    if gold > (most := most_of_a_milestone(orders, others)):
+        alone = most_of_a_milestone(orders, [])
+        leave = f"Its {counted(orders, 'order leaves', 'orders leave')} the platform {alone:,}g at least"
+        raise ValueError(
+            f"{leave}{', and the other milestones give a part of it' if most < alone else ''}, so it can give {most:,}g at most: with {gold:,}g it "
+            "would lose gold"
         )
 
 

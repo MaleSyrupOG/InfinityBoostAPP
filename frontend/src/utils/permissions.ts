@@ -23,12 +23,14 @@ export const paysThemselves = (user: { id: string; is_owner?: boolean } | null, 
 /** What they read where the button would be. */
 export const ANOTHER_ADMIN_PAYS = 'Another admin with Manage Payments has to pay you'
 
-/** Nobody writes down the gold of their own order, as its customer or its advertiser, gives it back or changes its price. The owner can. */
-export const leavesItsGold = (
+/** Is it their own order, as its customer or its advertiser? Then another admin cancels it once it has begun. The owner can. Who writes down its
+ *  gold, and why, is said by the API (another_writes): it is not whoever does the order either. */
+export const isTheirOwn = (
   user: { id: string; is_owner?: boolean } | null, order: { customer_id: string | null; advertiser_id: string | null },
 ) => !!user && !user.is_owner && [order.customer_id, order.advertiser_id].includes(user.id)
 
-/** What they read where the buttons would be, in the words of the API (GOLD_OF_YOUR_OWN). */
+/** Nobody writes down the gold of their own order, gives it back or changes its price. What they read where the buttons would be, in the words of
+ *  the API (GOLD_OF_YOUR_OWN). */
 export const ANOTHER_ADMIN_WRITES = 'It is your own order: another admin, or the owner, writes down its gold and its price.'
 
 /** And once their order has begun, or the limit of their seat has passed, another admin cancels it too. */

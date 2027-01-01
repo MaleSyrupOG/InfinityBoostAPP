@@ -417,7 +417,8 @@ async def test_a_refund_of_more_than_there_is_is_refused(way, paid, gold, confir
 
 @pytest.mark.parametrize("way", WAYS[1:])
 async def test_a_refund_of_all_of_it_leaves_nothing_in_the_order(way, confirm, order, db_session):
-    order.status, order.gold_paid = OrderStatus.CONFIRMED, 80_000
+    """Somebody is doing it: one that nobody does is cancelled for that (test_dispute_refunds.py)."""
+    order.status, order.gold_paid = OrderStatus.IN_PROGRESS, 80_000
     await db_session.commit()
 
     await _ok(confirm(way, 80_000, type="refund"))

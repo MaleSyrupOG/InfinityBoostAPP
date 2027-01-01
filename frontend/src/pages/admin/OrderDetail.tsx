@@ -35,7 +35,7 @@ import DisputeRefund from '../../components/admin/DisputeRefund'
 import LateGold from '../../components/admin/LateGold'
 import { formatLocalTime } from '../../utils/orderTime'
 import { isCollected, isWhole } from '../../utils/handOver'
-import { ANOTHER_ADMIN_CANCELS, ANOTHER_ADMIN_WRITES, hasGoldToWrite, leavesItsGold, whoGives } from '../../utils/permissions'
+import { ANOTHER_ADMIN_CANCELS, hasGoldToWrite, isTheirOwn, whoGives } from '../../utils/permissions'
 import { useOrderDetailMutations } from './useOrderDetailMutations'
 import OrderActionButtons, { type OrderForm } from './OrderActionButtons'
 import { SEO } from '../../components/SEO'
@@ -226,8 +226,8 @@ export default function OrderDetail() {
   // Only orders from before the checkout confirmed these by itself
   const isWaitingWithBalance = order.status === 'pending' && isPaidWithBalance(order)
   const managesPayments = hasPermission(user, 'MANAGE_PAYMENTS')
-  const isOwn = leavesItsGold(user, order)
-  const writesGold = managesPayments && !isOwn
+  const isOwn = isTheirOwn(user, order), another = order.another_writes ?? null
+  const writesGold = managesPayments && !another
   // Also of a payment that its customer marked as sent: what arrived can be only a part of it
   const canRecordManualPayment = writesGold && order.status === 'pending' && !isWaitingWithBalance
   const canUndo = writesGold && !!gold && order.gold_paid > 0 && !order.refund?.sent_at && ['pending', 'confirmed', 'rolling', 'cancelled'].includes(order.status)
@@ -249,7 +249,7 @@ export default function OrderDetail() {
   const refusedTargets = order.seat ? ['pending', 'rolling', 'in_progress', 'completed'] : needsBooster ? ['in_progress'] : !isMultiBoosterOrder(order) ? []
     : order.status === 'in_progress' ? ['rolling'] : ['rolling', 'in_progress', 'completed']
   // Without its gold, that it is paid is for another admin to say
-  const cannotConfirm = isOwn && order.status === 'pending' && order.gold_paid < order.total_gold
+  const cannotConfirm = !!another && order.status === 'pending' && order.gold_paid < order.total_gold
   // And that it ends once it has begun, or after the limit of a seat. The API refuses one that was taken back since then too
   const cannotCancel = isOwn && (['in_progress', 'completed'].includes(order.status)
     || !!order.seat && order.status !== 'pending' && utcDate(order.seat.cancel_until) <= new Date())
@@ -281,7 +281,7 @@ export default function OrderDetail() {
 
           <OrderActionButtons
             order={order}
-            hasPaymentSubmission={hasPaymentSubmission && !isOwn}
+            hasPaymentSubmission={hasPaymentSubmission && !another}
             isWaitingWithBalance={isWaitingWithBalance}
             canRecordManualPayment={canRecordManualPayment}
             canChangeTeam={canSetTeam}
@@ -496,8 +496,8 @@ export default function OrderDetail() {
                 )}
                 {gold?.state === 'handed_over' && <p className="text-sm text-gray-300">{names.advertiser} says that they handed it over.</p>}
                 {gold && gold.kept > 0 && <DetailRow label="Kept by Its Advertiser" value={formatGold(gold.kept)} />}
-                {isOwn && hasGoldToWrite(order) && !isPaidWithBalance(order) && <p className="text-sm text-gray-400">{ANOTHER_ADMIN_WRITES}</p>}
-                {gold && !managesPayments && !isOwn && (collected ? gold.state !== 'arrived' : gold.can_say_paid) && (
+                {another && hasGoldToWrite(order) && !isPaidWithBalance(order) && <p className="text-sm text-gray-400">{another}</p>}
+                {gold && !managesPayments && !another && (collected ? gold.state !== 'arrived' : gold.can_say_paid) && (
                   <p className="text-xs text-gray-400">An admin with Manage Payments records this gold. {whoGives('MANAGE_PAYMENTS')}</p>
                 )}
                 {hasGoldToPay(order) && !(collected && gold && gold.state !== 'arrived') && (
@@ -505,7 +505,7 @@ export default function OrderDetail() {
                 )}
                 <OrderRefund key={order.id} order={order} admin={writesGold} />
                 {writesGold && <LateGold key={`late-${order.id}`} order={order} />}
-                <DisputeRefund key={`dispute-${order.id}`} order={order} canWrite={writesGold} isOwn={isOwn} />
+                <DisputeRefund key={`dispute-${order.id}`} order={order} canWrite={writesGold} another={another} />
                 {order.status === 'pending' && !order.needs_price && order.total_gold > order.gold_paid && (
                   <DetailRow label="Gold Goes To">
                     {order.pay_to ? (

@@ -18,8 +18,8 @@ from app.models.marketing import (
     normalize_customer_tier,
 )
 from app.config import get_settings
-from app.owner import refuse_to_touch
-from app.routers.admin._helpers import refuse_if_changed, save_settings
+from app.owner import is_owner, refuse_to_touch
+from app.routers.admin._helpers import as_changed, refuse_if_changed, save_settings
 from app.routers.orders._helpers import news_of_a_loyalty_tier, news_of_a_tier, tell_new_tier
 from app.services.auth import has_role
 from app.services import tier_service
@@ -28,7 +28,7 @@ from app.services.commission_service import (
     HIGHEST_AFFILIATE_RATE_BP, platform_rate_bp, refuse_rate_at_a_loss, refuse_reward_at_a_loss,
 )
 from app.services.referral_service import reward_config
-from app.permissions import refuse_ones_own_tier, require_permission, MANAGE_TIERS
+from app.permissions import refuse_ones_own_tier, refuse_what_ones_own_tier_gets, require_permission, MANAGE_TIERS
 from app.validation import MAX_NUMBER, UtcDateTime, refuse_out_of_order
 
 logger = logging.getLogger(__name__)
@@ -54,6 +54,7 @@ class TierConfigResponse(BaseModel):
     color: str
     sort_order: int
     is_active: bool
+    is_own: bool = False  # it is the one of the admin who asks: another one changes what it gets
     updated_at: datetime
 
 
@@ -84,6 +85,7 @@ class LoyaltyTierConfigResponse(BaseModel):
     color: str
     sort_order: int
     is_active: bool
+    is_own: bool = False  # as in TierConfigResponse
     updated_at: datetime
 
 
@@ -163,11 +165,17 @@ async def update_referral_reward(
 
 # ==================== ADVERTISER TIER ENDPOINTS ====================
 
-def _tier_response(config: TierConfig) -> TierConfigResponse:
+def _own_id(admin: User, theirs) -> UUID | None:
+    """Which row is the one of this admin, if another one changes what it gets. The owner changes theirs too: they may be the only admin."""
+    return theirs.id if theirs and not is_owner(admin.discord_id) else None
+
+
+def _tier_response(config: TierConfig, own: UUID | None) -> TierConfigResponse:
     columns = {column.key: getattr(config, column.key) for column in TierConfig.__table__.columns}
     return TierConfigResponse(
         **columns, how_to_reach=tier_service.how_to_reach(config), commission_rate_display=config.commission_rate_display,
         booster_rate_bp=get_settings().booster_earnings_rate_bp, platform_rate_bp=platform_rate_bp(config.commission_rate_bp),
+        is_own=config.id == own,
     )
 
 
@@ -177,7 +185,9 @@ async def get_tier_configs(
     db: AsyncSession = Depends(get_db),
 ):
     """Return all active tier configurations ordered by sort_order."""
-    return [_tier_response(config) for config in await tier_service.get_active_configs(db)]
+    configs = await tier_service.get_active_configs(db)
+    own = _own_id(admin, await tier_service.config_of(db, admin, configs))
+    return [_tier_response(config, own) for config in configs]
 
 
 @router.put("/tiers/{tier_level}", response_model=TierConfigResponse)
@@ -212,13 +222,17 @@ async def update_tier_config(
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
 
+    # With fewer orders they can be in another one, with another rate
+    before = await tier_service.config_of(db, admin, configs)
+    after = await tier_service.config_of(db, admin, as_changed(configs, config, values))
+    refuse_what_ones_own_tier_gets(admin, before and before.commission_rate_bp, after and after.commission_rate_bp)
     await save_settings(
         db, config, values, admin=admin, request=request, resource_type="tier_config", name=config.display_name,
         about={"tier_level": tier_level.value},
     )
     await db.commit()
     await db.refresh(config)
-    return _tier_response(config)
+    return _tier_response(config, _own_id(admin, after))
 
 
 async def _tell_their_tier(db: AsyncSession, person: User, tasks: BackgroundTasks, *, loyalty: bool = False) -> None:
@@ -288,7 +302,8 @@ async def get_loyalty_tier_configs(
 ):
     """Return all active customer loyalty tier configurations ordered by sort_order."""
     configs = await customer_tier_service.get_active_loyalty_configs(db)
-    return [LoyaltyTierConfigResponse.model_validate(c) for c in configs]
+    own = _own_id(admin, await customer_tier_service.config_of(db, admin, configs))
+    return [LoyaltyTierConfigResponse.model_validate(c).model_copy(update={"is_own": c.id == own}) for c in configs]
 
 
 @router.put("/loyalty-tiers/{tier_level}", response_model=LoyaltyTierConfigResponse)
@@ -315,13 +330,17 @@ async def update_loyalty_tier_config(
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
 
+    values = data.model_dump(exclude={"updated_at"}, exclude_none=True)
+    before = await customer_tier_service.config_of(db, admin, configs)
+    after = await customer_tier_service.config_of(db, admin, as_changed(configs, config, values))
+    refuse_what_ones_own_tier_gets(admin, before and before.discount_percentage, after and after.discount_percentage)
     await save_settings(
-        db, config, data.model_dump(exclude={"updated_at"}, exclude_none=True), admin=admin, request=request,
+        db, config, values, admin=admin, request=request,
         resource_type="customer_loyalty_tier_config", name=config.display_name, about={"tier_level": tier_level.value},
     )
     await db.commit()
     await db.refresh(config)
-    return LoyaltyTierConfigResponse.model_validate(config)
+    return LoyaltyTierConfigResponse.model_validate(config).model_copy(update={"is_own": config.id == _own_id(admin, after)})
 
 
 @router.post("/loyalty-tiers/override/{user_id}")

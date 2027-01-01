@@ -5,6 +5,8 @@ Covers:
 - Start: from an hour before, by who leads it or an admin, with who came. What is missing is said, and a payment that nobody checked asks once
 - After it nobody buys, pays nor cancels, and somebody else takes the place of who is not there
 - The report is of the whole run, it can be corrected until the run is closed, and each one hears their own line, once
+- An admin with a seat in the run, or who was in it as a booster, leaves its report to the leader or to another admin, and does not make
+  themselves its leader after it
 - "This is not right": the leader and the admins hear it, and the admin reads it before they close the run
 - Close: what goes back is worked out and can be changed, it is refused if the report changed or its leader did not finish, and it is done once
   and whole, also if the server stops in the middle
@@ -460,6 +462,63 @@ async def test_a_customer_who_did_not_come_reads_it(side, started, night, report
     seat = (await at(side, leo, "GET", night)).json()["seat"]
     assert (seat["is_absent"], seat["can_object"]) == (True, True)
     assert "you did not come, so its gold is not given back" in (await _bell(db_session, leo)).message
+
+
+@BOTH
+@pytest.mark.parametrize("who, why", [("eva", "You have a seat in {}"), ("bea", "You were in {}"), ("cruz", "You were in {}")], ids=["a seat", "left", "finished it"])
+async def test_who_gets_gold_of_it_does_not_say_how_it_went(who, why, side, started, night, reports, eva, bea, cruz, admin_user, ask, done, db_session, monkeypatch):  # noqa: F811
+    """What each one is paid and what goes back is worked out with the report."""
+    theirs = {"eva": eva, "bea": bea, "cruz": cruz}[who]
+    theirs.roles, theirs.role, theirs.admin_permissions = [*theirs.roles, "admin"], UserRole.ADMIN, [MANAGE_ORDERS]
+    await db_session.commit()
+    page = await started()
+    why = f"{why.format(night['name'])}, so its leader or another admin says how it went"
+
+    async def reads(one: User) -> str | None:
+        return (await done(side, one, "GET", night, "crew"))["cannot_report"]
+
+    assert await reads(theirs) == why
+    assert _why(await ask(side, theirs, "PUT", night, "report", json=said_of(page))) == (403, why)
+    first = await reports(gone=("Bea",))
+    was = (await _status(db_session, night), [one["item_result"] for one in first["customers"]])
+
+    again = await ask(side, theirs, "PUT", night, "report", json={
+        **said_of(first, item="not_given"), "finished": [str(one.id) for one in (bea, cruz)]})
+
+    assert _why(again) == (403, why)
+    page = await done("web", admin_user, "GET", night, "crew")
+    assert (await _status(db_session, night), [one["item_result"] for one in page["customers"]]) == was
+    assert await reads(admin_user) is None
+    await reports(side, by=admin_user, gone=("Bea",), item="their_fault")
+    monkeypatch.setattr(get_settings(), "owner_discord_id", theirs.discord_id)
+    assert await reads(theirs) is None
+    await reports(side, by=theirs, gone=("Bea",))
+
+
+async def test_an_admin_who_leads_it_says_how_it_went(night, account, started, reports, done, admin_user):  # noqa: F811
+    boss = await account("Boss", role=UserRole.ADMIN, roles=["admin", "booster"], admin_permissions=[MANAGE_ORDERS])
+    await done("web", admin_user, "POST", night, "leader", json={"user_id": str(boss.id), "character_class": "paladin", "spec": "protection"})
+    await started(by=boss)
+
+    assert (await reports(by=boss))["cannot_report"] is None
+
+
+@BOTH
+async def test_nobody_makes_themselves_the_leader_of_a_run_that_was_played(side, started, night, reports, bea, cruz, admin_user, ask, done, db_session, monkeypatch):  # noqa: F811
+    bea.roles, bea.role, bea.admin_permissions = [*bea.roles, "admin"], UserRole.ADMIN, [MANAGE_ORDERS]
+    await db_session.commit()
+    await started()
+    page = await reports()
+
+    refused = await ask(side, bea, "POST", night, "leader", json={"user_id": str(bea.id)})
+
+    assert _why(refused) == (403, f"You finished {night['name']}, so another admin makes you its leader")
+    assert (await _row(db_session, night)).version == page["version"]
+    assert (await done(side, bea, "POST", night, "leader", json={"user_id": str(cruz.id)}))["leader"] == "Cruz"
+    assert (await done(side, admin_user, "POST", night, "leader", json={"user_id": str(bea.id)}))["leader"] == "Bea"
+    await done(side, admin_user, "POST", night, "leader", json={"user_id": str(cruz.id)})
+    monkeypatch.setattr(get_settings(), "owner_discord_id", bea.discord_id)
+    assert (await done(side, bea, "POST", night, "leader", json={"user_id": str(bea.id)}))["leader"] == "Bea"
 
 
 # ------------------------------------------------------------------------------------- this is not right

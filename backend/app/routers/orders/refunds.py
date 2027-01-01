@@ -88,7 +88,7 @@ async def send_discord(db: AsyncSession, number: str, data: SendRefund, admin: U
 
 
 async def _send(db: AsyncSession, order: Order, data: SendRefund, admin: User, channel: str, response: Response) -> dict:
-    refuse_gold_of_ones_own(admin, order)
+    await refuse_gold_of_ones_own(db, admin, order)
     await refuse_while_they_have_it(db, order)
     refund = order.refund
     if not refund or refund["status"] == "refunded" or refund["amount"] != data.amount:

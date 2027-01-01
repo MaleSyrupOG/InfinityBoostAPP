@@ -422,6 +422,24 @@ test('gold that is recorded for a seat that is taken goes back', async ({ page }
   expect(body).not.toHaveProperty('total_gold');
 });
 
+test('whoever leads the run records the gold of a seat, and leaves its price to another admin', async ({ page }) => {
+  const why = 'You lead RUN-12: another admin, or the owner, changes what a seat of it costs.';
+  const sent = await open(page, '/admin/orders/o-1', {
+    '/orders/o-1': ofAdmin({ seat: { ...SEAT, can_pay: false }, another_prices: why }), '/admin/boosters': [], 'POST /transactions': (() => ({ json: { id: 't-1' } })) as Answer,
+  }, ADMIN);
+  await page.getByRole('button', { name: 'Record Payment' }).click();
+  const form = page.locator('form').filter({ hasText: 'Gold that arrived' }), total = form.getByLabel('Total', { exact: true });
+  await expect(total).toBeDisabled();
+  await expect(total).toHaveAccessibleDescription(why);
+  await form.locator('input[name="character"]').fill('Bank');
+  await form.locator('input[name="realm"]').fill('Draenor');
+  await form.getByLabel('Code that came with the gold').fill('PAY-SEAT01');
+  await form.getByRole('button', { name: 'Record Payment' }).click();
+
+  await expect(page.getByText('Payment recorded')).toBeVisible();
+  expect(sent.find(({ path }) => path === '/transactions')!.body).not.toHaveProperty('total_gold');
+});
+
 test('the last seat can go while its payment is recorded, and then another price is not sent with the gold that goes back', async ({ page }) => {
   let isTaken = false;
   const sent = await open(page, '/admin/orders/o-1', {

@@ -794,7 +794,7 @@ class MarketingService:
     @staticmethod
     async def _may_earn(db: AsyncSession, affiliate: Affiliate, order: Order) -> bool:
         """Not if they are the admin who said that this order was paid."""
-        return not await said_that_it_was_paid(db, await db.get(User, affiliate.user_id), order.id)
+        return not await said_that_it_was_paid(db, order.id, await db.get(User, affiliate.user_id))
 
     async def reverse_affiliate_commission(
         self, db: AsyncSession, order_id: uuid.UUID

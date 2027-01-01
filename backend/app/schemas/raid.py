@@ -16,6 +16,7 @@ BasisPoints = Annotated[int, Field(ge=0, le=10_000)]
 Kind = Literal["seat", "item"]
 MAX_LISTED = 50  # lines of a price list
 MAX_BOSSES = 50
+LEADER_EXTRA_BP = 500  # what a leader gets of the part of the boosters, unless an admin writes another thing
 ItemResult = Literal["given", "not_given", "their_fault"]
 RunFaction = Literal["both", "alliance", "horde"]
 
@@ -108,7 +109,7 @@ class RunWrite(BaseModel):
     armor: Armor | None = None
     faction: RunFaction = "both"
     leader: RunLeader | None = None
-    leader_extra_bp: BasisPoints = 500
+    leader_extra_bp: BasisPoints = LEADER_EXTRA_BP
     boosters_rate_bp: BasisPoints | None = None  # none: what the boosters earn in every other order
     sells: list[RunSells] = Field(..., max_length=MAX_LISTED)
 
@@ -440,6 +441,7 @@ class TableRow(CrewMember):
     other_faction: str | None  # why the leader may not be able to invite them in the game
     objection: str | None = None  # why they do not agree with the report
     objected_before: bool = False  # with one of before: it was corrected since
+    is_you: bool = False
 
 
 class RunCustomer(BaseModel):
@@ -553,6 +555,8 @@ class RunCrew(RunForBooster):
     can_object: bool
     closing: RunClosing | None  # for the admins, once it has its report
     cannot_cancel: str | None  # for them too, as in AdminRun
+    cannot_lead: str | None  # why another admin has to make whoever asks its leader
+    cannot_report: str | None  # and why its leader or another admin says how it went: what whoever asks gets depends on it
 
 
 # ---------------------------------------------------------------------------------- what the bot shows
@@ -644,6 +648,7 @@ class AdminRun(BaseModel):
     bought: bool
     signed_up: bool
     cannot_cancel: str | None  # why another admin has to: whoever asks has a seat in it, and it is late for that seat
+    cannot_lead: str | None  # why another admin has to make whoever asks its leader, as in RunCrew
 
 
 class AdminRuns(BaseModel):

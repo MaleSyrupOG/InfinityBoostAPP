@@ -23,17 +23,17 @@ function advertiserTiers(): Row[] {
   return levels.map(([level, rate, orders, completed, reached]) => ({
     id: level, tier_level: level, display_name: level[0].toUpperCase() + level.slice(1), min_orders_30d: orders,
     min_completion_rate: completed, how_to_reach: reached, commission_rate_bp: rate, commission_rate_display: `${rate / 100}%`,
-    booster_rate_bp: 6500, platform_rate_bp: 3500 - rate, color: '#C0C0C0', sort_order: 1, is_active: true, updated_at: AT,
+    booster_rate_bp: 6500, platform_rate_bp: 3500 - rate, color: '#C0C0C0', sort_order: 1, is_active: true, is_own: false, updated_at: AT,
   }));
 }
 const loyaltyTiers = (): Row[] => ([['bronze', 0, 0], ['silver', 5, 3]] as const).map(([level, orders, off]) => ({
   id: `l-${level}`, tier_level: level, display_name: level[0].toUpperCase() + level.slice(1), min_completed_orders: orders,
-  discount_percentage: off, color: '#C0C0C0', sort_order: 1, is_active: true, updated_at: AT,
+  discount_percentage: off, color: '#C0C0C0', sort_order: 1, is_active: true, is_own: false, updated_at: AT,
 }));
 const milestones = (): Row[] => [
-  { milestone: 'first_order', label: 'First Order!', order_threshold: 1, reward_type: 'recognition', reward_value: 0, description: 'Welcome!' },
+  { milestone: 'first_order', label: 'First Order!', order_threshold: 1, reward_type: 'recognition', reward_value: 0, description: 'Welcome!', most_gold: 2000 },
   { milestone: 'fifth_order', label: 'Regular!', order_threshold: 5, reward_type: 'bonus_gold', reward_value: 500,
-    description: "You've completed 5 orders! 500 gold bonus credited to your account." },
+    description: "You've completed 5 orders! 500 gold bonus credited to your account.", most_gold: 10000 },
 ].map((one) => ({ ...one, id: one.milestone, icon: null, is_active: true, retroactive: false, created_at: AT, updated_at: AT }));
 
 /** One row, and not a list: there is only one reward. */
@@ -105,6 +105,61 @@ async function edit(page: Page, title: string, name: string) {
   await section(page, title).getByRole('button', { name: `Edit ${name}` }).click();
   await expect(panel(page)).toBeVisible();
 }
+
+test('what their own tier gets is for another admin to change, and the rest of it is not', async ({ page }) => {
+  const server = await open(page, { ...ADMIN, is_owner: false, admin_permissions: ['MANAGE_TIERS'] });
+  server.rows[PATHS.tiers][1].is_own = server.rows[PATHS.loyalty][1].is_own = true;
+  await page.reload();
+  const says = 'This is what your own tier gets: another admin, or the owner, changes it.';
+
+  for (const [title, box] of [['Advertiser Rates', 'Rate (%)'], ['Loyalty Tiers', 'Discount (%)']]) {
+    await edit(page, title, 'Silver');
+    await expect(panel(page).getByRole('textbox', { name: box, exact: true })).toBeDisabled();
+    await expect(panel(page)).toContainText(says);
+    await panel(page).getByRole('button', { name: 'Close panel' }).click();
+    await expect(panel(page)).toHaveCount(0);
+  }
+  await edit(page, 'Advertiser Rates', 'Diamond');
+  await expect(panel(page).getByRole('textbox', { name: 'Rate (%)', exact: true })).toBeEnabled();
+  await expect(panel(page)).not.toContainText(says);
+  await panel(page).getByRole('button', { name: 'Close panel' }).click();
+  await edit(page, 'Loyalty Tiers', 'Silver');
+  await panel(page).getByLabel('Completed Orders').fill('6');
+  await save(page).click();
+  await expect.poll(() => server.sent.map(({ body }) => body)).toEqual([{ updated_at: AT, discount_percentage: 3, min_completed_orders: 6 }]);
+});
+
+test('a milestone says how much it can give, and is not saved with more', async ({ page }) => {
+  const server = await open(page);
+  await edit(page, 'Milestones', 'Regular!');
+  const gold = panel(page).getByRole('textbox', { name: 'Gold', exact: true });
+  await expect(gold).toHaveAccessibleDescription('10,000g at most: what the platform keeps of the smallest orders that count, less what the other milestones give.');
+
+  await gold.fill('10001');
+  await expect(panel(page).getByRole('alert')).toHaveText('It can give 10,000g at most: more than that, and the platform would lose gold.');
+  await expect(save(page)).toBeDisabled();
+  await gold.fill('10000');
+  await expect(save(page)).toBeEnabled();
+
+  // With other orders it is another limit, and the API says which one
+  await panel(page).getByLabel('Completed Orders').fill('4');
+  await expect(gold).toHaveAccessibleDescription('');
+  server.refuse = { status: 422, detail: 'Its 4 orders leave the platform 8,000g at least, so it can give 8,000g at most: with 10,000g it would lose gold' };
+  await save(page).click();
+  await expect(panel(page).getByRole('alert')).toHaveText('Its 4 orders leave the platform 8,000g at least, so it can give 8,000g at most: with 10,000g it would lose gold');
+});
+
+test('a reward of before that is over it stays while nobody changes what it gives', async ({ page }) => {
+  const server = await open(page);
+  server.rows[PATHS.milestones][1].reward_value = 50000;
+  await page.reload();
+  await edit(page, 'Milestones', 'Regular!');
+  await panel(page).getByLabel('Name').fill('Five!');
+
+  await save(page).click();
+
+  await expect.poll(() => server.sent.map(({ body }) => body.reward_value)).toEqual([50000]);
+});
 
 for (const width of [390, 1440]) {
   test.describe(`at ${width} px`, () => {

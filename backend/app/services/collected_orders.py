@@ -438,10 +438,10 @@ class Decided:
 
 
 async def decide(db: AsyncSession, order: Order, what: What, reason: str, admin: User) -> Decided:
-    """The five answers of an admin of the payments about gold that they cannot write down. Never of their own orders."""
+    """The five answers of an admin of the payments about gold that they cannot write down. Never of their own orders, nor of the ones that they do."""
     if not order.was_collected:
         raise HTTPException(409, "An admin collects the gold of this order.")
-    refuse_gold_of_ones_own(admin, order)
+    await refuse_gold_of_ones_own(db, admin, order)
     decided, details = Decided(what, order.status), {}
     if what == "paid":
         _paid(order)

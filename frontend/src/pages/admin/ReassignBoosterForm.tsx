@@ -2,6 +2,8 @@ import type { BoosterToChoose, Order } from '../../services/api'
 import { StillToChoose } from '../../components/Choice'
 import BlockTitle from '../../components/ui/BlockTitle'
 import Field from '../../components/ui/Field'
+import { useAuth } from '../../context/AuthContext'
+import { paysThemselves } from '../../utils/permissions'
 import { availability, stateOf } from '../../utils/status'
 
 interface ReassignBoosterFormProps {
@@ -31,6 +33,9 @@ export default function ReassignBoosterForm({
   reassignBoosterMutation,
   onClose,
 }: ReassignBoosterFormProps) {
+  const { user } = useAuth()
+  // Whoever gives the order of somebody else does not take it: another admin does
+  const others = boosters.filter((b) => b.id !== order.booster_id), canGet = others.filter((b) => !paysThemselves(user, b.id))
   return (
     <div className="card p-4 sm:p-6">
       <BlockTitle>Reassign Booster</BlockTitle>
@@ -54,11 +59,14 @@ export default function ReassignBoosterForm({
         }}
         className="space-y-4"
       >
-        <Field label="New Booster" required>
+        <Field
+          label="New Booster" required
+          hint={`Whoever said that it was paid, or raised its price after that, cannot do it.${canGet.length < others.length ? ' If it is for you, another admin, or the owner, gives it to you.' : ''}`}
+        >
           {(control) => (
             <select {...control} value={reassignBoosterId} onChange={(e) => setReassignBoosterId(e.target.value)} className="select w-full" required>
               <option value="">Choose the booster</option>
-              {boosters.filter((b) => b.id !== order.booster_id).map((b) => (
+              {canGet.map((b) => (
                 <option key={b.id} value={b.id}>{b.discord_username} · {howTheyAre(b)}</option>
               ))}
             </select>

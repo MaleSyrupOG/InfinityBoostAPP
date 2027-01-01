@@ -17,6 +17,7 @@ from app.models.order import (
 )
 from app.models.audit import AuditAction
 from app.models.user import User
+from app.permissions import pays_themselves, said_its_gold, who_does_not_do_it
 from app.schemas.user import GameRole, ROLE_LABELS
 from app.services.assembly_service import (
     INVITATION_TIMEOUT_MINUTES, AssemblyRuleError, assembly_service, free_roles, no_place_for, refuse_unfit, role_names,
@@ -193,7 +194,11 @@ async def change_leader(
         raise AssemblyRuleError("This team has no leader yet: the highest roll leads it")
     if order.booster_id == leader.id:
         raise AssemblyRuleError("They already lead this team")
+    if pays_themselves(admin, leader.id):
+        raise HTTPException(403, "This team has a leader: another admin, or the owner, makes you its leader.")
     refuse_unfit(order, leader)
+    if await who_does_not_do_it(db, order, leader):
+        raise AssemblyRuleError(said_its_gold(leader.discord_username))
     if not has_role(leader, "booster"):
         raise AssemblyRuleError(NOT_A_BOOSTER)
     await refuse_if_paid(db, order.id)
@@ -235,6 +240,8 @@ async def add_roll(db: AsyncSession, order: Order, user: User, role: GameRole) -
         raise HTTPException(403, "A booster role is required to lead a team")
     if user.is_banned or user.id in (order.customer_id, order.advertiser_id):
         raise HTTPException(403, "Not eligible for this roll")
+    if await who_does_not_do_it(db, order, user):
+        raise HTTPException(403, said_its_gold("You"))
     # The leader takes one of the places of the team: with another role, a full team would miss one.
     needed = order.role_template_override
     if needed and not needed.get(role):

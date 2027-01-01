@@ -5,7 +5,8 @@ Covers:
 - Each tier, or milestone, asks for more orders than the one before, and the refusal says which one does not
 - What a change does to who already has it: nobody loses a tier or a milestone, nor gets the same one twice
 - What a customer reads about a milestone is what its settings say
-- Nobody changes their own tier, as an advertiser or as a customer: another admin does it, or the owner
+- Nobody changes their own tier, as an advertiser or as a customer, nor what it gets: another admin does it, or the owner
+- A milestone gives as much as its orders leave to the platform at most, and the refusal says how much that is
 """
 
 from __future__ import annotations
@@ -38,6 +39,7 @@ from app.routers.orders._helpers import (
     Earned, _process_customer_loyalty_tier, _process_customer_milestones, announce_earned,
 )
 from app.services import customer_milestone_service
+from app.services import commission_service
 from app.services.auth import create_access_token
 from app.services.customer_milestone_service import check_and_award_milestones
 from app.utils.code_generation import generate_payment_code
@@ -328,6 +330,152 @@ async def test_nobody_changes_their_own_tier(path, model, client, saved, admin_c
         assert allowed.status_code == 200, allowed.text
     monkeypatch.setattr(get_settings(), "owner_discord_id", goldie.discord_id)
     assert (await gives(goldie)).json()["changed"] is True
+
+
+# ----------------------------------------------------------------------------------------- what their own tier gets
+
+
+@pytest.fixture
+async def goldie(buyer, db_session) -> User:
+    """She manages the tiers, brings customers, and has six completed orders of her own."""
+    buyer.discord_username, buyer.role, buyer.roles = "Goldie", UserRole.ADMIN, ["customer", "advertiser", "admin"]
+    buyer.admin_permissions, buyer.advertiser_tier, buyer.customer_loyalty_tier = [MANAGE_TIERS], AdvertiserTier.BRONZE, CustomerLoyaltyTier.SILVER
+    await db_session.commit()
+    return buyer
+
+
+@pytest.fixture
+def as_goldie(client, goldie):
+    class Asks:
+        headers = {"Authorization": f"Bearer {create_access_token({'sub': goldie.discord_id})}"}
+
+        def get(self, path):
+            return client.get(path, headers=self.headers)
+
+        def put(self, path, json):
+            return client.put(path, headers=self.headers, json=json)
+    return Asks()
+
+
+OF_THEIRS = "This is what your own tier gets: another admin, or the owner, changes it."
+
+
+async def _change(asks, path: str, key: str, **changes):
+    """As the page sends it: the whole of the row."""
+    read = await _row(asks, path, key)
+    fields = ("min_completed_orders", "discount_percentage") if path == LOYALTY else ("min_orders_30d", "min_completion_rate", "commission_rate_bp")
+    return await asks.put(f"{path}/{key}", json={**{name: read[name] for name in ("updated_at", *fields)}, **changes})
+
+
+@pytest.mark.parametrize("path, theirs, another, field", [
+    ("/admin/tiers", "bronze", "gold", "commission_rate_bp"), (LOYALTY, "silver", "gold", "discount_percentage"),
+], ids=["advertiser", "customer"])
+@pytest.mark.parametrize("more", [100, -100])
+async def test_nobody_changes_what_their_own_tier_gets(more, path, theirs, another, field, as_goldie, goldie, admin_client, monkeypatch):
+    more = more if path == "/admin/tiers" else more // 100
+    before = await _row(admin_client, path, theirs)
+    assert (before["is_own"], (await _row(as_goldie, path, theirs))["is_own"], (await _row(as_goldie, path, another))["is_own"]) == (False, True, False)
+
+    refused = await _change(as_goldie, path, theirs, **{field: before[field] + more})
+
+    assert (refused.status_code, refused.json()["detail"]) == (403, OF_THEIRS)
+    assert await _row(admin_client, path, theirs) == before
+    other = await _row(admin_client, path, another)
+    for allowed in (
+        await _change(as_goldie, path, another, **{field: other[field] + more}), await _change(as_goldie, path, theirs),
+        await _change(admin_client, path, theirs, **{field: before[field] + more}),
+    ):
+        assert allowed.status_code == 200, allowed.text
+    monkeypatch.setattr(get_settings(), "owner_discord_id", goldie.discord_id)
+    assert (await _row(as_goldie, path, theirs))["is_own"] is False
+    assert (await _change(as_goldie, path, theirs, **{field: before[field]})).status_code == 200
+
+
+async def test_nor_the_orders_that_give_them_a_higher_one(as_goldie, goldie, admin_client, mine, db_session):
+    """She has six: with fewer than those in Gold, she would be in it at once."""
+    refused = await _change(as_goldie, LOYALTY, "gold", min_completed_orders=6)
+    assert (refused.status_code, refused.json()["detail"]) == (403, OF_THEIRS)
+    assert (await mine("tier"))["current_tier"] == "silver"
+    assert (await _change(as_goldie, LOYALTY, "gold", min_completed_orders=7)).status_code == 200
+
+    await db_session.execute(update(Order).where(Order.customer_id == goldie.id).values(advertiser_id=goldie.id))
+    await db_session.commit()
+    refused = await _change(as_goldie, "/admin/tiers", "silver", min_orders_30d=6)
+    assert (refused.status_code, refused.json()["detail"]) == (403, OF_THEIRS)
+    assert (await _change(as_goldie, "/admin/tiers", "silver", min_orders_30d=7)).status_code == 200
+
+
+async def test_an_admin_who_brings_nobody_changes_every_rate(as_goldie, goldie, db_session):
+    """Each account has a tier of the advertisers, also the ones who are none."""
+    goldie.roles = ["customer", "admin"]
+    await db_session.commit()
+
+    assert (await _row(as_goldie, "/admin/tiers", "bronze"))["is_own"] is False
+    assert (await _change(as_goldie, "/admin/tiers", "bronze", commission_rate_bp=1600)).status_code == 200
+
+
+# -------------------------------------------------------------------------------------------- what a milestone costs
+
+
+@pytest.mark.parametrize("key, changes, most, why", [
+    ("fifth_order", {}, 10_000, "Its 5 orders leave the platform 10,000g at least, so it can give 10,000g at most"),
+    ("fifth_order", {"order_threshold": 2}, 4_000, "Its 2 orders leave the platform 4,000g at least, so it can give 4,000g at most"),
+    ("tenth_order", {}, 19_500, "Its 10 orders leave the platform 20,000g at least, and the other milestones give a part of it, so it can give 19,500g at most"),
+    ("first_order", {"reward_type": "bonus_gold"}, 2_000, "Its 1 order leaves the platform 2,000g at least, so it can give 2,000g at most"),
+])
+async def test_a_milestone_gives_what_its_orders_leave_at_most(key, changes, most, why, admin_client, saved):
+    before = await _row(admin_client, MILESTONE, key)
+
+    refused = await _save(admin_client, MILESTONE, key, **changes, reward_value=most + 1)
+
+    assert (refused.status_code, refused.json()["detail"]) == (422, f"{why}: with {most + 1:,}g it would lose gold")
+    assert await _row(admin_client, MILESTONE, key) == before
+    allowed = await _save(admin_client, MILESTONE, key, **changes, reward_value=most)
+    assert (allowed.status_code, allowed.json().get("most_gold")) == (200, most), allowed.text
+
+
+async def test_all_of_them_together_give_no_more_than_that_either(admin_client, saved):
+    """The tenth order counts the same orders as the fifth one."""
+    assert (await _save(admin_client, MILESTONE, "tenth_order", reward_value=19_500)).status_code == 200
+
+    refused = await _save(admin_client, MILESTONE, "fifth_order", reward_value=501)
+
+    assert (refused.status_code, refused.json()["detail"]) == (
+        422, "Its 5 orders leave the platform 10,000g at least, and the other milestones give a part of it, so it can give 500g at most: with 501g "
+             "it would lose gold")
+    # One that is off gives nothing
+    assert (await _save(admin_client, MILESTONE, "tenth_order", is_active=False)).status_code == 200
+    assert (await _save(admin_client, MILESTONE, "fifth_order", reward_value=10_000)).status_code == 200
+
+
+async def test_fewer_orders_or_another_kind_of_reward_are_looked_at_too(admin_client, saved):
+    assert (await _save(admin_client, MILESTONE, "fifth_order", reward_value=10_000)).status_code == 200
+    refused = await _save(admin_client, MILESTONE, "fifth_order", order_threshold=4)
+    assert (refused.status_code, refused.json()["detail"]) == (
+        422, "Its 4 orders leave the platform 8,000g at least, so it can give 8,000g at most: with 10,000g it would lose gold")
+    # Without gold it can say any number: nobody gets it
+    assert (await _save(admin_client, MILESTONE, "fifth_order", reward_type="recognition", reward_value=99_000)).status_code == 200
+    assert (await _save(admin_client, MILESTONE, "fifth_order", reward_type="bonus_gold")).status_code == 422
+    assert (await _save(admin_client, MILESTONE, "fifth_order", reward_type="bonus_gold", is_active=False)).status_code == 200
+    assert (await _save(admin_client, MILESTONE, "fifth_order", is_active=True)).status_code == 422
+
+
+async def test_a_reward_of_before_stays_until_somebody_changes_it(admin_client, saved, db_session):
+    row = await db_session.scalar(select(CustomerMilestoneConfig).where(CustomerMilestoneConfig.milestone == CustomerMilestone.FIFTH_ORDER))
+    row.reward_value = 50_000
+    await db_session.commit()
+
+    assert (await _save(admin_client, MILESTONE, "fifth_order", label="Five!", reward_value=50_000, order_threshold=5)).status_code == 200
+    assert (await _save(admin_client, MILESTONE, "tenth_order", reward_value=0)).status_code == 200  # nor does it stop who gives less
+
+    assert (await _save(admin_client, MILESTONE, "fifth_order", reward_value=49_000)).status_code == 422
+    assert (await _save(admin_client, MILESTONE, "fifth_order", reward_value=9_000)).status_code == 200
+
+
+def test_the_ones_that_the_app_starts_with_are_under_it():
+    rows = list(MILESTONES.values())
+    for orders, gold in rows:
+        commission_service.refuse_milestone_at_a_loss(orders, gold, [one for one in rows if one != (orders, gold)])
 
 
 async def _give(db_session, order: Order, what, **more) -> list[dict]:

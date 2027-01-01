@@ -159,6 +159,8 @@ export interface AdminRun extends Omit<RaidRun, 'seats_left' | 'sales' | 'sale' 
   signed_up: boolean
   /** Why another admin has to: whoever asks has a seat in it, and it is late for that seat. Null: they can. */
   cannot_cancel?: string | null
+  /** Why another admin has to make whoever asks its leader. Null: they can do it. */
+  cannot_lead?: string | null
 }
 
 export interface RunData {
@@ -234,6 +236,7 @@ export interface TableRow extends CrewMember {
   objection?: string | null
   /** They said it of a report that was corrected since then. */
   objected_before?: boolean
+  is_you?: boolean
 }
 
 export interface RunCustomer {
@@ -322,6 +325,10 @@ export interface RunCrew extends RunForBooster {
   closing?: RunClosing | null
   /** For the admins too, as in AdminRun. */
   cannot_cancel?: string | null
+  /** Why another admin has to make whoever asks its leader. Null: they can do it. */
+  cannot_lead?: string | null
+  /** Why its leader or another admin says how it went: what whoever asks gets depends on it. */
+  cannot_report?: string | null
 }
 
 /** A seat before the run is closed: what goes back of it, and why. */

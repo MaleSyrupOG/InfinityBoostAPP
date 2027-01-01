@@ -22,6 +22,9 @@ const whole = (text: string) => (/^\d+$/.test(text.trim()) ? Number(text) : null
 /** What somebody wrote as a percentage with up to two decimals, in basis points, or null. */
 const basisPoints = (text: string) => (/^\d+([.,]\d{1,2})?$/.test(text.trim()) ? Math.round(Number(text.replace(',', '.')) * 100) : null)
 
+/** What an admin reads of their own tier, in the words of the API. */
+const OF_THEIRS = 'This is what your own tier gets: another admin, or the owner, changes it.'
+
 /** Without orders only an admin gives a tier, and it asks for no completion rate either: the form does not show it. */
 const byOrders = (draft: { orders: string }) => draft.orders.trim() !== ''
 
@@ -63,9 +66,9 @@ function AdvertiserRates() {
         const rate = basisPoints(draft.rate) ?? 0
         return (
           <>
-            <Field label="Rate (%)" required hint="Of the gold paid. On these orders no affiliate or friend is paid.">
+            <Field label="Rate (%)" required hint={tier.is_own ? OF_THEIRS : 'Of the gold paid. On these orders no affiliate or friend is paid.'}>
               {(control) => (
-                <input {...control} className="input" inputMode="decimal" value={draft.rate} onChange={(e) => change({ rate: e.target.value })} />
+                <input {...control} className="input" inputMode="decimal" disabled={tier.is_own} value={draft.rate} onChange={(e) => change({ rate: e.target.value })} />
               )}
             </Field>
             <table className="w-full text-sm" aria-label={`An order of ${formatGold(EXAMPLE)}`}>
@@ -138,9 +141,9 @@ function LoyaltyTiers() {
     >
       {(draft, change, tier) => (
         <>
-          <Field label="Discount (%)" required hint={`An order of ${formatGold(EXAMPLE)} costs them ${part(10_000 - Math.min(whole(draft.discount) ?? 0, 100) * 100)}. The boosters and the platform get their parts of that.`}>
+          <Field label="Discount (%)" required hint={tier.is_own ? OF_THEIRS : `An order of ${formatGold(EXAMPLE)} costs them ${part(10_000 - Math.min(whole(draft.discount) ?? 0, 100) * 100)}. The boosters and the platform get their parts of that.`}>
             {(control) => (
-              <input {...control} className="input" inputMode="numeric" value={draft.discount} onChange={(e) => change({ discount: e.target.value })} />
+              <input {...control} className="input" inputMode="numeric" disabled={tier.is_own} value={draft.discount} onChange={(e) => change({ discount: e.target.value })} />
             )}
           </Field>
           {tier.tier_level === 'bronze' ? (
@@ -173,6 +176,8 @@ interface MilestoneDraft {
 const rewardValue = (draft: MilestoneDraft, milestone: MilestoneConfig) =>
   draft.type === 'bonus_gold' ? whole(draft.gold) : draft.type === milestone.reward_type ? milestone.reward_value : 0
 
+const sameOrders = (draft: MilestoneDraft, milestone: MilestoneConfig) => whole(draft.orders) === milestone.order_threshold
+
 function Milestones() {
   const whatCounts = useWhatCounts()
   return (
@@ -193,10 +198,13 @@ function Milestones() {
         gold: String(milestone.reward_value), description: milestone.description ?? '', icon: milestone.icon ?? '',
         on: milestone.is_active, atOnce: milestone.retroactive,
       })}
-      problem={(draft) => {
+      problem={(draft, milestone) => {
         if (!draft.label.trim()) return 'Write how the milestone is called.'
         if (!whole(draft.orders)) return 'Write the completed orders as a whole number, 1 or more.'
         if (draft.type === 'bonus_gold' && !whole(draft.gold)) return 'Write the gold as a whole number, 1 or more.'
+        // With other orders it is another limit, and the API says it. What it gives already stays
+        const isAsBefore = draft.type === milestone.reward_type && whole(draft.gold) === milestone.reward_value && milestone.is_active
+        if (draft.on && draft.type === 'bonus_gold' && !isAsBefore && sameOrders(draft, milestone) && whole(draft.gold)! > milestone.most_gold) return `It can give ${formatGold(milestone.most_gold)} at most: more than that, and the platform would lose gold.`
         return null
       }}
       save={(milestone, draft) => adminApi.updateMilestoneConfig(milestone.milestone, {
@@ -235,7 +243,7 @@ function Milestones() {
               )}
             </Field>
             {draft.type === 'bonus_gold' && (
-              <Field label="Gold" required>
+              <Field label="Gold" required hint={sameOrders(draft, milestone) && `${formatGold(milestone.most_gold)} at most: what the platform keeps of the smallest orders that count, less what the other milestones give.`}>
                 {(control) => (
                   <input {...control} className="input" inputMode="numeric" value={draft.gold} onChange={(e) => change({ gold: e.target.value })} />
                 )}

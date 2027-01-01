@@ -15,6 +15,7 @@ from app.models.order import Order, OrderStatus
 from app.models.user import User
 from app.models.audit import AuditAction
 from app.services.audit_service import log_audit_event
+from app.services.auth import has_role
 from app.validation import refuse_out_of_order
 from app.wording import counted, percent
 
@@ -109,12 +110,15 @@ async def evaluate_advertiser(db: AsyncSession, user_id: UUID) -> AdvertiserTier
     - completion_rate: completed / total of those orders in 30-day window
     - Highest qualifying tier is returned (iterate from highest sort_order down)
     """
-    metrics = await get_advertiser_metrics(db, user_id)
+    return _tier_of(await get_advertiser_metrics(db, user_id), await get_active_configs(db))
+
+
+def _tier_of(metrics: dict, configs: list[TierConfig]) -> AdvertiserTier:
+    """The tier that these orders lead to."""
     completed_orders = metrics["completed_orders_30d"]
     completion_rate = metrics["completion_rate"]
 
-    # Load active tier configs, iterate from highest to lowest
-    configs = await get_active_configs(db)
+    # Iterate from highest to lowest
     configs_desc = sorted(configs, key=lambda c: c.sort_order, reverse=True)
 
     for config in configs_desc:
@@ -125,6 +129,15 @@ async def evaluate_advertiser(db: AsyncSession, user_id: UUID) -> AdvertiserTier
 
     # Fallback to BRONZE (should always match since Bronze has min_orders_30d=0)
     return AdvertiserTier.BRONZE
+
+
+async def config_of(db: AsyncSession, who: User, configs: list[TierConfig]) -> TierConfig | None:
+    """The settings that an advertiser has with these: the ones of their tier, or of the one that their orders lead to if it is higher, which is
+    theirs with the next one that they complete. None: they bring no customers, although every account has a tier."""
+    if not has_role(who, "advertiser"):
+        return None
+    tier = max(AdvertiserTier(who.advertiser_tier), _tier_of(await get_advertiser_metrics(db, who.id), configs), key=TIER_ORDER.index)
+    return next((config for config in configs if config.tier_level == tier), None)
 
 
 async def assign_tier(

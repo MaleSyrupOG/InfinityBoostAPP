@@ -24,7 +24,7 @@ from app.permissions import MANAGE_ORDERS, pays_themselves, refuse_unless_can
 from app.schemas.raid import ClosingBooster, ClosingSeat, RunClose, RunClosing, RunReport, RunStart, SeatReturns
 from app.services.booster_stats import average_again, completed_jobs
 from app.services.operations_service import open_dispute
-from app.services.raid_crew import by_the_report, objected_before, refuse_unless_manager, what_goes_back
+from app.services.raid_crew import by_the_report, leads_now, objected_before, refuse_unless_manager, what_goes_back
 from app.services.raid_pay import share_of
 from app.services.raid_runs import IS_OVER, STARTS_BEFORE, how_it_is, lock_run, log_run, people_in, signups_of, why_not_play
 from app.wording import counted
@@ -118,6 +118,16 @@ async def rows_of(db: AsyncSession, run: RaidRun) -> dict[uuid.UUID, Row]:
     )}
 
 
+def who_else_reports(run: RaidRun, by: User, went: Iterable[uuid.UUID], customers: Iterable[uuid.UUID]) -> str | None:
+    """Why this admin leaves the report to its leader, or to another admin: what they get of the run is worked out with it, as a booster who
+    went or as a customer. Not for its leader, who writes it, nor for the owner, who may be the only admin."""
+    if leads_now(run, by):
+        return None
+    what = f"You have a seat in {run.name}" if any(pays_themselves(by, who) for who in customers) \
+        else f"You were in {run.name}" if any(pays_themselves(by, who) for who in went) else None
+    return what and f"{what}, so its leader or another admin says how it went"
+
+
 async def report_run(db: AsyncSession, number: int, data: RunReport, by: User) -> RaidRun:
     """How the run went: the bosses, each customer and who finished it. It can be written again until the run is closed. The caller
     commits, and each one hears what it says of them."""
@@ -129,6 +139,8 @@ async def report_run(db: AsyncSession, number: int, data: RunReport, by: User) -
         raise HTTPException(400, f"The bosses that died are {data.bosses_killed}, and the raid has {data.bosses_total}")
     went = {who: signup for who, signup in (await signups_of(db, run)).items() if signup.status in WENT}
     finished, rows = set(data.finished), await rows_of(db, run)
+    if why := who_else_reports(run, by, went, [row.order.customer_id for row in rows.values()]):
+        raise HTTPException(403, why)
     if finished - went.keys():
         raise HTTPException(409, f"Somebody who is not in {run.name} cannot have finished it. Load the page again")
     if len(finished) > run.boosters:

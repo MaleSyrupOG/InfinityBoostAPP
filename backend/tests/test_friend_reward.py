@@ -4,6 +4,7 @@ they make themselves. The orders that an advertiser books are in test_who_brings
 Covers:
 - How much, once, with every button that completes an order, of a team too, and never for a cancelled one
 - What is paid after the order is completed, and orders and codes that arrive at the same moment
+- An order whose gold all went back gives nothing, and the code counts for the next one
 - Both hear it, on the web and in Discord, and an open page reads its balance again
 - Who can use a code is the same on both sides, and somebody who only uses Discord needs nothing before
 - The field of the order window takes the code of a friend or of an affiliate, or says that it is not valid
@@ -29,6 +30,7 @@ from app.models.audit import AuditLog
 from app.models.customer import Referral
 from app.models.marketing import Affiliate, AffiliateEarning, AffiliateReferral, AffiliateTier
 from app.models.notification import Notification
+from app.models.operations import Dispute, DisputeCategory, DisputeStatus
 from app.models.order import ActorType, Faction, Order, OrderStatus, Region, _utc_now_naive
 from app.models.user import User, UserRole
 from app.routers.orders._settlement import announce_end, finish_order
@@ -483,6 +485,68 @@ async def test_gold_that_is_given_back_and_paid_again_counts_once(
     await _pay("/transactions", order, 60_000, admin_client, bot_client, admin_user)
 
     assert await balances(*friends) == [10_000, 10_000]
+
+
+FULL = {"resolution_type": "full_refund"}
+
+
+@pytest.fixture
+def solve(admin_client, db_session):
+    """Its customer opens a dispute, and an admin answers it."""
+    async def do(order: Order, answer: dict) -> httpx.Response:
+        db_session.add(dispute := Dispute(
+            order_id=order.id, customer_id=order.customer_id, category=DisputeCategory.TIMING, subject="Late", description="Nobody has come",
+            status=DisputeStatus.OPEN))
+        await db_session.commit()
+        return await admin_client.post(f"/operations/disputes/{dispute.id}/resolve", json={"resolution_notes": "We looked at it", **answer})
+    return do
+
+
+@pytest.mark.parametrize("answer, balance, written", [
+    (FULL, 0, False), (FULL, 0, True), ({"resolution_type": "partial_refund", "refund_amount": 500_000}, 40_000, False),
+    ({"resolution_type": "partial_refund", "refund_amount": 500_000}, 40_000, True), (None, 0, True),
+], ids=["decided", "given", "all of its gold, with a balance", "the same, given", "by hand"])
+async def test_an_order_whose_gold_all_went_back_gives_no_reward(answer, balance, written, friends, bought, solve, balances, admin_client, db_session):
+    """While it was played. The code is still theirs to use."""
+    ana, leo = friends
+    order = await bought(leo, 500_000, loyalty_balance_used=balance)
+    if answer:
+        assert (await solve(order, answer)).status_code == 200
+    if written:
+        given = await admin_client.post("/transactions", json={
+            **PAYING, "order_id": str(order.id), "gold_amount": 500_000, "arrived_before": 500_000, "type": "refund"})
+        assert given.status_code == 200, given.text
+
+    assert (await admin_client.post(f"/orders/{order.id}/complete")).status_code == 200
+
+    referral = await db_session.scalar(select(Referral).where(Referral.referred_id == leo.id).execution_options(populate_existing=True))
+    assert (await balances(ana, leo), referral.reward_claimed, referral.reward_order_id) == ([0, 0], False, None)
+    another = await bought(leo, 200_000)
+    assert (await admin_client.post(f"/orders/{another.id}/complete")).status_code == 200
+    assert await balances(ana, leo) == [20_000, 20_000]
+
+
+@pytest.mark.parametrize("gold, used_up", [(40_000, False), (39_999, True)], ids=["all of it", "a part of it"])
+async def test_nor_does_one_that_a_balance_paid_and_that_all_went_back(gold, used_up, friends, bought, solve, balances, admin_client, db_session):
+    """It cost no gold, so there was no reward in it. The code waits for the next one if nothing is left of it."""
+    ana, leo = friends
+    order = await bought(leo, 0, loyalty_balance_used=40_000)
+    assert (await solve(order, {"resolution_type": "partial_refund", "refund_amount": gold})).status_code == 200
+    before = await balances(ana, leo)
+
+    assert (await admin_client.post(f"/orders/{order.id}/complete")).status_code == 200
+
+    referral = await db_session.scalar(select(Referral).where(Referral.referred_id == leo.id).execution_options(populate_existing=True))
+    assert (await balances(ana, leo), referral.reward_claimed) == (before, used_up)
+
+
+async def test_one_that_gave_back_a_part_gives_it_as_before(friends, bought, solve, balances, admin_client):
+    order = await bought(friends[1], 500_000)
+    assert (await solve(order, {"resolution_type": "partial_refund", "refund_amount": 499_999})).status_code == 200
+
+    assert (await admin_client.post(f"/orders/{order.id}/complete")).status_code == 200
+
+    assert await balances(*friends) == [50_000, 50_000]
 
 
 async def test_a_payment_before_the_order_ends_gives_nothing_yet(

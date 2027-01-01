@@ -119,6 +119,8 @@ export interface AdvertiserTier {
   booster_rate_bp: number
   platform_rate_bp: number
   color: string
+  /** It is the one of the admin who asks: another one changes what it gets. */
+  is_own: boolean
   updated_at: string
 }
 
@@ -132,6 +134,8 @@ export interface LoyaltyTier {
   min_completed_orders: number
   discount_percentage: number
   color: string
+  /** As in AdvertiserTier. */
+  is_own: boolean
   updated_at: string
 }
 
@@ -148,6 +152,8 @@ export interface MilestoneConfig {
   icon: string | null
   is_active: boolean
   retroactive: boolean
+  /** The most gold that it can give, with the orders that it asks for and what the others give now. */
+  most_gold: number
   created_at: string
   updated_at: string
 }
@@ -211,6 +217,8 @@ export interface HandOverRow extends Pick<
   advertiser: { id: string; name: string; is_advertiser: boolean; is_banned: boolean }
   refund: Refund | null
   hand_over: HandOver
+  /** Why another admin does it. Null: whoever asks can. */
+  another_writes: string | null
 }
 
 /** Gold that goes back to a customer. `how`: with the code of a receipt, written down by hand, in Advertiser Payouts because its advertiser
@@ -227,6 +235,8 @@ export interface RefundRow extends Pick<
   how: 'receipt' | 'by_hand' | 'advertiser' | 'after_run'
   refund: Refund | null
   gold_to_give: number
+  /** Why another admin gives it. Null: whoever asks can. */
+  another_writes: string | null
 }
 
 /** A row of Transactions. The payouts of the advertisers are there too, and one of them can be of several orders. */
@@ -252,8 +262,8 @@ export interface Transaction {
   created_at: string
   /** It is of an order that its advertiser collects, and what is written down in it can still be taken off. */
   can_undo?: boolean
-  /** The same, and the order is of whoever looks at it: another admin does it. */
-  another_undoes?: boolean
+  /** The same, and why another admin does it. */
+  another_undoes?: string | null
 }
 
 export interface TransactionStats {

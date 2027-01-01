@@ -21,6 +21,7 @@ from app.models.marketing import (
 from app.routers.admin._helpers import refuse_if_changed, save_settings
 from app.services import customer_milestone_service
 from app.services.audit_service import log_audit_event
+from app.services.commission_service import most_of_a_milestone, refuse_milestone_at_a_loss
 from app.services.tier_service import costs_enough
 from app.permissions import require_permission, MANAGE_TIERS
 from app.validation import MAX_NUMBER, UtcDateTime, refuse_out_of_order
@@ -44,6 +45,7 @@ class MilestoneConfigResponse(BaseModel):
     icon: str | None
     is_active: bool
     retroactive: bool
+    most_gold: int  # that it can give, with the orders that it asks for and what the others give now
     created_at: datetime
     updated_at: datetime
 
@@ -60,6 +62,34 @@ class MilestoneConfigUpdateRequest(BaseModel):
     retroactive: bool | None = None
 
 
+def _gives(config: CustomerMilestoneConfig, **changes) -> tuple[int, int] | None:
+    """What a milestone asks for and the gold that it gives, with some changes. None: it gives none."""
+    now = {name: changes.get(name, getattr(config, name)) for name in ("order_threshold", "reward_type", "reward_value", "is_active")}
+    return (now["order_threshold"], now["reward_value"]) if now["is_active"] and now["reward_type"] == "bonus_gold" else None
+
+
+def _others(configs: list[CustomerMilestoneConfig], config: CustomerMilestoneConfig) -> list[tuple[int, int]]:
+    return [gives for one in configs if one is not config and (gives := _gives(one))]
+
+
+def _response(config: CustomerMilestoneConfig, configs: list[CustomerMilestoneConfig]) -> MilestoneConfigResponse:
+    return MilestoneConfigResponse(
+        id=config.id,
+        milestone=normalize_milestone(config.milestone),
+        label=config.label,
+        order_threshold=config.order_threshold,
+        reward_type=config.reward_type,
+        reward_value=config.reward_value,
+        description=config.description,
+        icon=config.icon,
+        is_active=config.is_active,
+        retroactive=config.retroactive,
+        most_gold=most_of_a_milestone(config.order_threshold, _others(configs, config)),
+        created_at=config.created_at,
+        updated_at=config.updated_at,
+    )
+
+
 # ==================== ENDPOINTS ====================
 
 @router.get("/milestone-configs", response_model=list[MilestoneConfigResponse])
@@ -71,21 +101,8 @@ async def get_milestone_configs(
     result = await db.execute(
         select(CustomerMilestoneConfig).order_by(CustomerMilestoneConfig.order_threshold)
     )
-    configs = result.scalars().all()
-    return [MilestoneConfigResponse(
-        id=c.id,
-        milestone=normalize_milestone(c.milestone),
-        label=c.label,
-        order_threshold=c.order_threshold,
-        reward_type=c.reward_type,
-        reward_value=c.reward_value,
-        description=c.description,
-        icon=c.icon,
-        is_active=c.is_active,
-        retroactive=c.retroactive,
-        created_at=c.created_at,
-        updated_at=c.updated_at,
-    ) for c in configs]
+    configs = list(result.scalars().all())
+    return [_response(config, configs) for config in configs]
 
 
 @router.put("/milestone-configs/{milestone}", response_model=MilestoneConfigResponse)
@@ -116,8 +133,16 @@ async def update_milestone_config(
         except ValueError as e:
             raise HTTPException(status_code=422, detail=str(e))
 
+    values = data.model_dump(exclude={"updated_at"}, exclude_none=True)
+    # One of before that gives more stays until somebody changes what it gives
+    if (gives := _gives(config, **values)) and gives != _gives(config):
+        try:
+            refuse_milestone_at_a_loss(*gives, _others(configs, config))
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e))
+
     await save_settings(
-        db, config, data.model_dump(exclude={"updated_at"}, exclude_none=True), admin=admin, request=request,
+        db, config, values, admin=admin, request=request,
         resource_type="customer_milestone_config", name=config.label, about={"milestone": milestone.value},
     )
     await db.commit()
@@ -130,20 +155,7 @@ async def update_milestone_config(
             config.reward_type, config.reward_value,
         )
 
-    return MilestoneConfigResponse(
-        id=config.id,
-        milestone=normalize_milestone(config.milestone),
-        label=config.label,
-        order_threshold=config.order_threshold,
-        reward_type=config.reward_type,
-        reward_value=config.reward_value,
-        description=config.description,
-        icon=config.icon,
-        is_active=config.is_active,
-        retroactive=config.retroactive,
-        created_at=config.created_at,
-        updated_at=config.updated_at,
-    )
+    return _response(config, configs)
 
 
 async def _retroactive_milestone_award(

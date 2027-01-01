@@ -1,6 +1,7 @@
 """Shared helpers for admin sub-modules."""
 
 from datetime import datetime
+from types import SimpleNamespace
 
 from fastapi import HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,6 +19,13 @@ def refuse_if_changed(row, read_at: datetime, name: str) -> None:
     """
     if row.updated_at != read_at:
         raise HTTPException(409, f"Somebody changed {name} after you opened it. Load what is saved now, and then change it")
+
+
+def as_changed(rows: list, row, values: dict) -> list:
+    """The rows of some settings as this change leaves them, to look at what it does before it is saved."""
+    return [SimpleNamespace(**{
+        **{column.key: getattr(one, column.key) for column in one.__table__.columns}, **(values if one is row else {}),
+    }) for one in rows]
 
 
 async def save_settings(

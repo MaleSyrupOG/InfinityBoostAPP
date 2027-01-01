@@ -217,7 +217,7 @@ for (const width of [390, 768, 1366]) {
   test(`the longest names do not run over what is next to them in the panel of a dispute, at ${width} px`, async ({ page }) => {
     const LONG = 'WWÑandúcórrêveïdîlêWWÁéíóúWWÇüœß';  // as long as one of Discord can be, and wide
     const whole = alone({ ...DISPUTE, status: 'open', resolution_type: null }, {
-      customer: { id: 'u', name: LONG, avatar: null }, booster: { id: 'b', name: LONG }, run: null, gives_back: { gold: 60000, balance: 40000, is_cancelled: false }, is_own: false,
+      customer: { id: 'u', name: LONG, avatar: null }, booster: { id: 'b', name: LONG }, run: null, gives_back: { gold: 60000, balance: 40000, is_cancelled: false }, another_writes: null,
     });
     await page.setViewportSize({ width, height: 844 });
     await open(page, 'admin', '/admin/orders/disputes?dispute=dispute-1', { ...PANEL, '/operations/disputes': { disputes: [] }, '/operations/disputes/dispute-1': whole });
@@ -255,7 +255,7 @@ for (const [balance, says] of [[40000, '100,000g, 40,000g of it as balance'], [1
   test(`and so does the admin who opens it later: ${balance}`, async ({ page }) => {
     const dispute = { ...DISPUTE, refund_balance: balance };
     await open(page, 'admin', '/admin/orders/disputes?dispute=dispute-1', {
-      ...PANEL, '/operations/disputes': { disputes: [] }, '/operations/disputes/dispute-1': alone(dispute, { run: null, gives_back: null, is_own: false }),
+      ...PANEL, '/operations/disputes': { disputes: [] }, '/operations/disputes/dispute-1': alone(dispute, { run: null, gives_back: null, another_writes: null }),
     });
 
     await expect(page.getByRole('dialog').getByText('Refund', { exact: true }).locator('..')).toHaveText(`Refund${says}`);
@@ -271,7 +271,7 @@ for (const [gives_back, says] of [
 ] as [{ gold: number; balance: number; is_cancelled?: boolean }, string][]) {
   test(`the admin reads what goes back before they solve it: ${gives_back.gold} and ${gives_back.balance}${gives_back.is_cancelled ? ', cancelled' : ''}`, async ({ page }) => {
     const dispute = { ...DISPUTE, status: 'open', resolution_type: null };
-    const gold = { run: null, gives_back, is_own: false };
+    const gold = { run: null, gives_back, another_writes: null };
     await open(page, 'admin', '/admin/orders/disputes', { ...PANEL, '/operations/disputes': { disputes: [{
       ...dispute, customer_id: 'u', customer_name: 'Eva', booster_id: null, booster_name: null, assigned_to: null, assigned_name: null, evidence_count: 0,
       team: null, ...gold,

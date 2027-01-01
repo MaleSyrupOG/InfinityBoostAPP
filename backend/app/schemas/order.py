@@ -375,6 +375,7 @@ class RollingOrderResponse(OrderResponse):
     required_roles: dict[str, int] | None = None
     free_roles: dict[str, int] | None = None
     places_taken: int = 0
+    cannot_roll: str | None = None  # why whoever asks leaves it to somebody else, because of what they said of its gold
 
 
 class OrderOwnerResponse(CustomerMoney, OrderResponse):
@@ -458,6 +459,8 @@ class OrderDetailResponse(OrderOwnerResponse):
     gold_to_give: int = 0  # a dispute gave it back, and nobody has written it down as given (dispute_refunds.gold_to_give)
     open_dispute_id: UUID | None = None  # an admin opens one for its customer only if it has none
     customer_is_deleted: bool = False  # nobody hears of one then
+    another_writes: str | None = None  # why another admin writes down its gold and its price, for whoever asks (permissions.who_else_writes)
+    another_prices: str | None = None  # and why another one changes its price alone (payment_deadline.who_else_prices)
 
 
 class OrderListEntry(OrderOwnerResponse):

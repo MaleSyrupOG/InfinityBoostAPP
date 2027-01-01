@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import { Crown, Users, Check, Clock3 } from 'lucide-react'
 import { Order, adminApi, ordersApi } from '../../../services/api'
 import { api } from '../../../services/api/client'
+import { useAuth } from '../../../context/AuthContext'
 import { ConfirmAction } from '../../../components/admin/shared'
 import { BoosterGold } from '../../../components/admin/OrderBoosters'
 import Field from '../../../components/ui/Field'
@@ -15,6 +16,7 @@ import { rolesText } from '../../../utils/team'
 import RollCountdown from './RollCountdown'
 import { apiReason } from '../../../utils/apiError'
 import { counted, utcDate } from '../../../utils/format'
+import { paysThemselves } from '../../../utils/permissions'
 
 interface Team {
   leader: boolean
@@ -29,6 +31,8 @@ interface Team {
   /** The places of each role that nobody has, the leader's included. Null: any combination is valid. */
   free: Record<string, number> | null
   candidates: { id: string; name: string; available: boolean; roles: string[]; open_orders: number }[]
+  /** Why whoever asks is not one of them, if they would be. */
+  cannot_join?: string | null
   members: {
     id: string; booster_id: string; name: string; role: string; plays: string | null; status: string; mine: boolean
     delivery: string | null
@@ -64,6 +68,7 @@ const activeOrders = (count: number) => `in ${counted(count, 'active order')}`
 /** The team of an order, for whoever is in it and for the admins, who read the gold of each one too. */
 export default function TeamPanel({ order, showGold = false }: { order: Order; showGold?: boolean }) {
   const client = useQueryClient()
+  const { user } = useAuth()
   const [filter, setFilter] = useState('')
   const [search, setSearch] = useState('')
   const [choice, setChoice] = useState('')
@@ -122,6 +127,9 @@ export default function TeamPanel({ order, showGold = false }: { order: Order; s
   const leader = team.members.find(m => m.role === 'lead')
   // None if they left the list since they were chosen: the panel is read again every few seconds.
   const nextLeader = team.members.find(m => m.booster_id === choice)?.name ?? chosen?.name
+  // An admin decides nothing of their own gold: neither how many share it, nor that they take the place of its leader
+  const isAnother = (id: string) => !paysThemselves(user, id)
+  const isInIt = team.members.some(m => !isAnother(m.booster_id))
   const isLate = !!team.deadline && utcDate(team.deadline) <= new Date()
 
   const askToLeave = (m: Team['members'][number]) => {
@@ -210,7 +218,7 @@ export default function TeamPanel({ order, showGold = false }: { order: Order; s
             )}
           </Field>
           <div className={`${COLUMNS} gap-3`}>
-            <Field label="Booster" required>
+            <Field label="Booster" required hint={team.cannot_join && `${team.cannot_join}.`}>
               {control => (
                 <select {...control} className="select" value={choice} onChange={e => setChoice(e.target.value)}>
                   <option value="">Choose a booster</option>
@@ -261,11 +269,14 @@ export default function TeamPanel({ order, showGold = false }: { order: Order; s
               <option value="120">2 hours</option>
             </select>
           )}
-          {status === 'assembling' && count > 1 && (
+          {status === 'assembling' && count > 1 && !isInIt && (
             <button type="button" className="btn-secondary text-sm" disabled={busy} onClick={askForFewer}>Start With Fewer</button>
           )}
           <button type="button" className="btn-secondary text-sm" aria-expanded={choosesLeader} disabled={busy}
             onClick={() => { clearChoice(); setChoosesLeader(!choosesLeader) }}>Change Leader</button>
+          {status === 'assembling' && count > 1 && isInIt && (
+            <p className="w-full text-sm text-gray-400">You are in this team: another admin, or the owner, lets it start with fewer.</p>
+          )}
         </div>
       )}
       {team.admin && (editing || playing) && choosesLeader && (
@@ -275,16 +286,16 @@ export default function TeamPanel({ order, showGold = false }: { order: Order; s
               <input {...control} type="search" className="input" placeholder="By name" maxLength={60} value={filter} onChange={e => { setChoice(''); setFilter(e.target.value) }} />
             )}
           </Field>
-          <Field label="New Leader" required>{control => (
+          <Field label="New Leader" required hint={leader && isAnother(leader.booster_id) && user && !isAnother(user.id) && 'If it is you, another admin, or the owner, chooses you.'}>{control => (
             <select {...control} className="select" value={choice} onChange={e => { setRole(''); setChoice(e.target.value) }}>
               <option value="">Choose the new leader</option>
               <optgroup label="In the team, with the role they have">
-                {team.members.filter(m => m.role !== 'lead').map(m => <option key={m.id} value={m.booster_id}>
+                {team.members.filter(m => m.role !== 'lead' && isAnother(m.booster_id)).map(m => <option key={m.id} value={m.booster_id}>
                   {[m.name, m.plays && GAME_ROLE_LABELS[m.plays], m.status === 'invited' && 'invited'].filter(Boolean).join(' · ')}
                 </option>)}
               </optgroup>
               <optgroup label="Other boosters">
-                {team.candidates.map(c => <option key={c.id} value={c.id}>
+                {team.candidates.filter(c => isAnother(c.id)).map(c => <option key={c.id} value={c.id}>
                   {[c.name, !c.available && stateOf('booster', 'unavailable').label.toLowerCase(), c.open_orders > 0 && activeOrders(c.open_orders)].filter(Boolean).join(' · ')}
                 </option>)}
               </optgroup>

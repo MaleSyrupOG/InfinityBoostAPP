@@ -90,7 +90,7 @@ class TransactionWithOrderResponse(TransactionResponse):
     confirmed_by_discord_username: str | None = None
     booster_discord_username: str | None = None  # whom a payout pays. None: an old one by hand, of the booster of its order
     can_undo: bool = False  # it is of a collected order, and what was written down in it can be taken off
-    another_undoes: bool = False  # the same, and the order is of whoever asks: another admin does it
+    another_undoes: str | None = None  # the same, and why another admin does it
 
 
 class TransactionListResponse(BaseModel):

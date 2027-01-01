@@ -3,14 +3,15 @@ import { adminApi, type Order } from '../../services/api'
 import { goldReason } from '../../utils/apiError'
 import { formatGold } from '../../utils/format'
 import Field from '../ui/Field'
-import { ANOTHER_ADMIN_WRITES, whoGives } from '../../utils/permissions'
+import { whoGives } from '../../utils/permissions'
 
 /** Gold that a dispute gave back of an order that goes on, or is done: an admin gives it in the game, all at once or in parts, and writes it
  *  down here, on the page of the order or in Transactions. What is cancelled and a seat of a raid run have a receipt instead (OrderRefund). */
-export default function DisputeRefund({ order, canWrite, isOwn }: {
+export default function DisputeRefund({ order, canWrite, another }: {
   order: Pick<Order, 'id' | 'gold_to_give' | 'gold_paid' | 'character_name' | 'character_realm'>
   canWrite: boolean
-  isOwn: boolean
+  /** Why another admin does it, if it is for that. */
+  another: string | null
 }) {
   const queryClient = useQueryClient()
   const gold = order.gold_to_give ?? 0
@@ -31,7 +32,7 @@ export default function DisputeRefund({ order, canWrite, isOwn }: {
   if (!canWrite) {
     return (
       <p className="rounded-lg border border-wow-gold/30 bg-wow-gold/5 p-4 text-sm text-gray-300 break-words">
-        {says} {isOwn ? ANOTHER_ADMIN_WRITES : `An admin with Manage Payments records it in Transactions. ${whoGives('MANAGE_PAYMENTS')}`}
+        {says} {another ?? `An admin with Manage Payments records it in Transactions. ${whoGives('MANAGE_PAYMENTS')}`}
       </p>
     )
   }

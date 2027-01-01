@@ -11,7 +11,7 @@ import { ConfirmAction } from '../../../components/admin/shared'
 import Field from '../../../components/ui/Field'
 import { FailedQuery } from '../../../components/ui/QueryError'
 import { apiReason } from '../../../utils/apiError'
-import { customerExperienceApi, ordersApi, Order, OrderRoll, LiveTracking } from '../../../services/api'
+import { customerExperienceApi, ordersApi, Order, OrderRoll, RollingOrder, LiveTracking } from '../../../services/api'
 import { BOOST_STEPS } from '../../../utils/boostSteps'
 import { formatLocalTime } from '../../../utils/orderTime'
 import OrderFacts, { OrderHeading } from './OrderFacts'
@@ -22,7 +22,7 @@ import { GAME_ROLES, GAME_ROLE_LABELS, GameRole } from '../../../utils/wow-const
 const MAX_SCREENSHOT_SIZE = 10 * 1024 * 1024
 
 interface OrderDetailPanelProps {
-  selectedOrder: Order
+  selectedOrder: Order & Pick<RollingOrder, 'cannot_roll'>
   userId: string
 }
 
@@ -134,6 +134,8 @@ export default function OrderDetailPanel({ selectedOrder, userId }: OrderDetailP
                 <div className="text-4xl font-bold text-wow-gold">{myRoll.roll_value}</div>
                 {myRoll.role && <div className="text-sm font-medium mt-1">as {GAME_ROLE_LABELS[myRoll.role]}</div>}
               </div>
+            ) : selectedOrder.cannot_roll ? (
+              <p className="mb-4 text-center text-sm text-gray-300">{selectedOrder.cannot_roll}.</p>
             ) : !rollIsOver && (
               <div role="group" aria-labelledby="roll-as" className="text-center mb-4">
                 <div id="roll-as" className="text-sm text-gray-400 mb-2">

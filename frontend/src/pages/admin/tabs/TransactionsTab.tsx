@@ -14,7 +14,6 @@ import { FailedQuery } from '../../../components/ui/QueryError'
 import StatCard, { StatCards } from '../../../components/ui/StatCard'
 import ArrivedMail from '../../../components/addon/ArrivedMail'
 import HandOverDecision, { type Deciding } from '../../../components/admin/HandOverDecision'
-import { ANOTHER_ADMIN_WRITES } from '../../../utils/permissions'
 import { nameOfKey } from '../../../utils/wow-constants'
 import RefundsToSend from './RefundsToSend'
 
@@ -204,7 +203,7 @@ export default function TransactionsTab() {
                 This Was a Mistake
               </button>
             )}
-            {selectedTransaction.another_undoes && <p className="mt-6 text-sm text-gray-400">{ANOTHER_ADMIN_WRITES}</p>}
+            {selectedTransaction.another_undoes && <p className="mt-6 text-sm text-gray-400">{selectedTransaction.another_undoes}</p>}
           </>
         )}
       </SlidePanel>

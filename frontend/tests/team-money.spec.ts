@@ -140,14 +140,17 @@ for (const [run, gives_back, says, not] of [
   });
 }
 
-test('a dispute of an order of theirs gives gold back with another admin', async ({ page }) => {
-  const panel = await openDispute(page, { is_own: true });
+for (const [whose, words] of [['theirs', 'GOLD_OF_YOUR_OWN'], ['that they rolled for, or are invited to', 'GOLD_OF_WHAT_YOU_DO']]) {
+  test(`a dispute of an order ${whose} gives gold back with another admin`, async ({ page }) => {
+    const another_writes = readFileSync('../backend/app/permissions.py', 'utf8').match(new RegExp(`^${words} = "(.+?)"`, 'm'))![1];
+    const panel = await openDispute(page, { another_writes });
 
-  await expect(panel).toContainText(readFileSync('../backend/app/permissions.py', 'utf8').match(/^GOLD_OF_YOUR_OWN = "(.+?)"/m)![1]);
-  await expect(panel.locator('option', { hasText: 'Refund' })).toHaveCount(0);
-  await expect(panel.getByLabel('Refund Amount')).toHaveCount(0);
-  await expect(panel.getByRole('button', { name: 'Resolve Dispute' })).toBeVisible();
-});
+    await expect(panel).toContainText(another_writes);
+    await expect(panel.locator('option', { hasText: 'Refund' })).toHaveCount(0);
+    await expect(panel.getByLabel('Refund Amount')).toHaveCount(0);
+    await expect(panel.getByRole('button', { name: 'Resolve Dispute' })).toBeVisible();
+  });
+}
 
 test('who did an order reads that another admin solves its dispute', async ({ page }) => {
   const panel = await openDispute(page, { is_about_them: true });

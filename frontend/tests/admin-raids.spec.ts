@@ -11,7 +11,7 @@ const ADMIN = {
 type Sent = { method: string; path: string; body: Record<string, any> };
 interface Server { runs: object[]; ended: object[]; form: object; services: object[]; sent: Sent[]; refuse?: string }
 
-async function open(page: Page, path: string, more: Partial<Server> = {}): Promise<Server> {
+async function open(page: Page, path: string, more: Partial<Server> = {}, user: object = ADMIN): Promise<Server> {
   const server: Server = { runs: [ADMIN_RUN], ended: [], form: FORM, services: [RAID], sent: [], ...more };
   await page.routeWebSocket('**/ws/orders', () => {});
   await page.addInitScript(() => localStorage.setItem('token', 'fake-jwt-token'));
@@ -25,7 +25,7 @@ async function open(page: Page, path: string, more: Partial<Server> = {}): Promi
       return route.fulfill({ json: pathname.startsWith('/services') ? { ...RAID, ...request.postDataJSON() } : { ...ADMIN_RUN, status, ...(pathname.endsWith('/move') ? request.postDataJSON() : {}) } });
     }
     const answers: Record<string, unknown> = {
-      '/auth/me': ADMIN, '/config/classes': CLASSES, '/admin/raids': { runs: searchParams.get('ended') === 'true' ? server.ended : server.runs },
+      '/auth/me': user, '/config/classes': CLASSES, '/admin/raids': { runs: searchParams.get('ended') === 'true' ? server.ended : server.runs },
       '/admin/raids/form': server.form, '/services': server.services, '/services/all': server.services, '/games/all': [], '/marketing/bundles/all': { bundles: [] },
       '/marketing/flash-sales/all': { flash_sales: [] },
     };
@@ -343,6 +343,52 @@ test('where an admin has a seat that can no longer be cancelled, another one can
   await date.fill(await inField(page, inDays(9, 15)));
   await move.click();
   await expect.poll(() => server.sent.map((one) => one.path)).toEqual(['/admin/raids/12/move']);
+});
+
+test('whoever leads a run leaves what it pays to another admin', async ({ page }) => {
+  const leader = { ...ADMIN_RUN.leader, user_id: ADMIN.id, name: 'Boss' }, form = { ...FORM, boosters: [{ id: ADMIN.id, name: 'Boss' }, ...FORM.boosters] };
+  const says = 'You lead this run: another admin, or the owner, writes what its leader and its boosters get.';
+  const server = await open(page, '/admin/raids', { runs: [{ ...ADMIN_RUN, leader, leader_extra_bp: 1000 }], form }, { ...ADMIN, is_owner: false, admin_permissions: ['MANAGE_ORDERS'] });
+  await page.getByRole('button', { name: 'Edit RUN-12' }).click();
+  const extra = panel(page).getByLabel("Leader's extra (%)"), part = panel(page).getByLabel('Part of the boosters (%)');
+  await expect(extra).toHaveValue('10');
+  for (const box of [extra, part]) await expect(box).toBeDisabled();
+  await expect(panel(page).getByText(says)).toBeVisible();
+  // Nor does she change it as she leaves it
+  await panel(page).getByLabel('Who leads it').selectOption('Bea');
+  await expect(extra).toBeDisabled();
+  await panel(page).getByLabel('Who leads it').selectOption('Boss');
+  await panel(page).getByRole('spinbutton', { name: 'Seats', exact: true }).fill('9');
+  await panel(page).getByRole('button', { name: 'Save changes' }).click();
+  await expect.poll(() => server.sent[0]?.body).toMatchObject({ seats: 9, leader_extra_bp: 1000, boosters_rate_bp: 6500 });
+
+  // In a new one it is what every run pays, whatever was written before she chose herself
+  await page.getByRole('button', { name: 'Schedule Run' }).click();
+  await extra.fill('50');
+  await panel(page).getByLabel('Who leads it').selectOption('Boss');
+  await expect(extra).toHaveValue('5');
+  await expect(extra).toBeDisabled();
+  await panel(page).getByLabel('Who leads it').selectOption('Bea');
+  await expect(extra).toHaveValue('50');
+  await expect(panel(page).getByText(says)).toHaveCount(0);
+});
+
+test('nobody chooses themselves for a run that does not pay the usual, and its form says who does', async ({ page }) => {
+  const form = { ...FORM, boosters: [{ id: ADMIN.id, name: 'Boss' }, ...FORM.boosters] }, helper = { ...ADMIN, is_owner: false, admin_permissions: ['MANAGE_ORDERS'] };
+  const why = 'What the leader or the boosters of RUN-12 get is not the usual: another admin, or the owner, makes you its leader';
+  await open(page, '/admin/raids', { runs: [{ ...ADMIN_RUN, leader_extra_bp: 5000, cannot_lead: why }], form }, helper);
+  const leads = panel(page).getByLabel('Who leads it'), usual = 'They have one of the places of the boosters. You can choose them later.';
+
+  await page.getByRole('button', { name: 'Edit RUN-12' }).click();
+  await expect(leads.getByRole('option', { name: 'Bea' })).toHaveCount(1);
+  await expect(leads.getByRole('option', { name: 'Boss' })).toHaveCount(0);
+  await expect(leads).toHaveAccessibleDescription(`${usual} ${why}.`);
+
+  // In a new one it is what every run pays
+  await panel(page).getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByRole('button', { name: 'Schedule Run' }).click();
+  await expect(leads.getByRole('option', { name: 'Boss' })).toHaveCount(1);
+  await expect(leads).toHaveAccessibleDescription(usual);
 });
 
 test('a change that is refused says why, and the list is read again', async ({ page }) => {

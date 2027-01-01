@@ -110,7 +110,10 @@ function Form({ crew, number, ref, onDone }: { crew: RunCrew; number: string; re
 function Report({ crew, number, writes }: { crew: RunCrew; number: string; writes: boolean }) {
   const { report } = crew, form = useInPlace({ isPossible: writes, isOpenAtFirst: !report })
   return (
-    <Section name="How it went" place={form.place} note={writes && !report && 'Say it when the run ends. Everybody reads their own line, and can say that it is not right.'}>
+    <Section
+      name="How it went" place={form.place}
+      note={crew.cannot_report ? `${crew.cannot_report}.` : writes && !report && 'Say it when the run ends. Everybody reads their own line, and can say that it is not right.'}
+    >
       {report && !form.isOpen && (
         <>
           <p className="text-lg font-bold">{report.bosses_killed} of {report.bosses_total} bosses died</p>
@@ -123,8 +126,9 @@ function Report({ crew, number, writes }: { crew: RunCrew; number: string; write
   )
 }
 
-/** How the run went, for who goes. Its leader and the admins write it, and correct it until it is closed. */
+/** How the run went, for who goes. Its leader and the admins write it, and correct it until it is closed. An admin who gets something of the run
+ *  leaves it to them. */
 export default function RunReport({ crew, number }: { crew: RunCrew; number: string }) {
-  const writes = crew.can_manage && ['in_progress', 'reported'].includes(crew.run.status)
-  return crew.report || writes ? <Report crew={crew} number={number} writes={writes} /> : null
+  const writes = crew.can_manage && ['in_progress', 'reported'].includes(crew.run.status) && !crew.cannot_report
+  return crew.report || writes || crew.cannot_report ? <Report crew={crew} number={number} writes={writes} /> : null
 }

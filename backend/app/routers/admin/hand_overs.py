@@ -13,7 +13,7 @@ from app.database import get_db
 from app.middleware import rate_limit_payment_mutations
 from app.models.order import Faction, Order, OrderStatus, Region
 from app.models.user import User
-from app.permissions import MANAGE_PAYMENTS, require_permission
+from app.permissions import MANAGE_PAYMENTS, require_permission, who_else_writes
 from app.schemas.order import HandOver, RefundSummary
 from app.services.auth import has_role
 from app.services.collected_notices import announce_decision
@@ -53,18 +53,19 @@ class HandOverRow(BaseModel):
     advertiser: HandOverPerson
     refund: RefundSummary | None
     hand_over: HandOver
+    another_writes: str | None  # why another admin does it, for whoever asks
 
 
 class HandOverList(BaseModel):
     orders: list[HandOverRow]
 
 
-async def _rows(db: AsyncSession, *which) -> list[HandOverRow]:
+async def _rows(db: AsyncSession, admin: User, *which) -> list[HandOverRow]:
     orders = (await db.scalars(
         select(Order).options(selectinload(Order.customer), selectinload(Order.advertiser), selectinload(Order.service)).where(*which)
         .order_by(func.coalesce(Order.payment_submitted_at, Order.handed_over_at, Order.created_at), Order.id)
     )).all()
-    views = await hand_overs(db, orders)
+    views, others = await hand_overs(db, orders), await who_else_writes(db, admin, *orders)
     return [HandOverRow(
         id=order.id, order_number=order.order_number, status=order.status, service_name=order.sold_as(order.service),
         service_id=order.service_id, bundle_id=order.bundle_id, booster_id=order.booster_id,
@@ -76,7 +77,7 @@ async def _rows(db: AsyncSession, *which) -> list[HandOverRow]:
             id=order.advertiser.id, name=order.advertiser.discord_username, is_advertiser=has_role(order.advertiser, "advertiser"),
             is_banned=order.advertiser.is_banned,
         ),
-        refund=order.refund, hand_over=views[order.id],
+        refund=order.refund, hand_over=views[order.id], another_writes=others.get(order.id),
     ) for order in orders]
 
 
@@ -86,7 +87,7 @@ async def list_hand_overs(admin: User = require_permission(MANAGE_PAYMENTS), db:
     not confirmed yet that they have their gold back."""
     collected = or_(Order.advertiser_collects, Order.stopped_collecting_at.is_not(None))
     to_give_back = (Order.status == OrderStatus.CANCELLED) & (Order.gold_paid > 0) & Order.refund_confirmed_at.is_(None)
-    return HandOverList(orders=await _rows(db, collected, or_(Order.gold_with_advertiser, to_give_back)))
+    return HandOverList(orders=await _rows(db, admin, collected, or_(Order.gold_with_advertiser, to_give_back)))
 
 
 class Decision(BaseModel):
@@ -110,5 +111,5 @@ async def decide_hand_over(
     await db.commit()
     await db.refresh(order)
     await announce_decision(db, order, decided, data.reason, admin, tasks)
-    row, = await _rows(db, Order.id == order.id)
+    row, = await _rows(db, admin, Order.id == order.id)
     return row

@@ -84,6 +84,30 @@ const CLOSING = {
 };
 const TO_CLOSE = { ...REPORTED, is_leader: false, me: null, can_choose_leader: true, seats: [], closing: CLOSING };
 
+// ------------------------------------------------------------------------------- what is for another admin
+
+const HELPER = { ...ADMIN, id: 'b-2', discord_username: 'Bea', is_owner: false, admin_permissions: ['MANAGE_ORDERS'] };
+const NOT_THEM = 'You were in RUN-12, so its leader or another admin says how it went', NOR_LEADS = 'You finished RUN-12, so another admin makes you its leader';
+
+test('an admin who was in the run reads how it went, and leaves its report and its leader to another one', async ({ page }) => {
+  await open(page, '/admin/raids/12', { user: HELPER, answers: { [`${HERE}/crew`]: { ...TO_CLOSE, me: { ...MY_SIGNUP, status: 'finished' }, cannot_report: NOT_THEM, cannot_lead: NOR_LEADS } } });
+  const report = region(page, 'How it went');
+  await expect(report).toContainText('6 of 8 bosses died');
+  await expect(report).toContainText(`${NOT_THEM}.`);
+  await expect(report.getByRole('button')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Choose another leader' }).click();
+  await expect(page.getByLabel('Who leads it').getByRole('option')).toHaveText(['Choose a booster']);  // Ana leads it, and only Bea finished it too
+  await expect(region(page, 'Leader')).toContainText(`${NOR_LEADS}.`);
+});
+
+test('and reads who writes it while they play', async ({ page }) => {
+  await open(page, HERE, { user: HELPER, answers: { [`${HERE}/crew`]: { ...STARTED, is_leader: false, cannot_report: NOT_THEM } } });
+
+  await expect(region(page, 'How it went')).toContainText(`${NOT_THEM}.`);
+  await expect(page.getByRole('button', { name: 'Send the report' })).toHaveCount(0);
+});
+
 // ------------------------------------------------------------------------------------------------ start
 
 test('the leader reads why it cannot start yet', async ({ page }) => {

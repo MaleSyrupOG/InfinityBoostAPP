@@ -29,7 +29,8 @@ from app.schemas.order import (
     PartialCompletionReviewRequest, AdminOrderCreate, AdminOrderResponse,
     ExtendTimeoutRequest,
 )
-from app.permissions import refuse_gold_of_ones_own, require_permission, MANAGE_ORDERS
+from app.owner import is_owner
+from app.permissions import does_it, refuse_gold_of_ones_own, require_permission, MANAGE_ORDERS
 from app.services.state_machine import execute_status_transition, execute_step_transition, record_transition
 from app.services.order_service import (
     Team, check_choices, find_or_create_customer, generate_order_number, given_before, team_for, unique_verification_code,
@@ -130,7 +131,7 @@ async def create_admin_order(
         required_boosters=team.boosters,
         role_template_override=team.roles,
     )
-    refuse_gold_of_ones_own(admin, order)
+    await refuse_gold_of_ones_own(db, admin, order)
 
     db.add(order)
     await db.flush()
@@ -278,7 +279,7 @@ async def assign_booster(
     booster = booster_result.scalar_one_or_none()
     if not booster:
         raise HTTPException(status_code=404, detail="Booster not found")
-    refuse_unfit_booster(order, booster)
+    await refuse_unfit_booster(db, order, booster, admin)
     refuse_if_finished(order)
     await refuse_if_paid(db, order.id)
 
@@ -369,7 +370,7 @@ async def reassign_booster(
         raise HTTPException(status_code=400, detail="Cannot reassign to the same booster")
 
     # 6. The same people as in the other routes that name a booster, and nobody on a paid order
-    refuse_unfit_booster(order, new_booster)
+    await refuse_unfit_booster(db, order, new_booster, admin)
     await refuse_if_paid(db, order.id)
 
     # 7. Optimistic concurrency check
@@ -551,7 +552,7 @@ async def reject_order_payment(
     _refuse_collected(order)
     if order.payment_submitted_at is None:
         raise HTTPException(status_code=400, detail="Payment has not been submitted by customer")
-    refuse_gold_of_ones_own(admin, order)  # whoever looks for the gold says both things: that it is there, or that it is not
+    await refuse_gold_of_ones_own(db, admin, order)  # whoever looks for the gold says both things: that it is there, or that it is not
 
     # Reject payment — clear submission, record reason
     order.payment_submitted_at = None
@@ -636,7 +637,7 @@ async def override_order_status(
     elif data.status == OrderStatus.PENDING and order.advertiser_collects:
         raise HTTPException(409, "If its gold has to go back, cancel the order. If the hand-over was a mistake, undo it in Transactions.")
 
-    refuse_to_confirm_ones_own(order, data.status, admin)
+    await refuse_to_confirm_ones_own(db, order, data.status, admin)
     await refuse_to_cancel_ones_own(db, order, data.status, admin)
 
     old_status, earned = order.status, None
@@ -893,6 +894,8 @@ async def partial_approve_assembly(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
     _refuse_unless_assembling(order)
+    if not is_owner(admin.discord_id) and await does_it(db, admin, order.id):  # what each one of them earns depends on how many they are
+        raise HTTPException(403, "You are in this team: another admin, or the owner, lets it start with fewer.")
     original_required = order.required_boosters
     try:
         await _assembly_svc.settle_for_fewer(db, order)

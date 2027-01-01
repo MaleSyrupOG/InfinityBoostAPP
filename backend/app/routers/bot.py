@@ -817,7 +817,7 @@ async def bot_order_gold(order_number: str, db: AsyncSession = Depends(get_db), 
     )
     if not order:
         raise HTTPException(404, "Order not found")
-    refuse_gold_of_ones_own(admin, order)  # here, and not after they have written the code in a window
+    await refuse_gold_of_ones_own(db, admin, order)  # here, and not after they have written the code in a window
     paid = order.gold_paid or 0
     return BotGold(
         order_number=order.order_number, status=order.status, service_name=order.sold_as(order.service),
@@ -1193,7 +1193,7 @@ async def update_bot_order(
         booster = await db.scalar(select(User).where(User.discord_id == data.booster_discord_id))
         # All of it before the first change. Who leads a team is not named here, and is refused below.
         if order.required_boosters == 1:
-            refuse_unfit_booster(order, booster)
+            await refuse_unfit_booster(db, order, booster, admin)
             changes_booster = booster.id != order.booster_id
         if changes_booster:
             refuse_if_finished(order)
@@ -1219,7 +1219,7 @@ async def update_bot_order(
                 raise HTTPException(409, "An admin took this order back: its booster starts it")
         if new_status == OrderStatus.ROLLING:
             refuse_if_assigned(order, data.booster_discord_id)
-        refuse_to_confirm_ones_own(order, new_status, admin)
+        await refuse_to_confirm_ones_own(db, order, new_status, admin, booster)
         await refuse_to_cancel_ones_own(db, order, new_status, admin)
         await execute_status_transition(
             db=db,

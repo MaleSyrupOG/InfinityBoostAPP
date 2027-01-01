@@ -12,14 +12,12 @@ import BlockTitle from '../../../components/ui/BlockTitle'
 import { FailedQuery } from '../../../components/ui/QueryError'
 import { RefundBadge } from '../../../components/ui/StatusBadge'
 import { formatDateTime, formatGold, receiverName } from '../../../utils/format'
-import { ANOTHER_ADMIN_WRITES, leavesItsGold } from '../../../utils/permissions'
 
 /** The part of an order that the refund reads: whoever only manages the payments cannot ask for the order. */
 const asOrder = (row: RefundRow) => row as unknown as Order
 
 /** Who gets it, where in the game, how much and since when, and how it is given: with the code of a receipt, or written down by hand. */
 function Row({ row, isAsked, isAskedAlone }: { row: RefundRow; isAsked: boolean; isAskedAlone: boolean }) {
-  const { user } = useAuth()
   const [isOpen, setIsOpen] = useState<boolean | null>(null)  // null: not yet. After that it is only hidden: its code is shown once
   const place = useRef<HTMLLIElement>(null), form = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -33,8 +31,7 @@ function Row({ row, isAsked, isAskedAlone }: { row: RefundRow; isAsked: boolean;
     if (isOpen) form.current?.scrollIntoView({ block: 'nearest' })
   }, [isOpen])
 
-  const isOwn = leavesItsGold(user, row)
-  const canGive = !isOwn && (row.how === 'receipt' || row.how === 'by_hand')
+  const isGivenHere = row.how === 'receipt' || row.how === 'by_hand', canGive = isGivenHere && !row.another_writes
   return (
     <li ref={place} aria-label={row.order_number} className={`p-3 rounded-lg border bg-wow-accent/40 space-y-2 break-words scroll-my-4 ${isAsked ? 'border-wow-gold/60' : 'border-gray-700/50'}`}>
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
@@ -55,7 +52,7 @@ function Row({ row, isAsked, isAskedAlone }: { row: RefundRow; isAsked: boolean;
         </p>
       )}
       {row.how === 'after_run' && <p className="text-sm text-gray-300">A dispute gave it back. It is given once {row.seat?.run_name} is closed.</p>}
-      {isOwn && (row.how === 'receipt' || row.how === 'by_hand') && <p className="text-sm text-gray-400">{ANOTHER_ADMIN_WRITES}</p>}
+      {isGivenHere && row.another_writes && <p className="text-sm text-gray-400">{row.another_writes}</p>}
       {canGive && (
         <button
           type="button" aria-expanded={!!isOpen} onClick={() => setIsOpen(!isOpen)}
@@ -66,7 +63,7 @@ function Row({ row, isAsked, isAskedAlone }: { row: RefundRow; isAsked: boolean;
       )}
       {canGive && isOpen !== null && (
         <div ref={form} hidden={!isOpen} className="scroll-my-4">
-          {row.how === 'receipt' ? <OrderRefund order={asOrder(row)} admin /> : <DisputeRefund order={row} canWrite isOwn={false} />}
+          {row.how === 'receipt' ? <OrderRefund order={asOrder(row)} admin /> : <DisputeRefund order={row} canWrite another={null} />}
         </div>
       )}
     </li>

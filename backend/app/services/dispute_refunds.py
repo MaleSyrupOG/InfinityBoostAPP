@@ -18,11 +18,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.operations import Dispute
-from app.models.order import Order, OrderStatus
+from app.models.order import Order, OrderStatus, OrderTransitionHistory, TransitionType
 from app.models.raid import RaidRun, RaidSeat
 from app.models.transaction import Transaction, TransactionType
 from app.models.user import User
 from app.services.raid_pay import Parts, parts_of
+from app.services.state_machine import first_started_at
 
 
 @dataclass
@@ -81,6 +82,11 @@ def _less(all_of_it: Parts, went: Parts) -> Parts:
     return Parts(*(had - gone for had, gone in zip(all_of_it, went)))
 
 
+def _is_recorded(order: Order, back: _Back) -> bool:
+    """Did an admin write its gold down, also if it went back since? One can be confirmed without that."""
+    return bool(order.gold_paid or back.in_the_ledger)
+
+
 async def left_of(db: AsyncSession, *disputes: Dispute) -> dict[UUID, Parts]:
     """What each of these disputes can give back, by what paid its order. Each one comes with it."""
     back, left = await _back_of(db, (one.order_id for one in disputes if not one.order.raid_run_id)), {}
@@ -100,9 +106,14 @@ async def left_of(db: AsyncSession, *disputes: Dispute) -> dict[UUID, Parts]:
             left[dispute.id] = _less(price, parts_of(waits, **price._asdict()))
             continue
         # An admin can confirm an order without writing its gold down: then its price is what was paid
-        paid = (order.gold_paid or 0) + went.given(dispute.created_at) if order.gold_paid or went.in_the_ledger else order.total_gold
+        paid = (order.gold_paid or 0) + went.given(dispute.created_at) if _is_recorded(order, went) else order.total_gold
         left[dispute.id] = Parts(max(0, paid - went.gold), *_balance_left(order, went.balance))
     return left
+
+
+def _no_gold_is_left(order: Order, back: _Back) -> bool:
+    paid = order.gold_paid or 0 if _is_recorded(order, back) else order.total_gold  # as in left_of
+    return paid <= max(0, back.gold - back.given(None))
 
 
 async def all_went_back(db: AsyncSession, order: Order) -> bool:
@@ -113,8 +124,55 @@ async def all_went_back(db: AsyncSession, order: Order) -> bool:
     back = (await _back_of(db, [order.id]))[order.id]
     if not (back.gold or back.balance or back.refunds):
         return False
-    paid = order.gold_paid or 0 if order.gold_paid or back.in_the_ledger else order.total_gold  # as in left_of
-    return paid <= max(0, back.gold - back.given(None)) and not sum(_balance_left(order, back.balance))
+    return _no_gold_is_left(order, back) and not sum(_balance_left(order, back.balance))
+
+
+async def all_its_gold_went_back(db: AsyncSession, order: Order) -> bool:
+    """The same of its gold alone, whatever is left of a balance that paid a part: for what is a part of the gold. One that only a balance paid
+    has no gold, so it is all of it."""
+    if order.raid_run_id:
+        if order.gold_paid and not order.total_gold:  # its price went down with what goes back, and that gold is in it until its receipt
+            return True
+    else:
+        back = (await _back_of(db, [order.id]))[order.id]
+        if (back.gold or back.refunds) and _no_gold_is_left(order, back):
+            return True
+    return await all_went_back(db, order)
+
+
+async def nobody_does_it(db: AsyncSession, *orders: Order) -> set[UUID]:
+    """Which of these orders are paid and wait: in the queue, in their roll, or for a booster or a team that has not begun. The ones that have to
+    be cancelled to give everything back, or somebody would play them for nothing and be paid. One that was begun and sent back is only one of
+    them while it has no booster. A seat is played with its run."""
+    waits = [order for order in orders if order.takes_a_booster and order.status in (OrderStatus.CONFIRMED, OrderStatus.ROLLING)]
+    begun = set(await db.scalars(
+        select(Order.id).where(Order.id.in_([order.id for order in waits]), first_started_at().is_not(None))
+    )) if waits else set()
+    return {order.id for order in waits if not order.booster_id or order.id not in begun}
+
+
+async def not_recorded(db: AsyncSession, *orders: Order) -> set[UUID]:
+    """Which of these orders are paid, or were when they were cancelled, and nobody wrote their gold down. No gold goes back of one that is
+    cancelled until somebody does, in it."""
+    asked = [order for order in orders if order.total_gold and not order.gold_paid]
+    back = await _back_of(db, (order.id for order in asked))
+    asked = [order for order in asked if not _is_recorded(order, back[order.id])]
+    over = [order.id for order in asked if order.status == OrderStatus.CANCELLED]
+    were_paid = set(await db.scalars(select(OrderTransitionHistory.order_id).where(
+        OrderTransitionHistory.order_id.in_(over), OrderTransitionHistory.transition_type == TransitionType.STATUS,
+        OrderTransitionHistory.to_value == OrderStatus.CANCELLED.value, OrderTransitionHistory.from_value != OrderStatus.PENDING.value,
+    ))) if over else set()
+    return {order.id for order in asked if order.id not in over or order.id in were_paid}
+
+
+async def cancel_it_instead(db: AsyncSession, order: Order) -> str:
+    """What gives everything back of an order that nobody does, for whoever reads it in place of that."""
+    if await not_recorded(db, order):
+        return (
+            f"Nobody is doing {order.order_number} now, and its gold is not written down: cancel it, and then an admin with Manage Payments records "
+            f"its {order.total_gold:,}g in it, to give it back with a refund code."
+        )
+    return f"Nobody is doing {order.order_number} now: cancel it, and everything that its customer paid goes back with that."
 
 
 async def gold_that_waits(db: AsyncSession, *orders: Order) -> dict[UUID, tuple[int, datetime]]:
@@ -171,6 +229,11 @@ async def split(db: AsyncSession, dispute: Dispute, amount: int | None) -> tuple
     if dispute.order.raid_run_id:
         await db.execute(select(RaidRun.id).where(RaidRun.id == dispute.order.raid_run_id).with_for_update())
     left = (await left_of(db, dispute))[dispute.id]
+    if not sum(left) and dispute.order.status == OrderStatus.CANCELLED and await not_recorded(db, dispute.order):
+        raise ValueError(
+            f"The gold of {dispute.order.order_number} is not written down: an admin with Manage Payments records it in the order, to give it back "
+            "with a refund code. Then solve the dispute."
+        )
     if amount is None and not sum(left):
         raise ValueError("Nothing is left to give back of this order. Choose another answer, or write 0 as the refund")
     if amount is not None and amount > sum(left):
@@ -179,6 +242,8 @@ async def split(db: AsyncSession, dispute: Dispute, amount: int | None) -> tuple
             "paid, or went back already"
         )
     amount = sum(left) if amount is None else amount
+    if amount and amount == sum(left) and await nobody_does_it(db, dispute.order):
+        raise ValueError(f"{await cancel_it_instead(db, dispute.order)} Then solve the dispute.")
     return amount, parts_of(amount, **left._asdict())
 
 

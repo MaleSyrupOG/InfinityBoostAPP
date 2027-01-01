@@ -452,8 +452,9 @@ def table_embed(page: dict) -> discord.Embed:
     # Not the ones that are reserved, but for the gold that goes back of them once the run is closed
     if payments := [_payment(one) for one in page.get("seats") or () if not one["is_reserved"] or one["to_give_back"]]:
         embed.add_field(name="Payments", value=_as_many(payments, FIELD, "on the website"), inline=False)
-    if page.get("cannot_cancel"):  # they have a seat in it, and it is late for that seat
-        embed.add_field(name="For Another Admin", value=page["cannot_cancel"], inline=False)
+    # They have a seat in it, and it is late for that seat, or what they get of it is worked out with its report
+    if others := [page[why] for why in ("cannot_cancel", "cannot_report") if page.get(why)]:
+        embed.add_field(name="For Another Admin", value="\n".join(others), inline=False)
     return embed
 
 
@@ -492,7 +493,7 @@ class TableView(PagedMenu):
                 buttons.append(("Cancel the run", style.danger, self.cancel))
         if status == "scheduled" and "cannot_start" in self.page:
             buttons.append(("Start", style.success, self.start))
-        if status in ("in_progress", "reported"):
+        if status in ("in_progress", "reported") and not self.page.get("cannot_report"):
             buttons.append(("Say how it went" if status == "in_progress" else "Correct the report", style.primary, self.report))
         if self.page.get("closing"):
             buttons.append(("Close the run", style.success, self.close))
@@ -529,7 +530,8 @@ class TableView(PagedMenu):
         await interaction.response.edit_message(content=None, embed=person_embed(self.page, row), view=PersonView(self.page, self.classes, row))
 
     async def another_leader(self, interaction: discord.Interaction) -> None:
-        await interaction.response.edit_message(content="Who leads it from now on? It can be somebody who is not in it.", embed=None,
+        not_them = f"\n{self.page['cannot_lead']}." if self.page.get("cannot_lead") else ""
+        await interaction.response.edit_message(content=f"Who leads it from now on? It can be somebody who is not in it.{not_them}", embed=None,
                                                 view=NewLeaderView(self.page, self.classes))
 
 
@@ -616,7 +618,14 @@ def person_embed(page: dict, row: dict) -> discord.Embed:
     if row.get("objection"):
         said = night_buttons.objects(row, is_over=page["run"]["status"] == "completed")
         embed.add_field(name="This Is Not Right", value=f"{said[0].upper()}{said[1:]}", inline=False)
+    if _leads_with_another(page, row):
+        embed.add_field(name="For Another Admin", value=page["cannot_lead"], inline=False)
     return embed
+
+
+def _leads_with_another(page: dict, row: dict) -> bool:
+    """It is whoever reads it, and another admin has to make them the leader."""
+    return bool(row.get("is_you") and page.get("cannot_lead"))
 
 
 class PersonView(discord.ui.View):
@@ -635,7 +644,7 @@ class PersonView(discord.ui.View):
             buttons.append(("Take out", style.danger, self.decline))
         if status == "accepted":
             buttons.append(("Another specialization", style.primary, self.choose_spec))
-        if page["can_choose_leader"] and not leads and (status == "finished" if is_played else status != "withdrawn" and can_change):
+        if page["can_choose_leader"] and not leads and not _leads_with_another(page, row) and (status == "finished" if is_played else status != "withdrawn" and can_change):
             buttons.append(("Make them the leader", style.secondary, self.lead))
         add_buttons(self, [*buttons, ("Back", style.secondary, self.back)])
 

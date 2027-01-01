@@ -668,9 +668,9 @@ const another = readFileSync('../backend/app/permissions.py', 'utf8').match(/^GO
 test('the gold of their own order is of another admin', async ({ page }) => {
   const back = { status: 'pending', amount: 100000, sent_at: null, expires_at: null, confirmed_at: null };
   await pays(page, [
-    { ...ROW, customer_id: 'clerk' }, { ...ROW, id: 'order-2', order_number: 'WOW-0013', customer_id: 'ana', advertiser: { ...ROW.advertiser, id: 'clerk' } },
-    { ...CANCELLED_ROW, id: 'order-3', order_number: 'WOW-0014', customer_id: 'clerk', refund: back, hand_over: { ...CANCELLED_ROW.hand_over, since: null } },
-    { ...ROW, id: 'order-4', order_number: 'WOW-0015', customer_id: 'ana' },
+    { ...ROW, another_writes: another }, { ...ROW, id: 'order-2', order_number: 'WOW-0013', another_writes: another },
+    { ...CANCELLED_ROW, id: 'order-3', order_number: 'WOW-0014', another_writes: another, refund: back, hand_over: { ...CANCELLED_ROW.hand_over, since: null } },
+    { ...ROW, id: 'order-4', order_number: 'WOW-0015', another_writes: null },
   ], []);
 
   for (const number of ['WOW-0012', 'WOW-0013', 'WOW-0014']) {
@@ -870,12 +870,10 @@ for (const [button, what] of [
     await expect(page.getByRole('button', { name: button })).toBeVisible();
     await expect(page.getByText(another)).toHaveCount(0);
 
-    for (const theirs of ['customer_id', 'advertiser_id']) {
-      await page.unrouteAll();
-      await ofAdmin(page, { ...what, order: { ...what.order, [theirs]: 'both' } }, 'both');
-      await expect(page.getByText(another)).toBeVisible();
-      await expect(page.getByRole('button', { name: button })).toHaveCount(0);
-    }
+    await page.unrouteAll();
+    await ofAdmin(page, { ...what, order: { ...what.order, another_writes: another } }, 'both');
+    await expect(page.getByText(another)).toBeVisible();
+    await expect(page.getByRole('button', { name: button })).toHaveCount(0);
   });
 }
 
@@ -951,7 +949,7 @@ test('the ledger says who undoes a mistake in an order of theirs', async ({ page
   const row = {
     id: 't-1', order_id: 'order-1', type: 'payment', gold_amount: 80000, paid_by_discord_id: '2', paid_by_character: null, paid_by_realm: null, character_received: VAULT,
     realm_received: REALM, payment_method: 'trade', confirmed_by_discord_id: '4', confirmed_by_discord_username: 'Boss', confirmed_at: at(-1), notes: null, created_at: at(-1),
-    order_number: 'WOW-0012', service_name: 'Mythic+ 10 Carry', can_undo: false, another_undoes: true, type_name: 'Payment', received_by: `${VAULT}-${REALM}`, received_with: null,
+    order_number: 'WOW-0012', service_name: 'Mythic+ 10 Carry', can_undo: false, another_undoes: another, type_name: 'Payment', received_by: `${VAULT}-${REALM}`, received_with: null,
   };
   await open(page, 'clerk', '/admin/payments/transactions', { '/transactions': { transactions: [row], total: 1, page: 1, page_size: 100 } });
 

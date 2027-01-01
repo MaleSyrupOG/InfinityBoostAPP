@@ -240,6 +240,16 @@ test.describe('Available Orders — the role of a roll', () => {
     expect(round.sent).toEqual([{ role: 'healer' }]);
   });
 
+  test('who said that it was paid reads why somebody else does it, and has no roles to press', async ({ page }) => {
+    const why = 'You said that this order was paid, or raised its price after that, so somebody else does it';
+    await setupRollingMocks(page, [makeMockRollingOrder({ cannot_roll: why })], []);
+    await page.goto('/booster/queue');
+    await page.getByText('Mythic+ 10 Carry').click();
+
+    await expect(page.getByText(`${why}.`)).toBeVisible();
+    await expect(roleButtons(page)).toHaveCount(0);
+  });
+
   test('a refused roll says why and lets them choose again', async ({ page }) => {
     await openRound(page);
     await page.route('**/orders/*/roll', async (route) => {

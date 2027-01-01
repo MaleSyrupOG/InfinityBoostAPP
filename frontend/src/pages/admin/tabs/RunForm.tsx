@@ -6,6 +6,8 @@ import Field from '../../../components/ui/Field'
 import ClassAndSpec from '../../../components/raids/ClassAndSpec'
 import { REGIONS, REGION_LABELS, getRegionPrice, type Region } from '../../../types/region'
 import { formatGold, formatMoment } from '../../../utils/format'
+import { useAuth } from '../../../context/AuthContext'
+import { paysThemselves } from '../../../utils/permissions'
 import { nameOfKey } from '../../../utils/wow-constants'
 import { apiReason } from '../../../utils/apiError'
 import { onlyFaction } from '../../../utils/status'
@@ -51,6 +53,7 @@ function linesOf(prices: RaidPrice[], region: Region, run?: AdminRun): Line[] {
 
 const percent = (bp: number) => String(bp / 100)
 const basisPoints = (written: string) => Math.round(Number(written) * 100)
+const USUAL_EXTRA_BP = 500  // as LEADER_EXTRA_BP of the API
 
 interface RunFormProps {
   offers: RunFormData
@@ -64,6 +67,7 @@ interface RunFormProps {
 /** The form of a run. What cannot change any more is off and says why; the API refuses it too. */
 export default function RunForm({ offers, run, isCopy = false, onSaved, onCancel }: RunFormProps) {
   const edited = isCopy ? undefined : run
+  const { user } = useAuth()
   const [refusal, setRefusal] = useState<string | null>(null)
   const pricesOf = (raid: string) => offers.raids.find((one) => one.id === raid)?.raid_prices ?? []
 
@@ -79,7 +83,7 @@ export default function RunForm({ offers, run, isCopy = false, onSaved, onCancel
   const [faction, setFaction] = useState(run?.faction ?? 'both')
   const [leader, setLeader] = useState(run?.leader ? { ...run.leader } : { user_id: '', character_class: '', spec: '' })
   const [keepsLeader, setKeepsLeader] = useState(false)
-  const [extra, setExtra] = useState(percent(run?.leader_extra_bp ?? 500))
+  const [extra, setExtra] = useState(percent(run?.leader_extra_bp ?? USUAL_EXTRA_BP))
   const [rate, setRate] = useState(percent(run?.boosters_rate_bp ?? offers.boosters_rate_bp))
   // A copy is a new run: it cannot sell what is off in the list now, or is not there
   const linesFor = (ofRaid: string, inRegion: Region) => {
@@ -93,6 +97,12 @@ export default function RunForm({ offers, run, isCopy = false, onSaved, onCancel
   const people = (Number(seats) || 0) + (Number(boosters) || 0)
   const fits = !raid || people <= raid.raid_max_players
   const formerLeader = edited?.leader && edited.leader.user_id !== leader.user_id ? edited.leader : null
+  // Whoever leads it, before this form or after it, leaves what it pays as it is: as it was saved, or as in every run
+  const leads = paysThemselves(user, leader.user_id) || !!edited?.leader && paysThemselves(user, edited.leader.user_id)
+  const pays = leads ? { leader_extra_bp: edited?.leader_extra_bp ?? USUAL_EXTRA_BP, boosters_rate_bp: edited?.boosters_rate_bp ?? offers.boosters_rate_bp }
+    : { leader_extra_bp: basisPoints(extra), boosters_rate_bp: basisPoints(rate) }
+  // Nor do they choose themselves, if what it pays is not the usual
+  const canLead = offers.boosters.filter((one) => !(edited?.cannot_lead && one.id === user?.id))
   const isBought = !!edited?.bought, isRead = !!edited?.signed_up, isReserved = !!edited?.seats_taken
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
 
@@ -137,7 +147,7 @@ export default function RunForm({ offers, run, isCopy = false, onSaved, onCancel
     }
     save.mutate({
       service_id: raidId, region, start_at: startsAt, cancel_until: cancelUntil, sales_close_at: salesCloseAt, seats: Number(seats),
-      boosters: Number(boosters), roles, armor: armor || null, faction, leader_extra_bp: basisPoints(extra), boosters_rate_bp: basisPoints(rate),
+      boosters: Number(boosters), roles, armor: armor || null, faction, ...pays,
       leader: leader.user_id ? { user_id: leader.user_id, character_class: leader.character_class, spec: leader.spec } : null,
       sells: lines.filter((line) => line.isSold).map((line) => ({
         ...line.source, price: Number(line.price), max_sold: line.kind === 'seat' && line.max ? Number(line.max) : null,
@@ -264,12 +274,15 @@ export default function RunForm({ offers, run, isCopy = false, onSaved, onCancel
 
       <fieldset className="border border-gray-700 rounded-lg p-3 space-y-3 min-w-0">
         <legend className="px-1 font-semibold">Leader</legend>
-        <Field label="Who leads it" optional hint="They have one of the places of the boosters. You can choose them later.">
+        <Field
+          label="Who leads it" optional
+          hint={`They have one of the places of the boosters. You can choose them later.${canLead.length < offers.boosters.length ? ` ${edited?.cannot_lead}.` : ''}`}
+        >
           {(control) => (
             <select {...control} className="select" value={leader.user_id} onChange={(e) => setLeader({ ...leader, user_id: e.target.value })}>
               <option value="">Nobody yet</option>
               {run?.leader && !offers.boosters.some((one) => one.id === run.leader!.user_id) && <option value={run.leader.user_id}>{run.leader.name}</option>}
-              {offers.boosters.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}
+              {canLead.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}
             </select>
           )}
         </Field>
@@ -283,12 +296,13 @@ export default function RunForm({ offers, run, isCopy = false, onSaved, onCancel
       </fieldset>
 
       {isRead && <p className="text-sm text-yellow-400">A booster has signed up and read what it pays: these two cannot change.</p>}
+      {leads && !isRead && <p className="text-sm text-gray-400">You lead this run: another admin, or the owner, writes what its leader and its boosters get.</p>}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <Field label="Leader's extra (%)" required hint="Of the part of the boosters.">
-          {(control) => <input {...control} type="number" className="input" min={0} max={100} step="0.01" value={extra} onChange={(e) => setExtra(e.target.value)} disabled={isRead} required />}
+          {(control) => <input {...control} type="number" className="input" min={0} max={100} step="0.01" value={leads ? percent(pays.leader_extra_bp) : extra} onChange={(e) => setExtra(e.target.value)} disabled={isRead || leads} required />}
         </Field>
         <Field label="Part of the boosters (%)" required hint="Of what the customers pay. They share it equally.">
-          {(control) => <input {...control} type="number" className="input" min={0} max={100} step="0.01" value={rate} onChange={(e) => setRate(e.target.value)} disabled={isRead} required />}
+          {(control) => <input {...control} type="number" className="input" min={0} max={100} step="0.01" value={leads ? percent(pays.boosters_rate_bp) : rate} onChange={(e) => setRate(e.target.value)} disabled={isRead || leads} required />}
         </Field>
       </div>
 
