@@ -32,7 +32,7 @@ from app.services.bot_webhook import has_bot, tell_bot
 from app.services.operations_service import WITH_TEAM, about_them, operations_service, takes_part, team_of
 from app.services.booster_stats import led_by
 from app.services.collected_orders import collected_by
-from app.services.dispute_refunds import all_went_back, give_balance, given_before, left_of, nobody_does_it, not_recorded
+from app.services.dispute_refunds import all_went_back, give_balance, given_before, left_of, nobody_does_it, not_recorded, pays_with_balance_still
 from app.services.order_notices import announce_dispute_for_them, announce_no_dispute_ticket
 from app.services.raid_notices import refresh_pages, tell_gold_to_give_back, what_comes_back
 from app.services.raid_seats import BY_A_DISPUTE, decide_return
@@ -418,7 +418,8 @@ async def _about_its_gold(db: AsyncSession, admin: User, *disputes: Dispute) -> 
             "gives_back": goes_back and {
                 "gold": goes_back.gold, "balance": goes_back.loyalty + goes_back.affiliate,
                 "is_cancelled": order.status == OrderStatus.CANCELLED,  # then its gold goes back with a receipt
-                "cancel_first": order.id in waiting,  # nobody does it now: all of it goes back by cancelling it, and not with the dispute
+                # Nobody does it now, or its balance pays a part of it still: all of it goes back by cancelling it, and not with the dispute
+                "cancel_first": order.id in waiting or pays_with_balance_still(order) and goes_back.loyalty + goes_back.affiliate > 0,
                 "is_recorded": order.id not in unwritten,  # if not, its gold goes back once somebody writes it down, and one that waits is cancelled first
                 **({"waits_for_payment": True} if order.status == OrderStatus.PENDING else {}),  # also again: only what has arrived can go back
             },

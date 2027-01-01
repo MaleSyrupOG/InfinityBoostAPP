@@ -135,6 +135,17 @@ test('all the gold of an order that nobody does goes back by cancelling it, and 
   await expect(page.getByRole('button', { name: 'Cancel Order' })).toBeVisible();
 });
 
+test('and the balance of one that waits for its payment too', async ({ page }) => {
+  const gives_back = { gold: 20000, balance: 40000, is_cancelled: false, cancel_first: true, is_recorded: true, waits_for_payment: true };
+  await as(page, '/admin/orders/disputes?dispute=dispute-1', { '/operations/disputes/dispute-1': { ...DETAIL, ...DISPUTE, run: null, booster: null, gives_back } });
+  const panel = page.getByRole('dialog', { name: 'Half of the keys' });
+
+  await expect(panel).toContainText(
+    'WOW-0020 waits for its payment. To give back everything that has arrived, cancel it: 60,000g goes back with that, 40,000g of it as balance. Then solve the dispute.');
+  await expect(panel.locator('select[name=resolution_type] option', { hasText: 'Full Refund' })).toHaveCount(0);
+  await expect(panel.getByRole('link', { name: 'Open WOW-0020 to Cancel It' })).toBeVisible();
+});
+
 const RECORDS_IT = 'an admin with Manage Payments records its gold on its page, and it goes back with a refund code. Then solve the dispute.';
 for (const [balance, says] of [
   [10000, 'cancel it: its 10,000g of balance goes back with that. After that, '], [0, 'cancel it. After that, '],

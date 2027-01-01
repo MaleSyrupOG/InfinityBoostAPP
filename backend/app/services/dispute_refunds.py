@@ -158,6 +158,12 @@ async def nobody_does_it(db: AsyncSession, *orders: Order) -> set[UUID]:
     return {order.id for order in waits if not order.booster_id or order.id not in begun}
 
 
+def pays_with_balance_still(order: Order) -> bool:
+    """It waits for its payment, and what it used of a balance pays a part of it while it is open: that goes back by cancelling it, and not with a
+    dispute. The price of a seat goes down with what goes back."""
+    return order.status == OrderStatus.PENDING and not order.raid_run_id
+
+
 async def not_recorded(db: AsyncSession, *orders: Order) -> set[UUID]:
     """Which of these orders are paid, or were when they were cancelled, and nobody wrote their gold down. No gold goes back of one that is
     cancelled until somebody does, in it."""
@@ -268,7 +274,11 @@ async def split(db: AsyncSession, dispute: Dispute, amount: int | None) -> tuple
     amount = sum(left) if amount is None else amount
     if amount and amount == sum(left) and await nobody_does_it(db, dispute.order):
         raise ValueError(f"{await cancel_it_instead(db, dispute.order)} Then solve the dispute.")
-    return amount, parts_of(amount, **left._asdict())
+    parts = parts_of(amount, **left._asdict())
+    if pays_with_balance_still(dispute.order) and parts.loyalty + parts.affiliate:
+        raise ValueError(
+            f"{dispute.order.order_number} waits for its payment: cancel it, and the balance that it used goes back with that. Then solve the dispute.")
+    return amount, parts
 
 
 async def say_what_was_balance(db: AsyncSession, order: Order, back: Parts) -> None:

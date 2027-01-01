@@ -44,13 +44,15 @@ function whatGoesBack({ order_number: order, run, with_advertiser: has }: Disput
   }
   if (is_cancelled && is_recorded === false) return `${order} is cancelled, and its gold is not written down. First ${comesAfter}`
   if (!gold && !balance) return waits_for_payment ? `${order} waits for its payment, and there is nothing to give back.` : `Nothing is left to give back of ${order}.`
+  // Its balance pays a part of it while it is open
+  if (cancel_first && waits_for_payment) return `${order} waits for its payment. To give back everything that has arrived, cancel it: ${formatGold(gold + balance)} goes back with that${gold ? `, ${formatGold(balance)} of it as balance` : ', as balance'}. Then solve the dispute.`
   // It would stay in the queue, and somebody would play it for nothing
   if (cancel_first && is_recorded === false) return `Nobody is doing ${order} now, and its gold is not written down. To give everything back, cancel it${balance ? `: its ${formatGold(balance)} of balance goes back with that` : ''}. After that, ${comesAfter}`
   if (cancel_first) return `Nobody is doing ${order} now. To give everything back, cancel it: ${formatGold(gold + balance)} goes back with that, and it leaves the queue. Then solve the dispute.`
   const parts = [gold && `${formatGold(gold)} of gold`, balance && `${formatGold(balance)} of balance`].filter(Boolean).join(' and ')
   const both = gold && balance ? formatGold(gold + balance) : ''
   return [
-    waits_for_payment ? `${order} waits for its payment, so a full refund is only what has arrived${both && `, ${both}`}: ${parts}.`
+    waits_for_payment ? `${order} waits for its payment, so a full refund is only what has arrived: ${parts}.`
       : `A full refund of ${order} is ${both && `${both}: `}${parts}.`,
     gold && balance && 'A part of it is gold first.',
     balance && (!run || run.is_closed) && 'The balance is of the customer again at once.',
