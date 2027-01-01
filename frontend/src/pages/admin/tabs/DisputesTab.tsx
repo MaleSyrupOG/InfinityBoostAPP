@@ -36,20 +36,22 @@ function asInTheList(one: any): Dispute {
 const categoryOf = ({ category }: Dispute) => DISPUTE_CATEGORIES[category] ?? category
 
 /** What a full refund is, and what the admin has to do with it. How a seat gives it back is said before this, if it is not cancelled. */
-function whatGoesBack({ order_number: order, run, with_advertiser: has }: Dispute, { gold, balance, is_cancelled, cancel_first, is_recorded }: NonNullable<Dispute['gives_back']>): string {
+function whatGoesBack({ order_number: order, run, with_advertiser: has }: Dispute, { gold, balance, is_cancelled, cancel_first, is_recorded, waits_for_payment }: NonNullable<Dispute['gives_back']>): string {
   const comesAfter = 'an admin with Manage Payments records its gold on its page, and it goes back with a refund code. Then solve the dispute.'
   if (has) {
     return `${order} is cancelled, and ${has.name} still has ${formatGold(has.gold)} of it. Once an admin with Manage Payments writes down that it was handed over, it goes back with a refund code${
       gold ? `, and the ${formatGold(gold)} that arrived with it.` : '. Then solve the dispute.'}`
   }
   if (is_cancelled && is_recorded === false) return `${order} is cancelled, and its gold is not written down. First ${comesAfter}`
-  if (!gold && !balance) return `Nothing is left to give back of ${order}.`
+  if (!gold && !balance) return waits_for_payment ? `${order} waits for its payment, and there is nothing to give back.` : `Nothing is left to give back of ${order}.`
   // It would stay in the queue, and somebody would play it for nothing
   if (cancel_first && is_recorded === false) return `Nobody is doing ${order} now, and its gold is not written down. To give everything back, cancel it${balance ? `: its ${formatGold(balance)} of balance goes back with that` : ''}. After that, ${comesAfter}`
   if (cancel_first) return `Nobody is doing ${order} now. To give everything back, cancel it: ${formatGold(gold + balance)} goes back with that, and it leaves the queue. Then solve the dispute.`
   const parts = [gold && `${formatGold(gold)} of gold`, balance && `${formatGold(balance)} of balance`].filter(Boolean).join(' and ')
+  const both = gold && balance ? formatGold(gold + balance) : ''
   return [
-    `A full refund of ${order} is ${gold && balance ? `${formatGold(gold + balance)}: ` : ''}${parts}.`,
+    waits_for_payment ? `${order} waits for its payment, so a full refund is only what has arrived${both && `, ${both}`}: ${parts}.`
+      : `A full refund of ${order} is ${both && `${both}: `}${parts}.`,
     gold && balance && 'A part of it is gold first.',
     balance && (!run || run.is_closed) && 'The balance is of the customer again at once.',
     gold && (is_cancelled ? 'The order is cancelled, so its gold goes back in Refund, on the page of the order, and the customer confirms it with a code.'

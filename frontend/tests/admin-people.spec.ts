@@ -92,8 +92,8 @@ const ANALYTICS = {
     top_customers: [{ id: 'c-1', name: LONG, tier: 'gold', tier_name: 'Gold', total_gold_spent: 200_000, order_count: 4, avg_order_value: 50_000, first_order: '2025-10-01', last_order: '2026-12-30' }],
   },
   '/analytics/advertiser-performance': {
-    period_days: 30, advertisers: [{ id: 'a-1', name: 'Bruno', tier: 'silver', orders_sourced: 5, completed: 2, conversion_rate: 40, total_commission: 9000, avg_order_value: 45000 }],
-    tier_summary: [{ tier: 'silver', count: 1, orders: 5, commission: 9000, rate_display: '20%' }], summary: { total_sourced_orders: 5, completed_orders: 2, conversion_rate: 40, total_commission_gold: 9000, avg_commission_per_order: 4500 },
+    period_days: 30, advertisers: [{ id: 'a-1', name: 'Bruno', tier: 'silver', tier_name: 'Silver', orders_sourced: 5, completed: 2, conversion_rate: 40, total_commission: 9000, avg_order_value: 45000 }],
+    tier_summary: [{ tier: 'silver', name: 'Silver', count: 1, orders: 5, commission: 9000, rate_display: '20%' }], summary: { total_sourced_orders: 5, completed_orders: 2, conversion_rate: 40, total_commission_gold: 9000, avg_commission_per_order: 4500 },
   },
   '/analytics/booster-performance': [
     { id: 'b-1', name: 'Ana', avatar: null, total_completed: 12, average_rating: 4.8, avg_response_minutes: 12, acceptance_rate: 0.9, active_orders: 1, specialties: [], is_available: true },
@@ -325,6 +325,83 @@ test('a figure of Revenue & Trends has next to it how much it changed, and since
   await go(page, '/admin/analytics/revenue', { ...ANALYTICS, '/analytics/orders': { ...ANALYTICS['/analytics/orders'], completion_rate: null, orders_change_percent: null, completion_rate_change: null } });
   await expect(card(block(page, 'Order Volume'), 'Orders')).toHaveText('Orders25');
   await expect(card(block(page, 'Order Volume'), 'Completion Rate')).toContainText('—');
+});
+
+/** Revenue & Trends with these tiers of advertisers, each one with an advertiser: their key and how the settings call it. */
+const withTiers = (...tiers: [name: string, tier: string, tier_name: string][]) => {
+  const one = ANALYTICS['/analytics/advertiser-performance'], [theirs] = one.advertisers, [summary] = one.tier_summary;
+  return { ...ANALYTICS, '/analytics/advertiser-performance': {
+    ...one, advertisers: tiers.map(([name, tier, tier_name], n) => ({ ...theirs, id: `a-${n}`, name, tier, tier_name })),
+    tier_summary: tiers.map(([, tier, name]) => ({ ...summary, tier, name })),
+  } };
+};
+
+test('a tier of an advertiser is called by the name that its settings give it, in Users and in Revenue & Trends', async ({ page }) => {
+  const named = (tier: string, name: string) => ({ tier, name, rate_display: '20%', how_to_reach: 'From the start' });
+  const names = { '/config': { booster_earnings_rate: 0.65, schedule_max_days: 60, advertiser_rates: [named('bronze', 'Bronze'), named('silver', 'VIP of the guild'), named('gold', 'Ñandú')] } };
+  const bruno = user('Bruno', { role: 'advertiser', roles: ['customer', 'advertiser'], advertiser_tier: 'silver' });
+
+  await go(page, '/admin/people/users', { ...names, '/admin/users': () => ({ json: [bruno] }), [`POST /admin/tiers/override/${bruno.id}`]: () => { bruno.advertiser_tier = 'gold'; return { json: { changed: true } }; } });
+  const panel = await ofUser(page, 'Bruno'), menu = panel.getByRole('combobox', { name: 'Advertiser Tier' });
+  await expect(fact(panel, 'Advertiser Tier')).toHaveText('VIP of the guild');
+  await expect(fact(panel, 'Advertiser Tier')).toHaveCSS('text-transform', 'none');  // as it was written
+  await expect(menu.getByRole('option')).toHaveText(['Bronze', 'VIP of the guild', 'Ñandú', 'Platinum', 'Diamond']);  // the last two are off: they have the name of their key
+  await menu.selectOption('Ñandú');
+  await expect(page.getByText('Advertiser tier changed to Ñandú')).toBeVisible();
+  await expect(fact(panel, 'Advertiser Tier')).toHaveText('Ñandú');
+
+  await go(page, '/admin/analytics/revenue', withTiers(['Bruno', 'silver', 'VIP of the guild']));
+  const list = block(page, 'Advertiser Conversion Analytics');
+  await expect(list.getByRole('row').filter({ hasText: 'Bruno' })).toContainText('VIP of the guild');
+  await expect(list.locator('.text-center').filter({ hasText: '1 advertiser' })).toContainText('VIP of the guild');
+  await expect(list.getByText('Silver')).toHaveCount(0);
+  expect((await file(page, list))[1]).toMatch(/^Bruno,VIP of the guild,/);
+});
+
+test('Users says the tier of an advertiser by its key when the names cannot be read', async ({ page }) => {
+  await go(page, '/admin/people/users', { '/config': () => ({ status: 503, json: {} }), '/admin/users': [user('Bruno', { role: 'advertiser', roles: ['customer', 'advertiser'], advertiser_tier: 'silver' })] });
+  const panel = await ofUser(page, 'Bruno');
+
+  await expect(fact(panel, 'Advertiser Tier')).toHaveText('Silver');
+  await expect(panel.getByRole('combobox', { name: 'Advertiser Tier' }).getByRole('option')).toHaveText(['Bronze', 'Silver', 'Gold', 'Platinum', 'Diamond']);
+});
+
+test('the tiers of Revenue & Trends are put in the order of what is read', async ({ page }) => {
+  const [customer] = ANALYTICS['/analytics/customers'].top_customers;
+  await go(page, '/admin/analytics/revenue', {
+    ...withTiers(['Ana', 'bronze', 'Starter'], ['Bruno', 'silver', 'VIP of the guild'], ['Cid', 'gold', 'Ñandú']),
+    '/analytics/customers': { ...ANALYTICS['/analytics/customers'], top_customers: [['bronze', 'Newcomer'], ['silver', 'Regular'], ['gold', 'Friend']].map(([tier, tier_name], n) => ({ ...customer, id: `c-${n}`, tier, tier_name })) },
+  });
+
+  for (const [title, names] of [['Advertiser Conversion Analytics', ['Ñandú', 'Starter', 'VIP of the guild']], ['Customers', ['Friend', 'Newcomer', 'Regular']]] as const) {
+    const table = block(page, title).getByRole('table').last();
+    await table.getByRole('columnheader', { name: 'Tier', exact: true }).click();
+    await expect(table.locator('tbody').getByRole('row').getByRole('cell').filter({ hasText: new RegExp(`^(${names.join('|')})$`) })).toHaveText([...names]);
+  }
+});
+
+test('the longest name of a tier of an advertiser stays in its place', async ({ page }) => {
+  const long = { '/config': { booster_earnings_rate: 0.65, schedule_max_days: 60, advertiser_rates: [{ tier: 'silver', name: 'Ñ'.repeat(50), rate_display: '20%', how_to_reach: 'From the start' }] } };
+  const isInside = async (where: Locator) => {
+    for (const width of [390, 768, 1366]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const name of await where.getByText('Ñ'.repeat(50), { exact: true }).filter({ visible: true }).all()) {
+        if (await name.evaluate((one) => one.tagName === 'OPTION')) continue;
+        expect(await name.evaluate((one) => one.scrollWidth <= one.clientWidth + 1 && one.getBoundingClientRect().right <= one.parentElement!.getBoundingClientRect().right + 1), `${width}`).toBe(true);
+      }
+      await nothingOver(page);
+    }
+    await page.setViewportSize({ width: 1366, height: 900 });
+  };
+
+  await go(page, '/admin/people/users', { ...long, '/admin/users': [user('Bruno', { role: 'advertiser', roles: ['customer', 'advertiser'], advertiser_tier: 'silver' })] });
+  const panel = await ofUser(page, 'Bruno');
+  await expect(fact(panel, 'Advertiser Tier')).toHaveText('Ñ'.repeat(50));
+  await isInside(panel);
+  await go(page, '/admin/analytics/revenue', withTiers(['Bruno', 'silver', 'Ñ'.repeat(50)]));
+  const list = block(page, 'Advertiser Conversion Analytics');
+  await expect(list.getByText('Ñ'.repeat(50), { exact: true }).first()).toBeVisible();
+  await isInside(list);
 });
 
 test('Booster Performance says in words if somebody is available, and with a dash what nobody knows', async ({ page }) => {

@@ -166,6 +166,22 @@ const readsLate = (page: Page) => page.addInitScript(() => {
   Storage.prototype.removeItem = function (key) { shown.set(key, { value: null, until: 0 }); removeItem.call(this, key); };
 });
 
+/** What a tab reads of the locks reaches it when the test says it. `hold`: what it reads from now on waits, and what waited goes on. `hasRead`: it has
+ *  read them since then. */
+type OfTheLocks = { held?: Promise<void>; letGo?: () => void; hasRead?: boolean };
+const readsTheLocksLate = (page: Page) => page.addInitScript(() => {
+  const seen = window as unknown as OfTheLocks, { query } = LockManager.prototype;
+  LockManager.prototype.query = async function () { const read = await query.call(this); seen.hasRead = true; await seen.held; return read; };
+});
+const letGo = (tab: Page) => tab.evaluate(() => (window as unknown as OfTheLocks).letGo!());
+const hold = (tab: Page) => tab.evaluate(() => {
+  const seen = window as unknown as OfTheLocks, before = seen.letGo;
+  seen.hasRead = false;
+  seen.held = new Promise((resolve) => { seen.letGo = resolve; });
+  before?.();
+});
+const hasRead = (tab: Page) => expect.poll(() => tab.evaluate(() => (window as unknown as OfTheLocks).hasRead)).toBe(true);
+
 /** Tabs of one browser with the same session, whose live connections the server closes at once because their token is over. The one that renews
  *  it is for one use, as in the API. With `isHeld` the renewal waits for `goOn`, and with `isInTurn` each tab is closed once the one of before has
  *  renewed it. `known`: each tab has asked who they are with a token that is good. */
@@ -244,6 +260,84 @@ test('a session that is being renewed when they sign out does not come back', as
     { authorization: 'Bearer fake-jwt-token', body: { refresh_token: 'again' } }, { authorization: 'Bearer token-1', body: { refresh_token: 'renewal-1' } },
   ]);
   expect(await tokens(page)).toEqual([null, null]);
+});
+
+test('whoever signs out in one tab is signed out in another one that is renewing the session, however late it hears', async ({ page }) => {
+  const { outs } = await signedIn(page, '/services');
+  const other = await anotherWindow(page);
+  await readsLate(other);
+  const state = await tabsThatRenew([other], { isHeld: true });
+
+  await signOut(page);
+  await expect.poll(() => outs.length).toBe(1);
+  state.goOn();
+
+  // What it was given is of nobody, and ends too
+  await expect.poll(() => state.outs).toEqual([{ authorization: 'Bearer token-1', body: { refresh_token: 'renewal-1' } }]);
+  for (const tab of [page, other]) {
+    await expect(name(tab)).toHaveCount(0);
+    await expect.poll(() => tokens(tab)).toEqual([null, null]);
+  }
+});
+
+test('and also if they do it right before that tab writes down what it was given', async ({ page }) => {
+  const { outs } = await signedIn(page, '/services');
+  const other = await anotherWindow(page);
+  await readsLate(other);
+  await readsTheLocksLate(other);
+  const state = await tabsThatRenew([other], { isHeld: true });
+  await hold(other);
+  state.goOn();
+  await hasRead(other);
+
+  await signOut(page);
+  await expect.poll(() => outs.length).toBe(1);
+  await letGo(other);
+
+  await expect.poll(() => state.outs).toEqual([{ authorization: 'Bearer token-1', body: { refresh_token: 'renewal-1' } }]);
+  for (const tab of [page, other]) {
+    await expect(name(tab)).toHaveCount(0);
+    await expect.poll(() => tokens(tab)).toEqual([null, null]);
+  }
+});
+
+test('and the one who signs in after them stays signed in', async ({ page }) => {
+  await signedIn(page, '/services');
+  const other = await anotherWindow(page);
+  await readsLate(other);
+  const state = await tabsThatRenew([other], { isHeld: true });
+
+  await signOut(page);
+  await expect(name(page)).toHaveCount(0);
+  await page.evaluate(() => { localStorage.setItem('refresh_token', 'of-the-next-one'); localStorage.setItem('token', 'the-next-one'); });
+  state.goOn();
+
+  await expect.poll(() => state.outs).toEqual([{ authorization: 'Bearer token-1', body: { refresh_token: 'renewal-1' } }]);
+  await expect(name(other)).toHaveCount(0);  // whose it was is not there any more
+  for (const tab of [page, other]) await expect.poll(() => tokens(tab)).toEqual(['the-next-one', 'of-the-next-one']);
+});
+
+test('and so does the one who signs in right after that tab wrote down what it was given', async ({ page }) => {
+  const { outs } = await signedIn(page, '/services');
+  const other = await anotherWindow(page);
+  await readsLate(other);
+  await readsTheLocksLate(other);
+  const state = await tabsThatRenew([other], { isHeld: true });
+  await hold(other);
+  state.goOn();
+  await hasRead(other);
+  await signOut(page);
+  await expect.poll(() => outs.length).toBe(1);
+  await hold(other);  // it writes its tokens, and asks again
+  await hasRead(other);
+
+  await page.evaluate(() => { localStorage.setItem('refresh_token', 'of-the-next-one'); localStorage.setItem('token', 'the-next-one'); });
+  await expect.poll(() => tokens(other)).toEqual(['the-next-one', 'of-the-next-one']);
+  await letGo(other);
+
+  await expect.poll(() => state.outs).toEqual([{ authorization: 'Bearer token-1', body: { refresh_token: 'renewal-1' } }]);
+  await expect(name(other)).toHaveCount(0);
+  for (const tab of [page, other]) expect(await tokens(tab)).toEqual(['the-next-one', 'of-the-next-one']);
 });
 
 // --------------------------------------------------------------------------------------------------- everywhere

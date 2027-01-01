@@ -106,7 +106,7 @@ function OwedCard({ owed, ...card }: Omit<CardProps, 'value' | 'color' | 'clear'
       {waiting.length > 0 && (
         <div className="mt-3 space-y-1">
           <div className="text-xs text-gray-400">
-            Wait for <span className={`font-medium ${goldColor(gold, true)}`}>{formatGold(gold)}</span>
+            Waiting for <span className={`font-medium ${goldColor(gold, true)}`}>{formatGold(gold)}</span>
           </div>
           {waiting.slice(0, 3).map((one) => (
             <div key={one.id} className="flex items-center justify-between gap-2 text-xs">

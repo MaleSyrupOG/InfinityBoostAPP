@@ -21,6 +21,9 @@ export function formatGold(amount: number): string {
   return `${amount.toLocaleString(LOCALE)}g`
 }
 
+/** A line of a sum. What comes off has its sign: "−3,600g". */
+export const goldInASum = (gold: number): string => (gold < 0 ? `−${formatGold(-gold)}` : formatGold(gold))
+
 /** The class of the colour of an amount of gold, the same on every page: gold, white if there is none, and red for what `isOwed`: a debt, what whoever
  *  reads it has to pay or to hand over, and what has to come to them and is late. What somebody waits for, and is not late, is gold as the rest: its name
  *  says that it is not there yet. */

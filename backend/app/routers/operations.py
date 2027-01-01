@@ -420,6 +420,7 @@ async def _about_its_gold(db: AsyncSession, admin: User, *disputes: Dispute) -> 
                 "is_cancelled": order.status == OrderStatus.CANCELLED,  # then its gold goes back with a receipt
                 "cancel_first": order.id in waiting,  # nobody does it now: all of it goes back by cancelling it, and not with the dispute
                 "is_recorded": order.id not in unwritten,  # if not, its gold goes back once somebody writes it down, and one that waits is cancelled first
+                **({"waits_for_payment": True} if order.status == OrderStatus.PENDING else {}),  # also again: only what has arrived can go back
             },
             "with_advertiser": {"name": who.name, "gold": who.has} if goes_back and (who := with_them.get(order.id)) else None,
             "another_writes": others.get(order.id),

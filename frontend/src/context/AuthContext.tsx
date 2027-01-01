@@ -1,7 +1,7 @@
 import { createContext, useContext, useState, useEffect, useCallback, useRef, ReactNode } from 'react'
 import { AxiosError } from 'axios'
 import { User, authApi } from '../services/api'
-import { saysNothing } from '../services/api/client'
+import { forgetTokens, saysNothing, SESSION_ENDED } from '../services/api/client'
 import { currentSubscription } from '../services/pushNotifications'
 
 interface AuthContextType {
@@ -114,8 +114,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const forgetSession = useCallback(() => {
     session.current += 1
-    localStorage.removeItem('token')
-    localStorage.removeItem('refresh_token')
+    forgetTokens()
     setUser(null)
     setUnread(null)
   }, [])
@@ -134,14 +133,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // The tabs share the session: when it ends in one of them, the others do not go on showing whose it was. One that was asleep hears it late,
   // when somebody can have signed in again
   useEffect(() => {
-    const onChange = ({ key }: StorageEvent) => {
-      if (key !== 'token' || localStorage.getItem('token')) return
+    const forget = () => {
       session.current += 1
       setUser(null)
       setUnread(null)
     }
+    const onChange = ({ key }: StorageEvent) => { if (key === 'token' && !localStorage.getItem('token')) forget() }
     window.addEventListener('storage', onChange)
-    return () => window.removeEventListener('storage', onChange)
+    window.addEventListener(SESSION_ENDED, forget)
+    return () => {
+      window.removeEventListener('storage', onChange)
+      window.removeEventListener(SESSION_ENDED, forget)
+    }
   }, [])
 
   // Ends a session that nobody uses. The tabs share the tokens, so they share the last

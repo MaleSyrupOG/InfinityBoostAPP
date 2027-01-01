@@ -27,13 +27,13 @@ test('there is one card for the boosters who wait for gold, with the payouts tha
   await go(page, '/admin');
 
   await expect(number(page, 'Unpaid Boosters')).toHaveText('4');
-  await expect(card(page, 'Unpaid Boosters')).toContainText('Wait for 1,290,000g');
+  await expect(card(page, 'Unpaid Boosters')).toContainText('Waiting for 1,290,000g');
   await expect(card(page, 'Unpaid Boosters')).toContainText(/Ana\s*15,000g\s*Bea\s*20,000g/);
   await expect(card(page, 'Unpaid Boosters')).toContainText(LONG);
   await expect(card(page, 'Unpaid Boosters')).not.toContainText('Cid');  // the three who have waited most
   await expect(card(page, 'Unpaid Boosters')).toContainText('2 payouts started: 60,000g');
   await expect(number(page, 'Unpaid Advertisers')).toHaveText('2');
-  await expect(card(page, 'Unpaid Advertisers')).toContainText('Wait for 22,000g');
+  await expect(card(page, 'Unpaid Advertisers')).toContainText('Waiting for 22,000g');
   await expect(page.getByRole('main').getByText('Payout Queue')).toHaveCount(0);  // it was the same boosters again
   await expect(menu(page).getByRole('link', { name: /Booster Payouts/ })).toHaveText(/Booster Payouts\s*4/);
 });

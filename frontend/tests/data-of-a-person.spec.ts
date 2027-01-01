@@ -268,8 +268,11 @@ for (const [gives_back, says] of [
   [{ gold: 60000, balance: 0 }, 'A full refund of WOW-7 is 60,000g of gold.'],
   [{ gold: 0, balance: 40000 }, 'A full refund of WOW-7 is 40,000g of balance.'],
   [{ gold: 0, balance: 0 }, 'Nothing is left to give back of WOW-7.'],
-] as [{ gold: number; balance: number; is_cancelled?: boolean }, string][]) {
-  test(`the admin reads what goes back before they solve it: ${gives_back.gold} and ${gives_back.balance}${gives_back.is_cancelled ? ', cancelled' : ''}`, async ({ page }) => {
+  [{ gold: 20000, balance: 40000, waits_for_payment: true }, 'WOW-7 waits for its payment, so a full refund is only what has arrived, 60,000g: 20,000g of gold and 40,000g of balance.'],
+  [{ gold: 0, balance: 40000, waits_for_payment: true }, 'WOW-7 waits for its payment, so a full refund is only what has arrived: 40,000g of balance.'],
+  [{ gold: 0, balance: 0, waits_for_payment: true }, 'WOW-7 waits for its payment, and there is nothing to give back.'],
+] as [{ gold: number; balance: number; is_cancelled?: boolean; waits_for_payment?: boolean }, string][]) {
+  test(`the admin reads what goes back before they solve it: ${gives_back.gold} and ${gives_back.balance}${gives_back.is_cancelled ? ', cancelled' : gives_back.waits_for_payment ? ', not paid yet' : ''}`, async ({ page }) => {
     const dispute = { ...DISPUTE, status: 'open', resolution_type: null };
     const gold = { run: null, gives_back, another_writes: null };
     await open(page, 'admin', '/admin/orders/disputes', { ...PANEL, '/operations/disputes': { disputes: [{

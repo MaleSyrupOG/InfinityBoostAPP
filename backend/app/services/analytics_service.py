@@ -5,13 +5,13 @@ from sqlalchemy import select, func, and_, distinct, case, union_all
 from collections import defaultdict
 
 from app.models.order import Order, OrderStatus, OrderBooster, OrderBoosterStatus
-from app.models.marketing import CUSTOMER_TIER_ORDER, TIER_ORDER
+from app.models.marketing import CUSTOMER_TIER_ORDER, TIER_ORDER, TierConfig
 from app.models.service import Service
 from app.models.user import User
 from app.own_days import days_of
 from app.services.assembly_service import estimated_share
 from app.services.booster_stats import counts_for_acceptance, job, minutes_to_answer, was_accepted
-from app.services.commission_service import format_rate_display, order_rate_column, tier_rates
+from app.services.commission_service import order_rate_column
 from app.services.customer_tier_service import get_active_loyalty_configs, tier_shown
 from app.services.tier_service import costs_enough
 
@@ -289,6 +289,8 @@ class AnalyticsService:
             )
             advertisers.extend(extra_result.scalars().all())
 
+        configs = {config.tier_level.value: config for config in await db.scalars(select(TierConfig))}
+
         # Build per-advertiser list
         per_advertiser = []
         total_sourced = 0
@@ -303,6 +305,7 @@ class AnalyticsService:
             commission = int(stats.total_commission) if stats else 0
             conv_rate = round(completed / sourced * 100, 1) if sourced > 0 else 0.0
             avg_order = round(gold / completed) if completed > 0 else 0
+            tier = adv.advertiser_tier.value if adv.advertiser_tier else "bronze"
 
             total_sourced += sourced
             total_completed += completed
@@ -311,7 +314,8 @@ class AnalyticsService:
             per_advertiser.append({
                 "id": str(adv.id),
                 "name": adv.discord_username,
-                "tier": adv.advertiser_tier.value if adv.advertiser_tier else "bronze",
+                "tier": tier,
+                "tier_name": configs[tier].display_name,
                 "orders_sourced": sourced,
                 "completed": completed,
                 "conversion_rate": conv_rate,
@@ -333,10 +337,11 @@ class AnalyticsService:
             tier_groups[t]["orders"] += adv["orders_sourced"]
             tier_groups[t]["commission"] += adv["total_commission"]
 
-        rates = await tier_rates(db)
         tier_summary = [
-            {"tier": tier.value, **tier_groups[tier.value], "rate_display": format_rate_display(rates[tier])}
-            for tier in TIER_ORDER if tier.value in tier_groups
+            {
+                "tier": tier.value, "name": configs[tier.value].display_name, **tier_groups[tier.value],
+                "rate_display": configs[tier.value].commission_rate_display,
+            } for tier in TIER_ORDER if tier.value in tier_groups
         ]
 
         return {

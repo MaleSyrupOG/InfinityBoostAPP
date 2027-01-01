@@ -1,6 +1,6 @@
 import Avatar from '../../../components/Avatar'
 import StatusBadge, { RefundBadge, TeamStatusBadge } from '../../../components/ui/StatusBadge'
-import { formatDateTime, formatGold, goldPaid, hasGoldToPay, orderPrice, priceColor, regionAndFaction } from '../../../utils/format'
+import { formatDateTime, formatGold, goldColor, goldPaid, hasGoldToPay, orderPrice, priceColor, regionAndFaction } from '../../../utils/format'
 import { orderStatus, soldAs, stateOf } from '../../../utils/status'
 import { useState, useMemo, useCallback } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
@@ -15,6 +15,7 @@ import { adminApi, operationsApi, Order, ordersApi } from '../../../services/api
 import CurrentStage from '../../../components/admin/CurrentStage'
 import type { SLAActiveOrder } from '../../../services/api'
 import OrderBoosters from '../../../components/admin/OrderBoosters'
+import OrderTotal from '../../../components/admin/OrderTotal'
 import ToCheck from '../../../components/admin/ToCheck'
 import { DataTable, type Column, DetailRow, SlidePanel, SLABadge } from '../../../components/admin/shared'
 import { isCollected } from '../../../utils/handOver'
@@ -82,10 +83,10 @@ function OrderAtAGlance({ order }: { order: Order }) {
       <div>
         <h3 className={heading}>Gold</h3>
         <div className="space-y-3">
-          <DetailRow label="Total" value={orderPrice(order)} className={priceColor(order)} />
+          <OrderTotal order={order} />
           <DetailRow label={order.refund ? 'Net Gold Paid' : 'Gold Paid'} value={goldPaid(order)} gold />
           {isWithAdvertiser && handOver.state !== 'closed' && (
-            <DetailRow label="Left to Hand Over" value={formatGold(handOver.left)} gold />
+            <DetailRow label="Left to Hand Over" value={formatGold(handOver.left)} className={goldColor(handOver.left, handOver.is_late)} />
           )}
           {hasGoldToPay(order) && !isWithAdvertiser && (
             <DetailRow label="Remaining" value={formatGold(order.total_gold - order.gold_paid)} gold />

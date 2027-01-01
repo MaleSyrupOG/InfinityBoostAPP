@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../services/api'
 import { formatPercent } from '../utils/format'
+import { nameOfKey } from '../utils/wow-constants'
 
 interface PublicConfig {
   booster_earnings_rate: number
@@ -42,6 +43,13 @@ export function useBoosterShare(): string | null {
 /** Empty until the API says them: a page never guesses what somebody will earn. */
 export function useAdvertiserRates() {
   return usePublicConfig()?.advertiser_rates ?? []
+}
+
+/** How a tier of an advertiser is called: by the name that its settings give it, as its advertisers read it. By its key until the API says it, and if it
+ *  is off. */
+export function useAdvertiserTierName(): (tier: string) => string {
+  const rates = useAdvertiserRates()
+  return (tier) => rates.find((one) => one.tier === tier)?.name ?? nameOfKey(tier)
 }
 
 /** Which orders count for a tier and for a milestone, in the words of the API and as a sentence, which can go on with `more`. Nothing until it

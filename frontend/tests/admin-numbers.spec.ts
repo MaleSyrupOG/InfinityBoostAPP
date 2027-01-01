@@ -502,7 +502,7 @@ for (const [width, height] of [[390, 844], [768, 1024], [1366, 768]]) {
     await trends(page, {
       '/analytics/customers': customers({ customers: 12_345, average_gold: 25_000_000, months: [{ month: `${THIS_YEAR - 1}-09`, customers: 125, came_back: 50, percent: 40 }] }),
       '/analytics/revenue': revenue({ total_revenue: 125_000_000, average_order_value: 25_000_000 }), '/analytics/advertiser-performance': {
-        period_days: 30, advertisers: [], tier_summary: [{ tier: 'platinum', count: 12, orders: 345, commission: 25_000_000, rate_display: '30%' }],
+        period_days: 30, advertisers: [], tier_summary: [{ tier: 'platinum', name: 'Platinum', count: 12, orders: 345, commission: 25_000_000, rate_display: '30%' }],
         summary: { total_sourced_orders: 1234, completed_orders: 345, conversion_rate: 33.3, total_commission_gold: 25_000_000, avg_commission_per_order: 1_250_000 },
       },
     });

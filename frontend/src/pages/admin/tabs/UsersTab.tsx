@@ -6,6 +6,7 @@ import { useState, useMemo, useEffect } from 'react'
 import { useSearchParams } from 'react-router'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
+import { useAdvertiserTierName } from '../../../hooks/useConfig'
 import { adminApi, SPECIALTIES, User } from '../../../services/api'
 import { hasPermission, hasRole } from '../../../services/api/auth'
 import { DataTable, type Column, DetailRow, SlidePanel, ConfirmAction, useToast } from '../../../components/admin/shared'
@@ -49,6 +50,7 @@ export default function UsersTab() {
   const { user, isAuthenticated } = useAuth()
   const queryClient = useQueryClient()
   const { addToast } = useToast()
+  const tierName = useAdvertiserTierName()
 
   const [roleFilter, setRoleFilter] = useState<string>('')
   const [selectedUser, setSelectedUser] = useState<User | null>(null)
@@ -187,7 +189,7 @@ export default function UsersTab() {
       adminApi.overrideTier(id, advertiser_tier, 'Admin override from user management'),
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: ['admin-users'] })
-      addToast({ type: 'success', title: `Advertiser tier changed to ${capital(variables.advertiser_tier)}` })
+      addToast({ type: 'success', title: `Advertiser tier changed to ${tierName(variables.advertiser_tier)}` })
       if (selectedUser && selectedUser.id === variables.id) {
         setSelectedUser((prev) =>
           prev ? { ...prev, advertiser_tier: variables.advertiser_tier as User['advertiser_tier'] } : null,
@@ -455,10 +457,10 @@ export default function UsersTab() {
             {/* Advertiser Tier Override */}
             {hasRole(selectedUser, 'advertiser') && (
               <div className="border border-midnight-purple/20 rounded-lg p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-semibold text-gray-300">Advertiser Tier</span>
-                  <span className={`px-2 py-0.5 rounded text-xs font-medium capitalize ${TIER_COLORS[selectedUser.advertiser_tier] || TIER_COLORS.bronze}`}>
-                    {selectedUser.advertiser_tier}
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-sm font-semibold text-gray-300 shrink-0">Advertiser Tier</span>
+                  <span className={`px-2 py-0.5 rounded text-xs font-medium min-w-0 break-words ${TIER_COLORS[selectedUser.advertiser_tier] || TIER_COLORS.bronze}`}>
+                    {tierName(selectedUser.advertiser_tier)}
                   </span>
                 </div>
                 <div className="text-xs text-gray-400">
@@ -482,7 +484,7 @@ export default function UsersTab() {
                   >
                     {TIER_OPTIONS.map((t) => (
                       <option key={t} value={t}>
-                        {capital(t)}
+                        {tierName(t)}
                       </option>
                     ))}
                   </select>

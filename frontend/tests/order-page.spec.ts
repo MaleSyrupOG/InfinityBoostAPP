@@ -534,15 +534,54 @@ test('the notes are what its customer wrote, without who booked it', async ({ pa
 });
 
 test('what the balance paid of an order is on its page', async ({ page }) => {
-  await lookup(page, { affiliate_balance_used: 40000, loyalty_balance_used: 5000, loyalty_discount_gold: 4000, loyalty_discount_percentage: 5, loyalty_tier_at_creation: 'silver', loyalty_discount_display: 'VIP of the guild discount (5%)' });
+  await lookup(page, { total_gold: 145000, affiliate_balance_used: 40000, loyalty_balance_used: 5000, loyalty_discount_gold: 10000, loyalty_discount_percentage: 5, loyalty_tier_at_creation: 'silver', loyalty_discount_display: 'VIP of the guild discount (5%)' });
 
   await expect(fact(page, 'Affiliate balance')).toHaveText('−40,000g');
   await expect(fact(page, 'Milestone balance')).toHaveText('−5,000g');
-  await expect(fact(page, 'VIP of the guild discount (5%)')).toHaveText('−4,000g');  // the name that the tier has now
+  await expect(fact(page, 'VIP of the guild discount (5%)')).toHaveText('−10,000g');  // the name that the tier has now
   // Before the Total, which has all of it taken off already
   expect((await page.getByRole('main').getByRole('term').allTextContents()).filter((name) => /discount|balance|Total/.test(name))).toEqual(['VIP of the guild discount (5%)', 'Affiliate balance', 'Milestone balance', 'Total']);
   await expect(page.getByText(/tier discount|Loyalty Discount/)).toHaveCount(0);
 });
+
+const SILVER = { loyalty_discount_gold: 3_600, loyalty_discount_percentage: 3, loyalty_discount_display: 'Silver discount (3%)' };
+const IN_A_RUN = {
+  run_number: 12, run_name: 'RUN-12', run_status: 'scheduled', raid: 'The Abyss', start_at: RUN.start_at, estimated_minutes: 150, cancel_until: RUN.cancel_until, sales_close_at: RUN.sales_close_at, seat: 'VIP',
+  description: '', item: null, item_description: null, leader: 'Ana', leader_character: null, can_cancel: false, can_say_absent: false, is_absent: false, can_pay: false, hold: false, no_seat_left: null, returned: 0, return_why: '',
+};
+const RUN_IS_OVER = { ...IN_A_RUN, run_status: 'completed', bosses_killed: 6, bosses_total: 8, item_result: null, returned: 20_000, return_why: '2 of 8 bosses were left' };
+for (const [what, more, says] of [
+  ['a service with a discount and a balance', { ...SILVER, total_gold: 115_900, loyalty_balance_used: 500 }, 'Service 120,000g|Silver discount (3%) −3,600g|Milestone balance −500g|Total 115,900g'],
+  ['a service with only a balance', { total_gold: 80_000, affiliate_balance_used: 40_000 }, 'Service 120,000g|Affiliate balance −40,000g|Total 80,000g'],
+  ['one whose price an admin wrote later', { ...SILVER, total_gold: 100_000, loyalty_balance_used: 500 }, 'Service 104,100g|Silver discount −3,600g|Milestone balance −500g|Total 100,000g'],  // it is not 3% of that
+  ['a bundle', { ...SILVER, total_gold: 116_400, bundle_id: 'bundle-1', service_name: '[BUNDLE] Weekly Pack' }, 'Bundle 120,000g|Silver discount (3%) −3,600g|Total 116,400g'],
+  ['a seat', { ...SILVER, total_gold: 116_400, seat: IN_A_RUN }, 'Seat 120,000g|Silver discount (3%) −3,600g|Total 116,400g'],
+  ['a seat with its item', { ...SILVER, total_gold: 116_400, seat: { ...IN_A_RUN, item: 'Voidheart' } }, 'Seat and item 120,000g|Silver discount (3%) −3,600g|Total 116,400g'],
+  ['a seat that gave back a part of what it cost', { ...SILVER, ...PAID, status: 'completed', gold_paid: 96_400, total_gold: 96_400, seat: RUN_IS_OVER }, 'Seat 120,000g|Silver discount (3%) −3,600g|Given back −20,000g|Total 96,400g'],
+  ['a seat whose gold is still on its way back', { ...SILVER, ...PAID, status: 'completed', gold_paid: 116_400, total_gold: 96_400, seat: RUN_IS_OVER, refund: { status: 'pending', amount: 20_000, sent_at: null, expires_at: null, confirmed_at: null } },
+    'Seat 120,000g|Silver discount (3%) −3,600g|Given back −20,000g|Total 96,400g'],
+  ['a seat that gave a part back twice, and the second one is on its way', { ...SILVER, ...PAID, status: 'completed', gold_paid: 96_400, total_gold: 86_400, given_back: 20_000, seat: { ...RUN_IS_OVER, returned: 30_000 }, refund: { status: 'pending', amount: 10_000, sent_at: null, expires_at: null, confirmed_at: null } },
+    'Seat 120,000g|Silver discount (3%) −3,600g|Given back −30,000g|Total 86,400g'],
+  // 100,000g of gold, 200,000g of milestone balance and 50,000g of the 100,000g of affiliate balance: the API takes them off what it used
+  ['a seat that gave back balance too', { ...PAID, status: 'completed', gold_paid: 100_000, total_gold: 0, paid_with_balance: true, affiliate_balance_used: 50_000, loyalty_balance_used: 0, seat: { ...RUN_IS_OVER, returned: 350_000 }, refund: { status: 'pending', amount: 100_000, sent_at: null, expires_at: null, confirmed_at: null } },
+    'Seat 400,000g|Affiliate balance −50,000g|Given back −350,000g|Total Paid with balance'],
+  ['one that a balance paid whole', { ...SILVER, ...PAID, gold_paid: 0, total_gold: 0, paid_with_balance: true, loyalty_balance_used: 116_400 }, 'Service 120,000g|Silver discount (3%) −3,600g|Milestone balance −116,400g|Total Paid with balance'],
+  ['one that was cancelled', { ...SILVER, status: 'cancelled', total_gold: 115_900, loyalty_balance_used: 500 }, 'Service 120,000g|Silver discount (3%) −3,600g|Milestone balance −500gBack in your account|Total 115,900g'],
+  ['one that nothing came off', { total_gold: 120_000 }, 'Total 120,000g'],
+  ['a seat that nothing came off, and that gave a part back', { ...PAID, status: 'completed', total_gold: 100_000, seat: RUN_IS_OVER }, 'Total 100,000g'],
+] as const) {
+  test(`the sum of an order says what it starts from, and adds up to its Total: ${what}`, async ({ page }) => {
+    await lookup(page, more);
+    await expect(fact(page, 'Total')).toBeVisible();
+
+    const lines = await page.getByRole('heading', { name: 'Order Details' }).locator('xpath=following-sibling::dl/div').evaluateAll((all) => all.map((one) => [...one.children].map((part) => part.textContent)));
+    const sum = lines.slice(0, lines.findIndex(([name]) => name === 'Total') + 1).filter(([name]) => name !== 'Booster' && name !== 'Payment Code');
+    expect(sum.map((line) => line.join(' ')).join('|')).toBe(says);
+    const gold = sum.map(([, value]) => Number(/^−?[\d,]+(?=g)/.exec(value!)?.[0].replace('−', '-').replace(/,/g, '') ?? 0)), total = gold.pop();
+    if (gold.length) expect(gold.reduce((all, one) => all + one)).toBe(total);
+    await expect(page.getByText('Given Back', { exact: true })).toHaveCount(0);  // it is said once
+  });
+}
 
 for (const width of [390, 768, 1366]) {
   test(`the longest name of a tier goes to the next line, and the gold that comes off stays whole, at ${width} px`, async ({ page }) => {

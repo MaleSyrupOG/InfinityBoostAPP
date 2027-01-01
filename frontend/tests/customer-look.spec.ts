@@ -520,17 +520,24 @@ for (const [what, more] of [['an order', {}], ['a seat', { seat: { ...SEAT, can_
     await expect(main(page).getByText('Cancelled', { exact: true })).toBeVisible();
     await expect(main(page).getByText(/^On Dec 2\d, 2026, \d\d:\d\d\s[AP]M\. Reason: You asked us to$/)).toBeVisible();
     await expect(page.getByText(/Order Cancelled|This seat is cancelled/)).toHaveCount(0);
-    await expect(fact(page, 'Milestone balance')).toHaveText('500g, back in your account');
-    await expect(page.getByText('-500g')).toHaveCount(0);
+    await expect(fact(page, 'Milestone balance')).toHaveText('−500gBack in your account');
   });
 }
 
-for (const [who, user, milestone] of [['its customer', BUYER, '500g, back in your account'], ['an admin', BOSS, '500g, given back']] as const) {
+for (const [who, user, milestone] of [['its customer', BUYER, '−500gBack in your account'], ['an admin', BOSS, '−500gGiven back']] as const) {
   test(`the balance of a cancelled order is said to ${who} without what is not true`, async ({ page }) => {
     await lookup(page, { status: 'cancelled', affiliate_balance_used: 40_000, loyalty_balance_used: 500 }, {}, user);
 
     await expect(fact(page, 'Milestone balance')).toHaveText(milestone);
-    await expect(fact(page, 'Affiliate balance')).toHaveText('40,000g, given back');  // it can have paid what they owed
+    await expect(fact(page, 'Affiliate balance')).toHaveText('−40,000gGiven back');  // it can have paid what they owed
+    // On a phone too, the amount is whole and under the ones of the other lines
+    await page.setViewportSize({ width: 390, height: 900 });
+    const edges = await Promise.all(['Milestone balance', 'Affiliate balance', 'Total'].map((name) => fact(page, name).evaluate((one) => {
+      const gold = document.createRange();
+      gold.selectNodeContents(document.createTreeWalker(one, NodeFilter.SHOW_TEXT).nextNode()!);
+      return [gold.getClientRects().length, Math.round(gold.getBoundingClientRect().right)];
+    })));
+    expect(edges).toEqual(edges.map(() => [1, edges[2][1]]));
   });
 }
 

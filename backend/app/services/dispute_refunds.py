@@ -88,6 +88,14 @@ def _is_recorded(order: Order, back: _Back) -> bool:
     return bool(order.gold_paid or back.in_the_ledger)
 
 
+def _gold_that_arrived(order: Order, back: _Back) -> int:
+    """What its customer paid of its gold, and is in the order. An admin can confirm an order without writing its gold down: then it is its price.
+    Not of one that waits for its payment, also if it waits for it again: there it is only what is written down."""
+    if order.status == OrderStatus.PENDING or _is_recorded(order, back):
+        return order.gold_paid or 0
+    return order.total_gold
+
+
 async def left_of(db: AsyncSession, *disputes: Dispute) -> dict[UUID, Parts]:
     """What each of these disputes can give back, by what paid its order. Each one comes with it."""
     back, left = await _back_of(db, (one.order_id for one in disputes if not one.order.raid_run_id)), {}
@@ -106,15 +114,13 @@ async def left_of(db: AsyncSession, *disputes: Dispute) -> dict[UUID, Parts]:
             waits = 0 if order.status == OrderStatus.COMPLETED else decided.get(order.id) or 0
             left[dispute.id] = _less(price, parts_of(waits, **price._asdict()))
             continue
-        # An admin can confirm an order without writing its gold down: then its price is what was paid
-        paid = (order.gold_paid or 0) + went.given(dispute.created_at) if _is_recorded(order, went) else order.total_gold
+        paid = _gold_that_arrived(order, went) + went.given(dispute.created_at)
         left[dispute.id] = Parts(max(0, paid - went.gold), *_balance_left(order, went.balance))
     return left
 
 
 def _no_gold_is_left(order: Order, back: _Back) -> bool:
-    paid = order.gold_paid or 0 if _is_recorded(order, back) else order.total_gold  # as in left_of
-    return paid <= max(0, back.gold - back.given(None))
+    return _gold_that_arrived(order, back) <= max(0, back.gold - back.given(None))
 
 
 async def all_went_back(db: AsyncSession, order: Order) -> bool:

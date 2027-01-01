@@ -37,6 +37,10 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
+# What people read, so it is never empty
+TierName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
+
+
 # ==================== ADVERTISER TIER SCHEMAS ====================
 
 class TierConfigResponse(BaseModel):
@@ -63,7 +67,7 @@ class TierConfigUpdateRequest(BaseModel):
     min_orders_30d: int | None = Field(..., ge=0, le=MAX_NUMBER)  # none: only an admin gives this tier
     min_completion_rate: float = Field(..., ge=0.0, le=1.0)
     commission_rate_bp: int = Field(..., gt=0, le=MAX_NUMBER)
-    display_name: str | None = Field(None, max_length=50)
+    display_name: TierName | None = None  # none: as it was
     color: str | None = Field(None, max_length=10)
 
 
@@ -92,8 +96,7 @@ class LoyaltyTierConfigUpdateRequest(BaseModel):
     updated_at: UtcDateTime
     min_completed_orders: int = Field(..., ge=0, le=MAX_NUMBER)
     discount_percentage: int = Field(..., ge=0, le=100)
-    # None: as it was. It is what people read, so it is never empty
-    display_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)] | None = None
+    display_name: TierName | None = None  # none: as it was
     color: str | None = Field(None, max_length=10)
 
 

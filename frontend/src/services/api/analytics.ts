@@ -114,6 +114,8 @@ export interface AdvertiserEntry {
   id: string
   name: string
   tier: string
+  /** How its settings call it. */
+  tier_name: string
   orders_sourced: number
   completed: number
   conversion_rate: number
@@ -123,6 +125,7 @@ export interface AdvertiserEntry {
 
 export interface TierSummaryEntry {
   tier: string
+  name: string
   count: number
   orders: number
   commission: number

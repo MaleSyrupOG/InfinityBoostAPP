@@ -4,6 +4,7 @@ Covers:
 - A change in the panel reaches the orders, the panels of the advertiser and of the admin, the analytics and the bot
 - An order that exists keeps its rate, and the part of the platform is worked out with what each order saved
 - The orders of the last 30 days decide the tier, every page says so, and only an admin gives Diamond
+- A tier always has a name, and its advertiser, the public page and Revenue & Trends read that one
 - A rate that leaves less than nothing is refused, and so is a change over what somebody else has just saved
 - The migration only touches the rates that nobody changed
 """
@@ -141,6 +142,24 @@ async def test_a_change_in_the_panel_reaches_everything(
     assert {(o["advertiser_cut"], o["commission_rate_display"]) for o in listed} == {(12340, "12.34%")}
     public = (await client.get("/config")).json()["advertiser_rates"]
     assert [row["rate_display"] for row in public if row["tier"] == "gold"] == ["12.34%"]
+
+
+@pytest.mark.parametrize("name", ["", "   "])
+async def test_a_tier_always_has_a_name(admin_client, advertiser_client, client, seller, name):
+    async def is_called() -> set[str]:
+        public = (await client.get("/config")).json()["advertiser_rates"]
+        trends = (await admin_client.get("/analytics/advertiser-performance")).json()
+        return {
+            (await _row(admin_client, "gold"))["display_name"], (await advertiser_client.get("/advertiser/tier")).json()["current_tier_display"],
+            *(row["name"] for row in (*public, *trends["tier_summary"]) if row["tier"] == "gold"),
+            next(row["tier_name"] for row in trends["advertisers"] if row["id"] == str(seller.id)),
+        }
+
+    refused = await _save(admin_client, "gold", display_name=name)
+
+    assert (refused.status_code, await is_called()) == (422, {"Gold"}), refused.text
+    assert (await _save(admin_client, "gold", display_name=" VIP of the guild ")).status_code == 200
+    assert await is_called() == {"VIP of the guild"}
 
 
 async def test_the_notice_of_a_new_tier_says_its_rate(db_session, customer_user, seller):

@@ -47,6 +47,8 @@ export interface HandOverSummary {
   /** What has still to reach an admin. */
   left: number
   before?: string | null
+  /** That time is over, and its advertiser had not said by then that they handed it over. */
+  is_late: boolean
 }
 
 /** The same in the order itself. The page of an order leaves out what is null. */
@@ -64,7 +66,6 @@ export interface HandOver extends HandOverSummary {
   /** Null: an admin says it. */
   to?: PayTo | null
   since?: string | null
-  is_late: boolean
   only_customer_says: boolean
   can_say_paid: boolean
   /** In all, with the rest of their orders. */
@@ -175,6 +176,8 @@ export interface Order {
   affiliate_balance_used?: number
   loyalty_balance_used?: number
   loyalty_discount_gold?: number | null
+  /** Of the price that it was taken off: an admin can write another one later. */
+  loyalty_discount_percentage?: number | null
   /** What its line is called, with the name that the tier has now. */
   loyalty_discount_display?: string | null
   /** What it bought in the run of a raid. Null: it is any other order. */

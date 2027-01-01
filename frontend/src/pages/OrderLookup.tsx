@@ -1,8 +1,9 @@
 import { CustomerStatusBadge } from '../components/ui/StatusBadge'
-import { COSTS_NOTHING, formatGold, goldColor, goldPaid, hasGoldToPay, isPaidWithBalance, orderPrice, priceColor } from '../utils/format'
+import { COSTS_NOTHING, formatGold, goldColor, goldInASum, goldPaid, hasGoldToPay, isPaidWithBalance, orderPrice, priceColor } from '../utils/format'
 import { isCollected, isWhole, refreshHandOvers } from '../utils/handOver'
 import { formatLocalTime } from '../utils/orderTime'
 import { whatComesBack } from '../utils/comesBack'
+import { GIVEN_BACK, sumOf } from '../utils/price'
 import { copy } from '../utils/copy'
 import { whatTheyWrote } from '../utils/notes'
 import { isBundleOrder } from '../utils/bundle'
@@ -375,6 +376,7 @@ function OrderLookup() {
   const [list, listName] = listOf(order, user)
   // By a dispute, or before the last refund. What a refund of a cancelled order or of a seat gave back is in its receipt
   const givenBack = (order?.given_back ?? 0) - (order?.refund?.status === 'refunded' ? order.refund.amount : 0)
+  const sum = order ? sumOf(order) : []
   const status = (lookupOrder.error as { response?: { status?: number } } | null)?.response?.status ?? 0
   const isMissing = lookupOrder.isError && isNotThere(lookupOrder.error)
 
@@ -463,19 +465,18 @@ function OrderLookup() {
                       </span>
                     </Fact>
                   )}
-                  {/* As in the window where they bought it: first what comes off, and then the Total, which has it taken off */}
-                  {!!order.loyalty_discount_gold && order.loyalty_discount_display && (
-                    <Fact name={order.loyalty_discount_display} isWhole>−{formatGold(order.loyalty_discount_gold)}</Fact>
-                  )}
-                  {([['Affiliate balance', order.affiliate_balance_used], ['Milestone balance', order.loyalty_balance_used]] as const).map(([name, used]) => !!used && (
-                    <Fact key={name} name={name}>
+                  {/* As in the window where they bought it: what it costs, what comes off, and then the Total, which has it taken off */}
+                  {sum.map(({ name, gold, isBack }) => (
+                    <Fact key={name} name={name} isWhole>
+                      {goldInASum(gold)}
                       {/* The one of an affiliate pays first what they owe, so it can be in no account */}
-                      {isCancelled ? `${formatGold(used)}, ${isCustomer && name === 'Milestone balance' ? 'back in your account' : 'given back'}` : `−${formatGold(used)}`}
+                      {isBack && <span className="block text-xs text-gray-400">{isCustomer && name === 'Milestone balance' ? 'Back in your account' : 'Given back'}</span>}
                     </Fact>
                   ))}
                   <Fact name="Total"><span className={`font-bold ${priceColor(order)}`}>{orderPrice(order)}</span></Fact>
                   {hasGoldToPay(order) && <Fact name="Gold Paid"><span className={goldColor(order.gold_paid || order.collected_by?.has)}>{goldPaid(order)}</span></Fact>}
-                  {givenBack > 0 && <Fact name="Given Back">{formatGold(givenBack)}</Fact>}
+                  {/* Of a seat it can be in the sum already */}
+                  {givenBack > 0 && !sum.some(({ name }) => name === GIVEN_BACK) && <Fact name="Given Back">{formatGold(givenBack)}</Fact>}
                   <Fact name="Region">{order.region.toUpperCase()}</Fact>
                   <Fact name="Created">{formatLocalTime(order.created_at)}</Fact>
                   {order.scheduled_for && <Fact name="Requested Time">{formatLocalTime(order.scheduled_for)}</Fact>}

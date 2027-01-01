@@ -278,6 +278,7 @@ class HandOverSummary(BaseModel):
     kept: int  # the part of their commission that they have already
     left: int  # what has still to reach an admin
     before: datetime | None
+    is_late: bool  # that time is over, and its advertiser had not said by then that they handed it over
 
 
 class HandOver(HandOverSummary):
@@ -292,7 +293,6 @@ class HandOver(HandOverSummary):
     collect_with: PayTo | None  # their character
     to: PayTo | None  # none: an admin says it
     since: datetime | None
-    is_late: bool
     only_customer_says: bool  # that it was paid: the advertiser has not said it, and nothing of it has arrived
     can_say_paid: bool
     owes: int

@@ -1,7 +1,6 @@
 import Avatar from '../../../components/Avatar'
 import { counted, formatDuration, formatGold, formatHour, formatPercent, goldColor } from '../../../utils/format'
 import { availability, stateOf, TIER_COLORS } from '../../../utils/status'
-import { nameOfKey } from '../../../utils/wow-constants'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
@@ -198,13 +197,12 @@ export default function AnalyticsTab() {
       render: (row) => <span>{row.name}</span>,
     },
     {
-      key: 'tier', header: 'Tier', sortable: true,
+      key: 'tier_name', header: 'Tier', sortable: true,
       render: (row) => (
-        <span className={`px-2 py-0.5 rounded text-xs font-medium ${TIER_COLORS[row.tier] || 'bg-gray-500/20 text-gray-400'}`}>
-          {nameOfKey(row.tier)}
+        <span className={`inline-block max-w-48 break-words px-2 py-0.5 rounded text-xs font-medium ${TIER_COLORS[row.tier] || 'bg-gray-500/20 text-gray-400'}`}>
+          {row.tier_name}
         </span>
       ),
-      csvValue: (row) => nameOfKey(row.tier),
     },
     {
       key: 'orders_sourced', header: 'Orders', sortable: true,
@@ -397,7 +395,7 @@ export default function AnalyticsTab() {
               <div className="grid grid-cols-2 xl:grid-cols-5 gap-3">
                 {advertiserData.data.tier_summary.map((ts) => (
                   <div key={ts.tier} className={`rounded-lg p-3 text-center ${TIER_COLORS[ts.tier] || 'bg-gray-700/50'}`}>
-                    <div className="text-sm font-bold">{nameOfKey(ts.tier)}</div>
+                    <div className="text-sm font-bold break-words">{ts.name}</div>
                     <div className="text-xs mt-1">{counted(ts.count, 'advertiser')}</div>
                     <div className="text-xs">{counted(ts.orders, 'order')}</div>
                     <div className={`text-xs ${goldColor(ts.commission)}`}>{formatGold(ts.commission)}</div>

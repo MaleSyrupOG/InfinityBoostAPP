@@ -94,6 +94,61 @@ test('only an order that waits for its payment says what remains', async ({ page
   await expect(fact(await inPanel(page, { status: 'pending', gold_paid: 20000 }), 'Remaining')).toHaveText('30,000g');
 });
 
+/** The lines of the gold of an order, each one with its name, on its page and in the panel of All Orders. */
+const linesOf = (where: Page | Locator, heading: string) => where.getByRole('heading', { name: heading, exact: true }).locator('xpath=following::*[contains(@class, "space-y-3")][1]/div')
+  .evaluateAll((all) => all.map((one) => [...one.children].map((part) => part.textContent).join(' ')));
+
+for (const [what, more, says] of [
+  ['a service', { service_id: 's-1' }, ['Service 50,000g', 'VIP of the guild Discount (3%) −1,500g', 'Affiliate Balance −3,000g', 'Milestone Balance −500g', 'Total 45,000g']],
+  ['a seat that gave back a part of it', { status: 'completed', seat: seat({ item: 'Voidheart', run_status: 'completed', returned: 10_000, return_why: '2 of 8 bosses were left' }) },
+    ['Seat and Item 60,000g', 'VIP of the guild Discount (3%) −1,500g', 'Affiliate Balance −3,000g', 'Milestone Balance −500g', 'Given Back −10,000g', 'Total 45,000g']],
+  ['an order that was cancelled', { status: 'cancelled' },
+    ['Service 50,000g', 'VIP of the guild Discount (3%) −1,500g', 'Affiliate Balance −3,000gGiven back', 'Milestone Balance −500gGiven back', 'Total 45,000g']],
+] as const) {
+  test(`an admin reads what the Total of an order starts from, as its customer does: ${what}`, async ({ page }) => {
+    const sold = { total_gold: 45_000, gold_paid: 45_000, loyalty_discount_gold: 1_500, loyalty_discount_display: 'VIP of the guild discount (3%)', affiliate_balance_used: 3_000, loyalty_balance_used: 500, ...more };
+    await onPage(page, sold);
+    await expect(main(page).getByRole('heading', { name: 'Financials' })).toBeVisible();
+    await expect(main(page).getByText(/^(Goes|Went) Back$/)).toHaveCount(0);  // Order Details calls it Given Back, with its reason
+    expect((await linesOf(main(page), 'Financials')).slice(0, says.length)).toEqual(says);
+
+    const panel = await inPanel(page, sold);
+    await expect(panel.getByRole('heading', { name: 'Gold', exact: true })).toBeVisible();
+    expect((await linesOf(panel, 'Gold')).slice(0, says.length)).toEqual(says);
+  });
+}
+
+test('the longest name of a tier goes to the next line there too, and its gold stays whole', async ({ page }) => {
+  const sold = { ...DOING, loyalty_discount_gold: 125_000_000, loyalty_discount_display: `${'Ñ'.repeat(50)} discount (12.5%)` };
+  const fits = async (where: Page | Locator) => {
+    const gold = where.getByText('−125,000,000g', { exact: true });
+    for (const width of [1366, 768, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(gold).toBeVisible();
+      const { y, height } = (await gold.boundingBox())!;
+      expect(height).toBeLessThan(25);  // one line
+      expect(y - (await where.getByText(sold.loyalty_discount_display.replace(' discount', ' Discount'), { exact: true }).boundingBox())!.y).toBeLessThan(5);  // the first one of its name
+      expect(await gold.evaluate((one) => one.getBoundingClientRect().right <= one.parentElement!.getBoundingClientRect().right + 1)).toBe(true);
+      expect(await fitsTheScreen(page)).toBe(true);
+    }
+  };
+  await onPage(page, sold);
+  await fits(main(page));
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await fits(await inPanel(page, sold));
+});
+
+test('what its advertiser has still to hand over is red once it is late, on the page of an order and in the panel', async ({ page }) => {
+  for (const [is_late, colour] of [[false, /text-wow-gold/], [true, /text-red-400/]] as const) {
+    const held = { status: 'pending', gold_paid: 0, collected_by: { name: 'Bruno', has: 50000 }, hand_over: { ...GOLD, is_late } };
+    await onPage(page, held);
+    await expect(fact(main(page), 'Left to Hand Over')).toHaveClass(colour);
+    // The list has the short of it, as the API gives it there
+    const { state, left, kept, is_cancelled } = GOLD;
+    await expect(fact(await inPanel(page, { ...held, hand_over: { state, left, kept, is_cancelled, before: null, is_late } }), 'Left to Hand Over')).toHaveClass(colour);
+  }
+});
+
 test('the page of an order says next to its number what its row says', async ({ page }) => {
   await onPage(page, PAYS);
   await isBadge(heading(page), 'to_check', 'payment');

@@ -11,6 +11,7 @@ Covers:
 - A part of an order whose gold nobody wrote down is in the list of the refunds too, which says that its gold goes first. Also once the order is
   cancelled, and then it is all of it
 - The gold of a cancelled order that its advertiser still has is not "nothing": the dispute says who has it
+- Of an order that waits for its payment goes back what is written down as arrived, and the balance that it used
 - An order that nobody has begun is cancelled, which gives all of it back and takes it out of the queue: neither a dispute nor a refund by hand
   gives back all of it and leaves it there
 - The price of the order stays, and with it what its boosters, its advertiser and whoever brought the customer earn or lose, as before
@@ -609,6 +610,45 @@ async def test_one_that_is_not_paid_yet_gives_back_what_arrived(paid_with, admin
         "arrived_before": 20_000})
 
     assert written.status_code == 200, written.text
+
+
+@pytest.mark.parametrize("arrived", [0, 20_000], ids=["no gold", "a part of its gold"])
+async def test_of_one_that_waits_for_its_payment_again_goes_back_what_arrived(arrived, paid_with, balances, told, admin_client, db_session):  # noqa: F811
+    """An admin sent it back while its dispute was open. The page of the dispute, the API, the customer and Discord say the same."""
+    leo, order = await paid_with(status=OrderStatus.CONFIRMED, gold_paid=arrived, booster_id=None, started_at=None)
+    dispute = Dispute(order_id=order.id, customer_id=leo.id, category=DisputeCategory.OTHER, subject="Late", description="Nobody has come")
+    db_session.add(dispute)
+    await db_session.commit()
+    sent = await admin_client.post(f"/admin/orders/{order.id}/override-status", json={"status": "pending", "reason": "Its gold is not here"})
+    assert sent.status_code == 200, sent.text
+
+    async def solved(answer: dict):
+        return await admin_client.post(f"/operations/disputes/{dispute.id}/resolve", json={"resolution_notes": NOTES, **answer})
+
+    assert (await _what_an_admin_reads(admin_client, order))["open"] == {
+        "gold": arrived, "balance": 40_000, "is_cancelled": False, "cancel_first": False, "is_recorded": True, "waits_for_payment": True}
+    all_of_it = arrived + 40_000
+    assert (await solved(part(all_of_it + 1))).json()["detail"] == (
+        f"Only {all_of_it:,}g can go back: {arrived:,}g of gold and 40,000g of balance. The rest was not paid, or went back already")
+    assert (await solved(FULL)).json().get("refund_amount") == all_of_it
+
+    assert await balances(leo) == (26_000, 17_000)
+    end, = told.of("dispute-resolved")
+    by_hand = f"An admin gives you {arrived:,}g in the game. " if arrived else ""
+    assert (end["refund_amount"], end["for_customer"]) == (
+        all_of_it, f"{all_of_it:,}g goes back to you. A dispute decided it. {by_hand}40,000g of balance is in your account again.")
+    waits = {row["order_number"]: (row["how"], row["gold"]) for row in (await admin_client.get("/admin/refunds")).json()["refunds"]}
+    assert waits == ({order.order_number: ("by_hand", arrived)} if arrived else {})
+
+
+async def test_and_nothing_of_one_that_nothing_arrived_for(paid_with, solve, admin_client, db_session):
+    _, order = await paid_with(loyalty=0, affiliate=0, status=OrderStatus.PENDING, gold_paid=0, booster_id=None, started_at=None)
+
+    refused = await solve(order, FULL)
+
+    assert (refused.status_code, refused.json()["detail"]) == (
+        400, "Nothing is left to give back of this order. Choose another answer, or write 0 as the refund")
+    assert (await _last_dispute(db_session, order)).status == DisputeStatus.OPEN
 
 
 # -------------------------------------------------------------------------------------------- who reads what

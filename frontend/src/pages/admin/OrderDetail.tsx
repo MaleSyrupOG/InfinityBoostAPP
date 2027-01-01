@@ -1,6 +1,6 @@
 import { orderStatus, soldAs } from '../../utils/status'
 import StatusBadge, { RefundBadge, TeamStatusBadge } from '../../components/ui/StatusBadge'
-import { counted, formatGold, goldColor, goldPaid, hasGoldToPay, isPaidWithBalance, orderPrice, priceColor, receiverName, regionAndFaction, utcDate } from '../../utils/format'
+import { counted, formatGold, goldColor, goldPaid, hasGoldToPay, isPaidWithBalance, receiverName, regionAndFaction, utcDate } from '../../utils/format'
 import { ROUTES } from '../../constants/routes'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router'
@@ -14,6 +14,7 @@ import { useAuth } from '../../context/AuthContext'
 import { hasPermission, hasRole } from '../../services/api/auth'
 import { ordersApi, adminApi, operationsApi, Order, OrderTransitionHistory } from '../../services/api'
 import OrderBoosters from '../../components/admin/OrderBoosters'
+import OrderTotal from '../../components/admin/OrderTotal'
 import TeamPanel from '../booster/shared/TeamPanel'
 import OrderProgressTracker from '../../components/OrderProgressTracker'
 import CurrentStage from '../../components/admin/CurrentStage'
@@ -489,7 +490,7 @@ export default function OrderDetail() {
             <div className="card p-4 sm:p-6">
               <BlockTitle>Financials</BlockTitle>
               <div className="space-y-3">
-                <DetailRow label="Total" value={orderPrice(order)} className={priceColor(order)} />
+                <OrderTotal order={order} />
                 <DetailRow label={order.refund ? 'Net Gold Paid' : 'Gold Paid'} value={goldPaid(order)} gold />
                 {who && <DetailRow label={who.until ? 'Collected Until' : 'Collected By'}
                   value={who.until ? `${formatLocalTime(who.until)} by ${who.name}` : who.name} />}

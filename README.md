@@ -67,7 +67,7 @@ their status. Each key has its own permissions, requests per minute and limit of
 the prices for the macros. It also takes a list of gold to send, mails it one order at a time, and gives back one code that says what was sent.
 
 <p>
-  <img src="docs/images/order.png" width="49%" alt="The page of an order in progress, with its booster, its stages and the gold paid">
+  <img src="docs/images/order.png" width="49%" alt="The page of an order in progress, with its stages, its booster and its price: the service, a discount, a balance and the total">
   <img src="docs/images/admin.png" width="49%" alt="The orders of the last 30 days in the admin panel">
 </p>
 <p>
@@ -224,7 +224,8 @@ copy the ID of a server, a channel or a role, turn on **Developer Mode** in Disc
 | `ALERTS_DISCORD_WEBHOOK_URL` | Where the [alarms](#alarms) go: a webhook of a channel that only the admins read |
 
 The other channels, e-mail and push notifications are optional, and [`.env.example`](.env.example) explains each one. Leave empty the
-ones you do not use. Keep a copy of the file where you keep your passwords: the copies of the data do not have it.
+ones you do not use. The notifications of a browser need the two VAPID keys, and that file says how to make them: without them, Settings does
+not offer those notifications. Keep a copy of the file where you keep your passwords: the copies of the data do not have it.
 
 **3. Start.** PostgreSQL needs a certificate. The last command builds everything, makes the tables and ends when every part answers:
 

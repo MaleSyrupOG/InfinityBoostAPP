@@ -1,4 +1,4 @@
-import { formatGold, goldColor } from '../utils/format'
+import { formatGold, goldColor, goldInASum } from '../utils/format'
 
 /** The tick to pay with a balance. `name`: "affiliate" or "milestone". There is none without gold in it. */
 export function UseBalance({ name, has, isUsed, onChange }: { name: string; has: number; isUsed: boolean; onChange: (isUsed: boolean) => void }) {
@@ -27,7 +27,7 @@ export default function PriceSum({ lines, toPay, isBusy = false }: PriceSumProps
         {lines.filter(([, gold]) => gold !== 0).map(([name, gold]) => (
           <div key={name} className="flex justify-between gap-3">
             <dt className="text-gray-400 min-w-0 break-words">{name}</dt>
-            <dd className="text-right shrink-0">{gold < 0 ? `−${formatGold(-gold)}` : formatGold(gold)}</dd>
+            <dd className="text-right shrink-0">{goldInASum(gold)}</dd>
           </div>
         ))}
         <div className="flex justify-between gap-3 font-bold border-t border-gray-700 pt-2">

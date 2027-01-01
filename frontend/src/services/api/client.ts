@@ -86,15 +86,26 @@ async function oneTabAtATime<T>(work: () => Promise<T>): Promise<T> {
 }
 
 /** What one tab writes in localStorage reaches the others later: on a busy computer, seconds. A lock is there for all of them at once, so the tab that
- *  has used a token says so with one, named after the end of that token. */
-const USED_MS = 60_000
-const usedLock = (refreshToken: string) => `used-${refreshToken.slice(-16)}`
-const sayUsed = (refreshToken: string) => new Promise<void>((isSaid) => {
-  if (!navigator.locks) return isSaid()
-  const hold = () => { isSaid(); return new Promise((end) => setTimeout(end, USED_MS)) }
-  navigator.locks.request(usedLock(refreshToken), { mode: 'shared' }, hold).catch(() => isSaid())
+ *  has used a token, or has signed out with it, says so with one, named after the end of that token. */
+const SAID_MS = 60_000
+type Said = 'used' | 'ended'
+const lockOf = (what: Said, refreshToken: string) => `${what}-${refreshToken.slice(-16)}`
+const say = (what: Said, refreshToken: string) => new Promise<void>((done) => {
+  if (!navigator.locks) return done()
+  const hold = () => { done(); return new Promise((end) => setTimeout(end, SAID_MS)) }
+  navigator.locks.request(lockOf(what, refreshToken), { mode: 'shared' }, hold).catch(() => done())
 })
-const isUsed = async (refreshToken: string) => !!(await navigator.locks?.query())?.held?.some(({ name }) => name === usedLock(refreshToken))
+const isSaid = async (what: Said, refreshToken: string) => !!(await navigator.locks?.query())?.held?.some(({ name }) => name === lockOf(what, refreshToken))
+
+/** What this page hears when they signed out while it renewed the session, here or in another tab. */
+export const SESSION_ENDED = 'session-ended'
+
+/** They signed out in this tab. Another one can be renewing the session, and what it is given ends with it. */
+export function forgetTokens(): void {
+  const refreshToken = localStorage.getItem('refresh_token')
+  clearAuthTokens()
+  if (refreshToken) void say('ended', refreshToken)
+}
 
 /** The new token, or null if the session is over. If the API could not say it, because it asks to wait, fails or does not answer, the
  *  tokens stay and this throws why. */
@@ -105,7 +116,7 @@ async function attemptTokenRefresh(): Promise<string | null> {
 
 async function renew(refreshToken: string): Promise<string | null> {
   const isTheSame = () => localStorage.getItem('refresh_token') === refreshToken
-  if (isTheSame() && await isUsed(refreshToken)) {
+  if (isTheSame() && await isSaid('used', refreshToken)) {
     const last = Date.now() + LONGEST_WAIT_MS
     while (isTheSame() && Date.now() < last) await new Promise((resolve) => setTimeout(resolve, 50))
     if (isTheSame()) throw new Error('Another tab has renewed the session, and it is not known here yet')  // it is not over
@@ -122,17 +133,22 @@ async function renew(refreshToken: string): Promise<string | null> {
     return localStorage.getItem('token')
   }
   const { access_token, refresh_token: newRefresh } = given
-  if (!isTheSame()) {
-    // They signed out meanwhile, and that could not end these ones: nobody has them
-    axios.post(`${API_URL}/auth/logout`, { refresh_token: newRefresh }, { headers: { Authorization: `Bearer ${access_token}` } }).catch(() => {})
-    return null
+  let hasEnded = await isSaid('ended', refreshToken)
+  if (!hasEnded && isTheSame()) {
+    localStorage.setItem('token', access_token)
+    if (newRefresh) {
+      localStorage.setItem('refresh_token', newRefresh)
+    }
+    await say('used', refreshToken)
+    hasEnded = await isSaid('ended', refreshToken)
+    if (!hasEnded) return access_token
+    // They signed out between the first question and what was written. Whoever has signed in since then keeps what is theirs
+    if (localStorage.getItem('refresh_token') === (newRefresh ?? refreshToken)) clearAuthTokens()
   }
-  localStorage.setItem('token', access_token)
-  if (newRefresh) {
-    localStorage.setItem('refresh_token', newRefresh)
-  }
-  await sayUsed(refreshToken)
-  return access_token
+  // They signed out meanwhile, and that could not end these ones: nobody has them
+  axios.post(`${API_URL}/auth/logout`, { refresh_token: newRefresh }, { headers: { Authorization: `Bearer ${access_token}` } }).catch(() => {})
+  if (hasEnded) window.dispatchEvent(new Event(SESSION_ENDED))  // it can have been in another tab, and this page has not heard of it yet
+  return null
 }
 
 // Handle auth errors with automatic token refresh.

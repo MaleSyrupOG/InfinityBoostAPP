@@ -584,6 +584,7 @@ def _summary(order: Order, sums: _Sums) -> dict:
     return {
         "state": order.hand_over_state, "is_cancelled": order.status == OrderStatus.CANCELLED, "kept": sums.kept.get(order.id, 0),
         "left": 0 if order.hand_over_state == State.ARRIVED else max(0, sums.missing(order) - keep), "before": _before(order),
+        "is_late": is_late(order),
     }
 
 
@@ -617,8 +618,8 @@ async def hand_overs(db: AsyncSession, orders: Sequence[Order]) -> dict[UUID, Ha
             arrived=max(0, (order.gold_paid or 0) + sums.returned.get(order.id, 0) - kept),
             code=order.verification_code if order.advertiser_collects else None,
             collect_with=PayTo(**order.pay_to) if order.hand_over_state == State.TO_COLLECT and order.pay_to else None, to=to, since=mark,
-            is_late=is_late(order), only_customer_says=mark is not None and order.collected_at is None,
-            can_say_paid=can_say_it_was_paid(order), owes=owes, pay_back_to=to if owes else None,
+            only_customer_says=mark is not None and order.collected_at is None, can_say_paid=can_say_it_was_paid(order), owes=owes,
+            pay_back_to=to if owes else None,
         )
     return seen
 

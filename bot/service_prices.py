@@ -2,6 +2,7 @@
 costs now and full_price_eu what it costs without the sale. A full price of 0 means that it is not sold there.
 customer_price_eu is what is left for the customer who asks after the discount of their loyalty tier: only they can
 read it, so it is for the menus and never for a message or an export for everybody."""
+import re
 from datetime import datetime, timezone
 
 import discord
@@ -54,16 +55,26 @@ def balance_used(order: dict | None) -> int:
     return sum((order or {}).get(name) or 0 for name in ("affiliate_balance_used", "loyalty_balance_used"))
 
 
+def _discount_name(display: str, discount: int, price: int) -> str:
+    """How the API calls it, with the capitals of Discord. An admin can write another price later, and the discount stays as it was: then it is
+    without its percentage, which is not the one of this price (as sumOf of price.ts)."""
+    rate = re.search(r" \((\d+)%\)$", display)
+    if rate and price * int(rate[1]) // 100 != discount:
+        display = display[:rate.start()]
+    return re.sub(r" discount( \(\d+%\))?$", r" Discount\1", as_text(display))
+
+
 def add_total(embed: discord.Embed, order: dict, name: str = "Total") -> None:
     """What an order costs and, if the customer has a discount or uses their balance, where it comes from. What comes off it and the last line have
     the names of the web: before they order that one is what they pay (components/PriceSum.tsx), and then it is the total of their order
-    (OrderLookup.tsx). Price is only here: it is the service, or the seat and its item, with their sale, which the web says in lines apart."""
+    (OrderLookup.tsx). Price is only here: it is the service, or the seat and its item, with their sale, which the web says in lines apart before they
+    order, and then by its name (sumOf of price.ts)."""
     discount, balance = order.get("loyalty_discount_gold") or 0, balance_used(order)
+    price = order["total_gold"] + discount + balance
     if discount or balance:
-        embed.add_field(name="Price", value=f"{order['total_gold'] + discount + balance:,}g", inline=True)
+        embed.add_field(name="Price", value=f"{price:,}g", inline=True)
     if discount:
-        name_of_it = as_text(order["loyalty_discount_display"]).replace(" discount (", " Discount (")
-        embed.add_field(name=name_of_it, value=f"-{discount:,}g", inline=True)
+        embed.add_field(name=_discount_name(order["loyalty_discount_display"], discount, price), value=f"-{discount:,}g", inline=True)
     for called, used in (("Affiliate Balance", "affiliate_balance_used"), ("Milestone Balance", "loyalty_balance_used")):
         if order.get(used):
             embed.add_field(name=called, value=f"-{order[used]:,}g", inline=True)

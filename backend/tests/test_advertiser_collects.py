@@ -349,6 +349,9 @@ async def test_whoever_was_late_is_late_until_the_gold_is_written_down(side, boo
     assert _refusal(await book(side, character_name="Another")) == (409, says)
     row, = (await _ok(as_user(us.admin).get("/admin/hand-overs")))["orders"]
     assert (row["hand_over"]["state"], row["hand_over"]["is_late"]) == ("handed_over", True)  # the admins read it too
+    boss = as_user(us.admin)
+    of_the_page, in_the_list = await _ok(boss.get(f"/orders/{order.id}")), (await _ok(boss.get("/orders/")))["orders"]
+    assert [one["hand_over"]["is_late"] for one in (of_the_page, *in_the_list)] == [True, True]  # and wherever they open the order
     await desk.decide("not_arrived")
     assert _refusal(await book(side, character_name="Another"))[1].startswith(f"You have had the gold of {order.order_number} since {_when(since)}")
     await _ok(desk.handed())
@@ -1817,7 +1820,7 @@ async def test_the_lists_say_where_the_gold_is(desk, us, as_user, bot_client, bo
 
     for listed in (web, discord):
         assert [one["order_number"] for one in listed] == [desk.order.order_number, newer.order_number]
-        assert listed[1]["hand_over"] is None and listed[0]["hand_over"].keys() == {"state", "is_cancelled", "kept", "left", "before"}
+        assert listed[1]["hand_over"] is None and listed[0]["hand_over"].keys() == {"state", "is_cancelled", "kept", "left", "before", "is_late"}
         assert (listed[0]["hand_over"]["state"], listed[0]["hand_over"]["left"]) == ("to_hand_over", 80_000)
     theirs, = [one for one in (await _ok(as_user(us.ana).get("/orders/", params={"my_orders": True})))["orders"]
                if one["order_number"] == desk.order.order_number]

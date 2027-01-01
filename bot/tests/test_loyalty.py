@@ -84,6 +84,15 @@ def test_a_tier_is_called_as_its_settings_say():
     assert embed_fields(sum_)["VIP of the guild Discount (5%)"] == "-5,000g"
 
 
+@pytest.mark.parametrize("total, name", [(91_000, "Gold Discount (5%)"), (81_000, "Gold Discount")], ids=["its first price", "another one"])
+def test_a_discount_says_its_percentage_only_of_the_price_that_it_was_taken_off(total, name):
+    """An admin can write another price later, and the discount stays as it was."""
+    sum_ = discord.Embed()
+    add_total(sum_, {"total_gold": total, "loyalty_discount_gold": 5_000, "loyalty_discount_display": "Gold discount (5%)", "loyalty_balance_used": 4_000})
+
+    assert embed_fields(sum_) == {"Price": f"{total + 9_000:,}g", name: "-5,000g", "Milestone Balance": "-4,000g", "Total": f"{total:,}g"}
+
+
 # ----------------------------------------------------------------------------------------- the order
 
 

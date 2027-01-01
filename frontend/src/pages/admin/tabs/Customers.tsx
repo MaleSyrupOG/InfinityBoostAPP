@@ -8,9 +8,8 @@ import { TIER_COLORS } from '../../../utils/status'
 const COLUMNS: Column<TopCustomer>[] = [
   { key: 'name', header: 'Customer', sortable: true },
   {
-    key: 'tier', header: 'Tier', sortable: true,
+    key: 'tier_name', header: 'Tier', sortable: true,
     render: (row) => <span className={`px-2 py-0.5 rounded text-xs font-medium ${TIER_COLORS[row.tier]}`}>{row.tier_name}</span>,
-    csvValue: (row) => row.tier_name,
   },
   {
     key: 'total_gold_spent', header: 'Gold Paid', sortable: true,
