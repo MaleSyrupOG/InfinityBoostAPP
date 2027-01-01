@@ -93,7 +93,7 @@ async def test_a_run_is_one_line_one_code_and_one_receipt(closed, night, bea, ad
     told.clear()
     assert (await admin_client.post(f"/booster-payments/{opened.json()['id']}/mark-sent")).status_code == 200
     said = told.of("payment-initiated")[0]
-    assert (said["order_numbers"], said["team_orders"]) == ([f"{night['name']} (2 seats)"], [])  # no ticket of a team hears it
+    assert said["order_numbers"] == [f"{night['name']} (2 seats)"]  # which is the ticket of no order
     got = await web(bea, "POST", "/booster-payments/confirm", json={"payment_code": opened.json()["payment_code"]})
     assert got.status_code == 200, got.text
     paid = await db_session.scalars(select(OrderBooster.payment_status).where(OrderBooster.booster_id == bea.id))

@@ -508,8 +508,19 @@ async def a_copy(cli, tmp_path):
         finally:
             await connection.close()
 
-    def user():
-        return asyncpg.connect(**where, user="my-copy_user", password="secret")
+    def user(**other: str):
+        return asyncpg.connect(**{**where, "user": "my-copy_user", **other}, password="secret")
+
+    async def goes_in(*databases: str, **other: str) -> list[str]:
+        """In which of these the user of the copy can go."""
+        found = []
+        for name in databases:
+            try:
+                await (await user(database=name, **other)).close()
+            except asyncpg.InsufficientPrivilegeError:
+                continue
+            found.append(name)
+        return found
 
     async def refused(*what: str) -> list[str]:
         """Which of these the user of the copy cannot do."""
@@ -527,13 +538,16 @@ async def a_copy(cli, tmp_path):
         await by_the_owner((tmp_path / "typed").read_text().removeprefix(f"{MAKE_USER};\n"))
 
     try:
-        await by_the_owner('CREATE DATABASE "my-copy_db"', MAKE_USER, database=url.database)
+        await by_the_owner(
+            # As PostgreSQL leaves them when it makes them: it lets everybody in a database until somebody says another thing
+            *(f'GRANT CONNECT, TEMPORARY ON DATABASE "{name}" TO PUBLIC' for name in ("postgres", "template1", url.database)),
+            'CREATE DATABASE "my-copy_db"', MAKE_USER, database=url.database)
         await by_the_owner(
             'GRANT ALL PRIVILEGES ON DATABASE "my-copy_db" TO "my-copy_user"', 'GRANT ALL ON SCHEMA public TO "my-copy_user"',
             *(f'ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON {what} TO "my-copy_user"' for what in ("TABLES", "SEQUENCES")),
         )
         yield SimpleNamespace(
-            by_the_owner=by_the_owner, user=user, refused=refused, limit=limit, url=url.set(database="my-copy_db"),
+            by_the_owner=by_the_owner, user=user, goes_in=goes_in, refused=refused, limit=limit, url=url.set(database="my-copy_db"), main=url.database,
         )
     finally:
         await by_the_owner('DROP DATABASE IF EXISTS "my-copy_db" WITH (FORCE)', 'DROP USER IF EXISTS "my-copy_user"', database=url.database)
@@ -625,6 +639,66 @@ async def test_what_the_app_makes_goes_on(a_copy):
 
     asks = ["SELECT * FROM orders", "DELETE FROM orders", "ALTER TABLE orders ADD COLUMN more int"]
     assert await a_copy.refused(*asks) == asks[-1:]
+
+
+OTHERS = ("another-copy_db", "postgres", "template1")
+
+
+@pytest_asyncio.fixture
+async def another_copy(a_copy):
+    """It is from before too, and nobody has updated it yet."""
+    await a_copy.by_the_owner('CREATE DATABASE "another-copy_db"', "CREATE USER \"another-copy_user\" WITH PASSWORD 'secret'", database=a_copy.main)
+    try:
+        await a_copy.by_the_owner('GRANT ALL PRIVILEGES ON DATABASE "another-copy_db" TO "another-copy_user"')
+        yield "another-copy_user"
+    finally:
+        await a_copy.by_the_owner('DROP DATABASE "another-copy_db" WITH (FORCE)', 'DROP USER "another-copy_user"', database=a_copy.main)
+
+
+async def test_the_user_of_a_copy_goes_in_its_database_and_in_no_other(a_copy, another_copy):
+    """One PostgreSQL has the main installation and every copy, also the ones that are updated later. Each one goes on in its own."""
+    everywhere = ("my-copy_db", *OTHERS, a_copy.main)
+    assert await a_copy.goes_in(*everywhere) == [*everywhere]
+
+    for _ in range(2):  # every update says it again
+        await a_copy.limit()
+
+        assert await a_copy.goes_in(*everywhere) == ["my-copy_db"]
+        assert await a_copy.goes_in(*everywhere, user=another_copy) == ["another-copy_db"]
+        for name in everywhere:  # the migrations and the copies of the data go in as postgres
+            assert await a_copy.by_the_owner("SELECT 1", database=name)
+
+
+async def test_a_copy_leaves_connections_for_the_others(a_copy):
+    """It has the ones that its backend can open, with some room, and the main installation has all of its own when they are taken."""
+    await a_copy.limit()
+
+    [[most]] = await a_copy.by_the_owner("SELECT rolconnlimit FROM pg_roles WHERE rolname = 'my-copy_user'")
+    opens = engine.pool.size() + engine.pool._max_overflow
+    of_the_server = int(re.search(r"-c max_connections=(\d+)", SERVER["db"]["command"])[1])
+    assert opens < most <= of_the_server - opens - 10
+
+
+async def test_only_its_user_goes_in_the_main_database_of_a_new_server(a_copy):
+    """What PostgreSQL runs the first time that it starts (postgres/init-app-user.sh)."""
+    first = (REPOSITORY / "postgres" / "init-user.sql").read_text(encoding="utf-8")
+    await a_copy.by_the_owner("CREATE DATABASE wow_pos", database=a_copy.main)
+    try:
+        await a_copy.by_the_owner("SET app.db_password = 'secret'", first, "CREATE TABLE later (id serial, what text)", database="wow_pos")
+
+        everywhere = ("wow_pos", "my-copy_db", "postgres", "template1", a_copy.main)
+        assert await a_copy.goes_in(*everywhere, user="app_user") == ["wow_pos"]
+        assert "wow_pos" not in await a_copy.goes_in(*everywhere)
+        app = await a_copy.user(database="wow_pos", user="app_user")
+        try:
+            await app.execute("INSERT INTO later (what) VALUES ('a')")
+            assert await app.fetchval("SELECT what FROM later") == "a"
+            with pytest.raises(asyncpg.InsufficientPrivilegeError):
+                await app.execute("DROP TABLE later")
+        finally:
+            await app.close()
+    finally:
+        await a_copy.by_the_owner("DROP DATABASE wow_pos WITH (FORCE)", "DROP USER IF EXISTS app_user", database=a_copy.main)
 
 
 async def test_the_functions_of_a_copy_are_not_for_its_user(a_copy):

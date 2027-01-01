@@ -115,6 +115,15 @@ def outside(made: dict):
         page = web.get(WEB + "/services")
         policy = page.headers["content-security-policy"]
         assert page.status_code == 200 and f"connect-src 'self' {API} wss://api.boost.test;" in policy and "infinityboost" not in policy, policy
+        # What is no file is a page of the app. Whatever an address is, it is answered at once, and so is whoever comes after it
+        for address in ("/", "/orders/12", "/lookup?order=WOW-9001", "/assets", "/assets/missing.js"):
+            answer = web.get(WEB + address, timeout=5)
+            assert (answer.status_code, answer.text, answer.headers["cache-control"]) == (200, page.text, page.headers["cache-control"]), address
+        script = re.search(r'src="(/assets/[^"]+)"', page.text)[1]
+        assert web.get(WEB + script).headers["cache-control"] == "public, max-age=31536000, immutable"
+        for strange in ("/" + "a" * 4000, "/a" * 2000, *("/orders" * 30 + f"/{one}" for one in ("%00", "%0A", "%20", "%2F", "%C3%A9", "%E2%80%A8", "%zz"))):
+            web.get(WEB + strange, timeout=5)
+            assert web.get(WEB + "/", timeout=5).status_code == 200, strange[-20:]
         health = web.get(API + "/health")
         assert (health.status_code, health.json()) == (200, {"status": "healthy"}), health.text
         assert web.get(API + "/services", headers={"Origin": WEB}).headers["access-control-allow-origin"] == WEB

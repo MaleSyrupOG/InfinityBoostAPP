@@ -18,6 +18,12 @@ logger = logging.getLogger(__name__)
 NEW_CODE = " Its code had run out, so it has a new one, and no other works. A mail can take an hour to arrive."
 
 
+def for_the_tickets(numbers: list[str]) -> dict:
+    """What the bot hears of the orders of a payout. While the app is updated, the one of the version before goes on for a moment: `team_orders` tells
+    it which tickets only get the button, and it is all of them. The next version can leave it out."""
+    return {"order_numbers": numbers, "team_orders": numbers}
+
+
 async def who_has_the_gold(
     db: AsyncSession, payment: BoosterPayment | AdvertiserPayment, who: User, went_out: datetime | None = None,
 ) -> str | None:
@@ -36,9 +42,9 @@ async def tell_payout_sent(
 ) -> None:
     """After the commit: the gold was sent, or its receipt has another code. They hear how much, to which character and how they confirm it.
 
-    The code says that the gold arrived, so it is only in their private messages of Discord, and where that message goes with it (`webhook`). The
-    bell says where it is, also in which ticket (`in_a_ticket`). `page`: where they confirm it, and its name. `went_out`: see who_has_the_gold.
-    `instead`: of which payouts that they knew of. `more` is only for the bot.
+    The code says that the gold arrived, so in Discord it is only in their private messages, and behind the button that the ticket of an order has for
+    them alone. The bell says where it is, also in which ticket (`in_a_ticket`). `webhook`: what the bot hears. `page`: where they confirm it, and its
+    name. `went_out`: see who_has_the_gold. `instead`: of which payouts that they knew of. `more` is only for the bot.
 
     It is saved already, so what cannot be read is left out, and they get their code.
     """
@@ -53,7 +59,7 @@ async def tell_payout_sent(
     how = f"{instead}.{NEW_CODE if has_new_code else ''}"
     tasks.add_task(tell_bot, webhook, {
         "title": title, "says": f"The gold of your payout has been sent{how}", "amount": amount, "payment_code": code, "character": to,
-        "order_numbers": numbers, **more,
+        **for_the_tickets(numbers), **more,
     })
     await in_the_bell(
         db, who, NotificationType.PAYMENT_RECEIVED, title,

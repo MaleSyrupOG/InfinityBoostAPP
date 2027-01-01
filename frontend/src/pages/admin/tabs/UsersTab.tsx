@@ -10,7 +10,7 @@ import { adminApi, SPECIALTIES, User } from '../../../services/api'
 import { hasPermission, hasRole } from '../../../services/api/auth'
 import { DataTable, type Column, DetailRow, SlidePanel, ConfirmAction, useToast } from '../../../components/admin/shared'
 import { apiReason, cameNoAnswer } from '../../../utils/apiError'
-import { PERMISSIONS, paysThemselves, whoGives } from '../../../utils/permissions'
+import { PERMISSION_NOTES, PERMISSIONS, paysThemselves, whoGives } from '../../../utils/permissions'
 import { TIER_COLORS, stateOf } from '../../../utils/status'
 import Field from '../../../components/ui/Field'
 import StatusBadge from '../../../components/ui/StatusBadge'
@@ -533,24 +533,29 @@ export default function UsersTab() {
                 {Object.entries(PERMISSIONS).map(([permission, name]) => {
                   const currentPerms = selectedUser.admin_permissions || []
                   const isChecked = currentPerms.includes(permission)
+                  const note = PERMISSION_NOTES[permission]
                   return (
-                    <label key={permission} className="flex items-center gap-2 cursor-pointer text-sm">
-                      <input
-                        type="checkbox"
-                        checked={isChecked}
-                        onChange={() => {
-                          const newPerms = isChecked
-                            ? currentPerms.filter((p: string) => p !== permission)
-                            : [...currentPerms, permission]
-                          updatePermissionsMutation.mutate({
-                            id: selectedUser.id,
-                            permissions: newPerms,
-                          })
-                        }}
-                        disabled={updatePermissionsMutation.isPending}
-                      />
-                      <span className={isChecked ? 'text-white' : 'text-gray-500'}>{name}</span>
-                    </label>
+                    <div key={permission}>
+                      <label className="flex items-center gap-2 cursor-pointer text-sm">
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          aria-describedby={note && `note-${permission}`}
+                          onChange={() => {
+                            const newPerms = isChecked
+                              ? currentPerms.filter((p: string) => p !== permission)
+                              : [...currentPerms, permission]
+                            updatePermissionsMutation.mutate({
+                              id: selectedUser.id,
+                              permissions: newPerms,
+                            })
+                          }}
+                          disabled={updatePermissionsMutation.isPending}
+                        />
+                        <span className={isChecked ? 'text-white' : 'text-gray-500'}>{name}</span>
+                      </label>
+                      {note && <p id={`note-${permission}`} className="text-xs text-gray-400 mt-1">{note}</p>}
+                    </div>
                   )
                 })}
                 {Object.keys(PERMISSIONS).some((permission) => !selectedUser.admin_permissions?.includes(permission)) && (

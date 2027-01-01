@@ -41,18 +41,15 @@ class FeedbackView(discord.ui.View):
         ))
 
 
-def receipt_embed(discord_id: str, amount: int, code: str, team: bool) -> discord.Embed:
-    """What a ticket reads when somebody has their gold. The rest of a team does not read how much, nor the code."""
-    return discord.Embed(
-        **looks.heading("payout_confirmed", "Payout Confirmed"),
-        description=f"<@{discord_id}> has confirmed their payout" + ("." if team else f" of **{amount:,}g** (Payout Code: `{code}`)."),
-    )
+def receipt_embed(discord_id: str) -> discord.Embed:
+    """What a ticket reads when somebody has their gold. How much, and with which code, is only for them."""
+    return discord.Embed(**looks.heading("payout_confirmed", "Payout Confirmed"), description=f"<@{discord_id}> has confirmed their payout.")
 
 
 def payout_embed(
     description: str, amount: int, code: str, order_numbers: list[str], *, character: str | None = None, title: str = "Payout Sent",
 ) -> discord.Embed:
-    """A payout with its amount and its code: only for whoever gets it, and the admins."""
+    """A payout with its amount and its code: only for whoever gets it, in private or with the button of the ticket."""
     embed = discord.Embed(**looks.heading("payout_started", title), description=description)
     embed.add_field(name="Amount", value=f"{amount:,}g", inline=True)
     if character:
@@ -155,10 +152,10 @@ class AlreadyPaidView(discord.ui.View):
         self.add_item(AlreadyPaidButton(order_number, customer_discord_id))
 
 
-# Payout confirmation button for order tickets (DynamicItem survives restarts)
+# Payout confirmation button, for whoever gets it (DynamicItem survives restarts)
 class PayoutConfirmButton(discord.ui.DynamicItem[discord.ui.Button],
                           template=r"payout:confirm:(?P<payment_code>[A-Z0-9\-]+):(?P<uid>\d+)"):
-    """Persistent button for boosters to confirm payout receipt in ticket channels."""
+    """Persistent button for boosters to confirm that they have the gold. The tickets of before have it too."""
 
     def __init__(self, payment_code: str, booster_discord_id: str = "0"):
         super().__init__(discord.ui.Button(
@@ -225,11 +222,7 @@ class PayoutConfirmButton(discord.ui.DynamicItem[discord.ui.Button],
         still say that it is confirmed, and none says that there was an error."""
         discord_id = self.booster_discord_id
         logger.info("[Payout] Booster %s confirmed a payout in its ticket", discord_id)
-        of_a_team = {f"order-{number.lower()}" for number in result.get("team_orders", [])}
-        receipt = receipt_embed(
-            discord_id, result.get("amount", 0), self.payment_code,
-            team=getattr(interaction.channel, "name", None) in of_a_team,
-        )
+        receipt = receipt_embed(discord_id)
 
         # Disable the button — reconstruct view for DynamicItem compatibility
         self.item.disabled = True
@@ -258,7 +251,7 @@ class PayoutConfirmButton(discord.ui.DynamicItem[discord.ui.Button],
 
 class PayoutShowButton(discord.ui.DynamicItem[discord.ui.Button],
                        template=r"payout:show:(?P<payment_id>[0-9a-f\-]{36}):(?P<uid>\d+)"):
-    """In the ticket of a team: whoever is paid sees their payout, and nobody else does. Their private messages can
+    """In the ticket of an order: whoever is paid sees their payout, and nobody else does. Their private messages can
     be closed. Its id has no code, because everybody in the ticket receives it."""
 
     def __init__(self, payment_id: str, booster_discord_id: str):

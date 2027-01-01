@@ -199,8 +199,12 @@ The boosters have all of the customer commands too.
 - `/booster progress` takes a JPG, PNG, GIF or WebP of up to 10 MB, 20 for each order. Everybody of the order sees it in the ticket and on
   its page, and the customer is told. If it is refused, nothing is posted and the answer says why.
 - `/booster complete` follows the rules of the Complete button of the web: before that stage, the answer says what is missing.
-- `/confirm-payout` works once the gold was sent: the message of the payout comes then, and again if an admin renews its code. Its
-  button does the same, and **Amount Is Wrong** tells the admin who sent it that you got another amount. Doing it again pays nothing twice.
+- `/confirm-payout` works once the gold was sent: the message of the payout comes then, and again if an admin renews its code. Doing it
+  again pays nothing twice.
+- How much it is, which character has the gold and the code are only for whoever gets it: in their private messages, and with **Show My Payout** in
+  the ticket of the order. Everybody else who is in the ticket reads that it was sent, and later that it was confirmed.
+- What **Show My Payout** opens has two buttons: **Confirm Payout** does the same as the command, and **Amount Is Wrong** tells the admin who sent
+  it that you got another amount.
 - An advertiser gets the same message in private when the gold of their payout is sent: how much, to which character and its code, which they
   confirm in Payouts, on the website. `/confirm-payout` says so, with the link. The bell of the website says that it was sent, without the code.
   No character is said when it is not known which one has the gold: theirs is in another region than the order, or they changed it since then.
@@ -249,7 +253,8 @@ The advertisers have all of the customer commands too.
 `/my-ad-orders` and `/ad-earnings`
 - A commission is not done yet, waiting to be paid or paid, as in My Orders on the web.
 - The orders whose gold you have come first, with what to hand over and until when.
-- `/ad-earnings` says what leads to the next tier. The rates are the ones of Rates & Rewards in the panel.
+- `/ad-earnings` says what leads to the next tier. The rates are the ones of Rates & Rewards in the panel, which only the owner of the website
+  changes.
 
 `/hand-over`
 - It says how much, to which character, with which code and until when, as the page of the order does. Without a number, it lists all.
@@ -317,7 +322,8 @@ What the two that paste have in common:
 The admins have all of the commands above too. The role of Discord only shows the ones of this table: each one needs the permission of its
 button or its page on the web, in the account of whoever runs it. Without it, nothing happens and the answer says which permission is
 missing: the owner of the website gives it in Users. Being an administrator of the server, or having made it, gives none. The owner of the
-website is the account of `OWNER_DISCORD_ID`: they have every permission, and use the commands without the role. What an admin does is in the
+website is the account of `OWNER_DISCORD_ID`: they have every permission, and use the commands without the role. Only they give permissions and
+change Rates & Rewards, both on the website. What an admin does is in the
 history of the order and in the Audit Log with their name.
 
 | Command | Permission | What it does |

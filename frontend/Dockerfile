@@ -50,6 +50,6 @@ USER appuser
 # Expose port
 EXPOSE 3000
 
-# Serve static files (serve.json provides the headers)
+# Serve static files. serve.json has the headers, and that what is no file is a page of the app: the option of serve for that is not used
 # Without its log: it would write the address of each page, with what was searched, and the API has its own
-CMD ["serve", "-s", "dist", "-l", "3000", "--no-request-logging"]
+CMD ["serve", "dist", "-l", "3000", "--no-request-logging"]

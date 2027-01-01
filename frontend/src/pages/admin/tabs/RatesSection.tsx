@@ -5,6 +5,7 @@ import { SlidePanel } from '../../../components/admin/shared'
 import BlockTitle from '../../../components/ui/BlockTitle'
 import { FailedQuery } from '../../../components/ui/QueryError'
 import StatusBadge from '../../../components/ui/StatusBadge'
+import { useAuth } from '../../../context/AuthContext'
 import { apiReason } from '../../../utils/apiError'
 
 /** What every row of settings has. `updated_at` goes back with a change: the API refuses it if somebody else came first. */
@@ -46,10 +47,11 @@ interface RatesSectionProps<T extends Setting, D> {
 /** Of a row, from a tablet on: what it is, what it is worth and what that means. */
 const COLUMNS = 'md:grid md:grid-cols-[minmax(0,1fr)_7rem_minmax(0,1fr)] md:gap-4'
 
-/** One kind of rates or rewards: its rows, and the form that changes one of them. */
+/** One kind of rates or rewards: its rows, and the form that changes one of them, for the owner. */
 export default function RatesSection<T extends Setting, D extends object>(props: RatesSectionProps<T, D>) {
   const { title, about, example, what, queryKey, load, summary } = props
   const [open, setOpen] = useState<T | null>(null)
+  const isOwner = useAuth().user?.is_owner === true
   const query = useQuery({ queryKey, queryFn: load })
   const heading = useId()
 
@@ -62,7 +64,7 @@ export default function RatesSection<T extends Setting, D extends object>(props:
       {example && !!query.data && (
         <div className="flex gap-4 text-xs text-gray-400">
           <div className={`flex-1 min-w-0 ${COLUMNS}`}><p className="md:col-start-3">{example}</p></div>
-          <span aria-hidden="true" className="invisible text-sm px-3 max-md:hidden">Edit</span>
+          {isOwner && <span aria-hidden="true" className="invisible text-sm px-3 max-md:hidden">Edit</span>}
         </div>
       )}
       {query.isLoading ? (
@@ -88,14 +90,14 @@ export default function RatesSection<T extends Setting, D extends object>(props:
                   <div className="text-lg font-bold text-wow-gold">{value}</div>
                   {meaning && <div className="text-sm text-gray-400 break-words">{meaning}</div>}
                 </div>
-                <button
+                {isOwner && <button
                   type="button"
                   onClick={() => setOpen(row)}
                   aria-label={`Edit ${name}`}
                   className="shrink-0 text-sm text-wow-gold hover:underline px-3 py-2 max-md:min-h-[44px]"
                 >
                   Edit
-                </button>
+                </button>}
               </li>
             )
           })}

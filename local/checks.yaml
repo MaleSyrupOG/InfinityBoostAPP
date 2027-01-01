@@ -65,6 +65,7 @@ services:
       # Its images are the ones of the demo and of the copies, and its alarms look for what the backend sends
       - ./compose.yaml:/local/compose.yaml:ro
       - ../postgres/Dockerfile:/postgres/Dockerfile:ro
+      - ../postgres/init-user.sql:/postgres/init-user.sql:ro
       - ../backend/Dockerfile:/backend/Dockerfile:ro
       - ../bot/Dockerfile:/bot/Dockerfile:ro
       - ../frontend/Dockerfile:/frontend/Dockerfile:ro

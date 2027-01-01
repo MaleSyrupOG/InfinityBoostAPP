@@ -18,7 +18,17 @@ BEGIN
 END
 $$;
 
--- Grant connect on the database
+-- Grant connect on the database, and to nobody else: PostgreSQL lets everybody in every database until somebody says another thing. The copies
+-- for clients have a user each in this same server (whitelabel/lib/common.sh says it again for the databases that are made later)
+DO $$
+DECLARE
+    name text;
+BEGIN
+    FOR name IN SELECT datname FROM pg_catalog.pg_database LOOP
+        EXECUTE format('REVOKE ALL ON DATABASE %I FROM PUBLIC', name);
+    END LOOP;
+END
+$$;
 GRANT CONNECT ON DATABASE wow_pos TO app_user;
 
 -- Grant schema usage

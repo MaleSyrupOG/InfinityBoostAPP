@@ -5,7 +5,7 @@ from uuid import UUID
 from datetime import datetime
 from app.models.user import BOOSTER_SPECIALTIES, Specialty, UserRole
 from app.models.marketing import AdvertiserTier
-from app.owner import is_owner, with_admin
+from app.owner import has_owner, is_owner, with_admin
 from app.validation import BattleTag, Email
 
 
@@ -146,13 +146,14 @@ class UserResponse(UserBase):
     said_specialties: list[str] | None = None  # what they boost. None: nobody has asked them yet
     admin_permissions: list[str] | None = None
     is_owner: bool = False  # the only superadmin: they have every permission, whatever admin_permissions says
+    has_owner: bool = True  # this website. Without one, what only they do waits until whoever runs the server names one
     has_seen_walkthrough: bool = False
     created_at: datetime
     updated_at: datetime
 
     @model_validator(mode="after")
     def say_who_the_owner_is(self):
-        self.is_owner = is_owner(self.discord_id)
+        self.is_owner, self.has_owner = is_owner(self.discord_id), has_owner()
         if self.is_owner:
             self.role, self.roles = UserRole.ADMIN, with_admin(self.discord_id, self.roles)
         return self

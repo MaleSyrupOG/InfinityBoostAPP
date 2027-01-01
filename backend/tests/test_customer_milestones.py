@@ -390,6 +390,7 @@ class TestAdminMilestoneConfigEndpoints:
         assert isinstance(data, list)
         assert len(data) >= 6
 
+    @pytest.mark.usefixtures("the_owner")
     @pytest.mark.asyncio(loop_scope="session")
     async def test_update_milestone_config(
         self, admin_client, seed_milestone_configs,
@@ -408,6 +409,7 @@ class TestAdminMilestoneConfigEndpoints:
             json={**await _read(admin_client, "first_order"), "label": "First Order!"},
         )
 
+    @pytest.mark.usefixtures("the_owner")
     @pytest.mark.asyncio(loop_scope="session")
     async def test_update_validates_monotonicity(
         self, admin_client, seed_milestone_configs,
@@ -419,6 +421,7 @@ class TestAdminMilestoneConfigEndpoints:
         )
         assert resp.status_code == 422
 
+    @pytest.mark.usefixtures("the_owner")
     @pytest.mark.asyncio(loop_scope="session")
     async def test_retroactive_award_on_config_update(
         self, admin_client, db_session: AsyncSession,

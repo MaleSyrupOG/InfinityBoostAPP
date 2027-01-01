@@ -13,7 +13,7 @@ const PAGES: Record<string, { permission: string; does: string }> = {
   '/admin/payments/advertiser': { permission: 'MANAGE_PAYMENTS', does: 'manage the payouts' },
   '/admin/payments/transactions': { permission: 'MANAGE_PAYMENTS', does: 'view the transactions' },
   '/admin/payments/receivers': { permission: 'MANAGE_PAYMENTS', does: 'manage the gold receivers' },
-  '/admin/payments/rates': { permission: 'MANAGE_TIERS', does: 'manage rates and rewards' },
+  '/admin/payments/rates': { permission: 'MANAGE_TIERS', does: 'view the rates and rewards' },
   '/admin/people/users': { permission: 'MANAGE_USERS', does: 'manage the users' },
   '/admin/people/applications': { permission: 'MANAGE_RECRUITMENT', does: 'manage the applications' },
   '/admin/people/reviews': { permission: 'MANAGE_ORDERS', does: 'view the reviews' },

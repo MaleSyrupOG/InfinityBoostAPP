@@ -22,9 +22,6 @@ const whole = (text: string) => (/^\d+$/.test(text.trim()) ? Number(text) : null
 /** What somebody wrote as a percentage with up to two decimals, in basis points, or null. */
 const basisPoints = (text: string) => (/^\d+([.,]\d{1,2})?$/.test(text.trim()) ? Math.round(Number(text.replace(',', '.')) * 100) : null)
 
-/** What an admin reads of their own tier, in the words of the API. */
-const OF_THEIRS = 'This is what your own tier gets: another admin, or the owner, changes it.'
-
 /** Without orders only an admin gives a tier, and it asks for no completion rate either: the form does not show it. */
 const byOrders = (draft: { orders: string }) => draft.orders.trim() !== ''
 
@@ -66,9 +63,9 @@ function AdvertiserRates() {
         const rate = basisPoints(draft.rate) ?? 0
         return (
           <>
-            <Field label="Rate (%)" required hint={tier.is_own ? OF_THEIRS : 'Of the gold paid. On these orders no affiliate or friend is paid.'}>
+            <Field label="Rate (%)" required hint="Of the gold paid. On these orders no affiliate or friend is paid.">
               {(control) => (
-                <input {...control} className="input" inputMode="decimal" disabled={tier.is_own} value={draft.rate} onChange={(e) => change({ rate: e.target.value })} />
+                <input {...control} className="input" inputMode="decimal" value={draft.rate} onChange={(e) => change({ rate: e.target.value })} />
               )}
             </Field>
             <table className="w-full text-sm" aria-label={`An order of ${formatGold(EXAMPLE)}`}>
@@ -141,9 +138,9 @@ function LoyaltyTiers() {
     >
       {(draft, change, tier) => (
         <>
-          <Field label="Discount (%)" required hint={tier.is_own ? OF_THEIRS : `An order of ${formatGold(EXAMPLE)} costs them ${part(10_000 - Math.min(whole(draft.discount) ?? 0, 100) * 100)}. The boosters and the platform get their parts of that.`}>
+          <Field label="Discount (%)" required hint={`An order of ${formatGold(EXAMPLE)} costs them ${part(10_000 - Math.min(whole(draft.discount) ?? 0, 100) * 100)}. The boosters and the platform get their parts of that.`}>
             {(control) => (
-              <input {...control} className="input" inputMode="numeric" disabled={tier.is_own} value={draft.discount} onChange={(e) => change({ discount: e.target.value })} />
+              <input {...control} className="input" inputMode="numeric" value={draft.discount} onChange={(e) => change({ discount: e.target.value })} />
             )}
           </Field>
           {tier.tier_level === 'bronze' ? (
@@ -368,7 +365,10 @@ export default function RatesTab() {
       <PageHead
         about={(
           <>
-            What advertisers earn, and what customers get for coming back. Existing orders do not change.
+            What advertisers earn, and what customers get for coming back. {/* In the words of the API (who_changes_the_rates) */}
+            {!user?.is_owner && `Only the owner of the website changes it${
+              user?.has_owner === false ? ', and it has none. Whoever runs the server names one in OWNER_DISCORD_ID' : ''}. `}
+            Existing orders do not change.
             {hasPermission(user, 'VIEW_AUDIT_LOGS') && (
               <> The <Link to={ROUTES.adminSystemAudit} className="text-wow-gold hover:underline">Audit Log</Link> shows who changed what.</>
             )}

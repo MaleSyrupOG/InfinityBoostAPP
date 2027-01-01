@@ -536,6 +536,12 @@ async def admin_client(test_app, admin_token):
         yield c
 
 
+@pytest.fixture
+def the_owner(monkeypatch, admin_user):
+    """The admin of the tests is the owner of the website: Rates & Rewards are only for them to change."""
+    monkeypatch.setattr(get_settings(), "owner_discord_id", admin_user.discord_id)
+
+
 @pytest_asyncio.fixture(loop_scope="session")
 async def advertiser_client(test_app, advertiser_token):
     """Async HTTP client authenticated as an advertiser."""

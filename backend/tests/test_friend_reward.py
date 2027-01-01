@@ -141,7 +141,7 @@ def balances(db_session):
 
 
 @pytest.fixture
-def settings(admin_client):
+def settings(admin_client, the_owner):
     """The owner changes the numbers in Rates & Rewards."""
     async def change(**values) -> httpx.Response:
         now = (await admin_client.get(CONFIG)).json()

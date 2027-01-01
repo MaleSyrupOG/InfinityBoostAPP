@@ -1544,7 +1544,7 @@ async def payout(people, as_user, bot_client, db_session, test_service, told):  
 
     return SimpleNamespace(
         id=prepared["id"], code=prepared["payment_code"], amount=prepared["amount"], numbers=[solo.order_number, team.order_number],
-        team=team.order_number, admin=admin, confirm=confirm, flag=flag, late=late, path=f"/booster-payments/{prepared['id']}",
+        admin=admin, confirm=confirm, flag=flag, late=late, path=f"/booster-payments/{prepared['id']}",
     )
 
 
@@ -1558,7 +1558,7 @@ async def test_the_booster_hears_of_a_payout_when_the_gold_was_sent(payout, told
     assert (sent["booster_discord_id"], sent["payment_code"], sent["amount"], sent["payment_id"]) == (
         people.booster.discord_id, payout.code, payout.amount, payout.id,
     )
-    assert (sorted(sent["order_numbers"]), sent["team_orders"]) == (sorted(payout.numbers), [payout.team])
+    assert sorted(sent["order_numbers"]) == sorted(payout.numbers)
     assert "admin_name" not in sent
     assert [message["type"] for message in page.sent] == ["notification", "payout_update"]
 
@@ -1606,8 +1606,8 @@ async def test_who_gets_a_payout_hears_that_its_gold_was_sent(  # noqa: F811
         await db_session.scalar(select(Order.order_number).where(Order.id == uuid.UUID(earned[0])))]
     assert in_discord == {
         "title": "Payout Sent", "says": "The gold of your payout has been sent.", "amount": opened["amount"], "payment_code": opened["payment_code"],
-        "character": SENT_TO[character].removeprefix(" to ") or None, "order_numbers": sorted(orders), **(
-            {"booster_discord_id": who.discord_id, "payment_id": payout.id, "team_orders": [payout.team]} if kind == "booster"
+        "character": SENT_TO[character].removeprefix(" to ") or None, "order_numbers": sorted(orders), "team_orders": sorted(orders), **(
+            {"booster_discord_id": who.discord_id, "payment_id": payout.id} if kind == "booster"
             else {"discord_id": who.discord_id}),
     }
     everywhere = await db_session.scalars(select(Notification.message))
@@ -1707,7 +1707,7 @@ async def test_the_code_of_a_payout_goes_out_also_if_nothing_more_can_be_read(ki
 
     assert (answer.status_code, answer.json()["message"]) == (200, "Payout marked as sent")
     sent, = told.of("payment-initiated" if kind == "booster" else "advertiser-payout-sent")
-    assert (sent["payment_code"], sent["character"], sent["order_numbers"], sent.get("team_orders", [])) == (opened["payment_code"], None, [], [])
+    assert (sent["payment_code"], sent["character"], sent["order_numbers"]) == (opened["payment_code"], None, [])
 
 
 async def test_discord_says_why_a_payout_cannot_be_confirmed(payout, told, people):

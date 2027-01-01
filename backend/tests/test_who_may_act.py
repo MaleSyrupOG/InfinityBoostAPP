@@ -105,6 +105,9 @@ OF_WHOEVER_ASKS = {
         "POST /booster/raids/{number}/wrong",
     ),
     "only the leader of the team": ("POST /orders/{order_id}/team/start",),
+    "only the owner of the website": (
+        "PUT /admin/tiers/{tier_level}", "PUT /admin/loyalty-tiers/{tier_level}", "PUT /admin/milestone-configs/{milestone}", "PUT /admin/referral-reward",
+    ),
     "only the customer of the order": (
         "POST /orders", "POST /orders/", "POST /orders/{order_id}/submit-payment", "POST /orders/{order_id}/cancel",
         "POST /orders/{order_id}/refund/confirm", "POST /customer/reviews", "PUT /customer/reviews/{review_id}",

@@ -327,6 +327,10 @@ test('the owner gives an admin each permission by its name, or all of them', asy
   const marks = Object.values(PERMISSIONS).map((name) => detail(page).getByRole('checkbox', { name, exact: true }));
   for (const mark of marks) await expect(mark).toBeVisible();
   await expect(detail(page).getByText(/superadmin/i)).toHaveCount(0);
+  // The one that does not open all of its page (who_changes_the_rates in backend/app/permissions.py)
+  await expect(detail(page).getByRole('checkbox', { name: 'Manage Tiers' })).toHaveAccessibleDescription(
+    'They read Rates & Rewards, and give a tier to somebody else. Only you change what is in it.',
+  );
 
   // Also the last one that is left
   expect(await given(() => marks[0].click())).toEqual([]);

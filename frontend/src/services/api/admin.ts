@@ -119,8 +119,6 @@ export interface AdvertiserTier {
   booster_rate_bp: number
   platform_rate_bp: number
   color: string
-  /** It is the one of the admin who asks: another one changes what it gets. */
-  is_own: boolean
   updated_at: string
 }
 
@@ -134,8 +132,6 @@ export interface LoyaltyTier {
   min_completed_orders: number
   discount_percentage: number
   color: string
-  /** As in AdvertiserTier. */
-  is_own: boolean
   updated_at: string
 }
 

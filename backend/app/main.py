@@ -26,7 +26,9 @@ from app.database import saved_before_the_answer
 from app.logging_config import PIIRedactionFilter, setup_logging, short_path
 from app.errors import register_exception_handlers
 from app.validation import refuse_unsavable_text
-from app.middleware import BodyLimit, BoundedRateLimiter, BoundedLoginTracker, _extract_client_ip, is_the_monitoring, whose_address
+from app.middleware import (
+    BodyLimit, BoundedRateLimiter, BoundedLoginTracker, IN_A_FORM, _extract_client_ip, is_the_monitoring, whose_address,
+)
 from app.metrics import (
     REQUEST_COUNT, REQUEST_DURATION, ACTIVE_CONNECTIONS, PART_UP, DISK_FREE, LAST_COPY, generate_latest, CONTENT_TYPE_LATEST,
 )
@@ -1389,6 +1391,8 @@ allowed_origins = origins_of_the_web(settings)
 
 # Refuse what is too large before it is read (innermost - runs last, and none of the others reads the body)
 app.add_middleware(BodyLimit)
+# FastAPI reads the form of every route with what Starlette says if nobody says another thing, which is this
+Request.form.__kwdefaults__.update(IN_A_FORM)
 
 # Add security headers middleware
 app.add_middleware(SecurityHeadersMiddleware)

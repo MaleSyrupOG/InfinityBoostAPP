@@ -35,7 +35,7 @@ from tests.test_gold_windows import GOLD
 from tests.test_schedule import backend, interact, open_form  # noqa: F401  fixtures
 from tests.test_team_invitations import guest  # noqa: F401
 from tests.test_team_money import (  # noqa: F401  most of them are fixtures
-    CODE, DOWN, NUMBER, Click, api, dispute, everything, pending, press, start_payout, tickets,
+    CODE, DOWN, NUMBER, Click, api, buttons_of_the_payout, dispute, everything, pending, press, start_payout, tickets,
 )
 
 PRESENT = {"order_number": NUMBER, "status": "in_progress"}
@@ -532,9 +532,11 @@ async def test_the_button_and_the_command_say_why_a_payout_cannot_be_confirmed(
 ):
     """The command blamed the code, also when it was right."""
     await start_payout()
+    confirm, _ = await buttons_of_the_payout(api, tickets[1], booster_member)
     api.answers["/booster-payments/bot/confirm"] = (200, {"success": False, "error": NOT_SENT})
 
-    clicked = await press(tickets[1].sent[0], booster_member, tickets[1])
+    clicked = Click(booster_member, tickets[1])
+    await confirm.callback(clicked)
     typed = Click(booster_member, guild=fake_guild)
     await PaymentsCog.confirm_payout.callback(PaymentsCog(fake_bot), typed, CODE)
 
@@ -554,12 +556,12 @@ async def test_a_payout_that_is_not_sent_yet_has_nothing_to_confirm(api, tickets
 
 
 @pytest.fixture
-def wrong(tickets, booster_member):  # noqa: F811
-    """Press "Amount Is Wrong" in the ticket and write why. Tells what the booster reads."""
+def wrong(api, tickets, booster_member):  # noqa: F811
+    """Press "Amount Is Wrong" in what the ticket shows to the booster, and write why. Tells what the booster reads."""
     async def say(who=booster_member, reason="I got 80,000g"):
         await start_payout()
         solo, modals, said = tickets[1], [], []
-        button = next(b for row in solo.sent[0].components for b in row.children if b.item.label == "Amount Is Wrong")
+        _, button = await buttons_of_the_payout(api, solo, booster_member)
 
         async def send_modal(modal):
             modals.append(modal)

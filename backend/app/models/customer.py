@@ -91,7 +91,7 @@ class Referral(Base):
 
 
 class ReferralRewardConfig(Base):
-    """What each of the two gets for the next code that somebody uses. One row: an admin changes it in Rates & Rewards."""
+    """What each of the two gets for the next code that somebody uses. One row: the owner changes it in Rates & Rewards."""
     __tablename__ = "referral_reward_config"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)

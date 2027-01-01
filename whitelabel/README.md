@@ -28,7 +28,7 @@ vim tenants/larkspire/tenant.yaml
 ```
 
 `discord.owner_id` is the Discord ID of the client. Their account is an admin from the first time that they sign in, and the only
-one that gives permissions to the other admins, in **Admin → Users**. Without it nobody can.
+one that gives permissions to the other admins, in **Admin → Users**, and that changes Rates & Rewards. Without it nobody can.
 
 ### 2. Set secrets
 
@@ -75,7 +75,9 @@ They share one Redis, and each one has a database of its own there, from 1 to 15
 other tenant has, and the next ones keep it. To choose it, write `redis_db` under `ports` in its `tenant.yaml`. `destroy` empties the
 one of the tenant, unless another tenant has the same number: then it says so and leaves it.
 
-The backend of each tenant goes in its database with a user of its own, `<id>_user`, which reads and writes rows and nothing more. The
+The backend of each tenant goes in its database with a user of its own, `<id>_user`, which reads and writes rows and nothing more. It
+goes in no other database of that PostgreSQL, and takes up to 80 connections of its 200. Creating or updating a tenant says it of every
+database that there is: if you have another one there, give `CONNECT` to its user. The
 tables are made and changed as `postgres`, with the `DB_PASSWORD` of step 2. In a tenant that exists already, every update leaves that user
 so: `./cli.sh update <id>`, or `./cli.sh update-all` for all of them. If the database has something that the app does not make and that can
 run by itself, such as a function, a trigger, a view or another schema, the update stops, says what it is, and the version of before goes on
@@ -89,7 +91,7 @@ All of them were the same Compose project, `generated`: creating or updating one
 several, only the last one that you created or updated is running. Update them all once.
 
 First look for `discord.owner_id` in the `tenant.yaml` of each one, and write it where it is missing. Without it the update only
-warns, and nobody can give permissions to the admins of that tenant. Then, with the secrets of step 2 in the environment:
+warns, and nobody can give permissions to the admins of that tenant, nor change its Rates & Rewards. Then, with the secrets of step 2 in the environment:
 
 ```bash
 ./whitelabel/cli.sh update-all --migrate

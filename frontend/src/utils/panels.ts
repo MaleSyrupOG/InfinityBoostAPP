@@ -42,7 +42,7 @@ export const ADMIN_PAGES: NavSection[] = [
   },
   {
     title: 'Payments',
-    helpText: 'Process booster payouts and advertiser commissions, and set who receives the gold, the rates and the rewards.',
+    helpText: 'Process booster payouts and advertiser commissions, set who receives the gold, and see the rates and the rewards.',
     items: [
       { label: 'Booster Payouts', to: ROUTES.adminPaymentsBooster, icon: Wallet },
       { label: 'Advertiser Payouts', to: ROUTES.adminPaymentsAdvertiser, icon: CreditCard },

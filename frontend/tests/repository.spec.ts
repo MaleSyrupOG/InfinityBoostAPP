@@ -78,6 +78,15 @@ test('everything that is downloaded to make the app or to test it has its exact 
   expect(installed.filter(({ name }) => !/(==|@)\d+\.\d+/.test(name))).toEqual([]);
 });
 
+test('an address that is no file is a page of the app, and only serve.json says it', () => {
+  const starts = files().filter(({ file }) => /(^|\/)Dockerfile/.test(file)).flatMap(({ file, text }) =>
+    [...text.matchAll(/^(?:CMD|ENTRYPOINT) (\[.*"serve".*\])$/gm)].map(([, said]) => ({ file, command: JSON.parse(said) as string[] })));
+
+  expect(starts.map(({ file }) => file).sort()).toEqual(['frontend/Dockerfile', 'whitelabel/templates/Dockerfile.frontend']);
+  expect(starts.filter(({ command }) => command.some((word) => /^(-\w*s\w*|--single.*)$/.test(word)))).toEqual([]);  // it would add a rule of its own
+  expect(JSON.parse(readFileSync('serve.json', 'utf8')).rewrites).toEqual([{ source: '/:page*', destination: '/index.html' }]);
+});
+
 test('no document links to a file that is not there', () => {
   const inside = (folder: string) => readdirSync(join(ROOT, folder), { recursive: true, encoding: 'utf8' })
     .filter((file) => file.endsWith('.md')).map((file) => join(folder, file));

@@ -6,7 +6,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 const ADMIN = {
   id: 'admin-1', discord_id: '100003', discord_username: 'Boss', role: 'admin', roles: ['customer', 'admin'],
-  is_owner: true, has_seen_walkthrough: true, is_guild_member: true,
+  is_owner: true, has_owner: true, has_seen_walkthrough: true, is_guild_member: true,
 };
 const AT = '2026-12-28T10:00:00.123456';
 const PATHS = {
@@ -23,12 +23,12 @@ function advertiserTiers(): Row[] {
   return levels.map(([level, rate, orders, completed, reached]) => ({
     id: level, tier_level: level, display_name: level[0].toUpperCase() + level.slice(1), min_orders_30d: orders,
     min_completion_rate: completed, how_to_reach: reached, commission_rate_bp: rate, commission_rate_display: `${rate / 100}%`,
-    booster_rate_bp: 6500, platform_rate_bp: 3500 - rate, color: '#C0C0C0', sort_order: 1, is_active: true, is_own: false, updated_at: AT,
+    booster_rate_bp: 6500, platform_rate_bp: 3500 - rate, color: '#C0C0C0', sort_order: 1, is_active: true, updated_at: AT,
   }));
 }
 const loyaltyTiers = (): Row[] => ([['bronze', 0, 0], ['silver', 5, 3]] as const).map(([level, orders, off]) => ({
   id: `l-${level}`, tier_level: level, display_name: level[0].toUpperCase() + level.slice(1), min_completed_orders: orders,
-  discount_percentage: off, color: '#C0C0C0', sort_order: 1, is_active: true, is_own: false, updated_at: AT,
+  discount_percentage: off, color: '#C0C0C0', sort_order: 1, is_active: true, updated_at: AT,
 }));
 const milestones = (): Row[] => [
   { milestone: 'first_order', label: 'First Order!', order_threshold: 1, reward_type: 'recognition', reward_value: 0, description: 'Welcome!', most_gold: 2000 },
@@ -106,27 +106,30 @@ async function edit(page: Page, title: string, name: string) {
   await expect(panel(page)).toBeVisible();
 }
 
-test('what their own tier gets is for another admin to change, and the rest of it is not', async ({ page }) => {
-  const server = await open(page, { ...ADMIN, is_owner: false, admin_permissions: ['MANAGE_TIERS'] });
-  server.rows[PATHS.tiers][1].is_own = server.rows[PATHS.loyalty][1].is_own = true;
-  await page.reload();
-  const says = 'This is what your own tier gets: another admin, or the owner, changes it.';
+const edits = (page: Page) => page.getByRole('main').getByRole('button', { name: /^Edit / });
+const READS = { ...ADMIN, is_owner: false, has_owner: true, admin_permissions: ['MANAGE_TIERS'] };
 
-  for (const [title, box] of [['Advertiser Rates', 'Rate (%)'], ['Loyalty Tiers', 'Discount (%)']]) {
-    await edit(page, title, 'Silver');
-    await expect(panel(page).getByRole('textbox', { name: box, exact: true })).toBeDisabled();
-    await expect(panel(page)).toContainText(says);
-    await panel(page).getByRole('button', { name: 'Close panel' }).click();
-    await expect(panel(page)).toHaveCount(0);
+test('only the owner changes them: who manages the tiers reads everything, and the page says it once', async ({ page }) => {
+  await open(page, READS);
+
+  for (const [title, name] of [['Advertiser Rates', 'Silver'], ['Loyalty Tiers', 'Silver'], ['Milestones', 'Regular!'], ['Reward for a Friend', 'Each of the two']]) {
+    await expect(row(page, title, name)).toBeVisible();
   }
-  await edit(page, 'Advertiser Rates', 'Diamond');
-  await expect(panel(page).getByRole('textbox', { name: 'Rate (%)', exact: true })).toBeEnabled();
-  await expect(panel(page)).not.toContainText(says);
-  await panel(page).getByRole('button', { name: 'Close panel' }).click();
-  await edit(page, 'Loyalty Tiers', 'Silver');
-  await panel(page).getByLabel('Completed Orders').fill('6');
-  await save(page).click();
-  await expect.poll(() => server.sent.map(({ body }) => body)).toEqual([{ updated_at: AT, discount_percentage: 3, min_completed_orders: 6 }]);
+  await expect(page.getByText('Only the owner of the website changes it. Existing orders do not change.')).toHaveCount(1);
+  await expect(edits(page)).toHaveCount(0);
+
+  await page.unrouteAll();
+  await open(page);
+  await expect(edits(page)).toHaveCount(8);
+  await expect(page.getByText('Only the owner of the website')).toHaveCount(0);
+});
+
+test('without an owner the page says what is missing, and who can write it', async ({ page }) => {
+  await open(page, { ...READS, has_owner: false });
+
+  await expect(row(page, 'Advertiser Rates', 'Silver')).toBeVisible();
+  await expect(page.getByText('Only the owner of the website changes it, and it has none. Whoever runs the server names one in OWNER_DISCORD_ID.')).toHaveCount(1);
+  await expect(edits(page)).toHaveCount(0);
 });
 
 test('a milestone says how much it can give, and is not saved with more', async ({ page }) => {
@@ -218,7 +221,7 @@ for (const width of [390, 1440]) {
       const server = await open(page, { ...ADMIN, is_owner: false, admin_permissions: ['MANAGE_PAYMENTS'] });
       server.rows = {}; // the API would refuse them, and nothing asks for them
 
-      await expect(page.getByRole('alert')).toContainText("You don't have permission to manage rates and rewards.");
+      await expect(page.getByRole('alert')).toContainText("You don't have permission to view the rates and rewards.");
       await expect(page.getByRole('alert')).toContainText('The owner of the website can give you “Manage Tiers” in Users.');
       await expect(page.getByRole('main').getByRole('region')).toHaveCount(0);
       if (width < 768) await page.getByRole('button', { name: 'Open navigation' }).click();

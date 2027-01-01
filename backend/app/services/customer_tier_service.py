@@ -66,12 +66,6 @@ def tier_shown(given: object, completed: int, configs: list[CustomerLoyaltyTierC
     return max(normalize_customer_tier(given), tier_of_orders(completed, configs), key=CUSTOMER_TIER_ORDER.index)
 
 
-async def config_of(db: AsyncSession, who: User, configs: list[CustomerLoyaltyTierConfig]) -> CustomerLoyaltyTierConfig | None:
-    """The settings that a customer has with these: the ones of the tier that they read on their page."""
-    tier = tier_shown(who.customer_loyalty_tier, await orders_that_count(db, who.id), configs)
-    return next((config for config in configs if config.tier_level == tier), None)
-
-
 async def assign_customer_tier(
     db: AsyncSession,
     user_id: UUID,

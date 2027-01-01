@@ -280,7 +280,7 @@ async def announce_earned(db: AsyncSession, order: Order, earned: Earned, tasks:
         await tell_new_tier(db, *news, tasks, order)
     if not earned.milestones:
         return
-    # What each one says is in its settings, next to the reward: an admin changes both. One that has just been turned
+    # What each one says is in its settings, next to the reward: the owner changes both. One that has just been turned
     # off is here too, because it was given.
     settings_of = {config.milestone: config for config in await db.scalars(select(CustomerMilestoneConfig).where(
         CustomerMilestoneConfig.milestone.in_([achievement.milestone for achievement in earned.milestones]),

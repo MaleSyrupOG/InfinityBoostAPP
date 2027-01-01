@@ -348,6 +348,7 @@ class TestAdminLoyaltyTierEndpoints:
         assert len(data) == 5
         assert data[0]["tier_level"] == "bronze"
 
+    @pytest.mark.usefixtures("the_owner")
     @pytest.mark.asyncio(loop_scope="session")
     async def test_update_loyalty_tier_validates_monotonicity(
         self, admin_client, seed_loyalty_tier_configs,

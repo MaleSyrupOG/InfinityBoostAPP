@@ -9,7 +9,7 @@ import { formatGold } from '../../utils/format'
 import LinkAndCode from '../LinkAndCode'
 import QueryError from '../ui/QueryError'
 
-/** The code of a customer, with its link, and the one of whoever brought them. The API says the rule: an admin can change it. */
+/** The code of a customer, with its link, and the one of whoever brought them. The API says the rule: the owner can change it. */
 export default function FriendRewardCard() {
   const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: QUERY_KEYS.referral,

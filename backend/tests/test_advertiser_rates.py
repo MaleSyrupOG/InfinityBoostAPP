@@ -110,6 +110,7 @@ def test_no_code_has_a_rate_of_its_own():
     assert found == []
 
 
+@pytest.mark.usefixtures("the_owner")
 async def test_a_change_in_the_panel_reaches_everything(
     admin_client, advertiser_client, bot_client, client, db_session, customer_user, seller,
 ):
@@ -163,6 +164,7 @@ async def test_the_notice_of_a_new_tier_says_its_rate(db_session, customer_user,
 # ------------------------------------------------------------------------------- what an order saved
 
 
+@pytest.mark.usefixtures("the_owner")
 async def test_an_order_keeps_the_rate_that_it_saved(
     admin_client, advertiser_client, bot_client, db_session, booster_user, seller,
 ):
@@ -339,6 +341,7 @@ async def test_every_place_says_the_rule_that_decides_the_tier(admin_client, bot
     }
 
 
+@pytest.mark.usefixtures("the_owner")
 async def test_only_an_admin_gives_diamond(admin_client, bot_client, db_session, customer_user, progress_of, seller):
     """It had no row, so no orders led to it and its advertisers could not open their page."""
     db_session.add_all(_order(customer_user, seller) for _ in range(120))
@@ -355,6 +358,7 @@ async def test_only_an_admin_gives_diamond(admin_client, bot_client, db_session,
     assert await tier_service.evaluate_advertiser(db_session, seller.id) == AdvertiserTier.DIAMOND
 
 
+@pytest.mark.usefixtures("the_owner")
 async def test_a_tier_that_only_an_admin_gives_is_skipped(admin_client, db_session, customer_user, progress_of, seller):
     db_session.add_all(_order(customer_user, seller) for _ in range(12))
     await db_session.commit()
@@ -386,6 +390,7 @@ async def test_an_advertiser_with_few_orders_is_not_told_that_they_lose_their_ti
     assert ([row["reason"] for row in history["items"]], history["total_count"]) == (["They sell a lot"], 1)
 
 
+@pytest.mark.usefixtures("the_owner")
 async def test_a_completion_rate_with_decimals_is_the_same_everywhere(admin_client, progress_of):
     assert (await _save(admin_client, "silver", min_completion_rate=0.825)).status_code == 200
 
@@ -395,6 +400,7 @@ async def test_a_completion_rate_with_decimals_is_the_same_everywhere(admin_clie
     assert rule == "10 completed orders in 30 days, with a completion rate of 82.5%"
 
 
+@pytest.mark.usefixtures("the_owner")
 async def test_bronze_is_for_everybody(admin_client):
     for orders in (None, 3):
         refused = await _save(admin_client, "bronze", min_orders_30d=orders)
@@ -412,6 +418,7 @@ async def test_each_rate_says_what_is_left_for_the_platform(admin_client):
     ]
 
 
+@pytest.mark.usefixtures("the_owner")
 @pytest.mark.parametrize("boosters, most", [(6500, 3500), (7000, 3000), (10000, 0)])
 async def test_a_rate_that_takes_more_than_the_price_is_refused(admin_client, monkeypatch, boosters, most):
     monkeypatch.setattr(get_settings(), "booster_earnings_rate_bp", boosters)
@@ -429,6 +436,7 @@ async def test_a_rate_that_takes_more_than_the_price_is_refused(admin_client, mo
         assert (saved.status_code, saved.json()["platform_rate_bp"]) == (200, 0)
 
 
+@pytest.mark.usefixtures("the_owner")
 async def test_who_comes_second_does_not_save_over_what_they_did_not_read(admin_client, db_session):
     first_read = await _row(admin_client, "silver")
     assert (await _save(admin_client, "silver", commission_rate_bp=2100)).status_code == 200
@@ -446,6 +454,7 @@ async def test_who_comes_second_does_not_save_over_what_they_did_not_read(admin_
     assert (blind.status_code, blind.json()["detail"][0]["loc"][-1]) == (422, "updated_at")
 
 
+@pytest.mark.usefixtures("the_owner")
 async def test_the_audit_log_says_who_changed_what(admin_client, admin_user, db_session):
     saved = (await _save(admin_client, "silver", commission_rate_bp=2100, min_orders_30d=12)).json()
     assert (await _save(admin_client, "silver")).status_code == 200  # nothing changed, so there is nothing to write down

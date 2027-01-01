@@ -5,7 +5,7 @@ Covers:
 - Each tier, or milestone, asks for more orders than the one before, and the refusal says which one does not
 - What a change does to who already has it: nobody loses a tier or a milestone, nor gets the same one twice
 - What a customer reads about a milestone is what its settings say
-- Nobody changes their own tier, as an advertiser or as a customer, nor what it gets: another admin does it, or the owner
+- Only the owner changes them. Who manages the tiers reads them, and gives a tier to somebody else, never to themselves
 - A milestone gives as much as its orders leave to the platform at most, and the refusal says how much that is
 """
 
@@ -19,9 +19,11 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import pytest
 from fastapi import BackgroundTasks
+from fastapi.routing import APIRoute
 from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 
+from app import permissions
 from app.config import get_settings
 from app.database import get_db
 from app.main import app
@@ -34,6 +36,7 @@ from app.models.notification import Notification
 from app.models.order import Faction, Order, OrderStatus, Region, _utc_now_naive
 from app.models.user import User, UserRole
 from app.permissions import MANAGE_TIERS
+from app.routers.admin import milestones, tiers
 from app.routers.orders import _helpers
 from app.routers.orders._helpers import (
     Earned, _process_customer_loyalty_tier, _process_customer_milestones, announce_earned,
@@ -44,6 +47,8 @@ from app.services.auth import create_access_token
 from app.services.customer_milestone_service import check_and_award_milestones
 from app.utils.code_generation import generate_payment_code
 from app.validation import refuse_out_of_order
+
+pytestmark = pytest.mark.usefixtures("the_owner")
 
 TIERS = dict(zip(CustomerLoyaltyTier, ((0, 0), (5, 3), (15, 5), (30, 8), (50, 12))))
 MILESTONES = dict(zip(CustomerMilestone, ((1, 0), (5, 500), (10, 1000), (25, 2500), (50, 5000), (100, 10000))))
@@ -332,7 +337,11 @@ async def test_nobody_changes_their_own_tier(path, model, client, saved, admin_c
     assert (await gives(goldie)).json()["changed"] is True
 
 
-# ----------------------------------------------------------------------------------------- what their own tier gets
+# ------------------------------------------------------------------------------------------------- who changes them
+
+
+FRIEND = "/admin/referral-reward"
+ONLY_THE_OWNER = "Only the owner of the website changes Rates & Rewards. Manage Tiers is to read them, and to give a tier to somebody else"
 
 
 @pytest.fixture
@@ -354,64 +363,83 @@ def as_goldie(client, goldie):
 
         def put(self, path, json):
             return client.put(path, headers=self.headers, json=json)
+
+        def post(self, path, json):
+            return client.post(path, headers=self.headers, json=json)
     return Asks()
 
 
-OF_THEIRS = "This is what your own tier gets: another admin, or the owner, changes it."
+every_kind = pytest.mark.parametrize("path, key, field, less, more", [
+    ("/admin/tiers", "silver", "commission_rate_bp", 1900, 2100), (LOYALTY, "gold", "discount_percentage", 4, 6),
+    (MILESTONE, "fifth_order", "reward_value", 400, 600), (FRIEND, None, "max_gold", 40_000, 60_000),
+], ids=["an advertiser", "a customer", "a milestone", "a friend"])
 
 
-async def _change(asks, path: str, key: str, **changes):
+async def _setting(asks, path: str, key: str | None) -> dict:
+    return (await asks.get(path)).json() if path == FRIEND else await _row(asks, path, key)
+
+
+async def _change(asks, path: str, key: str | None, **changes):
     """As the page sends it: the whole of the row."""
-    read = await _row(asks, path, key)
-    fields = ("min_completed_orders", "discount_percentage") if path == LOYALTY else ("min_orders_30d", "min_completion_rate", "commission_rate_bp")
-    return await asks.put(f"{path}/{key}", json={**{name: read[name] for name in ("updated_at", *fields)}, **changes})
+    read = await _setting(asks, path, key)
+    fields = {LOYALTY: ("min_completed_orders", "discount_percentage"), MILESTONE: ("order_threshold", "reward_value"), FRIEND: ("rate_bp", "max_gold", "is_active")}
+    sends = ("updated_at", *fields.get(path, ("min_orders_30d", "min_completion_rate", "commission_rate_bp")))
+    return await asks.put(f"{path}/{key}" if key else path, json={**{name: read[name] for name in sends}, **changes})
 
 
-@pytest.mark.parametrize("path, theirs, another, field", [
-    ("/admin/tiers", "bronze", "gold", "commission_rate_bp"), (LOYALTY, "silver", "gold", "discount_percentage"),
-], ids=["advertiser", "customer"])
-@pytest.mark.parametrize("more", [100, -100])
-async def test_nobody_changes_what_their_own_tier_gets(more, path, theirs, another, field, as_goldie, goldie, admin_client, monkeypatch):
-    more = more if path == "/admin/tiers" else more // 100
-    before = await _row(admin_client, path, theirs)
-    assert (before["is_own"], (await _row(as_goldie, path, theirs))["is_own"], (await _row(as_goldie, path, another))["is_own"]) == (False, True, False)
+@every_kind
+async def test_only_the_owner_changes_what_the_platform_gives(path, key, field, less, more, as_goldie, admin_client, db_session):
+    """Who manages the tiers reads it, whatever they have themselves, and does not change it, neither to more nor to less."""
+    before = await _setting(as_goldie, path, key)
 
-    refused = await _change(as_goldie, path, theirs, **{field: before[field] + more})
+    for value in (more, less, before[field]):
+        refused = await _change(as_goldie, path, key, **{field: value})
+        assert (refused.status_code, refused.json()["detail"]) == (403, ONLY_THE_OWNER)
+    assert await _setting(admin_client, path, key) == before
+    assert not (await db_session.scalars(select(AuditLog).where(AuditLog.action == AuditAction.ADMIN_SETTING_CHANGED))).all()
 
-    assert (refused.status_code, refused.json()["detail"]) == (403, OF_THEIRS)
-    assert await _row(admin_client, path, theirs) == before
-    other = await _row(admin_client, path, another)
-    for allowed in (
-        await _change(as_goldie, path, another, **{field: other[field] + more}), await _change(as_goldie, path, theirs),
-        await _change(admin_client, path, theirs, **{field: before[field] + more}),
-    ):
-        assert allowed.status_code == 200, allowed.text
-    monkeypatch.setattr(get_settings(), "owner_discord_id", goldie.discord_id)
-    assert (await _row(as_goldie, path, theirs))["is_own"] is False
-    assert (await _change(as_goldie, path, theirs, **{field: before[field]})).status_code == 200
+    for value in (less, more):
+        allowed = await _change(admin_client, path, key, **{field: value})
+        assert (allowed.status_code, allowed.json()[field]) == (200, value), allowed.text
 
 
-async def test_nor_the_orders_that_give_them_a_higher_one(as_goldie, goldie, admin_client, mine, db_session):
-    """She has six: with fewer than those in Gold, she would be in it at once."""
-    refused = await _change(as_goldie, LOYALTY, "gold", min_completed_orders=6)
-    assert (refused.status_code, refused.json()["detail"]) == (403, OF_THEIRS)
-    assert (await mine("tier"))["current_tier"] == "silver"
-    assert (await _change(as_goldie, LOYALTY, "gold", min_completed_orders=7)).status_code == 200
+def test_every_setting_of_that_page_is_for_the_owner():
+    """Also the next one. To give a tier to somebody is all that is left to who manages them."""
+    changes = {
+        (route.path, *route.methods) for route in app.routes if isinstance(route, APIRoute) and route.endpoint.__module__ in (tiers.__name__, milestones.__name__)
+        and not route.methods <= {"GET"} and permissions.who_changes_the_rates.dependency not in {one.call for one in route.dependant.dependencies}
+    }
+    assert changes == {("/admin/tiers/override/{user_id}", "POST"), ("/admin/loyalty-tiers/override/{user_id}", "POST")}
 
-    await db_session.execute(update(Order).where(Order.customer_id == goldie.id).values(advertiser_id=goldie.id))
+
+@every_kind
+async def test_without_an_owner_it_says_how_to_name_one(path, key, field, less, more, as_goldie, admin_client, monkeypatch, db_session):
+    """Nobody can change them then, and everything else goes on: whoever runs the server writes one line."""
+    monkeypatch.setattr(get_settings(), "owner_discord_id", "")
+    before = await _setting(as_goldie, path, key)
+
+    for who in (as_goldie, admin_client):
+        refused = await _change(who, path, key, **{field: more})
+        assert (refused.status_code, refused.json()["detail"]) == (403, (
+            "Only the owner of the website changes Rates & Rewards, and it has none. Whoever runs the server names one in OWNER_DISCORD_ID: the log "
+            "of the backend says how"
+        ))
+        assert (await who.get("/auth/me")).json()["has_owner"] is False
+    assert await _setting(as_goldie, path, key) == before
+    other = User(
+        id=uuid.uuid4(), discord_id="912345678901234568", discord_username="Bruno", role=UserRole.ADVERTISER, roles=["customer", "advertiser"],
+        is_guild_member=True, advertiser_tier=AdvertiserTier.BRONZE,
+    )
+    db_session.add(other)
     await db_session.commit()
-    refused = await _change(as_goldie, "/admin/tiers", "silver", min_orders_30d=6)
-    assert (refused.status_code, refused.json()["detail"]) == (403, OF_THEIRS)
-    assert (await _change(as_goldie, "/admin/tiers", "silver", min_orders_30d=7)).status_code == 200
+    given = await as_goldie.post(f"/admin/tiers/override/{other.id}", {"new_tier": "gold", "reason": "They work well"})
+    assert given.status_code == 200, given.text
 
 
-async def test_an_admin_who_brings_nobody_changes_every_rate(as_goldie, goldie, db_session):
-    """Each account has a tier of the advertisers, also the ones who are none."""
-    goldie.roles = ["customer", "admin"]
-    await db_session.commit()
-
-    assert (await _row(as_goldie, "/admin/tiers", "bronze"))["is_own"] is False
-    assert (await _change(as_goldie, "/admin/tiers", "bronze", commission_rate_bp=1600)).status_code == 200
+async def test_an_account_says_if_the_website_has_an_owner(as_goldie, admin_client):
+    for who, is_owner in ((as_goldie, False), (admin_client, True)):
+        me = (await who.get("/auth/me")).json()
+        assert (me["has_owner"], me["is_owner"]) == (True, is_owner)
 
 
 # -------------------------------------------------------------------------------------------- what a milestone costs

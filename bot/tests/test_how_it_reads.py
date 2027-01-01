@@ -45,7 +45,7 @@ from tests.test_admin_commands import api as admin_api, boss, run  # noqa: F401 
 from tests.test_notices import alerts, ask, stage, tell_admins, work  # noqa: F401
 from tests.test_schedule import THRALL, backend, interact, open_form  # noqa: F401
 from tests.test_team_invitations import LEAD, invited, place
-from tests.test_team_money import CODE, DOWN, NUMBER, Click, api, start_payout, tickets  # noqa: F401
+from tests.test_team_money import CODE, DOWN, NUMBER, Click, api, pending, press, start_payout, tickets  # noqa: F401
 
 NOON = "2099-12-28T12:00:00"
 ASKED = {"faction": "alliance", "notes": "After the first boss, please", "scheduled_for": NOON}
@@ -588,11 +588,14 @@ async def test_an_empty_answer_says_what_to_do(name, fake_bot, fake_api, fake_gu
 
 
 async def test_a_payout_is_confirmed_with_one_name(api, tickets, booster_member):  # noqa: F811
-    await start_payout(team_orders=[])
+    await start_payout()
+    api.answers["/booster-payments/bot/pending/111"] = pending()
 
-    (written,), private = tickets[0].sent, booster_member.dms[0]
-    assert [button.item.label for button in written.view.children] == ["Confirm Payout", "Amount Is Wrong"]
-    assert "Confirm Payout" in embed_fields(written.embed) and "Confirm Payout" in embed_fields(private["embed"])
+    (written,), private = tickets[1].sent, booster_member.dms[0]
+    assert [button.item.label for button in written.view.children] == ["Show My Payout"]
+    shown, = (await press(written, booster_member, tickets[1])).said
+    assert [button.item.label for button in shown["view"].children] == ["Confirm Payout", "Amount Is Wrong"]
+    assert "**Confirm Payout**" in shown["embed"].description and "Confirm Payout" in embed_fields(private["embed"])
     assert links(private["embed"]) == [("Earnings", "https://app.test/booster/earnings")]
 
 

@@ -474,18 +474,22 @@ async def test_a_payout_confirmed_while_they_are_read_is_not_owed_again(reader, 
 # ------------------------------------------------------------------- the payout of each one is private
 
 
-async def test_discord_knows_which_tickets_are_of_a_team(finished, solo, pay, told, booster_user, bot_client):  # noqa: F811
+async def test_the_tickets_of_all_of_its_orders_are_private_also_while_the_app_is_updated(finished, solo, pay, told, booster_user, bot_client):  # noqa: F811
+    """The bot of the version before goes on for a moment, and it reads in team_orders which ones are."""
     order, *_ = await finished()
     alone = await solo(booster_user, payout_amount=65000)
+    another, *_ = await finished()
 
     first = await pay(booster_user, order, alone, until="sent", amount=SHARE + 65000)
     answer = await _ok(bot_client.post("/booster-payments/bot/confirm", params={
         "discord_id": booster_user.discord_id, "payment_code": first["payment_code"],
     }))
-    sent = [body for path, body in told if path == "payment-initiated"]
+    await pay(booster_user, another)
 
-    assert [sorted(body["order_numbers"]) for body in sent] == [sorted([order.order_number, alone.order_number])]
-    assert sent[0]["team_orders"] == [order.order_number] == answer["team_orders"]
+    sent, confirmed = [[sorted(body["team_orders"]) for path, body in told if path == one] for one in ("payment-initiated", "payment-confirmed")]
+    both = sorted([order.order_number, alone.order_number])
+    assert sent == [both, [another.order_number]] and sorted(answer["team_orders"]) == both
+    assert confirmed == [[another.order_number]]  # on the web
 
 
 @pytest.mark.parametrize("where", ["Discord", "the web"])
@@ -526,13 +530,13 @@ async def test_a_payout_confirmed_twice_says_that_it_is_confirmed(
     assert await confirm(booster2_user) == {"success": False, "error": not_theirs}
 
 
-async def test_so_it_does_when_it_is_confirmed_on_the_web(finished, pay, told, booster_user):  # noqa: F811
+async def test_discord_hears_that_it_was_confirmed_on_the_web(finished, pay, told, booster_user):  # noqa: F811
     order, *_ = await finished()
 
     await pay(booster_user, order)
 
     confirmed, = [body for path, body in told if path == "payment-confirmed"]
-    assert confirmed["order_numbers"] == [order.order_number] == confirmed["team_orders"]
+    assert confirmed["order_numbers"] == [order.order_number]
 
 
 async def test_whoever_is_paid_can_ask_for_their_own_code(finished, pay, bot_client, booster_user):

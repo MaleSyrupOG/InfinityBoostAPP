@@ -718,7 +718,7 @@ class OrdersCog(BaseCog):
     @app_commands.command(name="referral", description="Get your code to bring a friend")
     @app_commands.checks.cooldown(2, 15.0)
     async def get_referral_code(self, interaction: discord.Interaction):
-        """The code of whoever asks, and what it gives. The API says the rule: an admin changes it in the panel."""
+        """The code of whoever asks, and what it gives. The API says the rule: the owner changes it in the panel."""
         await interaction.response.defer(ephemeral=True)
 
         referral = await self.api.get_referral(interaction.user)
@@ -739,7 +739,7 @@ class OrdersCog(BaseCog):
         else:
             rule = ""
         embed.add_field(name="How It Works", value=rule + referral["how_it_works"], inline=False)
-        # Each code keeps what it promised the day that it was used, also if an admin changes the reward later.
+        # Each code keeps what it promised the day that it was used, also if the owner changes the reward later.
         if used := referral["used"]:
             embed.add_field(
                 name="The Code You Used", inline=False, value=f"It gave you {used['reward']:,}g"

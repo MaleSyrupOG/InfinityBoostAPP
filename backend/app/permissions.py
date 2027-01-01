@@ -17,7 +17,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.owner import is_owner
+from app.owner import has_owner, is_owner
 from app.services.auth import get_admin_user, has_role
 from app.models.audit import AuditAction, AuditLog
 from app.models.order import FORMER_BOOSTER_STATUSES, Order, OrderBooster, OrderRoll, OrderStatus, OrderTransitionHistory
@@ -296,12 +296,6 @@ def refuse_ones_own_tier(admin: User, who: UUID) -> None:
         raise HTTPException(403, "Nobody changes their own tier: another admin, or the owner, does it.")
 
 
-def refuse_what_ones_own_tier_gets(admin: User, before: int | None, after: int | None) -> None:
-    """The settings of the tiers changed, and with them the rate or the discount that this admin has. None: they have none."""
-    if before != after and not is_owner(admin.discord_id):
-        raise HTTPException(403, "This is what your own tier gets: another admin, or the owner, changes it.")
-
-
 async def discord_admin(db: AsyncSession, discord_id: str | None, permission: str) -> User:
     """The admin who uses a command or a button of the bot that needs *permission* on the web. It is their account that
     says it: the role of Discord, or being an administrator of the server or having made it, knows nothing of permissions."""
@@ -320,6 +314,20 @@ def discord_permission(permission: str):
         return await discord_admin(db, admin_discord_id, permission)
 
     return Depends(_check)
+
+
+async def _who_changes_the_rates(admin: User = Depends(get_admin_user)) -> User:
+    if not is_owner(admin.discord_id):
+        raise HTTPException(403, "Only the owner of the website changes Rates & Rewards" + (
+            ". Manage Tiers is to read them, and to give a tier to somebody else" if has_owner() else
+            ", and it has none. Whoever runs the server names one in OWNER_DISCORD_ID: the log of the backend says how"
+        ))
+    return admin
+
+
+# What the platform gives is of the owner to say: the rates of the advertisers, the discounts of the customers, the milestones and the reward for a
+# friend. Every admin can have one of them, now or later. It goes where require_permission goes, in every route that changes one.
+who_changes_the_rates = Depends(_who_changes_the_rates)
 
 
 def require_permission(permission: str):

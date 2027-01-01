@@ -194,6 +194,7 @@ async def test_admin_get_tier_configs(admin_client, db_session):
     assert sort_orders == sorted(sort_orders)
 
 
+@pytest.mark.usefixtures("the_owner")
 async def test_admin_update_tier_config(admin_client, db_session):
     """PUT /admin/tiers/{tier_level} updates threshold and rate, persists correctly."""
     resp = await admin_client.put(
@@ -224,6 +225,7 @@ async def test_admin_update_tier_config(admin_client, db_session):
     )
 
 
+@pytest.mark.usefixtures("the_owner")
 async def test_admin_update_tier_config_monotonicity_rejected(admin_client, db_session):
     """Non-monotonic update returns 422."""
     # Try to set Gold's min_orders_30d below Silver's (10)
@@ -240,6 +242,7 @@ async def test_admin_update_tier_config_monotonicity_rejected(admin_client, db_s
     assert resp.json()["detail"] == "Gold has to ask for more completed orders than Silver: 5 is not more than 10"
 
 
+@pytest.mark.usefixtures("the_owner")
 async def test_admin_update_tier_config_completion_rate_rejected(admin_client, db_session):
     """Non-monotonic completion rate update returns 422."""
     # Try to set Gold's min_completion_rate below Silver's (0.80)

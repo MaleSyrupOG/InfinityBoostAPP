@@ -23,7 +23,7 @@ from app.services import customer_milestone_service
 from app.services.audit_service import log_audit_event
 from app.services.commission_service import most_of_a_milestone, refuse_milestone_at_a_loss
 from app.services.tier_service import costs_enough
-from app.permissions import require_permission, MANAGE_TIERS
+from app.permissions import require_permission, who_changes_the_rates, MANAGE_TIERS
 from app.validation import MAX_NUMBER, UtcDateTime, refuse_out_of_order
 
 logger = logging.getLogger(__name__)
@@ -111,7 +111,7 @@ async def update_milestone_config(
     data: MilestoneConfigUpdateRequest,
     request: Request,
     background_tasks: BackgroundTasks,
-    admin: User = require_permission(MANAGE_TIERS),
+    admin: User = who_changes_the_rates,
     db: AsyncSession = Depends(get_db),
 ):
     """Update a milestone config. If retroactive=True, whoever has its orders already gets it now."""

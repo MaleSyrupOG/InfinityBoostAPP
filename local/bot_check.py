@@ -788,7 +788,7 @@ async def check_team_money():
                     patch.object(bot, "fetch_user", guild.fetch_member):
                 request = SimpleNamespace(headers={"X-Bot-Key": Config.BOT_API_KEY}, json=AsyncMock(return_value={
                     "booster_discord_id": str(healer.id), "amount": share, "payment_code": code,
-                    "payment_id": payments[healer.name]["id"], "order_numbers": [number], "team_orders": [number],
+                    "payment_id": payments[healer.name]["id"], "order_numbers": [number],
                 }))
                 assert (await handle_payment_initiated(request)).status == 200
                 posted, = ticket.sent
@@ -953,10 +953,18 @@ async def check_notices():
                         await asyncio.sleep(0.25)
                 assert len(sent) == 1
                 await show(webhook_handlers.handle_payment_initiated, sent, "payment-initiated")
-                buttons = ticket.sent[-1].view.children
-                assert [button.item.label for button in buttons] == ["Confirm Payout", "Amount Is Wrong"]
+                # Its ticket has a button, also of an order for one booster, and only who is paid sees what is behind it
+                show_it, = ticket.sent[-1].view.children
                 click = interaction()
-                click.user, click.channel, click.edit_original_response = second, ticket, AsyncMock()
+                click.user, click.channel, click.edit_original_response = buyer, ticket, AsyncMock()
+                await show_it.callback(click)
+                assert click.followup.send.call_args.args[0] == "This payout is not yours.", click.followup.send.call_args
+                click.user = second
+                await show_it.callback(click)
+                mine = click.followup.send.call_args.kwargs
+                assert mine["ephemeral"] and payout["payment_code"] in str(mine["embed"].to_dict()) and f"{share:,}g" in str(mine["embed"].to_dict()), mine
+                buttons = mine["view"].children
+                assert [button.item.label for button in buttons] == ["Confirm Payout", "Amount Is Wrong"]
                 await buttons[1].callback(click)
                 form = click.response.send_modal.call_args.args[0]
                 form.reason._value = "I got less"
@@ -967,6 +975,9 @@ async def check_notices():
                 assert marked == [("I got less", [{"order_number": number, "order_id": order_id, "run_number": None, "confirmed_its_gold": False}])], marked
                 await buttons[0].callback(click)
                 assert click.followup.send.call_args.args[0] == "Your payout is confirmed.", click.followup.send.call_args
+                assert ticket.sent[-1].embed.description == f"{second.mention} has confirmed their payout."
+                written = str([(line.content, line.embed.to_dict() if line.embed else "") for line in ticket.sent])
+                assert payout["payment_code"] not in written and f"{share:,}" not in written, written
         finally:
             if (await api.get_order(number))["status"] != "completed":
                 await cancel_and_give_back(number)
@@ -2523,6 +2534,9 @@ async def check_permissions():
                 ("POST", f"{path}/ban", None, "This is the account of the owner of the website"),
                 ("DELETE", path, None, "This is the account of the owner of the website"),
                 ("POST", f"/admin/tiers/override/{owner['id']}", {"new_tier": "gold", "reason": "Check"}, "This is the account of the owner"),
+                # What the platform gives is read by who manages the tiers, and changed by the owner
+                *(("PUT", f"/admin/{one}", {}, "Only the owner of the website changes Rates & Rewards") for one in (
+                    "tiers/silver", "loyalty-tiers/silver", "milestone-configs/fifth_order", "referral-reward")),
             ):
                 async with web.request(method, touched, headers=page, json=body) as response:
                     said = (await response.json())["detail"]

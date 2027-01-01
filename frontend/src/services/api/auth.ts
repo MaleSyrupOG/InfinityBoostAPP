@@ -45,6 +45,8 @@ export interface User {
   admin_permissions?: string[] | null
   /** They have every permission, and nothing in `admin_permissions` says it. */
   is_owner?: boolean
+  /** This website. Without an owner, what only they do waits until whoever runs the server names one. */
+  has_owner?: boolean
   has_seen_walkthrough?: boolean
   /** Only in the list of the admins. Null: they are no affiliate. `owes`: of commissions that were taken back after they had spent them. */
   affiliate?: { balance: number; owes: number } | null

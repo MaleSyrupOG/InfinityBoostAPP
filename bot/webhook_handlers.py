@@ -15,7 +15,7 @@ from config import Config
 from pages import add_page
 from ticket_access import kind_of_ticket, order_ticket, saved_channel, take_out
 from validation import as_text
-from views import FeedbackView, PayoutConfirmView, PayoutShowView, payout_embed, receipt_embed
+from views import FeedbackView, PayoutShowView, payout_embed, receipt_embed
 from wording import counted, lasted
 
 logger = logging.getLogger(__name__)
@@ -1056,7 +1056,8 @@ async def handle_advertiser_payout_sent(request):
 
 
 async def handle_payment_initiated(request):
-    """The gold of a payout was sent, or its receipt has another code: the ticket and the booster get it, to confirm it."""
+    """The gold of a payout was sent, or its receipt has another code: the booster gets it in private, to confirm it, and the ticket of each order
+    has a button that shows it to them alone."""
     try:
         api_key = request.headers.get("X-Bot-Key", "")
         if not _verify_api_key(api_key):
@@ -1067,7 +1068,6 @@ async def handle_payment_initiated(request):
         amount = data.get("amount", 0)
         payment_code = data.get("payment_code")
         order_numbers = data.get("order_numbers", [])
-        team_orders = data.get("team_orders", [])
 
         logger.info("[Webhook] Payout sent: %sg for booster %s", amount, booster_discord_id)
 
@@ -1078,10 +1078,9 @@ async def handle_payment_initiated(request):
             logger.warning("[Webhook] Invalid booster_discord_id: %s", booster_discord_id)
             return web.json_response({"error": "Invalid booster_discord_id"}, status=400)
 
-        # Shared between the DM and the ticket of an order for one booster
         embed = _payout_sent(data)
 
-        # Post in order ticket channel(s) with confirm button (pinned to Config.GUILD_ID)
+        # Post in order ticket channel(s) with the button (pinned to Config.GUILD_ID)
         guild = _bot.get_guild(Config.GUILD_ID) if Config.GUILD_ID else None
         if not order_numbers:
             logger.warning("[Webhook] A payout for %s has no order_numbers \u2014 button not posted", booster_discord_id)
@@ -1091,8 +1090,8 @@ async def handle_payment_initiated(request):
                 break
             order = await _bot.shared_api.get_order(order_num)
             channel = order_ticket(guild, order) if order else None
-            if channel and order_num in team_orders:
-                # The whole team reads it: neither how much nor the code
+            if channel:
+                # Everybody who is in the ticket reads it: neither how much nor the code
                 try:
                     await channel.send(
                         f"<@{booster_discord_id}>",
@@ -1103,31 +1102,18 @@ async def handle_payment_initiated(request):
                         ),
                         view=PayoutShowView(data["payment_id"], booster_discord_id),
                     )
-                except discord.HTTPException as e:
-                    logger.error("[Webhook] Failed to post in ticket %s: %s", order_num, e)
-            elif channel:
-                try:
-                    ticket_embed = embed.copy()
-                    ticket_embed.add_field(
-                        name="Confirm Payout",
-                        value=f"<@{booster_discord_id}> Once you have the gold, press the button, or use `/confirm-payout {payment_code}`.",
-                        inline=False,
-                    )
-                    view = PayoutConfirmView(payment_code, booster_discord_id)
-                    await channel.send(embed=ticket_embed, view=view)
-                    logger.info("[Webhook] Posted payout info in ticket %s", order_num)
+                    logger.info("[Webhook] Told the ticket of %s that a payout was sent", order_num)
                 except discord.HTTPException as e:
                     logger.error("[Webhook] Failed to post in ticket %s: %s", order_num, e)
             else:
                 logger.warning("[Webhook] No ticket channel found for order %s", order_num)
 
         # Also send DM to booster
-        dm_embed = embed.copy()
-        dm_embed.add_field(
+        embed.add_field(
             name="Confirm Payout", value=f"Once you have the gold, use `/confirm-payout {payment_code}`, or confirm it on the website.", inline=False,
         )
-        add_page(dm_embed, "/booster/earnings")
-        return web.json_response({"success": True, "delivered": await _send_private(booster_discord_id, embed=dm_embed)})
+        add_page(embed, "/booster/earnings")
+        return web.json_response({"success": True, "delivered": await _send_private(booster_discord_id, embed=embed)})
 
     except (json.JSONDecodeError, KeyError, ValueError) as e:
         logger.warning("[Webhook] Payment initiated bad payload: %s", e)
@@ -1148,7 +1134,6 @@ async def handle_payment_confirmed(request):
         booster_discord_id = data.get("booster_discord_id")
         amount = data.get("amount", 0)
         order_numbers = data.get("order_numbers", [])
-        team_orders = data.get("team_orders", [])
         payment_code = data.get("payment_code")
 
         logger.info("[Webhook] Payment confirmed: %sg for booster %s", amount, booster_discord_id)
@@ -1170,9 +1155,7 @@ async def handle_payment_confirmed(request):
             channel = order_ticket(guild, order) if order else None
             if channel:
                 try:
-                    await channel.send(embed=receipt_embed(
-                        booster_discord_id, amount, payment_code, team=order_num in team_orders,
-                    ))
+                    await channel.send(embed=receipt_embed(booster_discord_id))
                     logger.info("[Webhook] Updated ticket %s with payment confirmation", order_num)
                 except discord.HTTPException as e:
                     logger.error("[Webhook] Failed to update ticket %s: %s", order_num, e)

@@ -206,7 +206,6 @@ async def _receipt() -> int:
     async def body():
         return {
             "booster_discord_id": "111", "amount": 86666, "payment_code": "PAY-ABC123", "order_numbers": [NUMBER, "WOW-0002"],
-            "team_orders": [NUMBER],
         }
     return (await webhook_handlers.handle_payment_confirmed(
         SimpleNamespace(headers={"X-Bot-Key": "test-key"}, json=body)

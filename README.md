@@ -57,7 +57,7 @@ needs no Discord account. It is not deployed at the moment.
 **An admin**
 
 - Confirms the gold that arrives, assigns and reassigns boosters, returns gold, opens disputes for the customers and resolves them, and sees which orders are late.
-- Pays boosters and advertisers, one by one or in bulk, and decides which characters receive gold and what each tier earns.
+- Pays boosters and advertisers, one by one or in bulk, and decides which characters receive gold. The owner decides what each tier earns.
 - Manages the catalog, the raid calendar, applications and users, and reads the statistics and the audit log.
 
 **A partner**, another community with an API key, reads the catalog at current prices, creates orders for its customers and checks
@@ -260,7 +260,7 @@ The API takes files of up to 10 MB, and refuses anything larger than 11 MB befor
 same limit, `client_max_body_size 11m;`. A file has five minutes to arrive, so that a slow phone can send one, and anything else 30 seconds.
 Caddy waits as long. nginx keeps a file until it has all of it, which is right, and only counts the time in which nothing comes: write
 `client_body_timeout 30s;`. Each address, and each person, sends up to 3 files at once, and all of them together 10: whoever sends one
-more is asked to wait a moment.
+more is asked to wait a moment. Of anything else, up to 20 requests of one address can be arriving at once: a page never comes near.
 
 **5. Copies.** The gold, the balances and the files of the disputes are only on this server. Make the first copy, and write in
 `/etc/cron.d/infinityboost` the line that makes one every night, with the folder where you have the repository:
@@ -294,7 +294,8 @@ Once a month, look for new versions of what the app is made with, also when the 
 
 - **Images.** `git grep -hoE '[a-z/]+:[^ ]+@sha256:[0-9a-f]+' | sort -u` lists them. For each one, look on [Docker Hub](https://hub.docker.com) for
   the last version of the same line, such as 15.x for PostgreSQL, and ask for its hash with `docker buildx imagetools inspect postgres:15.20-alpine`.
-  Write both in every file that has the old one: the tests say if one is missing.
+  Write both in every file that has the old one: the tests say if one is missing. Ask for the hash also when the version is the same: an image is
+  made again with new packages under the same number, and only its hash changes.
 - **Libraries.** `npm audit --omit=dev` in `frontend/`, and `pipx run pip-audit --require-hashes -r requirements.txt` in `backend/` and in `bot/`, which the
   pipeline runs too. To change one, write it in `requirements.in` and run the command that is at the top of `requirements.txt`.
 - **The server.** `apt update && apt upgrade`, with Docker and Caddy in it. Then restart it if it asks for it: everything starts by itself.
@@ -323,12 +324,15 @@ requests fail or are slow, the disk is almost full, or there is no good copy of 
 that setting they are only in Grafana, and its log says so.
 
 Nothing on the server can say that the whole server is off. Ask a service outside, such as [UptimeRobot](https://uptimerobot.com), to look at
-`https://api.yourdomain.com/health` every few minutes.
+`https://api.yourdomain.com/health` and `https://yourdomain.com` every few minutes.
 
 ### The owner and the first admins
 
 A new installation has no admin with permissions. The account of `OWNER_DISCORD_ID` is the owner: it has every permission, and only it can
 give them to other admins. Nobody else can change its roles, tier or character, ban it or delete it.
+
+Only the owner changes **Rates & Rewards** too: the rates of the advertisers, the loyalty tiers, the milestones and the reward for a friend. An admin
+with Manage Tiers reads them, and gives a tier to somebody else.
 
 1. In Discord, right-click your name, choose **Copy User ID**, write it in `OWNER_DISCORD_ID` and run `docker compose up -d` again.
 2. Sign in on the website with that account. You are an admin, whatever roles you have in the server.
@@ -348,21 +352,21 @@ only one:
 - What the leader and the boosters of a raid run get, if they lead it. If they wrote it and it is not the usual, to put them in the run.
 - To make them the leader of a run that does not pay the usual, or that has started with them in it. And its report, if they have a seat in it or were
   in it without leading it.
-- What their own tier gets, as an advertiser or as a customer, and to give them another tier.
+- To give them another tier, as an advertiser or as a customer.
 - To send their payout, and to solve a dispute about what they did.
 
 The pages say it where the button would be. If all of your admins boost too, keep two of them with each permission. **Booster Payouts** says it next to
 what is paid to somebody who confirmed its gold themselves, as the owner can: whoever pays looks at it first.
 
-The reward of a milestone has a limit for everybody, as the rates have: what the orders that it asks for leave to the platform at least, less what the
+The reward of a milestone has a limit for the owner too, as the rates have: what the orders that it asks for leave to the platform at least, less what the
 other milestones give. **Rates & Rewards** says how much that is.
 
 Discord only shows `/admin`, `/applications` and `/report` to administrators of the server. For anybody else, allow them in Server
 Settings > Integrations. The ticket channels are open to the role of `ADMIN_ROLE_ID` and to administrators of the server: without one of
 the two, not even the owner sees them.
 
-Without a valid `OWNER_DISCORD_ID` nobody can give permissions, and the log of the backend says so. To change the owner, write another ID
-and run `docker compose up -d` again.
+Without a valid `OWNER_DISCORD_ID` nobody can give permissions nor change Rates & Rewards, and everything else goes on as it was: the log of the backend
+and that page say so. To name an owner, or another one, write the ID and run `docker compose up -d` again.
 
 ## Discord commands
 

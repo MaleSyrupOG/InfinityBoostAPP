@@ -17,7 +17,7 @@ export const CODE_EXAMPLE = 'e.g., PAY-7K3MQW9X'
 const whereItIs = (also = '') => (
   `Once you have the gold, enter your payout code. It comes in a private message in Discord when the gold is sent${also}. No message? Ask an admin with /ticket in Discord.`
 )
-/** What whoever gets a payout reads next to that box. The ticket of the order has the code of its booster too, and never the one of its advertiser. */
+/** What whoever gets a payout reads next to that box. The ticket of the order shows it to its booster too, with a button, and never has the one of its advertiser. */
 export const WHERE_THE_CODE_IS = { booster: whereItIs(', and in the ticket of the order if it is still open'), advertiser: whereItIs() }
 
 /** What whoever gets a payout says of it, on the web and in Discord (bot/views.py). */

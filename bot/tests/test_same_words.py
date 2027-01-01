@@ -37,7 +37,7 @@ from tests.test_applications import (  # noqa: F401  fixtures
 from tests.test_commands_doc import every_command
 from tests.test_notices import ask
 from tests.test_schedule import THRALL, asked_for, backend, interact, open_form, send_form, tickets_opened  # noqa: F401
-from tests.test_team_money import CODE, NUMBER, Click, api, pending, start_payout, tickets  # noqa: F401
+from tests.test_team_money import CODE, NUMBER, Click, api, pending, press, start_payout, tickets  # noqa: F401
 
 NOON = "2099-12-28T12:00:00"
 THRALL_AS_SENT = {"character_name": "Thrall", "character_realm": "Draenor", "region": "eu"}
@@ -299,7 +299,7 @@ async def test_what_a_booster_earned_has_the_names_of_the_web(on_its_way, says, 
 async def test_every_message_of_a_payout_calls_it_a_payout(api, tickets, fake_bot, booster_member, customer_member, fake_guild):  # noqa: F811
     """It was "Payment Confirmed!", the title that a customer reads when they have paid, and its code had two names."""
     paid = {"booster_discord_id": "111", "amount": 86666, "payment_code": CODE, "order_numbers": [NUMBER]}
-    await start_payout(team_orders=[])
+    await start_payout()
     await ask(webhook_handlers.handle_payment_confirmed, **paid)
     await ask(webhook_handlers.handle_payment_stale, **paid, admin_discord_id="222", hours_stale=30)
     await ask(webhook_handlers.handle_payment_flagged, **paid, admin_discord_id="222", reason="Less")
@@ -307,6 +307,7 @@ async def test_every_message_of_a_payout_calls_it_a_payout(api, tickets, fake_bo
     api.answers["/booster-payments/bot/pending/111"] = pending()
     click = Click(booster_member, guild=fake_guild)
     await OrdersCog.my_payouts.callback(OrdersCog(fake_bot), click)
+    click.said += (await press(tickets[0].sent[0], booster_member, tickets[0])).said
 
     messages = [*booster_member.dms, *customer_member.dms, *click.said, *(m.sent_with for channel in tickets for m in channel.sent)]
     texts = [re.sub(r"\(https://\S+\)", "", str(message["embed"].to_dict())) for message in messages]

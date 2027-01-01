@@ -1,6 +1,6 @@
 """What an advertiser earns with the orders that they bring.
 
-The rate of each tier is in tier_configs and nowhere else: an admin changes it in the panel. An order saves the one of
+The rate of each tier is in tier_configs and nowhere else: the owner changes it in the panel. An order saves the one of
 the day it was made, and keeps it whatever changes later.
 """
 

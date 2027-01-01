@@ -257,7 +257,7 @@ async def test_the_button_of_the_last_payout_closes_it_in_the_same_way(
     class Session:
         def post(self, path, **kwargs):
             from tests.fakes import FakeReply
-            return FakeReply(200, {"success": True, "amount": 65000, "all_confirmed": True, "team_orders": []})
+            return FakeReply(200, {"success": True, "amount": 65000, "all_confirmed": True})
     fake_bot.api_client = SimpleNamespace(session=Session())
 
     async def nothing(*args, **kwargs):

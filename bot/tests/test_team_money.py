@@ -331,21 +331,26 @@ def everything(channel) -> str:
 async def start_payout(**more):
     return await hook(webhook_handlers.handle_payment_initiated, **{
         "booster_discord_id": "111", "amount": 86666, "payment_code": CODE, "admin_name": "Boss", "payment_id": PAYMENT,
-        "order_numbers": [NUMBER, "WOW-0002"], "team_orders": [NUMBER], **more,
+        "order_numbers": [NUMBER, "WOW-0002"], **more,
     })
 
 
-async def test_the_ticket_of_a_team_does_not_say_how_much_nor_the_code(api, tickets, booster_member):
-    group, solo = tickets
+OF_THE_BOOSTER = ("86,666", "86666", CODE, "Vaultalt")
+every_ticket = pytest.mark.parametrize("which", [0, 1], ids=["of a team", "of one booster"])
 
-    assert await start_payout() == 200
 
-    posted, = group.sent
-    assert posted.content == "<@111>" and "gold of your payout has been sent" in posted.embed.description
-    assert not any(secret in everything(group) for secret in ("86,666", "86666", CODE, "WOW-0002"))
-    assert "86,666g" in everything(solo) and CODE in everything(solo)  # only the booster and the admins are in it
+async def test_no_ticket_says_how_much_nor_the_code_nor_which_character(api, tickets, booster_member):
+    """Everybody who is in it reads it."""
+    assert await start_payout(character="Vaultalt-Draenor") == 200
+
+    for channel, another in zip(tickets, ("WOW-0002", NUMBER)):
+        posted, = channel.sent
+        assert posted.content == "<@111>" and "gold of your payout has been sent" in posted.embed.description
+        assert not any(secret in everything(channel) for secret in (*OF_THE_BOOSTER, another))
     private, = booster_member.dms
-    assert embed_fields(private["embed"])["Amount"] == "86,666g" and CODE in str(private["embed"].to_dict())
+    fields = embed_fields(private["embed"])
+    assert (fields["Amount"], fields["Sent To"], fields["Orders"]) == ("86,666g", "Vaultalt-Draenor", f"{NUMBER}, WOW-0002")
+    assert CODE in str(private["embed"].to_dict())
 
 
 async def press(message, user, channel) -> Click:
@@ -363,22 +368,23 @@ def pending(**changes):
     }]})
 
 
+@every_ticket
 @pytest.mark.parametrize("character", ["Vaultalt-Draenor", None])
-async def test_the_button_shows_the_payout_only_to_who_gets_it(character, api, tickets, booster_member, guest):  # noqa: F811
+async def test_the_button_shows_the_payout_only_to_who_gets_it(character, which, api, tickets, booster_member, guest):  # noqa: F811
     """Their private messages can be closed, and it says the same: also which character has the gold, if it is known."""
-    group, _ = tickets
+    channel = tickets[which]
     booster_member.dm_error = forbidden()
     await start_payout()
     api.answers["/booster-payments/bot/pending/111"] = pending(character=character)
 
-    other = await press(group.sent[0], guest, group)
-    mine = await press(group.sent[0], booster_member, group)
+    other = await press(channel.sent[0], guest, channel)
+    mine = await press(channel.sent[0], booster_member, channel)
 
     assert [said["content"] for said in other.said] == ["This payout is not yours."]
     shown, = mine.said
     fields = embed_fields(shown["embed"])
     assert (fields["Amount"], fields.get("Sent To"), fields["Payout Code"], fields["Orders"]) == ("86,666g", character, f"`{CODE}`", "WOW-0001, WOW-0002")
-    assert len(group.sent) == 1  # nothing else for the rest
+    assert len(channel.sent) == 1  # nothing else for the rest
 
 
 @pytest.mark.parametrize("answer, text", [
@@ -444,7 +450,14 @@ async def test_my_payouts_says_that_there_are_none(api, fake_bot, fake_guild, bo
     assert click.said[0]["content"].startswith("No payout waits for you.")
 
 
-PAID = (200, {"success": True, "amount": 86666, "orders_updated": 1, "all_confirmed": True, "team_orders": []})
+PAID = (200, {"success": True, "amount": 86666, "orders_updated": 1, "all_confirmed": True})
+
+
+async def buttons_of_the_payout(api, channel, who) -> tuple:
+    """The ones that they get when they press the one of the ticket: to confirm it, and to say that the amount is wrong."""
+    api.answers["/booster-payments/bot/pending/111"] = pending()
+    shown, = (await press(channel.sent[0], who, channel)).said
+    return tuple(shown["view"].children)
 
 
 REFUSALS = pytest.mark.parametrize(
@@ -462,6 +475,7 @@ async def test_a_confirmed_payout_is_told_whatever_discord_refuses(
     solo, closing = tickets[1], []
     fake_bot.cogs["BoosterCog"] = SimpleNamespace(close_ended_tickets_soon=closing.append)
     await start_payout()
+    confirm, _ = await buttons_of_the_payout(api, solo, booster_member)
     api.answers["/booster-payments/bot/confirm"] = PAID
     click = Click(booster_member, solo)
 
@@ -474,7 +488,7 @@ async def test_a_confirmed_payout_is_told_whatever_discord_refuses(
     }[broken]
     monkeypatch.setattr(what, name, refuse)
 
-    await solo.sent[0].components[0].children[0].callback(click)
+    await confirm.callback(click)
 
     told = [said["content"] for said in click.said]
     assert told == ([] if broken == "the private answer" else ["Your payout is confirmed."])
@@ -493,10 +507,11 @@ async def test_pressing_again_says_that_it_is_confirmed_and_repeats_nothing_in_t
     solo, closing = tickets[1], []
     fake_bot.cogs["BoosterCog"] = SimpleNamespace(close_ended_tickets_soon=closing.append)
     await start_payout()
+    confirm, _ = await buttons_of_the_payout(api, solo, booster_member)
     api.answers["/booster-payments/bot/confirm"] = (200, {**PAID[1], "already_confirmed": True})
     click = Click(booster_member, solo)
 
-    await solo.sent[0].components[0].children[0].callback(click)
+    await confirm.callback(click)
 
     assert [said["content"] for said in click.said] == ["Your payout is confirmed."]
     assert click.edits[0]["view"].children[0].disabled and len(solo.sent) == 1
@@ -556,44 +571,32 @@ async def test_the_command_says_what_went_wrong(answer, title, text, api, confir
     assert ((said["embed"].title, said["embed"].description) if title else (None, said["content"])) == (title, text)
 
 
-@pytest.mark.parametrize("where, says", [
-    ("team", "<@111> has confirmed their payout."), ("solo", f"<@111> has confirmed their payout of **86,666g** (Payout Code: `{CODE}`)."),
-])
-async def test_the_receipt_does_not_tell_the_rest_of_the_team_how_much(where, says, api, tickets, booster_member):
-    group, solo = tickets
-    channel = group if where == "team" else solo
+@every_ticket
+@pytest.mark.parametrize("is_old", [False, True], ids=["from the button of the ticket", "from the one that a ticket of before has"])
+async def test_the_receipt_says_that_they_have_it_and_not_how_much(is_old, which, api, tickets, booster_member):
+    channel = tickets[which]
     await start_payout()
-    api.answers |= {
-        "/booster-payments/bot/pending/111": pending(),
-        "/booster-payments/bot/confirm": (200, {
-            "success": True, "amount": 86666, "all_confirmed": False, "team_orders": [NUMBER],
-        }),
-    }
-    if where == "team":
-        shown = (await press(group.sent[0], booster_member, group)).said[0]
-        button = shown["view"].children[0]
-        click = Click(booster_member, channel)
-        await button.callback(click)
-    else:
-        click = await press(solo.sent[0], booster_member, solo)
+    button, _ = views.PayoutConfirmView(CODE, "111").children if is_old else await buttons_of_the_payout(api, channel, booster_member)
+    api.answers["/booster-payments/bot/confirm"] = PAID
+    click = Click(booster_member, channel)
 
-    assert channel.sent[-1].embed.description == says
+    await button.callback(click)
+
+    assert channel.sent[-1].embed.description == "<@111> has confirmed their payout."
     assert click.said[-1]["content"] == "Your payout is confirmed."
     assert click.edits[-1]["view"].children[0].disabled  # also where only they see the button
-    assert not any(secret in everything(group) for secret in ("86,666", CODE))
+    assert not any(secret in everything(channel) for secret in OF_THE_BOOSTER)
 
 
 async def test_a_receipt_of_the_web_does_not_either(api, tickets, booster_member):
-    group, solo = tickets
-
     assert await hook(
         webhook_handlers.handle_payment_confirmed, booster_discord_id="111", amount=86666, payment_code=CODE,
-        order_numbers=[NUMBER, "WOW-0002"], team_orders=[NUMBER],
+        order_numbers=[NUMBER, "WOW-0002"],
     ) == 200
 
-    assert group.sent[0].embed.description == "<@111> has confirmed their payout."
-    assert not any(secret in everything(group) for secret in ("86,666", CODE))
-    assert "86,666g" in solo.sent[0].embed.description
+    for channel in tickets:
+        assert channel.sent[0].embed.description == "<@111> has confirmed their payout."
+        assert not any(secret in everything(channel) for secret in OF_THE_BOOSTER)
     assert embed_fields(booster_member.dms[0]["embed"])["Amount"] == "86,666g"
 
 

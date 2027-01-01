@@ -10,6 +10,11 @@ export const PERMISSIONS: Record<string, string> = {
   MANAGE_CATALOG: 'Manage Catalog',
 }
 
+/** What the owner reads under one that does not open all of its page (who_changes_the_rates in backend/app/permissions.py). */
+export const PERMISSION_NOTES: Record<string, string> = {
+  MANAGE_TIERS: 'They read Rates & Rewards, and give a tier to somebody else. Only you change what is in it.',
+}
+
 /** What the key of a partner can do, with the names of the API. */
 export const PARTNER_PERMISSIONS: Record<string, string> = {
   'catalog:read': 'Read the catalog',

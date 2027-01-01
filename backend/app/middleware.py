@@ -234,16 +234,24 @@ MAX_FILE_BODY = 11 * 1024 * 1024
 # How many seconds all of it has to arrive. What somebody writes takes a moment, also with a bad connection. A picture of 10 MB takes three
 # minutes and a half at 0.4 Mbit/s, which is what a phone sends where there is no 4G. proxy/Caddyfile waits as long.
 BODY_SECONDS, FILE_SECONDS = 30, 5 * 60
-# How many large ones there can be at once, of one address, of one person and of all of them: they are in the memory of the only process.
+# How many files there can be at once, of one address, of one person and of all of them: they are in the memory of the only process.
 FILES_PER_ADDRESS, FILES_PER_PERSON, FILES_AT_ONCE = 3, 3, 10
+# And how many requests of any kind can be arriving from one address. The heaviest page of the web opens 14 at once, and they bring nothing:
+# it sends something when somebody presses a button, and that arrives in a moment. So it is enough for everybody in a house or an office.
+ARRIVING_PER_ADDRESS = 20
+# What the form of a file has inside: the file, and the few texts that go with it. The longest one has 500 letters, and somebody who writes
+# more hears it from its route. Every form is read with this (main.py), and a route that needs more says it here.
+IN_A_FORM = {"max_files": 1, "max_fields": 3, "max_part_size": 16 * 1024}
+# What a request says that it brings is short: the longest is the one of a form, with the mark that its parts end with.
+LONGEST_KIND = 300
 
 
 class BodyLimit:
     """How much of a request is read, for how long, and whose it has to be. The body is read and looked at before the route asks who sends
     it, so this comes before: it reads what the request says of itself, and then counts what really comes.
 
-    A file is large, and only the form of a file in a route that takes one is a file. It comes from somebody who has signed in, or from the
-    bot, and only some of them arrive at once.
+    Only the form of a file in a route that takes one is a file, whatever its size. It comes from somebody who has signed in, or from the bot, and
+    only some of them arrive at once. Of anything else, an address has more, and each one counts only until all of it is here.
 
     It is the last one of the stack. What it raises has to get to the route as it is, and none of the others reads the body.
     """
@@ -251,9 +259,11 @@ class BodyLimit:
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
         self._take_a_file: list[APIRoute] | None = None
-        # The large ones that are inside now: all of them by their address (counted_as), and the ones of a person also by who they are
+        # The files that are inside now: all of them by their address (counted_as), and the ones of a person also by who they are
         self.files: Counter[str] = Counter()
         self.files_of: Counter[str] = Counter()
+        # And the ones of any kind that have not come whole, by their address
+        self.arriving: Counter[str] = Counter()
 
     def _takes_a_file(self, scope: Scope) -> bool:
         if self._take_a_file is None:
@@ -277,21 +287,23 @@ class BodyLimit:
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         headers = Headers(scope=scope)
+        kind = headers.get("Content-Type", "").lower()
+        is_form = "form-data" in kind
+        # Our forms are in UTF-8 and do not say it, as the ones of every browser
+        if len(kind) > LONGEST_KIND or is_form and "charset" in kind:
+            return await as_answer(HTTPException(400, "We cannot read what was sent. Reload the page and send it again"))(scope, receive, send)
         says = headers.get("Content-Length", "")
         size = int(says[:20]) if says.isdecimal() else None
-        is_large = (
-            (size is None or size > MAX_BODY) and headers.get("Content-Type", "").lower().startswith("multipart/form-data")
-            and self._takes_a_file(scope)
-        )
+        is_file = is_form and self._takes_a_file(scope)
         most, seconds, too_large = (
-            (MAX_FILE_BODY, FILE_SECONDS, "This file is too large. Choose a smaller one") if is_large
+            (MAX_FILE_BODY, FILE_SECONDS, "This file is too large. Choose a smaller one") if is_file
             else (MAX_BODY, BODY_SECONDS, "What you sent is too long. Make it shorter and send it again")
         )
         if size is not None and size > most:
             return await as_answer(HTTPException(413, too_large))(scope, receive, send)
+        is_bot = is_bot_key(headers.get("X-Bot-Key"))
         places: list[tuple[Counter[str], str]] = []
-        if is_large:
-            is_bot = is_bot_key(headers.get("X-Bot-Key"))
+        if is_file:
             person = None if is_bot else self._who_sends(headers)
             if not is_bot and not person:
                 return await as_answer(HTTPException(401, "Not authenticated"))(scope, receive, send)
@@ -303,8 +315,15 @@ class BodyLimit:
                 refusal = HTTPException(429, "Too many files are arriving at once. Wait a moment and send it again", {"Retry-After": "10"})
                 return await as_answer(refusal)(scope, receive, send)
             places = [(self.files, address), *([(self.files_of, person)] if person else [])]
-            for count, who in places:
-                count[who] += 1
+        arrives: list[tuple[Counter[str], str]] = []
+        if not is_bot and (size or "Transfer-Encoding" in headers):  # without one of the two it brings nothing
+            address = counted_as(HTTPConnection(scope))
+            if self.arriving[address] >= ARRIVING_PER_ADDRESS:
+                too_many = "Too many requests are arriving from your network at once. Wait a moment and try again"
+                return await as_answer(HTTPException(429, too_many, {"Retry-After": "10"}))(scope, receive, send)
+            arrives = [(self.arriving, address)]
+        for count, who in (*places, *arrives):
+            count[who] += 1
         came, is_whole, ends = 0, False, asyncio.get_running_loop().time() + seconds
 
         async def counted() -> Message:
@@ -321,23 +340,27 @@ class BodyLimit:
             if came > most:
                 raise HTTPException(413, too_large)
             is_whole = not message.get("more_body", False)
+            if is_whole:
+                leave(arrives)
             return message
 
-        def leaves() -> None:
-            while places:
-                count, who = places.pop()
+        def leave(taken: list[tuple[Counter[str], str]]) -> None:
+            while taken:
+                count, who = taken.pop()
                 count[who] -= 1
                 if not count[who]:
                     del count[who]
 
         async def answered(message: Message) -> None:
-            leaves()  # what is left to do after an answer, such as telling the bot, holds no place
+            leave(places)  # what is left to do after an answer, such as telling the bot, holds no place
+            leave(arrives)
             await send(message)
 
         try:
             await self.app(scope, counted, answered)
         finally:
-            leaves()
+            leave(places)
+            leave(arrives)
 
 
 # Pre-configured limiters for common tiers.
