@@ -1,4 +1,5 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { anotherWindow } from './shop';
 
 /**
  * A session that nobody uses for 30 minutes ends by itself. The tabs of a browser share the
@@ -68,11 +69,11 @@ test.describe('Session timeout', () => {
   test('a forgotten tab does not end the session of the one in use', async ({ page, context }) => {
     const logouts = await mockApi(context);
     await openSignedIn(page);
-    const inUse = await context.newPage();
+    const inUse = await anotherWindow(page);
     await inUse.goto('/services');
     await expect(signedIn(inUse)).toBeVisible();
 
-    // Five minutes at a time: 72 steps with two tabs did not always fit in the time of a test.
+    // Five minutes at a time: 72 steps with two pages did not always fit in the time of a test.
     for (let i = 0; i < 4; i++) {
       await pass(context, 10, 5);
       await inUse.keyboard.press('Shift');

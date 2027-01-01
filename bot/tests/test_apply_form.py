@@ -15,7 +15,7 @@ import discord
 import pytest
 
 import apply_form
-from apply_form import ASKS, WORDS, say
+from apply_form import ASKS, CAN_BE_EMPTY, WORDS, say
 from cogs.applications import AdvertiserApplicationsCog, ApplicationsCog
 from config import Config
 from shared_api import ApplicationsAPIClient, SharedAPIClient
@@ -62,6 +62,7 @@ def test_the_questions_are_the_ones_of_the_page_in_their_order():
     web = {part: re.findall(r"'(\w+)'", names) for part, names in re.findall(r"^  (\w+): \[(.+)\],$", WEB, re.M)}
 
     assert {part: list(names) for part, names in ASKS.items()} == web and list(web) == ["about", *BOTH]
+    assert re.findall(r"'(\w+)'", re.search(r"^export const CAN_BE_EMPTY.+? = \[(.+)\]$", WEB, re.M)[1]) == list(CAN_BE_EMPTY)
     numbers = {name: int(number) for name, number in re.findall(r"^export const (\w+) = (\d+)$", WEB, re.M)}
     assert numbers == {name: getattr(apply_form, name) for name in ("SHORTEST", "LONGEST", "LONGEST_COMMUNITIES")}
 
@@ -214,13 +215,14 @@ async def test_without_the_rates_it_guesses_nothing(run, api):
     assert say("booster_earns", rate=WORDS["some"]) in page.shown()[WORDS["earn"]] and "%" not in page.shown()[WORDS["earn"]]
 
 
-# What it says before each part is written. The choices are as on the web. There the browser says which text is missing, and here it is the part of it
+# What it says before each part is written: all that the page says with the same boxes empty (frontend/tests/join-team.spec.ts)
+ABOUT_IS_LEFT = "Still missing: Main Character, Realm, Region, Experience, Hours a Week, "
 LEFT = {
-    "booster": ("Still to choose: Region, Specialties\nStill to write: About You", "Still to choose: Specialties"),
-    "advertiser": ("Still to choose: Region\nStill to write: About You, As an Advertiser", "Still to write: As an Advertiser"),
+    "booster": (f"{ABOUT_IS_LEFT}Specialties", "Still missing: Specialties"),
+    "advertiser": (f"{ABOUT_IS_LEFT}Languages, Why You Want to Join", "Still missing: Languages, Why You Want to Join"),
     "both": (
-        "Still to choose: Region, Specialties\nStill to write: About You, As an Advertiser",
-        "Still to choose: Specialties\nStill to write: As an Advertiser", "Still to write: As an Advertiser",
+        f"{ABOUT_IS_LEFT}Specialties, Languages, Why You Want to Join", "Still missing: Specialties, Languages, Why You Want to Join",
+        "Still missing: Languages, Why You Want to Join",
     ),
 }
 
@@ -298,7 +300,7 @@ async def test_hours_that_are_no_number_are_asked_again_and_the_rest_stays(writt
     await page.write("about", hours_per_week=written)
 
     assert page.said == [f"{WORDS['hours_per_week']}: {WORDS['hours_per_week_hint'].lower()}"]
-    assert page.buttons()[WORDS["send"]].disabled and page.embed.footer.text == "Still to write: About You"
+    assert page.buttons()[WORDS["send"]].disabled and page.embed.footer.text == "Still missing: Hours a Week"
     await page.press(WORDS["about_part"])
     assert [box.component.default for box in page.form.children if hasattr(box.component, "default")] == ["Thráll", "Mal'Ganis", ABOUT["experience_description"], None]
     await page.write("about")

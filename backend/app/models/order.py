@@ -4,12 +4,13 @@ from datetime import datetime, timezone
 from typing import Literal
 from sqlalchemy import (
     String, Text, Enum, DateTime, BigInteger, Integer, Float, ForeignKey, Boolean, CheckConstraint, Index, UniqueConstraint,
-    and_, false, text,
+    and_, cast, false, select, text,
 )
 from sqlalchemy.ext.hybrid import hybrid_property
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from app.database import Base
+from app.models.marketing import CustomerLoyaltyTierConfig
 from app.models.service import MAX_BOOSTERS
 from app.models.written import WrittenText
 from app.wording import percent
@@ -149,9 +150,9 @@ def without_marks(name: str) -> str:
 
 
 def loyalty_discount_name(percentage: int, tier: str) -> str:
-    """What the line of the discount is called in the sum of an order, before and after they order, as on the page of the order (discountName of
-    price.ts). `tier`: its key, which is what an order keeps."""
-    return f"{tier.capitalize()} discount ({percent(percentage)})"
+    """What the line of the discount is called in the sum of an order, before and after they order, as in the window of the web (discountName of
+    price.ts). `tier`: how it is called now."""
+    return f"{tier} discount ({percent(percentage)})"
 
 
 class Order(Base):
@@ -411,6 +412,13 @@ class Order(Base):
     loyalty_discount_percentage: Mapped[int | None] = mapped_column(Integer, nullable=True)
     loyalty_tier_at_creation: Mapped[str | None] = mapped_column(String(20), nullable=True)
     loyalty_discount_gold: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    # Not a column of the order, which keeps the key: how that tier is called now. Its settings can give it another name after the order.
+    # A change of the order does not forget it: to read it again needs an await, and what shows an order has none
+    loyalty_tier_name: Mapped[str | None] = column_property(
+        select(CustomerLoyaltyTierConfig.display_name).where(cast(CustomerLoyaltyTierConfig.tier_level, String) == loyalty_tier_at_creation)
+        .correlate_except(CustomerLoyaltyTierConfig).scalar_subquery(),
+        expire_on_flush=False,
+    )
 
     # Multi-booster assembly
     assembly_status: Mapped[AssemblyStatus | None] = mapped_column(
@@ -533,10 +541,10 @@ class Order(Base):
 
     @property
     def loyalty_discount_display(self) -> str | None:
-        """The name of its line, for Discord. Its gold is loyalty_discount_gold."""
+        """The name of its line, on the web and in Discord. Its gold is loyalty_discount_gold."""
         if not self.loyalty_discount_gold or not self.loyalty_tier_at_creation:
             return None
-        return loyalty_discount_name(self.loyalty_discount_percentage, self.loyalty_tier_at_creation)
+        return loyalty_discount_name(self.loyalty_discount_percentage, self.loyalty_tier_name or self.loyalty_tier_at_creation.capitalize())
 
     def __repr__(self):
         return f"<Order {self.order_number} ({self.status.value})>"

@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, test, type Page, type Request } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { PERMISSIONS } from '../src/utils/permissions';
+import { goTo } from './shop';
 
 /** What each admin finds in the panel: the pages and the buttons of the permissions of their account, and nothing that the API
  *  would refuse. The API is mocked, with the permission that each route asks for in backend/app/routers. */
@@ -45,7 +46,7 @@ async function open(page: Page, path: string, permissions: string[], known: Reco
     const answer = known[`${route.request().method()} ${pathname}`] ?? known[pathname];
     await route.fulfill(answer ? { json: answer } : { status: 404, json: { detail: 'Not mocked' } });
   });
-  await page.goto(path);
+  await goTo(page, path);
   return refused;
 }
 
@@ -142,31 +143,55 @@ test('a page that the account cannot use says what it needs', async ({ page }) =
 
 // ------------------------------------------------------------------------------------------- an admin who is something else too
 
-for (const path of [...Object.values(PAGES).flatMap((pages) => Object.values(pages)), '/admin/orders/order-1']) {
-  test(`${path} reads the same for an admin whose main role is another one`, async ({ page }) => {
-    const read = async (user: object) => {
-      const tab = await page.context().newPage();
-      const asked = new Set<string>();
-      tab.on('request', (request: Request) => {
-        const { pathname } = new URL(request.url());
-        if (needs(pathname)) asked.add(pathname);
+/** What every page of the panel reads for its menu, and what each one reads besides. */
+const OF_THE_MENU = [
+  '/admin/advertiser-applications/stats', '/admin/booster-applications/stats', '/admin/gold-receivers', '/admin/owed', '/operations/disputes/stats', '/orders/',
+];
+const READS: Record<string, string[]> = {
+  '/admin/orders': ['/admin/boosters', '/operations/sla/active'],
+  '/admin/orders/order-1': ['/orders/order-1'],
+  '/admin/orders/disputes': ['/operations/disputes'],
+  '/admin/orders/import': ['/admin/bulk-import/template'],
+  '/admin/raids': ['/admin/raids'],
+  '/admin/people/reviews': ['/admin/reviews'],
+  '/admin/people/users': ['/admin/users'],
+  '/admin/people/applications': ['/admin/booster-applications'],
+  '/admin/analytics/revenue': ['revenue', 'orders', 'services', 'customers', 'peak-hours', 'booster-performance', 'advertiser-performance'].map((one) => `/analytics/${one}`),
+  '/admin/analytics/operations': ['booster-recommendations', 'sla/breaches', 'sla/config', 'sla/stats'].map((one) => `/operations/${one}`),
+  '/admin/payments/booster': ['/admin/booster-earnings', '/booster-payments/queue'],
+  '/admin/payments/advertiser': ['/admin/advertiser-earnings', '/advertiser-payments/open'],
+  '/admin/payments/transactions': ['/admin/refunds', '/transactions', '/transactions/stats/summary'],
+  '/admin/payments/receivers': [],
+  '/admin/payments/rates': ['/admin/loyalty-tiers', '/admin/milestone-configs', '/admin/referral-reward', '/admin/tiers'],
+  '/admin/system/audit': ['', '/actions', '/resource-types', '/users'].map((one) => `/admin/audit-logs${one}`),
+  '/admin/system/partners': ['/admin/partners'],
+  '/admin/catalog/games': ['/games/all'],
+  '/admin/catalog/services': ['/games/all', '/services/all'],
+  '/admin/catalog/bundles': ['/games/all', '/marketing/bundles/all', '/marketing/flash-sales/all', '/services/all'],
+};
+const WHO = { 'an admin': ADMIN, 'an admin whose main role is another one': { ...ADMIN, role: 'advertiser', roles: ['customer', 'advertiser', 'admin'] } };
+
+test('what each page of the menu reads is known here', () => {
+  expect(Object.keys(READS).sort()).toEqual([...Object.values(PAGES).flatMap((pages) => Object.values(pages)), '/admin/orders/order-1'].sort());
+});
+
+for (const [path, reads] of Object.entries(READS)) {
+  for (const [who, user] of Object.entries(WHO)) {
+    test(`${path} reads the same for ${who}`, async ({ page }) => {
+      const all = [...OF_THE_MENU, ...reads].sort(), asked = new Set<string>();
+      page.on('request', (request) => {
+        const { origin, pathname } = new URL(request.url());
+        if (origin === 'http://localhost:8000' && needs(pathname)) asked.add(pathname);
       });
-      const first = tab.waitForRequest((request) => new URL(request.url()).pathname === '/auth/me');
-      await open(tab, path, Object.keys(ROUTES), {}, user);
-      await first;
-      await tab.waitForLoadState('networkidle');
-      return asked;
-    };
+      await open(page, path, Object.keys(ROUTES), {}, user);
 
-    // At once: each one waits until its page asks for nothing more, and one after the other did not end in time on a busy machine
-    const [asAdmin, asAnother] = await Promise.all([read(ADMIN), read({ ...ADMIN, role: 'advertiser', roles: ['customer', 'advertiser', 'admin'] })]);
-
-    // A slow machine can be quiet for a moment before a page asks for the rest, so both tabs stay open meanwhile.
-    await expect(() => {
-      expect(asAdmin.size).toBeGreaterThan(0);
-      expect([...asAnother].sort()).toEqual([...asAdmin].sort());
-    }).toPass({ timeout: 10_000 });
-  });
+      // All that it reads is what says that it is there: a slow machine can be quiet for a moment before a page asks for the rest
+      await page.waitForLoadState('networkidle');
+      await expect.poll(() => all.filter((one) => !asked.has(one)), { timeout: 10_000 }).toEqual([]);
+      await page.waitForLoadState('networkidle');
+      expect([...asked].sort()).toEqual(all);
+    });
+  }
 }
 
 test('no page asks for the main role of an account: it can have others', () => {

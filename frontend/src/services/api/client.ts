@@ -85,6 +85,17 @@ async function oneTabAtATime<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
+/** What one tab writes in localStorage reaches the others later: on a busy computer, seconds. A lock is there for all of them at once, so the tab that
+ *  has used a token says so with one, named after the end of that token. */
+const USED_MS = 60_000
+const usedLock = (refreshToken: string) => `used-${refreshToken.slice(-16)}`
+const sayUsed = (refreshToken: string) => new Promise<void>((isSaid) => {
+  if (!navigator.locks) return isSaid()
+  const hold = () => { isSaid(); return new Promise((end) => setTimeout(end, USED_MS)) }
+  navigator.locks.request(usedLock(refreshToken), { mode: 'shared' }, hold).catch(() => isSaid())
+})
+const isUsed = async (refreshToken: string) => !!(await navigator.locks?.query())?.held?.some(({ name }) => name === usedLock(refreshToken))
+
 /** The new token, or null if the session is over. If the API could not say it, because it asks to wait, fails or does not answer, the
  *  tokens stay and this throws why. */
 async function attemptTokenRefresh(): Promise<string | null> {
@@ -94,6 +105,11 @@ async function attemptTokenRefresh(): Promise<string | null> {
 
 async function renew(refreshToken: string): Promise<string | null> {
   const isTheSame = () => localStorage.getItem('refresh_token') === refreshToken
+  if (isTheSame() && await isUsed(refreshToken)) {
+    const last = Date.now() + LONGEST_WAIT_MS
+    while (isTheSame() && Date.now() < last) await new Promise((resolve) => setTimeout(resolve, 50))
+    if (isTheSame()) throw new Error('Another tab has renewed the session, and it is not known here yet')  // it is not over
+  }
   if (!isTheSame()) return localStorage.getItem('token')  // another tab did it while this one waited, or they signed out
 
   // Use plain axios calls to bypass our interceptors and avoid recursion
@@ -115,6 +131,7 @@ async function renew(refreshToken: string): Promise<string | null> {
   if (newRefresh) {
     localStorage.setItem('refresh_token', newRefresh)
   }
+  await sayUsed(refreshToken)
   return access_token
 }
 

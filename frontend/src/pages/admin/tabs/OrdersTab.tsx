@@ -1,6 +1,6 @@
 import Avatar from '../../../components/Avatar'
 import StatusBadge, { RefundBadge, TeamStatusBadge } from '../../../components/ui/StatusBadge'
-import { formatDateTime, formatGold, goldPaid, hasGoldToPay, orderPrice, regionAndFaction } from '../../../utils/format'
+import { formatDateTime, formatGold, goldPaid, hasGoldToPay, orderPrice, priceColor, regionAndFaction } from '../../../utils/format'
 import { orderStatus, soldAs, stateOf } from '../../../utils/status'
 import { useState, useMemo, useCallback } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
@@ -82,13 +82,13 @@ function OrderAtAGlance({ order }: { order: Order }) {
       <div>
         <h3 className={heading}>Gold</h3>
         <div className="space-y-3">
-          <DetailRow label="Total" value={orderPrice(order)} className={order.needs_price ? 'text-purple-400' : 'text-wow-gold'} />
+          <DetailRow label="Total" value={orderPrice(order)} className={priceColor(order)} />
           <DetailRow label={order.refund ? 'Net Gold Paid' : 'Gold Paid'} value={goldPaid(order)} gold />
           {isWithAdvertiser && handOver.state !== 'closed' && (
-            <DetailRow label="Left to Hand Over" value={formatGold(handOver.left)} className="text-yellow-400" />
+            <DetailRow label="Left to Hand Over" value={formatGold(handOver.left)} gold />
           )}
           {hasGoldToPay(order) && !isWithAdvertiser && (
-            <DetailRow label="Remaining" value={formatGold(order.total_gold - order.gold_paid)} className="text-yellow-400" />
+            <DetailRow label="Remaining" value={formatGold(order.total_gold - order.gold_paid)} gold />
           )}
         </div>
       </div>
@@ -257,7 +257,7 @@ export default function OrdersTab() {
       {
         key: 'total_gold',
         header: 'Total',
-        render: (row) => <span className="font-medium text-wow-gold whitespace-nowrap">{orderPrice(row)}</span>,
+        render: (row) => <span className={`font-medium whitespace-nowrap ${priceColor(row)}`}>{orderPrice(row)}</span>,
         csvValue: (row) => String(row.total_gold),
       },
       {

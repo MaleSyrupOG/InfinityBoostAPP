@@ -1,7 +1,7 @@
 import { untilWhen } from '../components/raids/SeatOfOrder'
 import { CANCEL_SEAT, orderStatus, soldAs } from '../utils/status'
 import { CustomerStatusBadge, RefundBadge } from '../components/ui/StatusBadge'
-import { dayBegins, dayEnds, formatDate, formatGold, formatMoment, goldPaid, hasGoldToPay, orderPrice, formatDateTime } from '../utils/format'
+import { dayBegins, dayEnds, formatDate, formatGold, formatMoment, goldPaid, hasGoldToPay, orderPrice, formatDateTime, goldColor, priceColor } from '../utils/format'
 import { isOnItsWay } from '../utils/comesBack'
 import { Fragment, useState, useRef } from 'react'
 import { useIsFetching, useQuery } from '@tanstack/react-query'
@@ -72,12 +72,12 @@ function HowItIs({ order }: { order: Order }) {
 function ItsGold({ order }: { order: Order }) {
   return (
     <>
-      <div className={`font-bold ${order.needs_price ? 'text-purple-400' : 'text-wow-gold'}`}>
+      <div className={`font-bold ${priceColor(order)}`}>
         {orderPrice(order)}
       </div>
       {hasGoldToPay(order) && (
-        <div className="text-xs text-yellow-400">
-          Paid: {goldPaid(order)}
+        <div className="text-xs text-gray-300">
+          Paid: <span className={goldColor(order.gold_paid || order.collected_by?.has)}>{goldPaid(order)}</span>
         </div>
       )}
       {/* Not all that a seat gave back: they can have had a part of it before. In the table it is narrow, or the other columns are cut */}
@@ -157,7 +157,7 @@ function Dashboard() {
   const openOrder = (order: Order) => navigate(ROUTES.order(order.order_number))
   const buttonsOf = (order: Order) => (
     <div className="flex items-center gap-3 text-xs lg:whitespace-nowrap max-lg:flex-wrap max-md:gap-x-5 max-md:text-sm max-md:[&>*]:min-h-[44px] max-md:[&>*]:min-w-[44px] max-md:[&>*]:inline-flex max-md:[&>*]:items-center">
-      <Link to={ROUTES.order(order.order_number)} className="text-base max-md:text-sm text-wow-gold hover:underline">View</Link>
+      <Link to={ROUTES.order(order.order_number)} className="text-wow-gold hover:underline">View</Link>
       {order.seat?.can_cancel && (
         <Link to={ROUTES.order(order.order_number)} className="text-red-400 hover:text-red-300 hover:underline">{CANCEL_SEAT}</Link>
       )}

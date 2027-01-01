@@ -1,4 +1,4 @@
-import { counted, formatCount, formatDate, formatGold, formatPercent } from '../utils/format'
+import { counted, formatCount, formatDate, formatGold, formatPercent, goldColor } from '../utils/format'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
@@ -213,8 +213,8 @@ function Affiliate() {
           <StatCards className="lg:grid-cols-4">
             <StatCard label="Customers Who Ordered" value={`${formatCount(affiliate?.successful_referrals ?? 0)} of ${formatCount(affiliate?.total_referrals ?? 0)}`} note="who came" />
             <StatCard label="Conversion Rate" value={formatPercent(affiliateData?.data?.conversion_rate || 0)} note="of the people who came" />
-            <StatCard label="Earned" value={formatGold(affiliate?.total_earnings || 0)} color="text-wow-gold" note="since you joined" />
-            <StatCard label="Balance" value={formatGold(affiliate?.available_balance || 0)} color="text-wow-gold" note="for your own orders" />
+            <StatCard label="Earned" value={formatGold(affiliate?.total_earnings || 0)} color={goldColor(affiliate?.total_earnings)} note="since you joined" />
+            <StatCard label="Balance" value={formatGold(affiliate?.available_balance || 0)} color={goldColor(affiliate?.available_balance)} note="for your own orders" />
           </StatCards>
         </div>
 
@@ -259,7 +259,7 @@ function Affiliate() {
                   key={one.id}
                   title={one.customer_name}
                   corner={one.created_at && <span className="text-xs text-gray-400">{formatDate(one.created_at)}</span>}
-                  lines={[{ name: 'Orders', value: formatCount(one.total_purchases) }, { name: 'Gold Spent', value: one.total_gold_spent > 0 && <span className="text-wow-gold">{formatGold(one.total_gold_spent)}</span> }]}
+                  lines={[{ name: 'Orders', value: formatCount(one.total_purchases) }, { name: 'Gold Spent', value: one.total_gold_spent > 0 && <span className={goldColor(one.total_gold_spent)}>{formatGold(one.total_gold_spent)}</span> }]}
                 />
               ))}
             </ul>

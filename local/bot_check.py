@@ -1884,6 +1884,50 @@ async def book_order(customer_id, asked, seller=(900000000000000003, "Local Adve
     return answer.args[0] if answer.args else {f.name: f.value for f in answer.kwargs["embed"].fields}
 
 
+async def check_tier_name():
+    """The settings give a loyalty tier another name: its customer reads that one in Discord and on the web, before ordering and in an order from before."""
+    from service_prices import loyalty_notice
+
+    api, customer, name = bot.shared_api, str(interaction().user.id), "VIP of the local check"
+    async with web_client() as web:
+        (theirs, _), (boss, _) = [await sign_in(web, one) for one in ("customer", "admin")]
+
+        async def call(session, method, path, **body):
+            async with web.request(method, path, headers=session, json=body or None) as response:
+                assert response.status == 200, (path, response.status, await response.text())
+                return await response.json()
+
+        async def rename(to):
+            tier = next(one for one in await call(boss, "GET", "/admin/loyalty-tiers") if one["tier_level"] == "gold")
+            fields = {field: tier[field] for field in ("updated_at", "min_completed_orders", "discount_percentage")}
+            await call(boss, "PUT", "/admin/loyalty-tiers/gold", **fields, display_name=to)
+            return tier
+
+        who = (await call(theirs, "GET", "/auth/me"))["id"]
+        await call(boss, "POST", f"/admin/loyalty-tiers/override/{who}", new_tier="gold", reason="The local check")
+        price = await price_now()
+        number = (await api.create_order({
+            "discord_id": customer, "discord_username": "Local Customer", "service_id": SERVICE, "service_name": "Mythic+ 10", "total_gold": price,
+            "character_name": "Tiercheck", "character_realm": "Silvermoon", "region": "eu", "faction": "horde",
+        }))["order_number"]
+        tier = await rename(name)
+        try:
+            line = f"{name} discount ({tier['discount_percentage']:g}%)"
+            assert f"Your {name} tier discount" in (loyalty_notice(await api.fetch_services(customer_discord_id=customer)) or "")
+            assert (await call(theirs, "GET", "/customer/discount-preview"))["tier_display"] == name
+            said = {
+                "before ordering": (await api.get_quote(customer, SERVICE, "eu"))["loyalty_discount_display"],
+                "in Discord": (await api.get_order(number))["loyalty_discount_display"],
+                "on the web": (await call(theirs, "GET", f"/orders/lookup/{number}"))["loyalty_discount_display"],
+            }
+            assert set(said.values()) == {line}, said
+        finally:
+            await rename(tier["display_name"])
+            await cancel_and_give_back(number)
+            await at_the_full_price("customer")
+    print("OK a loyalty tier has the name of its settings in Discord and on the web, also in an order from before")
+
+
 async def check_advertiser_rates():
     """A rate that an admin changes is the one of the next order, in Discord and on the web, and that order keeps it."""
     from cogs.applications import welcome
@@ -4135,6 +4179,7 @@ async def main():
         await check_solo_discord()
         await check_screenshots()
         await check_advertiser_application()
+        await check_tier_name()
         await check_advertiser_rates()
         await check_status_embed()
         ping = await invoke("ping")

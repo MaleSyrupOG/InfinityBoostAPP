@@ -57,7 +57,7 @@ test('each kind of state has one name and one colour', () => {
     partner: { active: ['Active', 'green'], revoked: ['Revoked', 'gray'] },
     user: { active: ['Active', 'green'], banned: ['Banned', 'red'] },
     review: { public: ['Public', 'green'], private: ['Private', 'gray'], hidden: ['Hidden', 'red'], edited: ['Edited', 'gray'] },
-    debt: { owes: ['Owes', 'orange'] },
+    debt: { owes: ['Owes', 'red'] },
     earning: { not_done: ['Not done yet', 'gray'], pending: ['Not paid yet', 'yellow'], confirmed: ['Paid', 'green'] },
   } as Record<string, Record<string, [string, string]>>)) {
     for (const [status, [name, colour]] of Object.entries(states)) {

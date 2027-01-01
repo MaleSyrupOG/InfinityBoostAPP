@@ -3,7 +3,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { crewApi, type ClosingSeat, type RunClosing, type RunCrew, type SeatReturns } from '../../services/api'
 import { useCrewChange } from '../../hooks/useRunCrew'
 import { apiReason } from '../../utils/apiError'
-import { characterOf, formatGold } from '../../utils/format'
+import { characterOf, formatGold, goldColor } from '../../utils/format'
 import { ITEM_RESULTS } from '../../utils/status'
 import { ConfirmAction } from '../admin/shared'
 import { objects, Section } from './RunFacts'
@@ -69,7 +69,7 @@ function Closing({ crew, closing, number }: { crew: RunCrew; closing: RunClosing
           <li key={one.booster_id} aria-label={one.name} className="bg-gray-800/50 rounded-lg px-3 py-2 text-sm min-w-0">
             <div className="flex flex-wrap justify-between gap-x-3">
               <span className="min-w-0 break-words">{one.name}{one.is_leader && <span className="text-wow-gold"> · Leader</span>}</span>
-              <span className="text-wow-gold font-medium">{formatGold(one.earns)}</span>
+              <span className={`font-medium ${goldColor(one.earns)}`}>{formatGold(one.earns)}</span>
             </div>
             {one.problem && <p className="text-red-400">{one.problem}</p>}
             {one.objection && <p className="text-yellow-400 break-words">{objects(one)}</p>}

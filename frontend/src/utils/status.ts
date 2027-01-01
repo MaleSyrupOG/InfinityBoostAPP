@@ -233,7 +233,7 @@ const OTHERS: Record<StateOf, Record<string, StatusStyle>> = {
   },
   // An advertiser who has had more gold than they earned
   debt: {
-    owes: { label: 'Owes', className: 'bg-orange-500/20 text-orange-400' },
+    owes: { label: 'Owes', className: 'bg-red-500/20 text-red-400' },
   },
 }
 

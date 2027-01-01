@@ -260,6 +260,12 @@ function OrderModal({ service, region: shownRegion, saidRegion, isOpen, onClose,
     (option) => option.is_required && !formData.selected_options[option.name],
   )
 
+  // In the order of the form
+  const missing = [
+    !formData.character_name.trim() && 'Character Name', !formData.character_realm.trim() && 'Realm', !formData.region && 'Region', !formData.faction && 'Faction',
+    ...missingOptions.map(({ name }) => name),
+  ].filter((name) => name !== false)
+
   const whatIsWrong = (): FormErrors => {
     const problems: FormErrors = {
       character_name: nameProblem('Character name', formData.character_name),
@@ -418,7 +424,7 @@ function OrderModal({ service, region: shownRegion, saidRegion, isOpen, onClose,
         isAuthenticated={isAuthenticated}
         submitLabel={isCheckingPrice ? 'Checking price...' : price ? `Order for ${formatGold(finalPrice)}` : 'Price unavailable'}
         canSubmit={!!price && !isCheckingPrice}
-        missingOptions={missingOptions.map((option) => option.name)}
+        missing={missing}
         asksForCode={asksForCode}
         codeProblem={codeProblem}
         codeGives={checkedCode === code ? codeData?.data.message ?? null : null}

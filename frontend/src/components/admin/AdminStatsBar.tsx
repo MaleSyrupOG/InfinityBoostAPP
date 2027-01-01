@@ -1,4 +1,4 @@
-import { dayBegins, dayOf, formatGold } from '../../utils/format'
+import { dayBegins, dayOf, formatGold, goldColor } from '../../utils/format'
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Package, Calendar, Coins } from 'lucide-react'
@@ -44,7 +44,7 @@ function AdminStatsBar() {
           <StatCard label="Total Orders" value={stats?.total_orders} icon={Package} color="text-wow-gold" help="All-time order count across every status." />
           <StatCard label="Today" value={stats?.orders_today} icon={Calendar} color="text-blue-400" help="Orders created since midnight, on your clock." />
           <StatCard
-            label="Platform Earnings" icon={Coins} color="text-green-400"
+            label="Platform Earnings" icon={Coins} color={goldColor(stats?.total_gold_earned)}
             value={stats && Number.isFinite(stats.total_gold_earned) ? formatGold(stats.total_gold_earned) : undefined}
             help="Platform's net earnings (all-time) after what boosters, advertisers and affiliates earn, and the rewards of the customers."
           />
@@ -58,7 +58,7 @@ function AdminStatsBar() {
               change={week && changeSince(week.orders)} note={week && `${week.orders.before} in the 7 days before`}
             />
             <StatCard
-              label="Platform Earnings" value={week && formatGold(week.earnings.now)} icon={Coins} color="text-green-400"
+              label="Platform Earnings" value={week && formatGold(week.earnings.now)} icon={Coins} color={goldColor(week?.earnings.now)}
               help="The same as above, of the orders completed in the last 7 days and of what was given in them."
               change={week && changeSince(week.earnings)} note={week && `${formatGold(week.earnings.before)} in the 7 days before`}
             />

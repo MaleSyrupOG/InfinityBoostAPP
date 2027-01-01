@@ -825,7 +825,8 @@ for (const [name, affiliate, says] of [
 
     await expect(panel).toContainText('Affiliate Balance');
     await expect(panel).toContainText(says);
-    if (!affiliate.owes) await expect(panel).not.toContainText('Owes');
+    if (affiliate.owes) await expect(panel.getByText(says)).toHaveClass(/text-red-400/);  // as they read it on their own page
+    else await expect(panel).not.toContainText('Owes');
     if (!affiliate.owes) await expect(panel.getByRole('button', { name: 'Forgive Debt' })).toHaveCount(0);
     await page.keyboard.press('Escape');
     await page.getByRole('row').filter({ hasText: 'Bea' }).click();

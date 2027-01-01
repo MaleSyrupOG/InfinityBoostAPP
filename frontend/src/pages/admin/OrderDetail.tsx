@@ -1,6 +1,6 @@
 import { orderStatus, soldAs } from '../../utils/status'
 import StatusBadge, { RefundBadge, TeamStatusBadge } from '../../components/ui/StatusBadge'
-import { counted, formatGold, goldPaid, hasGoldToPay, isPaidWithBalance, orderPrice, receiverName, regionAndFaction, utcDate } from '../../utils/format'
+import { counted, formatGold, goldColor, goldPaid, hasGoldToPay, isPaidWithBalance, orderPrice, priceColor, receiverName, regionAndFaction, utcDate } from '../../utils/format'
 import { ROUTES } from '../../constants/routes'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router'
@@ -489,21 +489,21 @@ export default function OrderDetail() {
             <div className="card p-4 sm:p-6">
               <BlockTitle>Financials</BlockTitle>
               <div className="space-y-3">
-                <DetailRow label="Total" value={orderPrice(order)} gold={!order.needs_price} className={order.needs_price ? 'text-purple-400' : undefined} />
+                <DetailRow label="Total" value={orderPrice(order)} className={priceColor(order)} />
                 <DetailRow label={order.refund ? 'Net Gold Paid' : 'Gold Paid'} value={goldPaid(order)} gold />
                 {who && <DetailRow label={who.until ? 'Collected Until' : 'Collected By'}
                   value={who.until ? `${formatLocalTime(who.until)} by ${who.name}` : who.name} />}
                 {gold && collected && gold.state !== 'arrived' && gold.state !== 'closed' && (
-                  <DetailRow label="Left to Hand Over" value={formatGold(gold.left)} className={gold.is_late ? 'text-red-400' : 'text-yellow-400'} />
+                  <DetailRow label="Left to Hand Over" value={formatGold(gold.left)} className={goldColor(gold.left, gold.is_late)} />
                 )}
                 {gold?.state === 'handed_over' && <p className="text-sm text-gray-300">{names.advertiser} says that they handed it over.</p>}
-                {gold && gold.kept > 0 && <DetailRow label="Kept by Its Advertiser" value={formatGold(gold.kept)} />}
+                {gold && gold.kept > 0 && <DetailRow label="Kept by Its Advertiser" value={formatGold(gold.kept)} gold />}
                 {another && (hasGoldToWrite(order) || isToGiveBack) && !isPaidWithBalance(order) && <p className="text-sm text-gray-400">{another}</p>}
                 {gold && !managesPayments && !another && (collected ? gold.state !== 'arrived' : gold.can_say_paid) && (
                   <p className="text-xs text-gray-400">An admin with Manage Payments records this gold. {whoGives('MANAGE_PAYMENTS')}</p>
                 )}
                 {hasGoldToPay(order) && !(collected && gold && gold.state !== 'arrived') && (
-                  <DetailRow label="Remaining" value={formatGold(order.total_gold - order.gold_paid)} className="text-yellow-400" />
+                  <DetailRow label="Remaining" value={formatGold(order.total_gold - order.gold_paid)} gold />
                 )}
                 <OrderRefund key={order.id} order={order} admin={writesGold} />
                 {writesGold && <LateGold key={`late-${order.id}`} order={order} />}

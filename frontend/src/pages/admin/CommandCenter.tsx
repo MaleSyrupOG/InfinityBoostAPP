@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import PageTitle from '../../components/PageTitle'
-import { counted, formatGold, formatPercent, timeAgo, utcDate } from '../../utils/format'
+import { counted, formatGold, formatPercent, goldColor, timeAgo, utcDate } from '../../utils/format'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import {
@@ -98,20 +98,20 @@ function Card({ to, icon: Icon, color, title, help, clear, children, ...counted 
 
 type Owed = Awaited<ReturnType<typeof adminApi.getOwed>>['data']['boosters']
 
-/** The ones who wait for gold that nobody has sent. The payouts that somebody has started are in their page too. Gold that is owed has one colour. */
+/** The ones who wait for gold that nobody has sent. The payouts that somebody has started are in their page too. */
 function OwedCard({ owed, ...card }: Omit<CardProps, 'value' | 'color' | 'clear' | 'children'> & { owed?: Owed }) {
-  const waiting = owed?.waiting ?? [], started = owed?.started
+  const waiting = owed?.waiting ?? [], started = owed?.started, gold = waiting.reduce((sum, one) => sum + one.gold, 0)
   return (
     <Card {...card} color="amber" value={waiting.length} clear="Nobody waits for gold">
       {waiting.length > 0 && (
         <div className="mt-3 space-y-1">
           <div className="text-xs text-gray-400">
-            Wait for <span className="text-amber-400 font-medium">{formatGold(waiting.reduce((sum, one) => sum + one.gold, 0))}</span>
+            Wait for <span className={`font-medium ${goldColor(gold, true)}`}>{formatGold(gold)}</span>
           </div>
           {waiting.slice(0, 3).map((one) => (
             <div key={one.id} className="flex items-center justify-between gap-2 text-xs">
               <span className="text-gray-300 truncate">{one.name}</span>
-              <span className="text-amber-400">{formatGold(one.gold)}</span>
+              <span className={goldColor(one.gold, true)}>{formatGold(one.gold)}</span>
             </div>
           ))}
         </div>

@@ -1,5 +1,5 @@
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
-import { BUYER, fitsTheScreen, open, SCREENS } from './shop';
+import { anotherWindow, BUYER, fitsTheScreen, open, SCREENS } from './shop';
 
 /** Signing out ends the session on the server too, and the notices of this browser: whoever uses it afterwards reads nothing of whoever left.
  *  From Settings somebody ends all of their sessions. What the API does with it is in backend/tests/test_end_of_a_session.py. */
@@ -26,15 +26,16 @@ async function withNotices(page: Page, has = true) {
 }
 
 /** Opens a page of somebody who is signed in, with both tokens. Returns each logout that reaches the API, with what it carries. */
-async function signedIn(page: Page, path: string, answers: Record<string, object> = {}) {
+async function signedIn(page: Page, path: string, answers: Record<string, object> = {}, before?: () => Promise<unknown>) {
   const outs: { authorization?: string; body: unknown }[] = [];
   await page.addInitScript(() => { if (!sessionStorage.getItem('began')) { localStorage.setItem('refresh_token', 'again'); sessionStorage.setItem('began', 'yes'); } });
-  const { asked, tells } = await open(page, '/legal', { answers });
-  await page.route('http://localhost:8000/auth/logout', (route) => {
-    if (route.request().method() === 'POST') outs.push({ authorization: route.request().headers().authorization, body: route.request().postDataJSON() });
-    return route.fulfill({ json: { detail: 'Logged out successfully' } });
-  });
-  if (path !== '/legal') await page.goto(path);
+  const { asked, tells } = await open(page, path, { answers, before: async () => {
+    await page.route('http://localhost:8000/auth/logout', (route) => {
+      if (route.request().method() === 'POST') outs.push({ authorization: route.request().headers().authorization, body: route.request().postDataJSON() });
+      return route.fulfill({ json: { detail: 'Logged out successfully' } });
+    });
+    await before?.();
+  } });
   await expect(name(page)).toBeVisible();
   return { outs, asked, tells };
 }
@@ -112,15 +113,32 @@ test('nobody reads the notices of a browser where nobody is signed in', async ({
   await expect.poll(() => page.evaluate(() => localStorage.getItem('is_off'))).toBe('yes');
 });
 
-test('the other tabs forget whoever signed out', async ({ page, context }) => {
+test('the other tabs forget whoever signed out', async ({ page }) => {
   await signedIn(page, '/services');
-  const other = await context.newPage();
+  const other = await anotherWindow(page);
   await signedIn(other, '/dashboard');
 
   await signOut(page);
 
   await expect(name(other)).toHaveCount(0);
   await expect(other.getByRole('heading', { level: 1, name: 'Sign In First' })).toBeVisible();
+});
+
+test('a tab that was still asking who they are forgets them too', async ({ page }) => {
+  await signedIn(page, '/services');
+  const other = await anotherWindow(page);
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => { answer = resolve; });
+  const asks = other.waitForRequest('http://localhost:8000/auth/me');
+  await open(other, '/services', { before: () => other.route('http://localhost:8000/auth/me', async (route) => { await held; await route.fulfill({ json: BUYER }); }) });
+  await asks;
+
+  await signOut(page);
+  await expect.poll(() => tokens(other)).toEqual([null, null]);
+  answer();
+
+  await expect(other.getByRole('banner').getByRole('button', { name: 'Sign in with Discord' }).first()).toBeVisible();
+  await expect(name(other)).toHaveCount(0);
 });
 
 test('a browser that gets the notices of who signed in before gets the ones of who signs in now', async ({ page }) => {
@@ -134,52 +152,88 @@ test('a browser that gets the notices of who signed in before gets the ones of w
 
 // ------------------------------------------------------------------------------------------------- while it is renewed
 
+/** On a busy computer, what another tab writes in localStorage is read here later. What this one writes is read at once. */
+const readsLate = (page: Page) => page.addInitScript(() => {
+  const { getItem, setItem, removeItem } = Storage.prototype, shown = new Map<string, { value: string | null; until: number }>();
+  Storage.prototype.getItem = function (key) {
+    const value = getItem.call(this, key), before = shown.get(key);
+    if (before && value !== before.value && !before.until) before.until = Date.now() + 1_000;
+    if (before && value !== before.value && Date.now() < before.until) return before.value;
+    shown.set(key, { value, until: 0 });
+    return value;
+  };
+  Storage.prototype.setItem = function (key, value) { shown.set(key, { value, until: 0 }); setItem.call(this, key, value); };
+  Storage.prototype.removeItem = function (key) { shown.set(key, { value: null, until: 0 }); removeItem.call(this, key); };
+});
+
 /** Tabs of one browser with the same session, whose live connections the server closes at once because their token is over. The one that renews
- *  it is for one use, as in the API. With `isHeld` the renewal waits for `goOn`. */
-async function tabsThatRenew(tabs: Page[], isHeld = false) {
-  const state = { isOver: false, taken: [] as string[], goOn: () => {}, outs: [] as unknown[] };
+ *  it is for one use, as in the API. With `isHeld` the renewal waits for `goOn`, and with `isInTurn` each tab is closed once the one of before has
+ *  renewed it. `known`: each tab has asked who they are with a token that is good. */
+async function tabsThatRenew(tabs: Page[], { isHeld = false, isInTurn = false } = {}) {
+  const state = { isOver: false, taken: [] as string[], goOn: () => {}, outs: [] as unknown[], known: Promise.resolve<unknown>(null) };
   const held = isHeld ? new Promise<void>((resolve) => { state.goOn = resolve; }) : undefined;
-  const sockets: WebSocketRoute[] = [];
-  for (const tab of tabs) {
-    const { outs } = await signedIn(tab, '/legal');
-    state.outs = outs;
-    await tab.routeWebSocket('**/ws/orders', (ws) => ws.onMessage(() => { sockets.push(ws); ws.send(JSON.stringify({ type: 'connected' })); }));
-    await tab.route('http://localhost:8000/auth/me', (route) => (state.isOver && route.request().headers().authorization === 'Bearer fake-jwt-token'
-      ? route.fulfill({ status: 401, json: { detail: 'Token has expired' }, headers: CORS }) : route.fulfill({ json: BUYER })));
-    await tab.route('http://localhost:8000/auth/refresh', async (route) => {
-      const sent = route.request().postDataJSON().refresh_token, isUsed = state.taken.includes(sent);
-      if (!isUsed) state.taken.push(sent);
-      const next = state.taken.length;
-      await (held ?? new Promise((resolve) => setTimeout(resolve, 300)));
-      await route.fulfill(isUsed ? { status: 401, json: { detail: 'Refresh token has been revoked' }, headers: CORS }
-        : { json: { access_token: `token-${next}`, refresh_token: `renewal-${next}`, user: BUYER }, headers: CORS });
-    });
-    const before = sockets.length;
-    await tab.goto('/services');
-    await expect(name(tab)).toBeVisible();
-    await expect.poll(() => sockets.length).toBeGreaterThan(before);
+  const sockets: WebSocketRoute[][] = [], known: Promise<void>[] = [];
+  for (const [at, tab] of tabs.entries()) {
+    sockets.push([]);
+    let isConnected = () => {}, isKnown = () => {};
+    const connected = new Promise<void>((resolve) => { isConnected = resolve; });
+    known.push(new Promise((resolve) => { isKnown = resolve; }));
+    state.outs = (await signedIn(tab, '/legal', {}, async () => {
+      await tab.routeWebSocket('**/ws/orders', (ws) => ws.onMessage(() => { sockets[at].push(ws); ws.send(JSON.stringify({ type: 'connected' })); isConnected(); }));
+      await tab.route('http://localhost:8000/auth/me', async (route) => {
+        const isOld = route.request().headers().authorization === 'Bearer fake-jwt-token';
+        await route.fulfill(state.isOver && isOld ? { status: 401, json: { detail: 'Token has expired' }, headers: CORS } : { json: BUYER });
+        if (!isOld) isKnown();
+      });
+      await tab.route('http://localhost:8000/auth/refresh', async (route) => {
+        const sent = route.request().postDataJSON().refresh_token, isUsed = state.taken.includes(sent);
+        if (!isUsed) state.taken.push(sent);
+        const next = state.taken.length;
+        await (held ?? new Promise((resolve) => setTimeout(resolve, 300)));
+        await route.fulfill(isUsed ? { status: 401, json: { detail: 'Refresh token has been revoked' }, headers: CORS }
+          : { json: { access_token: `token-${next}`, refresh_token: `renewal-${next}`, user: BUYER }, headers: CORS });
+      });
+    })).outs;
+    await connected;
   }
+  state.known = Promise.all(known);
   state.isOver = true;
-  for (const socket of [...sockets]) await socket.close({ code: 4001 });
+  for (const [at, ofTab] of sockets.entries()) {
+    for (const socket of [...ofTab]) await socket.close({ code: 4001 });
+    if (isInTurn) await known[at];
+  }
   await expect.poll(() => state.taken.length).toBeGreaterThan(0);
   return state;
 }
 
-test('two tabs whose token is over at the same moment stay signed in', async ({ page, context }) => {
-  const tabs = [page, await context.newPage()];
+test('two tabs whose token is over at the same moment stay signed in', async ({ page }) => {
+  const tabs = [page, await anotherWindow(page)];
   const state = await tabsThatRenew(tabs);
 
-  await page.waitForTimeout(1_500);
+  await state.known;
 
   const last = state.taken.length;  // once for both, or once more if one of them was slow to know
   for (const tab of tabs) {
     await expect(name(tab)).toBeVisible();
-    expect(await tokens(tab)).toEqual([`token-${last}`, `renewal-${last}`]);
+    await expect.poll(() => tokens(tab)).toEqual([`token-${last}`, `renewal-${last}`]);
+  }
+});
+
+test('a tab that reads late what another one has just renewed does not end the session', async ({ page }) => {
+  const tabs = [page, await anotherWindow(page)];
+  await readsLate(tabs[1]);
+  const state = await tabsThatRenew(tabs, { isInTurn: true });
+  await state.known;
+
+  expect(state.taken).toEqual(['again']);
+  for (const tab of tabs) {
+    await expect(name(tab)).toBeVisible();
+    await expect.poll(() => tokens(tab)).toEqual(['token-1', 'renewal-1']);
   }
 });
 
 test('a session that is being renewed when they sign out does not come back', async ({ page }) => {
-  const state = await tabsThatRenew([page], true);
+  const state = await tabsThatRenew([page], { isHeld: true });
 
   await signOut(page);
   await expect(name(page)).toHaveCount(0);

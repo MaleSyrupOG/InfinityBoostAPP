@@ -7,7 +7,7 @@ import { customerApi } from '../../services/api'
 import type { CustomerTierProgress, MilestoneProgress } from '../../services/api'
 import { QUERY_KEYS } from '../../constants/queryKeys'
 import { useWhatCounts } from '../../hooks/useConfig'
-import { counted, formatGold, formatPercent } from '../../utils/format'
+import { counted, formatGold, formatPercent, goldColor } from '../../utils/format'
 import TierBadge from '../advertiser/TierBadge'
 import Meter from '../ui/Meter'
 import { FailedQuery } from '../ui/QueryError'
@@ -217,7 +217,7 @@ export default function RewardsCard({ section, isSettled }: { section?: RewardsS
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
           <h3 className="font-bold text-white">Milestones</h3>
           <p className="flex flex-wrap gap-x-4 text-sm text-gray-400">
-            {balance && <span>Milestone balance: <span className="text-wow-gold font-medium">{formatGold(balance.data.balance)}</span>, for your next orders</span>}
+            {balance && <span>Milestone balance: <span className={`font-medium ${goldColor(balance.data.balance)}`}>{formatGold(balance.data.balance)}</span>, for your next orders</span>}
             {milestones && <span>{milestones.available_milestones.filter((one) => one.is_achieved).length}/{milestones.available_milestones.length} achieved</span>}
           </p>
         </div>

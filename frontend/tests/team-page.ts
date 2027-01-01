@@ -1,4 +1,5 @@
 import { expect, type Page, type WebSocketRoute } from '@playwright/test';
+import { goTo } from './shop';
 
 /** An order with a team, and the page of somebody who opens it. The API is mocked. */
 
@@ -69,7 +70,7 @@ export async function open(page: Page, role: string, path: string, more: {
     await route.fulfill({ json: answers[pathname] ?? [] });
   });
   await more.before?.();
-  await page.goto(path);
+  await goTo(page, path);
   await expect.poll(() => socket !== undefined).toBe(true);
   return { api, sent, send: (message: object) => socket!.send(JSON.stringify(message)) };
 }

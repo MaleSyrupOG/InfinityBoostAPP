@@ -1,6 +1,6 @@
 import { DetailRow, SlidePanel } from '../../../components/admin/shared'
 import Field from '../../../components/ui/Field'
-import { formatGold } from '../../../utils/format'
+import { formatGold, goldColor } from '../../../utils/format'
 import type { WhoWaits } from './PayoutQueue'
 
 interface StartPayoutPanelProps {
@@ -29,13 +29,13 @@ export default function StartPayoutPanel({ kind, payee, onStart, isStarting, err
         >
           <div className="space-y-2">
             <DetailRow label={kind === 'booster' ? 'Booster' : 'Advertiser'} value={payee.name} />
-            <DetailRow label="Unpaid" value={formatGold(payee.gold)} className="text-red-400 font-bold" />
+            <DetailRow label="Unpaid" value={formatGold(payee.gold)} className={`font-bold ${goldColor(payee.gold, true)}`} />
             {payee.problem && <p role="alert" className="text-sm text-red-400">{payee.problem}. Look at it in Users before you pay them.</p>}
             {payee.warns}
           </div>
           {payee.orders && (
             <div className="border-y border-gray-700 py-3 space-y-2">
-              {payee.orders.map(([name, gold]) => <DetailRow key={name} label={name} value={formatGold(gold)} />)}
+              {payee.orders.map(([name, gold]) => <DetailRow key={name} label={name} value={formatGold(gold)} gold />)}
             </div>
           )}
           <p className="text-sm text-gray-400">

@@ -565,6 +565,17 @@ test('the app that breaks has the button of the design to load it again', async 
   await expect(page.getByText('⚠')).toHaveCount(0);
 });
 
+for (const [what, file] of [['the file of the page', /\/Raids[-.][^/]*$/], ['the first file of all', /\/(?:index-[^/]*\.js|main\.tsx)$/]] as const) {
+  test(`a test waits for no page that lost ${what} with the network of the computer: it opens it again`, async ({ page }) => {
+    let lost = 0;
+    await page.route(file, (route) => (lost++ ? route.fallback() : route.abort('internetdisconnected')));
+    await open(page, '/raids', { answers: { '/raids': [] } });
+
+    await expect(page.getByRole('heading', { level: 1, name: 'Raid Runs' })).toBeVisible();
+    expect(lost).toBeGreaterThan(1);
+  });
+}
+
 test('nothing slides for who asks their device for less movement', async ({ page }) => {
   // Where the parts of Home are as one goes down: a part that slides is in many places before it is in its own
   const places = async () => {

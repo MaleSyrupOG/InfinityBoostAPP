@@ -156,14 +156,16 @@ test('when the sale ends with the window open the customer sees the new price be
   await expect(buy(page)).toBeEnabled();
 });
 
-test('the window says which choices are missing, before and after trying to order', async ({ page }) => {
+test('the window says all that is missing, before and after trying to order', async ({ page }) => {
   const sent: Record<string, unknown>[] = [];
   await mockApi(page, { price: priced, order: (order) => { sent.push(order); return { status: 400, body: { detail: 'Not today' } }; } });
   const required = { ...SERVICE, options: SERVICE.options.map((option) => ({ ...option, is_required: true })) };
   await page.route(`http://localhost:8000/services/${SERVICE.id}`, (route) => route.fulfill({ status: 200, headers: cors, json: required }));
   await openWindow(page);
+  await expect(window_(page).getByText('Still missing: Character Name, Realm, Region, Faction, Key Level, Stream, Extra Runs')).toBeVisible();
   await fillCharacter(page);
-  await expect(window_(page).getByText('Still to choose: Key Level, Stream, Extra Runs')).toBeVisible();
+  await expect(window_(page).getByText('Still missing: Key Level, Stream, Extra Runs', { exact: true })).toBeVisible();
+  await expect(buy(page)).toHaveAccessibleDescription('Still missing: Key Level, Stream, Extra Runs');
 
   await buy(page).click();
   for (const name of ['Key Level', 'Stream', 'Extra Runs']) {
@@ -175,12 +177,12 @@ test('the window says which choices are missing, before and after trying to orde
 
   await page.getByLabel('Key Level').selectOption('10');
   await page.getByLabel('Extra Runs').fill('10');
-  await expect(window_(page).getByText('Still to choose: Stream')).toBeVisible();
+  await expect(window_(page).getByText('Still missing: Stream')).toBeVisible();
   await buy(page).click();
   await expect(page.getByLabel('Stream')).toBeFocused();
   await page.getByLabel('Stream').check();
   await expect(window_(page).getByText('Stream is required')).toHaveCount(0);
-  await expect(window_(page).getByText('Still to choose')).toHaveCount(0);
+  await expect(window_(page).getByText('Still missing')).toHaveCount(0);
 
   await buy(page).click();
   await expect(window_(page).getByText('Not today')).toBeVisible();

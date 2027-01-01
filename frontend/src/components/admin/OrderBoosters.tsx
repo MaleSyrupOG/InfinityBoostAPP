@@ -1,6 +1,6 @@
 import Avatar from '../Avatar'
 import type { Order, OrderBooster } from '../../services/api'
-import { formatGold } from '../../utils/format'
+import { formatGold, goldColor } from '../../utils/format'
 import { isCurrentBooster } from '../../utils/orderBoosters'
 import { teamStatusToShow } from '../../utils/status'
 import { GAME_ROLE_LABELS } from '../../utils/wow-constants'
@@ -12,7 +12,7 @@ export function BoosterGold({ place, order }: { place: OrderBooster; order: Pick
   const state = place.payment_status === 'paid' ? 'confirmed' : order.status === 'completed' ? 'pending' : order.status !== 'cancelled' && 'not_done'
   return (
     <span className="flex items-center gap-3 shrink-0 ml-auto">
-      {place.payout_amount != null && <span className="text-sm text-wow-gold font-medium">{formatGold(place.payout_amount)}</span>}
+      {place.payout_amount != null && <span className={`text-sm font-medium ${goldColor(place.payout_amount)}`}>{formatGold(place.payout_amount)}</span>}
       {state && <StatusBadge kind="earning" status={state} />}
     </span>
   )

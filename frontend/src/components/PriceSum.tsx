@@ -1,4 +1,4 @@
-import { formatGold } from '../utils/format'
+import { formatGold, goldColor } from '../utils/format'
 
 /** The tick to pay with a balance. `name`: "affiliate" or "milestone". There is none without gold in it. */
 export function UseBalance({ name, has, isUsed, onChange }: { name: string; has: number; isUsed: boolean; onChange: (isUsed: boolean) => void }) {
@@ -32,7 +32,7 @@ export default function PriceSum({ lines, toPay, isBusy = false }: PriceSumProps
         ))}
         <div className="flex justify-between gap-3 font-bold border-t border-gray-700 pt-2">
           <dt>You pay</dt>
-          <dd className="text-right text-wow-gold">{formatGold(toPay)}</dd>
+          <dd className={`text-right ${goldColor(toPay)}`}>{formatGold(toPay)}</dd>
         </div>
       </dl>
     </div>

@@ -2,7 +2,7 @@ import { DataTable, type Column } from '../../../components/admin/shared/DataTab
 import BlockTitle from '../../../components/ui/BlockTitle'
 import StatCard, { StatCards } from '../../../components/ui/StatCard'
 import type { Customers as Data, TopCustomer } from '../../../services/api/analytics'
-import { counted, formatDay, formatGold, formatPercent, monthName } from '../../../utils/format'
+import { counted, formatDay, formatGold, formatPercent, goldColor, monthName } from '../../../utils/format'
 import { TIER_COLORS } from '../../../utils/status'
 
 const COLUMNS: Column<TopCustomer>[] = [
@@ -14,7 +14,7 @@ const COLUMNS: Column<TopCustomer>[] = [
   },
   {
     key: 'total_gold_spent', header: 'Gold Paid', sortable: true,
-    render: (row) => <span className="text-wow-gold">{formatGold(row.total_gold_spent)}</span>,
+    render: (row) => <span className={goldColor(row.total_gold_spent)}>{formatGold(row.total_gold_spent)}</span>,
   },
   {
     key: 'order_count', header: 'Orders', sortable: true,
@@ -22,7 +22,7 @@ const COLUMNS: Column<TopCustomer>[] = [
   },
   {
     key: 'avg_order_value', header: 'Average Order', sortable: true,
-    render: (row) => <span>{formatGold(row.avg_order_value)}</span>,
+    render: (row) => <span className={goldColor(row.avg_order_value)}>{formatGold(row.avg_order_value)}</span>,
   },
   {
     key: 'first_order', header: 'First Order', sortable: true,
@@ -53,7 +53,7 @@ export default function Customers({ data }: { data: Data }) {
           <div className="mb-6">
             <StatCards className="xl:grid-cols-4">
               <StatCard label="Customers" value={data.customers} color="text-blue-400" />
-              <StatCard label="Average Lifetime Value" value={formatGold(data.average_gold)} color="text-wow-gold" />
+              <StatCard label="Average Lifetime Value" value={formatGold(data.average_gold)} color={goldColor(data.average_gold)} />
               <StatCard label="Average Orders per Customer" value={data.average_orders} color="text-purple-400" />
               <StatCard label="Average Days Between Orders" value={data.average_days_between} />
             </StatCards>

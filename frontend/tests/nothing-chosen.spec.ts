@@ -44,8 +44,8 @@ for (const [screen, size] of Object.entries(SCREENS)) {
       await fill(page);
 
       await expect(chosen(form)).toHaveCount(0);
+      await expect(form.getByText('Still missing: Region, Faction')).toBeVisible();
       if (asks === 'before') {
-        await expect(form.getByText('Still to choose: Region, Faction')).toBeVisible();
         await expect(button).toBeDisabled();
       } else {
         await button.click();
@@ -56,7 +56,7 @@ for (const [screen, size] of Object.entries(SCREENS)) {
       expect(await fitsTheScreen(page)).toBe(true);
 
       await sayWhere(form, { region: 'US', faction: 'Horde' });
-      await expect(form.getByText('Still to choose')).toHaveCount(0);
+      await expect(form.getByText('Still missing')).toHaveCount(0);
       await expect(form.getByRole('alert')).toHaveCount(0);
       await button.click();
 

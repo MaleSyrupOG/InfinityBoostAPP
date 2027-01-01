@@ -1,5 +1,5 @@
 import Avatar from '../../../components/Avatar'
-import { counted, formatDuration, formatGold, formatHour, formatPercent } from '../../../utils/format'
+import { counted, formatDuration, formatGold, formatHour, formatPercent, goldColor } from '../../../utils/format'
 import { availability, stateOf, TIER_COLORS } from '../../../utils/status'
 import { nameOfKey } from '../../../utils/wow-constants'
 import { useState } from 'react'
@@ -216,11 +216,11 @@ export default function AnalyticsTab() {
     },
     {
       key: 'total_commission', header: 'Commission', sortable: true,
-      render: (row) => <span className="text-wow-gold">{formatGold(row.total_commission)}</span>,
+      render: (row) => <span className={goldColor(row.total_commission)}>{formatGold(row.total_commission)}</span>,
     },
     {
       key: 'avg_order_value', header: 'Average Order', sortable: true,
-      render: (row) => <span>{formatGold(row.avg_order_value)}</span>,
+      render: (row) => <span className={goldColor(row.avg_order_value)}>{formatGold(row.avg_order_value)}</span>,
     },
   ]
 
@@ -272,11 +272,11 @@ export default function AnalyticsTab() {
           <BlockTitle days={PERIODS[analyticsDays]}>Revenue Overview</BlockTitle>
           <StatCards className="lg:grid-cols-3 max-lg:[&>:last-child]:col-span-2">
             <StatCard
-              label="Total Revenue" value={formatGold(revenueData.data.total_revenue)} color="text-wow-gold"
+              label="Total Revenue" value={formatGold(revenueData.data.total_revenue)} color={goldColor(revenueData.data.total_revenue)}
               change={revenueData.data.revenue_change_percent} note={thanBefore(revenueData.data.revenue_change_percent, analyticsDays)}
             />
             <StatCard label="Completed Orders" value={revenueData.data.total_orders} color="text-blue-400" />
-            <StatCard label="Average Order Value" value={formatGold(revenueData.data.average_order_value)} color="text-wow-gold" />
+            <StatCard label="Average Order Value" value={formatGold(revenueData.data.average_order_value)} color={goldColor(revenueData.data.average_order_value)} />
           </StatCards>
 
           {/* Daily Revenue Chart */}
@@ -311,7 +311,7 @@ export default function AnalyticsTab() {
                   <div key={cat.category}>
                     <div className="flex justify-between text-sm mb-1">
                       <span>{categoryName(cat.category)}</span>
-                      <span className="text-wow-gold">{formatGold(cat.revenue)} ({counted(cat.orders, 'order')})</span>
+                      <span className={goldColor(cat.revenue)}>{formatGold(cat.revenue)} ({counted(cat.orders, 'order')})</span>
                     </div>
                     <div className="w-full bg-gray-700 rounded-full h-2">
                       <div
@@ -384,8 +384,8 @@ export default function AnalyticsTab() {
             <StatCards className="xl:grid-cols-5 max-xl:[&>:last-child]:col-span-2">
               <StatCard label="Orders They Brought" value={advertiserData.data.summary.total_sourced_orders} color="text-blue-400" />
               <StatCard label="Completion Rate" value={formatPercent(advertiserData.data.summary.conversion_rate)} color="text-green-400" note="of the orders that they brought" />
-              <StatCard label="Total Commission" value={formatGold(advertiserData.data.summary.total_commission_gold)} color="text-wow-gold" />
-              <StatCard label="Average Commission per Order" value={formatGold(advertiserData.data.summary.avg_commission_per_order)} color="text-wow-gold" />
+              <StatCard label="Total Commission" value={formatGold(advertiserData.data.summary.total_commission_gold)} color={goldColor(advertiserData.data.summary.total_commission_gold)} />
+              <StatCard label="Average Commission per Order" value={formatGold(advertiserData.data.summary.avg_commission_per_order)} color={goldColor(advertiserData.data.summary.avg_commission_per_order)} />
               <StatCard label="Completed Orders" value={advertiserData.data.summary.completed_orders} />
             </StatCards>
           </div>
@@ -400,7 +400,7 @@ export default function AnalyticsTab() {
                     <div className="text-sm font-bold">{nameOfKey(ts.tier)}</div>
                     <div className="text-xs mt-1">{counted(ts.count, 'advertiser')}</div>
                     <div className="text-xs">{counted(ts.orders, 'order')}</div>
-                    <div className="text-xs text-wow-gold">{formatGold(ts.commission)}</div>
+                    <div className={`text-xs ${goldColor(ts.commission)}`}>{formatGold(ts.commission)}</div>
                     <div className="text-xs text-gray-400 mt-1">Rate: {ts.rate_display}</div>
                   </div>
                 ))}

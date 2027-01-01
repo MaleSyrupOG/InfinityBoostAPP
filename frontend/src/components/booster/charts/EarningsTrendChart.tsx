@@ -1,4 +1,4 @@
-import { formatGold } from '../../../utils/format'
+import { formatGold, goldColor } from '../../../utils/format'
 import {
   BarChart,
   Bar,
@@ -18,7 +18,7 @@ interface EarningsTrendChartProps {
 }
 
 function renderValue(point: PerformanceTrendPoint) {
-  return { text: `${formatGold(point.earnings)}`, color: 'text-green-400' }
+  return { text: formatGold(point.earnings), color: goldColor(point.earnings) }
 }
 
 function EarningsTrendChart({ data, granularity }: EarningsTrendChartProps) {
@@ -41,10 +41,10 @@ function EarningsTrendChart({ data, granularity }: EarningsTrendChartProps) {
           tickLine={false}
           axisLine={false}
         />
-        <Tooltip content={(props) => <ChartTooltip {...props} granularity={granularity} renderValue={renderValue} />} cursor={{ fill: 'rgba(52,211,153,0.1)' }} />
+        <Tooltip content={(props) => <ChartTooltip {...props} granularity={granularity} renderValue={renderValue} />} cursor={{ fill: 'rgba(255,209,0,0.1)' }} />
         <Bar
           dataKey="earnings"
-          fill="#34d399"
+          fill="#FFD100"
           radius={[4, 4, 0, 0]}
         />
       </BarChart>

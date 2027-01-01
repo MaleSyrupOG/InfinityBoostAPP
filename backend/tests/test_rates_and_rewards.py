@@ -534,3 +534,13 @@ async def test_the_notice_of_a_new_tier_says_its_discount(admin_client, db_sessi
     told = await _give(db_session, order, _process_customer_loyalty_tier)
 
     assert [t["message"] for t in told] == ["You are Regulars now, so your next orders cost 4% less."]
+
+
+@pytest.mark.parametrize("name", ["", "   "])
+async def test_a_loyalty_tier_always_has_a_name(admin_client, db_session, saved, name):
+    refused = await _save(admin_client, LOYALTY, "silver", display_name=name)
+
+    assert refused.status_code == 422, refused.text
+    now = select(CustomerLoyaltyTierConfig.display_name).where(CustomerLoyaltyTierConfig.tier_level == CustomerLoyaltyTier.SILVER)
+    assert await db_session.scalar(now) == "Silver"
+    assert (await _save(admin_client, LOYALTY, "silver", display_name=" Regulars ")).json()["display_name"] == "Regulars"

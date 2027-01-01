@@ -204,7 +204,7 @@ function NotificationsHere() {
       <h2 id="notifications-title" className={TITLE}>Notifications of This Browser</h2>
       <p className="text-sm text-gray-400">
         {state === 'blocked' ? 'This browser blocks them for this website. Allow them in its settings, and then turn them on here.'
-          : `What changes in your orders, also when this website is closed. They are ${state} now.`}
+          : `What changes in your orders, also when this website is closed. They are ${state === 'not on yet' ? state : `${state} now`}.`}
       </p>
       {/* It is not disabled while it waits: the keyboard would lose it */}
       {state !== 'blocked' && (

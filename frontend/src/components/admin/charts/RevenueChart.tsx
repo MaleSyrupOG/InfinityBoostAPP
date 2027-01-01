@@ -1,4 +1,4 @@
-import { formatDay, formatGold, formatPercent } from '../../../utils/format'
+import { formatDay, formatGold, formatPercent, goldColor } from '../../../utils/format'
 import { ReactNode } from 'react'
 import {
   AreaChart,
@@ -45,7 +45,7 @@ function renderRevenueTooltip(props: { active?: boolean; payload?: ReadonlyArray
   return (
     <div style={TOOLTIP_STYLE}>
       <div className="text-xs text-gray-400">{formatDay(point.date)}</div>
-      <div className="font-bold text-wow-gold">{formatGold(revenue)}</div>
+      <div className={`font-bold ${goldColor(revenue)}`}>{formatGold(revenue)}</div>
       {comparison && (
         <div className={`text-xs ${comparison.className}`}>{comparison.text}</div>
       )}

@@ -4,6 +4,7 @@ Covers:
 - The same customer, service, region and sale cost the same, pay the boosters the same and save the same discount
 - The menu of Discord says what the customer will pay, before they order
 - The answer says the price, the discount and what is left to pay
+- A tier is called by the name that its settings give it now, before ordering and after it, also in an order from before
 - Who has no discount in Discord: somebody without an account, a custom request, an advertiser and a partner
 """
 
@@ -12,7 +13,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import delete
+from sqlalchemy import delete, update
 
 from app.models.marketing import CustomerLoyaltyTier, CustomerLoyaltyTierConfig
 from app.models.order import Order
@@ -93,7 +94,7 @@ async def test_an_order_is_the_same_on_the_web_and_in_discord(
     assert _discount(web) == ((percentage, tier.value, gold) if gold else NONE)
     # What they read before ordering, and the price without the discount, which is the one that the bot sends back.
     assert (menu[f"customer_price_{region}"], menu[f"price_{region}"]) == (web.total_gold, price)
-    assert menu["loyalty"] == ({"tier": tier.value, "percentage": percentage} if percentage else None)
+    assert menu["loyalty"] == ({"tier": tier.value.capitalize(), "percentage": percentage} if percentage else None)
 
 
 def _window(service, region, price) -> dict:
@@ -114,6 +115,48 @@ async def test_the_answer_says_the_price_the_discount_and_what_is_left(clients, 
         assert (answer["total_gold"], answer["loyalty_discount_gold"]) == (95000, 5000)
         assert answer["loyalty_discount_display"] == "Gold discount (5%)"  # the name of its line on the web
         assert answer["booster_earnings"] == 95000 * 65 // 100
+
+
+async def _what_it_is_called(clients, service, *orders: str) -> set[str]:  # noqa: F811
+    """The line of the discount everywhere: before ordering, in these orders, and in their list."""
+    ask = {"customer_discord_id": clients.user.discord_id, "service_id": str(service.id), "region": "eu"}
+    shown = {(await clients.bot.get("/bot/quote", params=ask)).json()["loyalty_discount_display"]}
+    for number in orders:
+        shown.add((await clients.bot.get(f"/bot/orders/{number}")).json()["loyalty_discount_display"])
+        shown.add((await clients.customer.get(f"/orders/lookup/{number}")).json()["loyalty_discount_display"])
+    mine = (await clients.customer.get("/orders/", params={"my_orders": True})).json()["orders"]
+    assert {one["order_number"] for one in mine} == set(orders)
+    return shown | {one["loyalty_discount_display"] for one in mine}
+
+
+async def test_a_tier_has_the_name_of_its_settings_everywhere(clients, catalogue, with_tier):  # noqa: F811
+    service = await catalogue(price_eu=100000)
+    await with_tier(CustomerLoyaltyTier.GOLD)
+    before = (await _from_discord(clients, service, 100000)).json()["order_number"]
+    assert await _what_it_is_called(clients, service, before) == {"Gold discount (5%)"}
+
+    await clients.db.execute(update(CustomerLoyaltyTierConfig).where(
+        CustomerLoyaltyTierConfig.tier_level == CustomerLoyaltyTier.GOLD,
+    ).values(display_name="VIP of the guild"))
+    await clients.db.commit()
+
+    web = (await clients.customer.post("/orders/", json=_window(service, "eu", 100000))).json()
+    discord = (await _from_discord(clients, service, 100000)).json()
+    assert (await _menu(clients, service))["loyalty"] == {"tier": "VIP of the guild", "percentage": 5}
+    assert (await clients.customer.get("/customer/discount-preview")).json()["tier_display"] == "VIP of the guild"
+    assert {web["loyalty_discount_display"], discord["loyalty_discount_display"]} == {"VIP of the guild discount (5%)"}
+    numbers = (before, web["order_number"], discord["order_number"])
+    assert await _what_it_is_called(clients, service, *numbers) == {"VIP of the guild discount (5%)"}
+
+
+async def test_an_order_of_a_tier_without_settings_says_its_own_name(clients, catalogue, with_tier):  # noqa: F811
+    service = await catalogue(price_eu=100000)
+    await with_tier(CustomerLoyaltyTier.GOLD)
+    number = (await _from_discord(clients, service, 100000)).json()["order_number"]
+    await clients.db.execute(delete(CustomerLoyaltyTierConfig))
+    await clients.db.commit()
+
+    assert (await clients.bot.get(f"/bot/orders/{number}")).json()["loyalty_discount_display"] == "Gold discount (5%)"
 
 
 @every_command

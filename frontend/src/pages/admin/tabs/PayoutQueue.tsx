@@ -4,7 +4,7 @@ import GoldByMail from '../../../components/addon/GoldByMail'
 import BlockTitle from '../../../components/ui/BlockTitle'
 import { useAuth } from '../../../context/AuthContext'
 import { addonApi } from '../../../services/api'
-import { counted, formatGold } from '../../../utils/format'
+import { counted, formatGold, goldColor } from '../../../utils/format'
 import { ANOTHER_ADMIN_PAYS, paysThemselves } from '../../../utils/permissions'
 
 /** Somebody who waits for gold and has no payout for it yet. */
@@ -118,7 +118,7 @@ export default function PayoutQueue({ kind, people, isLoading, toSend, onStart, 
                   </div>
                   {/* Together, and at the right also where they do not fit next to the name */}
                   <div className="ml-auto flex items-center gap-3">
-                    <div className="text-wow-gold font-bold">{formatGold(one.gold)}</div>
+                    <div className={`font-bold ${goldColor(one.gold, true)}`}>{formatGold(one.gold)}</div>
                     {paysSelf ? <span className="text-xs text-gray-400 max-w-32 text-right">{ANOTHER_ADMIN_PAYS}</span> : (
                       <button type="button" disabled={isStarting} onClick={() => onStart(one)} className="btn-secondary text-sm px-3 py-1.5">Start Payout</button>
                     )}

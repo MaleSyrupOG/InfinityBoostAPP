@@ -36,7 +36,6 @@ ASKS = {
     "advertiser": ("languages", "previous_communities", "why_join"),
 }
 CAN_BE_EMPTY = ("raiderio_url", "warcraftlogs_url", "previous_communities")
-CHOSEN = {"region", "specialties"}  # and not written
 SHORTEST, LONGEST, LONGEST_COMMUNITIES = 20, 1000, 300
 # How long a text is, from the shortest to the longest. The ones of one line do not say the shortest
 SIZES = {
@@ -107,7 +106,7 @@ WORDS = {
     "why_join_hint": "20 characters or more.",
 
     "unread": "We couldn't load your applications.",
-    "left": "Still to choose: {names}",
+    "left": "Still missing: {names}",
     "send": "Submit Application",
     "send_both": "Submit Both Applications",
     "failed": "Failed to submit application. Please try again.",
@@ -232,8 +231,8 @@ class ApplyView(ui.View):
         """What they can ask for in place of what they have chosen."""
         return next(filter(self._can_be_sent, KINDS if self.choice == "both" else (OTHER[self.choice],)), None)
 
-    def _is_written(self, part: str) -> bool:
-        return all(self.written.get(name) for name in ASKS[part] if name not in CAN_BE_EMPTY)
+    def _missing(self, part: str) -> list[str]:
+        return [name for name in ASKS[part] if name not in CAN_BE_EMPTY and not self.written.get(name)]
 
     # ------------------------------------------------------------------------------------------- what is read
 
@@ -271,19 +270,12 @@ class ApplyView(ui.View):
         embed.add_field(name=WORDS["steps"], value=of_each({kind: _numbered(*steps) for kind, steps in STEPS.items()}), inline=False)
         for part in ("about", *self.kinds):
             embed.add_field(name=WORDS[f"{part}_part"], value=self._summary(part), inline=False)
-        missing = {part: {name for name in ASKS[part] if name not in CAN_BE_EMPTY and not self.written.get(name)} for part in ("about", *self.kinds)}
-        left = []
-        if to_choose := [WORDS[name] for part, names in missing.items() for name in ASKS[part] if name in names & CHOSEN]:
-            left.append(say("left", names=", ".join(to_choose)))
-        # On the web the browser says which text is missing. Here it is behind a button, which has the name of its part
-        if to_write := [WORDS[f"{part}_part"] for part, names in missing.items() if names - CHOSEN]:
-            left.append(f"Still to write: {', '.join(to_write)}")
-        if left:
-            embed.set_footer(text="\n".join(left))
+        if left := [WORDS[name] for part in ("about", *self.kinds) for name in self._missing(part)]:
+            embed.set_footer(text=say("left", names=", ".join(left)))
 
     def _summary(self, part: str) -> str:
         """What they wrote in a part, in a line, or what it asks."""
-        if not self._is_written(part):
+        if self._missing(part):
             return ", ".join(WORDS[name] for name in ASKS[part])
         said = self.written
         line = {
@@ -316,7 +308,7 @@ class ApplyView(ui.View):
                 add(WORDS[f"{part}_part"], self._open(part), row=1)
             add(
                 WORDS["send_both" if self.choice == "both" else "send"], self._send, row=2, style=discord.ButtonStyle.success,
-                disabled=not all(map(self._is_written, parts)),
+                disabled=any(map(self._missing, parts)),
             )
 
     async def show(self, interaction: discord.Interaction) -> None:

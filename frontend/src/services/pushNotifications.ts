@@ -64,6 +64,10 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   return outputArray
 }
 
+/** The address of this browser that our API did not take. The browser says that they are on, and nobody sends it any. It is known until the page is
+ *  closed: each one that opens gives it again (NotificationPrompt). */
+let notTaken: string | null = null
+
 /**
  * Subscribe to push notifications
  */
@@ -99,8 +103,9 @@ export async function subscribeToPush(): Promise<boolean> {
         auth_key: subscriptionJson.keys?.auth,
         device_name: getDeviceName()
       })
+      notTaken = null
     } catch {
-      // The browser would say that they are on, and nobody sends it any
+      notTaken = subscription.endpoint
       if (!existing) await subscription.unsubscribe()
       return false
     }
@@ -123,11 +128,12 @@ export async function currentSubscription(): Promise<PushSubscription | null> {
   }
 }
 
-/** If this browser shows the notifications of the website. Null where it cannot, also without the worker that gets them or the keys that send them:
- *  they are not offered there. */
-export async function notificationsHere(): Promise<'on' | 'off' | 'blocked' | null> {
+/** If this browser shows the notifications of the website. `not on yet`: it would, but our API does not know it. Null where it cannot, also without the
+ *  worker that gets them or the keys that send them: they are not offered there. */
+export async function notificationsHere(): Promise<'on' | 'not on yet' | 'off' | 'blocked' | null> {
   if (!isPushSupported() || !(await navigator.serviceWorker.getRegistration())) return null
-  if (await currentSubscription()) return 'on'
+  const subscription = await currentSubscription()
+  if (subscription) return subscription.endpoint === notTaken ? 'not on yet' : 'on'
   if (!(await canBeSent())) return null
   return getPermissionStatus() === 'denied' ? 'blocked' : 'off'
 }

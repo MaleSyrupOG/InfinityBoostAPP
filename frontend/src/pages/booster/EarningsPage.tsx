@@ -1,5 +1,5 @@
 import PageTitle from '../../components/PageTitle'
-import { dayBegins, dayEnds, formatGold } from '../../utils/format'
+import { dayBegins, dayEnds, formatGold, goldColor } from '../../utils/format'
 import { useState, useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../context/AuthContext'
@@ -103,11 +103,11 @@ export default function EarningsPage() {
       {earningsQuery.isLoadingError ? <FailedQuery query={earningsQuery} what="what you earned" /> : (
         <StatCards className={THREE}>
           <StatCard
-            label={stateOf('earning', 'pending').label} value={figure(earnings?.pending_earnings)} color="text-yellow-400"
+            label={stateOf('earning', 'pending').label} value={figure(earnings?.pending_earnings)} color={goldColor(earnings?.pending_earnings)}
             note={!!earnings?.on_its_way && `${formatGold(earnings.on_its_way)} of it is on its way`}
           />
-          <StatCard label={stateOf('earning', 'confirmed').label} value={figure(earnings?.confirmed_earnings)} color="text-green-400" />
-          <StatCard label="Total" value={figure(earnings?.lifetime_earnings)} color="text-wow-gold" />
+          <StatCard label={stateOf('earning', 'confirmed').label} value={figure(earnings?.confirmed_earnings)} color={goldColor(earnings?.confirmed_earnings)} />
+          <StatCard label="Total" value={figure(earnings?.lifetime_earnings)} color={goldColor(earnings?.lifetime_earnings)} />
         </StatCards>
       )}
 

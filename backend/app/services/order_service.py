@@ -379,12 +379,13 @@ def refuse_another_price(expected: int, total: int) -> None:
 @dataclass(frozen=True)
 class TierDiscount:
     percentage: int
-    tier: str
+    tier: str  # its key, which is what the order keeps
+    called: str
     gold: int
 
     @property
     def name(self) -> str:
-        return loyalty_discount_name(self.percentage, self.tier)
+        return loyalty_discount_name(self.percentage, self.called)
 
 
 @dataclass(frozen=True)
@@ -392,6 +393,7 @@ class LoyaltyTier:
     """The tier of a customer that takes something off their orders."""
     percentage: int
     tier: str
+    called: str  # what people read
 
     def discount(self, total_gold: int) -> int:
         return min(total_gold * self.percentage // 100, total_gold)
@@ -401,13 +403,13 @@ async def loyalty_tier_of(db: AsyncSession, customer: User) -> LoyaltyTier | Non
     if not customer.customer_loyalty_tier:
         return None
     tier = normalize_customer_tier(customer.customer_loyalty_tier)
-    percentage = await db.scalar(
-        select(CustomerLoyaltyTierConfig.discount_percentage).where(
+    config = (await db.execute(
+        select(CustomerLoyaltyTierConfig.discount_percentage, CustomerLoyaltyTierConfig.display_name).where(
             CustomerLoyaltyTierConfig.tier_level == tier,
             CustomerLoyaltyTierConfig.is_active == True,  # noqa: E712
         )
-    )
-    return LoyaltyTier(percentage, tier.value) if percentage else None
+    )).one_or_none()
+    return LoyaltyTier(config.discount_percentage, tier.value, config.display_name) if config and config.discount_percentage else None
 
 
 async def loyalty_tier_discount(db: AsyncSession, customer: User, total_gold: int) -> TierDiscount | None:
@@ -418,7 +420,7 @@ async def loyalty_tier_discount(db: AsyncSession, customer: User, total_gold: in
     """
     tier = await loyalty_tier_of(db, customer)
     gold = tier.discount(total_gold) if tier else 0
-    return TierDiscount(tier.percentage, tier.tier, gold) if gold > 0 else None
+    return TierDiscount(tier.percentage, tier.tier, tier.called, gold) if gold > 0 else None
 
 
 @dataclass(frozen=True)

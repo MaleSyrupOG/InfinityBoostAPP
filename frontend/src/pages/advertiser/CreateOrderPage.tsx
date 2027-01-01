@@ -1,5 +1,5 @@
 import PageTitle from '../../components/PageTitle'
-import { counted, formatGold, receiverName, regionAndFaction } from '../../utils/format'
+import { counted, formatGold, goldColor, receiverName, regionAndFaction } from '../../utils/format'
 import { characterName } from '../../utils/handOver'
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -354,7 +354,7 @@ function CreateOrderPage() {
           </button>
           {createForm.total_gold > 0 && earnings && (
             <span className="text-gray-400">
-              Your commission: <span className="text-wow-gold font-bold">{formatGold(commission)}</span> ({earnings.current_rate_display}, {earnings.current_tier})
+              Your commission: <span className={`font-bold ${goldColor(commission)}`}>{formatGold(commission)}</span> ({earnings.current_rate_display}, {earnings.current_tier})
             </span>
           )}
         </div>

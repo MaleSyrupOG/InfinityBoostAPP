@@ -62,7 +62,8 @@ def add_total(embed: discord.Embed, order: dict, name: str = "Total") -> None:
     if discount or balance:
         embed.add_field(name="Price", value=f"{order['total_gold'] + discount + balance:,}g", inline=True)
     if discount:
-        embed.add_field(name=order["loyalty_discount_display"].replace("discount", "Discount"), value=f"-{discount:,}g", inline=True)
+        name_of_it = as_text(order["loyalty_discount_display"]).replace(" discount (", " Discount (")
+        embed.add_field(name=name_of_it, value=f"-{discount:,}g", inline=True)
     for called, used in (("Affiliate Balance", "affiliate_balance_used"), ("Milestone Balance", "loyalty_balance_used")):
         if order.get(used):
             embed.add_field(name=called, value=f"-{order[used]:,}g", inline=True)
@@ -74,7 +75,7 @@ def loyalty_notice(services: list[dict]) -> str | None:
     loyalty = next((service["loyalty"] for service in services if service["loyalty"]), None)
     if not loyalty:
         return None
-    return f"Your {as_text(loyalty['tier'].title())} tier discount ({percent(loyalty['percentage'])}) is already in these prices."
+    return f"Your {as_text(loyalty['tier'])} tier discount ({percent(loyalty['percentage'])}) is already in these prices."
 
 
 def menu_price(service: dict, after: int = 0) -> str:

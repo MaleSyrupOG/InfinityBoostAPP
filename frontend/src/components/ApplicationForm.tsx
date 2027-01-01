@@ -3,7 +3,7 @@ import { useMutation } from '@tanstack/react-query'
 import { applicationsApi, SPECIALTIES, type SentApplications } from '../services/api'
 import type { Region } from '../types/region'
 import { apiReason } from '../utils/apiError'
-import { hintOf, LONGEST, LONGEST_COMMUNITIES, SHORTEST, WORDS, type Asked, type Kind } from '../utils/applications'
+import { ASKS, CAN_BE_EMPTY, hintOf, LONGEST, LONGEST_COMMUNITIES, SHORTEST, WORDS, type Asked, type Kind } from '../utils/applications'
 import Choice, { regionOptions, StillToChoose } from './Choice'
 
 /** What somebody has written. It is of the page: it stays when they change what they apply for. */
@@ -47,10 +47,12 @@ export default function ApplicationForm({ kinds, written, onWrite, onSent, onRef
     onError: onRefused,
   })
 
-  const left = [!written.region && WORDS.region, kinds.includes('booster') && !written.specialties.length && WORDS.specialties].filter(Boolean)
-  /** What every box has. The browser says what is missing in one, and where. */
-  const box = (name: Exclude<Asked, 'region' | 'specialties'>, required = true) => ({
-    id: name, name, required, value: written[name], className: 'input', 'aria-describedby': hintOf(name) && `${name}-hint`,
+  // In the order of the form
+  const left = [...ASKS.about, ...kinds.flatMap((kind): readonly Asked[] => ASKS[kind])]
+    .filter((name) => !CAN_BE_EMPTY.includes(name) && !String(written[name]).trim()).map((name) => WORDS[name])
+  /** What every box has. The browser says what does not fit in one, and where: a text that is too short, or too many hours. */
+  const box = (name: Exclude<Asked, 'region' | 'specialties'>) => ({
+    id: name, name, required: !CAN_BE_EMPTY.includes(name), value: written[name], className: 'input', 'aria-describedby': hintOf(name) && `${name}-hint`,
     onChange: ({ target }: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => onWrite({ [name]: target.value }),
   })
   const pick = (one: string) => onWrite({
@@ -98,16 +100,16 @@ export default function ApplicationForm({ kinds, written, onWrite, onSent, onRef
             <p id="specialties-hint" className="text-xs text-gray-500">{WORDS.specialties_hint}</p>
           </fieldset>
           {/* https:// can be missing, which the browser would stop in a box of an address */}
-          <Question name="raiderio_url" isOptional><input {...box('raiderio_url', false)} type="text" inputMode="url" maxLength={300} /></Question>
-          <Question name="warcraftlogs_url" isOptional><input {...box('warcraftlogs_url', false)} type="text" inputMode="url" maxLength={300} /></Question>
+          <Question name="raiderio_url"><input {...box('raiderio_url')} type="text" inputMode="url" maxLength={300} /></Question>
+          <Question name="warcraftlogs_url"><input {...box('warcraftlogs_url')} type="text" inputMode="url" maxLength={300} /></Question>
         </Part>
       )}
 
       {kinds.includes('advertiser') && (
         <Part title={WORDS.advertiser_part}>
           <Question name="languages"><input {...box('languages')} type="text" maxLength={200} /></Question>
-          <Question name="previous_communities" isOptional>
-            <input {...box('previous_communities', false)} type="text" maxLength={LONGEST_COMMUNITIES} />
+          <Question name="previous_communities">
+            <input {...box('previous_communities')} type="text" maxLength={LONGEST_COMMUNITIES} />
           </Question>
           <Question name="why_join" isWide><textarea {...box('why_join')} rows={4} minLength={SHORTEST} maxLength={LONGEST} /></Question>
         </Part>
@@ -140,11 +142,11 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-function Question({ name, isWide, isOptional, children }: { name: Asked; isWide?: boolean; isOptional?: boolean; children: ReactNode }) {
+function Question({ name, isWide, children }: { name: Asked; isWide?: boolean; children: ReactNode }) {
   const hint = hintOf(name)
   return (
     <div className={isWide ? 'sm:col-span-2' : ''}>
-      <label htmlFor={name} className="block text-sm font-medium mb-1">{WORDS[name]} {!isOptional && <Required />}</label>
+      <label htmlFor={name} className="block text-sm font-medium mb-1">{WORDS[name]} {!CAN_BE_EMPTY.includes(name) && <Required />}</label>
       {children}
       {hint && <p id={`${name}-hint`} className="text-xs text-gray-500 mt-1">{hint}</p>}
     </div>

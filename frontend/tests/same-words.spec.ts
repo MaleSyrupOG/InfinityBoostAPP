@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { BOOST_STEPS } from '../src/utils/boostSteps';
 import { assemblyStatus, orderStatus, stateOf } from '../src/utils/status';
+import { ADMIN, manyOfEach } from './panel-lists-data';
+import { BUYER, open as openShop, ORDER as BOUGHT } from './shop';
 import { LEADER, ORDER, TEAM_PATH, member, open, panel } from './team-page';
 
 /** The same thing has the same name, colour and icon on every page, and in Discord: bot/tests/test_looks.py reads the tables of
@@ -121,6 +123,68 @@ test('the state of a payout has one name, for a booster, for an advertiser and f
     for (const status of states) await reads(page.getByRole('row').filter({ hasText: `Who ${status}` }), stateOf('payout', status).label, colourOf(status));
   }
 });
+
+/** The number of a card of figures. */
+const figure = (page: Page, name: string) => page.locator('main').getByText(name, { exact: true }).locator('xpath=../following-sibling::div[1]/span[1]');
+const GOLD = 'rgb(255, 209, 0)', WHITE = 'rgb(255, 255, 255)';
+const BOOSTER = { ...BUYER, id: 'b-1', role: 'booster', roles: ['customer', 'booster'] }, SELLER = { ...BUYER, id: 'a-1', role: 'advertiser', roles: ['customer', 'advertiser'] };
+
+for (const gold of [5_000, 0]) {
+  const says = gold ? 'an amount of gold is gold, and red only if it is owed' : 'no gold is white', amount = gold ? '5,000g' : '0g';
+  for (const [where, path, user, answers, names, owed] of [
+    ['the Earnings of a booster', '/booster/earnings', BOOSTER, { '/orders/my-earnings': { pending_earnings: gold, on_its_way: 0, confirmed_earnings: gold, lifetime_earnings: gold } }, ['Not paid yet', 'Paid', 'Total'], null],
+    ['the orders of an advertiser', '/advertiser/orders', SELLER, { '/advertiser/earnings': {
+      owes: 0, unpaid: gold, pay_back_to: null, current_rate: 0.15, to_hand_over: { gold: 0, orders: 0 }, commissions: { not_done: gold, waiting: gold, paid: gold }, collects_in: [],
+    } }, ['Not done yet', 'Waiting to be paid', 'Paid'], null],
+    ['Booster Payouts', '/admin/payments/booster', ADMIN, { '/admin/booster-earnings': { orders: [], booster_totals: [
+      { booster_id: 'b-1', booster_name: 'Ana', booster_avatar: null, order_count: 1, total_earnings: 2 * gold, total_paid: gold, total_unpaid: gold, pending_payout: 0 },
+    ] } }, ['Total Paid'], 'Total Unpaid'],
+    ['Advertiser Payouts', '/admin/payments/advertiser', ADMIN, { '/admin/advertiser-earnings': { orders: [], advertisers: [
+      { id: 'a-1', discord_username: 'Bruno', completed_orders: 1, total_earnings: 2 * gold, total_paid: gold, unpaid: gold, had: 0, waiting: gold, waiting_order_ids: [] },
+    ] } }, ['Total Paid'], 'Total Unpaid'],
+    ['Command Center', '/admin', ADMIN, { '/admin/stats': { ...manyOfEach().answers['/admin/stats'], total_gold_earned: gold } }, ['Platform Earnings'], null],
+  ] as const) {
+    test(`${says}, in ${where}`, async ({ page }) => {
+      await openShop(page, path, { user, answers: { ...(user === ADMIN ? manyOfEach().answers : {}), ...answers } as Record<string, object> });
+
+      for (const name of names) {
+        await expect(figure(page, name).first()).toHaveText(amount);
+        await expect(figure(page, name).first(), name).toHaveCSS('color', gold ? GOLD : WHITE);
+      }
+      if (!owed) return;
+      await expect(figure(page, owed)).toHaveText(amount);
+      if (gold) await expect(figure(page, owed)).toHaveClass(/text-red-400/);
+      else await expect(figure(page, owed)).toHaveCSS('color', WHITE);
+    });
+  }
+}
+
+/** The colours of every amount that is written like this, in the page and in the panel that is open over it. */
+const coloursOf = (page: Page, amount: string) => page.getByText(amount, { exact: true }).evaluateAll((all) => all.map((one) => getComputedStyle(one).color));
+
+for (const gold of [5_000, 0]) {
+  const colour = gold ? GOLD : WHITE, amount = gold ? '5,000g' : '0g', says = gold ? 'gold is gold' : 'no gold is white';
+  const mine = (more: object) => ({ orders: [{ ...BOUGHT, gold_paid: gold, ...more }], total: 1, page: 1, page_size: 10 });
+
+  test(`${says}, in the orders of a customer: what they paid and their balance`, async ({ page }) => {
+    await openShop(page, '/dashboard', { answers: { 'GET /orders/': mine({}), '/customer/loyalty-balance': { balance: gold, has_balance: gold > 0 }, '/customer/milestones': { achievements: [], available_milestones: [], orders_that_count: 0 } } });
+    await expect(page.getByText(`Paid: ${amount}`)).toBeVisible();
+    await expect(page.getByText(`Milestone balance: ${amount}`)).toBeVisible();
+    expect(await coloursOf(page, amount)).toEqual([colour, colour]);
+
+    await openShop(page, '/lookup?order=WOW-0100', { answers: { '/orders/lookup/WOW-0100': { ...BOUGHT, gold_paid: gold } } });
+    await expect(page.getByText(amount, { exact: true })).toBeVisible();
+    expect(await coloursOf(page, amount)).toEqual([colour]);
+  });
+
+  test(`${says}, in an order of the admins: in its row and in its panel`, async ({ page }) => {
+    await openShop(page, '/admin/orders', { user: ADMIN, answers: { ...manyOfEach().answers, 'GET /orders/': mine({ status: 'completed', total_gold: gold, booster_id: null, order_boosters: [] }) } });
+    await page.getByRole('row').filter({ hasText: 'WOW-0100' }).click();
+    const panel = page.getByRole('dialog');
+    for (const name of ['Total', 'Gold Paid']) await expect(panel.getByText(name, { exact: true }).locator('xpath=following-sibling::*')).toHaveText(amount);
+    expect(await coloursOf(page, amount)).toEqual([colour, colour, colour]);
+  });
+}
 
 test('a booster says that the amount of a payout is wrong with the words of Discord', async ({ page }) => {
   const payout = {

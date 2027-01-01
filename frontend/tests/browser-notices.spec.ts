@@ -114,12 +114,35 @@ for (const [what, path] of [['the API does not take them', 'POST /push/subscribe
   });
 }
 
-test('what could not be done is what they asked for, also in a browser that stays on', async ({ page }) => {
+test('a browser that stays on without the API says that they are not on yet, and its button tries again', async ({ page }) => {
   await aBrowser(page, { turnsOff: false });
-  await open(page, '/settings', { answers: without('POST /push/subscribe') });
+  let fails = true;
+  await open(page, '/settings', { answers: { ...API, 'POST /push/subscribe': () => (fails ? { status: 500, json: { detail: 'No' } } : { json: { id: 's-1' } }) } });
   await button(page, 'Turn On').click();
 
   await expect(section(page).getByRole('alert')).toHaveText('They could not be turned on. Please try again.');
+  await expect(section(page)).toContainText('They are not on yet.');
+  fails = false;
+  await button(page, 'Turn On').click();
+
+  await expect(said(page, 'Notifications are on')).toBeVisible();
+  await expect(section(page)).toContainText('They are on now.');
+  await expect(button(page, 'Turn Off')).toBeVisible();
+});
+
+test('a page that could not tell the API of this browser says that they are not on yet', async ({ page }) => {
+  await aBrowser(page, { permission: 'granted', isOn: true });
+  let fails = true;
+  const { asked } = await open(page, '/settings', { answers: { ...API, 'POST /push/subscribe': () => (fails ? { status: 500, json: { detail: 'No' } } : { json: { id: 's-1' } }) } });
+
+  await expect(section(page)).toContainText('They are not on yet.');
+  await expect(section(page).getByRole('alert')).toHaveCount(0);  // they pressed nothing
+  const before = asked.filter(({ path }) => path === '/push/subscribe').length;
+  fails = false;
+  await button(page, 'Turn On').click();
+
+  await expect(section(page)).toContainText('They are on now.');
+  expect(asked.filter(({ path }) => path === '/push/subscribe').length).toBe(before + 1);
 });
 
 for (const isThere of [false, true]) {

@@ -2,8 +2,9 @@
 
 import logging
 from datetime import datetime
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
@@ -93,7 +94,8 @@ class LoyaltyTierConfigUpdateRequest(BaseModel):
     updated_at: UtcDateTime
     min_completed_orders: int = Field(..., ge=0, le=MAX_NUMBER)
     discount_percentage: int = Field(..., ge=0, le=100)
-    display_name: str | None = Field(None, max_length=50)
+    # None: as it was. It is what people read, so it is never empty
+    display_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)] | None = None
     color: str | None = Field(None, max_length=10)
 
 

@@ -1,4 +1,4 @@
-import { counted, formatGold } from '../../utils/format'
+import { counted, formatGold, goldColor } from '../../utils/format'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useLocation } from 'react-router'
 import { advertiserApi } from '../../services/api'
@@ -61,7 +61,7 @@ function AdvertiserStatsBar() {
           </>
         ) : isFirstLoad && <span className="h-6 w-32 rounded bg-wow-accent animate-pulse" aria-hidden="true" />}
         {waits && (
-          <span>{stateOf('commission', 'waiting').label} <span className="font-medium text-yellow-400">{formatGold(earnings.unpaid ?? 0)}</span></span>
+          <span>{stateOf('commission', 'waiting').label} <span className={`font-medium ${goldColor(earnings.unpaid)}`}>{formatGold(earnings.unpaid ?? 0)}</span></span>
         )}
       </section>
       {debts.length > 0 && (

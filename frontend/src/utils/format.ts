@@ -21,6 +21,11 @@ export function formatGold(amount: number): string {
   return `${amount.toLocaleString(LOCALE)}g`
 }
 
+/** The class of the colour of an amount of gold, the same on every page: gold, white if there is none, and red for what `isOwed`: a debt, what whoever
+ *  reads it has to pay or to hand over, and what has to come to them and is late. What somebody waits for, and is not late, is gold as the rest: its name
+ *  says that it is not there yet. */
+export const goldColor = (amount?: number | null, isOwed = false) => (!amount ? 'text-white' : isOwed ? 'text-red-400' : 'text-wow-gold')
+
 /** What a dispute gave back, and how much of it was balance, which is in the account of the customer again. */
 export function refunded({ refund_amount, refund_balance }: { refund_amount: number | null; refund_balance?: number | null }): string {
   const all = formatGold(refund_amount ?? 0)
@@ -41,6 +46,9 @@ export function orderPrice(order: Priced): string {
   if (order.needs_price) return 'Price TBD'
   return isPaidWithBalance(order) ? 'Paid with balance' : formatGold(order.total_gold)
 }
+
+/** The class of the colour of orderPrice. "Price TBD" is no gold yet, and "Paid with balance" is all of its price. */
+export const priceColor = (order: Priced) => (order.needs_price ? 'text-purple-400' : isPaidWithBalance(order) ? 'text-wow-gold' : goldColor(order.total_gold))
 
 /** Where something of the game is: "EU Horde". */
 export const regionAndFaction = ({ region, faction }: { region: string; faction: string }) =>

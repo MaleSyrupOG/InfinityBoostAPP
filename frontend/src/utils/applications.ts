@@ -15,6 +15,7 @@ export const ASKS = {
   advertiser: ['languages', 'previous_communities', 'why_join'],
 } as const
 export type Asked = (typeof ASKS)[keyof typeof ASKS][number]
+export const CAN_BE_EMPTY: readonly Asked[] = ['raiderio_url', 'warcraftlogs_url', 'previous_communities']
 
 /** What the texts take. */
 export const SHORTEST = 20
@@ -80,7 +81,7 @@ export const WORDS = {
   why_join_hint: '20 characters or more.',
 
   unread: "We couldn't load your applications.",
-  left: 'Still to choose: {names}',
+  left: 'Still missing: {names}',
   send: 'Submit Application',
   send_both: 'Submit Both Applications',
   failed: 'Failed to submit application. Please try again.',

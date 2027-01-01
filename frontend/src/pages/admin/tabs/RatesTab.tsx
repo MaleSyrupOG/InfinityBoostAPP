@@ -7,7 +7,7 @@ import { hasPermission } from '../../../services/api/auth'
 import { QUERY_KEYS } from '../../../constants/queryKeys'
 import { ROUTES } from '../../../constants/routes'
 import { useWhatCounts } from '../../../hooks/useConfig'
-import { counted, formatGold, formatPercent } from '../../../utils/format'
+import { counted, formatGold, formatPercent, goldColor } from '../../../utils/format'
 import RatesSection, { Check } from './RatesSection'
 
 /** The order of the examples. Rates are in basis points: 100 of them are 1%. */
@@ -75,13 +75,13 @@ function AdvertiserRates() {
               <caption className="text-left text-gray-400 pb-2">Of an order of {formatGold(EXAMPLE)}</caption>
               <tbody>
                 {([
-                  [`Boosters, ${percent(tier.booster_rate_bp)}. It cannot be changed here`, tier.booster_rate_bp, 'text-gray-300'],
-                  ['Advertiser', rate, 'text-gray-300'],
-                  ['Left for the platform', 10_000 - tier.booster_rate_bp - rate, rate + tier.booster_rate_bp > 10_000 ? 'text-red-400' : 'text-green-400'],
-                ] as const).map(([who, bp, color]) => (
+                  [`Boosters, ${percent(tier.booster_rate_bp)}. It cannot be changed here`, tier.booster_rate_bp],
+                  ['Advertiser', rate],
+                  ['Left for the platform', 10_000 - tier.booster_rate_bp - rate],
+                ] as const).map(([who, bp]) => (
                   <tr key={who} className="border-t border-gray-800">
                     <th scope="row" className="text-left font-normal text-gray-400 py-2 pr-4">{who}</th>
-                    <td className={`text-right font-medium py-2 ${color}`}>{part(bp)}</td>
+                    <td className={`text-right font-medium py-2 ${goldColor(bp, bp < 0)}`}>{part(bp)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -336,14 +336,14 @@ function FriendReward() {
                 <caption className="text-left text-gray-400 pb-2">Of an order of {formatGold(order)}</caption>
                 <tbody>
                   {([
-                    [`Boosters, ${percent(reward.booster_rate_bp)}`, parts.boosters, 'text-gray-300'],
-                    [`Affiliate of the customer, up to ${percent(reward.affiliate_rate_bp)}`, parts.affiliate, 'text-gray-300'],
-                    [`The two of them, ${formatGold(parts.each)} each`, 2 * parts.each, 'text-gray-300'],
-                    ['Left for the platform', parts.platform, parts.platform < 0 ? 'text-red-400' : 'text-green-400'],
-                  ] as const).map(([who, gold, color]) => (
+                    [`Boosters, ${percent(reward.booster_rate_bp)}`, parts.boosters],
+                    [`Affiliate of the customer, up to ${percent(reward.affiliate_rate_bp)}`, parts.affiliate],
+                    [`The two of them, ${formatGold(parts.each)} each`, 2 * parts.each],
+                    ['Left for the platform', parts.platform],
+                  ] as const).map(([who, gold]) => (
                     <tr key={who} className="border-t border-gray-800">
                       <th scope="row" className="text-left font-normal text-gray-400 py-2 pr-4">{who}</th>
-                      <td className={`text-right font-medium py-2 ${color}`}>{formatGold(gold)}</td>
+                      <td className={`text-right font-medium py-2 ${goldColor(gold, gold < 0)}`}>{formatGold(gold)}</td>
                     </tr>
                   ))}
                 </tbody>

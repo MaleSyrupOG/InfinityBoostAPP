@@ -53,7 +53,8 @@ interface OrderFormFieldsProps {
   submitLabel: string
   canSubmit: boolean
   /** Required choices that the customer has not made yet. */
-  missingOptions: string[]
+  /** What they have not said yet, of all that it asks for. */
+  missing: string[]
   /** Whoever has ordered before is not asked for a code: no new one is taken. */
   asksForCode: boolean
   /** Why the code cannot be used, and what it gives if it can. Null until the API says it. */
@@ -86,7 +87,7 @@ export default function OrderFormFields({
   isAuthenticated,
   submitLabel,
   canSubmit,
-  missingOptions,
+  missing,
   asksForCode,
   codeProblem,
   codeGives,
@@ -282,7 +283,7 @@ export default function OrderFormFields({
           </div>
         )}
 
-        <StillToChoose id="order-missing-options" names={missingOptions} />
+        <StillToChoose id="order-missing" names={missing} />
         {sum}
 
         {/* Submit Buttons */}
@@ -297,7 +298,7 @@ export default function OrderFormFields({
           <button
             type="submit"
             disabled={isSubmitting || !canSubmit}
-            aria-describedby={missingOptions.length > 0 ? 'order-missing-options' : undefined}
+            aria-describedby={missing.length > 0 ? 'order-missing' : undefined}
             className="btn-primary sm:flex-1"
           >
             {isSubmitting ? 'Creating...' : submitLabel}

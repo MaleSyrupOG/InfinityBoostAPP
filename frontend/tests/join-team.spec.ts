@@ -77,6 +77,13 @@ async function write(page: Page, one: Choice) {
 }
 const bodyOf = (one: Choice) => ({ ...COMMON, booster: null, advertiser: null, ...Object.fromEntries(kindsOf(one).map((kind) => [kind, PARTS[kind]])) });
 
+/** All that is asked and cannot be empty, in the order of the form. The bot says the same (LEFT in bot/tests/test_apply_form.py). */
+const ABOUT_IS_LEFT = 'Main Character, Realm, Region, Experience, Hours a Week';
+const LEFT: Record<Choice, string> = {
+  booster: `${ABOUT_IS_LEFT}, Specialties`, advertiser: `${ABOUT_IS_LEFT}, Languages, Why You Want to Join`, both: `${ABOUT_IS_LEFT}, Specialties, Languages, Why You Want to Join`,
+};
+const missing = (page: Page) => form(page).getByText(/^Still missing/);
+
 // ------------------------------------------------------------------------------------------------ the three choices
 
 for (const [screen, size] of Object.entries(SIZES)) {
@@ -106,7 +113,7 @@ for (const [screen, size] of Object.entries(SIZES)) {
       await expect(form(page).getByRole('radio', { checked: true })).toHaveCount(0);
       await expect(form(page).getByRole('checkbox', { checked: true })).toHaveCount(0);
       expect(await form(page).locator('input:not([type=radio]):not([type=checkbox]), textarea').evaluateAll((all) => all.map((each) => (each as HTMLInputElement).value).join(''))).toBe('');
-      await expect(form(page).getByText(say('left', { names: one === 'advertiser' ? 'Region' : 'Region, Specialties' }), { exact: true })).toBeVisible();
+      await expect(missing(page)).toHaveText(say('left', { names: LEFT[one] }));
       await expect(button(page, one)).toBeDisabled();
       expect(await fitsTheScreen(page)).toBe(true);
     }
@@ -119,7 +126,7 @@ for (const one of CHOICES) {
     const { sent } = await join(page, `/join-team?as=${one}`);
     await expect(choice(page, one)).toBeChecked();
     await write(page, one);
-    await expect(form(page).getByText(/^Still to choose/)).toHaveCount(0);
+    await expect(missing(page)).toHaveCount(0);
     await button(page, one).click();
 
     const done = frame(page).getByRole('heading', { name: one === 'both' ? WORDS.sent_both : WORDS.sent, exact: true });
@@ -134,6 +141,24 @@ for (const one of CHOICES) {
     await expect(form(page)).toHaveCount(0);
   });
 }
+
+test('it says what is missing until nothing is, and the browser what does not fit in a box', async ({ page }) => {
+  const { sent } = await join(page, '/join-team?as=advertiser');
+  await writeWhatBothAsk(page);
+  await expect(missing(page)).toHaveText('Still missing: Languages, Why You Want to Join');
+  await expect(button(page, 'advertiser')).toHaveAccessibleDescription('Still missing: Languages, Why You Want to Join');
+  await box(page, 'languages').fill('English');
+  await box(page, 'why_join').fill('   ');  // that says nothing
+  await expect(missing(page)).toHaveText('Still missing: Why You Want to Join');
+  await expect(button(page, 'advertiser')).toBeDisabled();
+
+  await box(page, 'why_join').pressSequentially('I do');
+  await expect(missing(page)).toHaveCount(0);
+  await button(page, 'advertiser').click();
+  await expect(box(page, 'why_join')).toBeFocused();
+  expect(await box(page, 'why_join').evaluate((one) => (one as HTMLTextAreaElement).validity.tooShort)).toBe(true);
+  expect(sent()).toEqual([]);
+});
 
 test('changing the choice keeps what was written', async ({ page }) => {
   const { sent } = await join(page, '/join-team?as=advertiser');

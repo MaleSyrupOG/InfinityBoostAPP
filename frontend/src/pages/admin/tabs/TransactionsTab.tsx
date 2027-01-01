@@ -1,4 +1,4 @@
-import { counted, formatDateTime, formatGold } from '../../../utils/format'
+import { counted, formatDateTime, formatGold, goldColor } from '../../../utils/format'
 import { useState, type ReactNode } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useAsked } from '../../../hooks/useAsked'
@@ -60,7 +60,7 @@ const columns: Column<Transaction>[] = [
     header: 'Amount',
     sortable: true,
     render: (row) => (
-      <span className={`font-bold ${row.gold_amount < 0 ? 'text-red-400' : 'text-wow-gold'}`}>{formatGold(row.gold_amount)}</span>
+      <span className={`font-bold ${goldColor(row.gold_amount)}`}>{formatGold(row.gold_amount)}</span>
     ),
   },
   {
@@ -113,8 +113,7 @@ export default function TransactionsTab() {
   })
 
   const stats = statsQuery.data?.data
-  /** Gold, and white when there is none. */
-  const gold = (amount?: number | null) => ({ value: stats && formatGold(amount ?? 0), color: amount ? 'text-wow-gold' : undefined })
+  const gold = (amount?: number | null) => ({ value: stats && formatGold(amount ?? 0), color: goldColor(amount) })
   const receivers = stats?.top_receiving_characters ?? []
 
   return (
@@ -174,7 +173,7 @@ export default function TransactionsTab() {
             {receivers.map((char) => (
               <div key={`${char.character}-${char.realm}`} className="bg-wow-accent rounded-lg p-3">
                 <div className="font-bold break-words">{char.character}-{char.realm}</div>
-                <div className="text-wow-gold">{formatGold(char.total_gold)}</div>
+                <div className={goldColor(char.total_gold)}>{formatGold(char.total_gold)}</div>
                 <div className="text-xs text-gray-400">{counted(char.transaction_count, 'transaction')}</div>
               </div>
             ))}
@@ -234,7 +233,7 @@ function TransactionDetail({ transaction }: { transaction: Transaction }) {
         <span className={`px-3 py-1 rounded text-sm font-medium ${typeStyles[transaction.type]}`}>
           {transaction.type_name}
         </span>
-        <span className={`font-bold text-lg ${transaction.gold_amount < 0 ? 'text-red-400' : 'text-wow-gold'}`}>
+        <span className={`font-bold text-lg ${goldColor(transaction.gold_amount)}`}>
           {formatGold(transaction.gold_amount)}
         </span>
       </div>

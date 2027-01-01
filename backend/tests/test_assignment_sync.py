@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import timedelta
 
 import pytest
@@ -250,7 +251,8 @@ async def test_the_order_is_locked_before_the_slot(
 
     def record(conn, cursor, statement, parameters, context, executemany):
         if "FOR UPDATE" in statement:
-            locked.append(statement.split("FROM ")[1].split()[0])
+            # The name of its tier comes with an order, and what is read inside of a statement is not locked by it
+            locked.append(re.sub(r"\(SELECT .*?\) AS \w+", "", statement, flags=re.DOTALL).split("FROM ")[1].split()[0])
 
     event.listen(db_engine.sync_engine, "before_cursor_execute", record)
     try:

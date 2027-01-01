@@ -1,16 +1,18 @@
 """The discount of the customer's loyalty tier in Discord: they read it before and after ordering. The API works it out."""
 from types import SimpleNamespace
 
+import discord
 import pytest
 
 from cogs.macro_export import MacroExportCog
 from cogs.orders import CreateOrderView, GameSelectForOrderView, OrdersCog
+from service_prices import add_total, loyalty_notice
 from tests.fakes import FakeChannel, embed_fields, listed_service
 from tests.test_sales import ON_SALE, _macros, sells, staff  # noqa: F401  fixtures
 from tests.test_schedule import THRALL, asked_for, backend, interact, open_form, send_form  # noqa: F401  fixtures
 from tests.test_team_notice import catalogue  # noqa: F401  a fixture
 
-GOLD = {"customer_price_eu": 95000, "customer_price_us": 85500, "loyalty": {"tier": "gold", "percentage": 5}}
+GOLD = {"customer_price_eu": 95000, "customer_price_us": 85500, "loyalty": {"tier": "Gold", "percentage": 5}}
 ALREADY = "Your Gold tier discount (5%) is already in these prices."
 both_commands = pytest.mark.parametrize("command", [OrdersCog.create_order, OrdersCog.schedule_boost])
 
@@ -69,6 +71,17 @@ async def test_the_menu_shows_what_this_customer_pays(
     assert _option(message) == shown
     assert message["embed"].description.split("\n")[1:] == ([said] if said else [])
     assert backend.params[-1] == {"game_id": "g-1", "customer_discord_id": "222"}
+
+
+def test_a_tier_is_called_as_its_settings_say():
+    """The API gives the name of its display, and not its key: it is said as somebody wrote it."""
+    sum_ = discord.Embed()
+    add_total(sum_, {"total_gold": 95000, "loyalty_discount_gold": 5000, "loyalty_discount_display": "VIP of the guild discount (5%)"})
+
+    assert loyalty_notice([{"loyalty": {"tier": "VIP of the guild", "percentage": 5}}]) == (
+        "Your VIP of the guild tier discount (5%) is already in these prices."
+    )
+    assert embed_fields(sum_)["VIP of the guild Discount (5%)"] == "-5,000g"
 
 
 # ----------------------------------------------------------------------------------------- the order

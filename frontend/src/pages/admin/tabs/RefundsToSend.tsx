@@ -12,7 +12,7 @@ import OrderRefund from '../../../components/OrderRefund'
 import BlockTitle from '../../../components/ui/BlockTitle'
 import { FailedQuery } from '../../../components/ui/QueryError'
 import { RefundBadge } from '../../../components/ui/StatusBadge'
-import { formatDateTime, formatGold, receiverName } from '../../../utils/format'
+import { formatDateTime, formatGold, goldColor, receiverName } from '../../../utils/format'
 
 /** The part of an order that the refund reads: whoever only manages the payments cannot ask for the order. */
 const asOrder = (row: RefundRow) => row as unknown as Order
@@ -43,7 +43,7 @@ function Row({ row, isAsked, isAskedAlone }: { row: RefundRow; isAsked: boolean;
           <p className="text-sm text-gray-300">{receiverName({ character: row.character_name, realm: row.character_realm, region: row.region, faction: row.faction })}</p>
         </div>
         <div className="ml-auto text-right">
-          <p className="font-bold text-wow-gold">{formatGold(row.gold)}</p>
+          <p className={`font-bold ${goldColor(row.gold, true)}`}>{formatGold(row.gold)}</p>
           <p className="text-xs text-gray-400">since {formatDateTime(row.since)}</p>
           <RefundBadge order={row} />
         </div>

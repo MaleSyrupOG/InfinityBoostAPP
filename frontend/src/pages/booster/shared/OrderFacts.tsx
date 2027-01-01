@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import Fact from '../../../components/ui/Fact'
 import { categoryName, type AssignedOrder, type Order, type QueueOrder, type TeamNeeded } from '../../../services/api'
-import { characterIn, formatDuration, orderPrice, payoutEach } from '../../../utils/format'
+import { characterIn, formatDuration, orderPrice, payoutEach, priceColor } from '../../../utils/format'
 import { whatTheyWrote } from '../../../utils/notes'
 import { formatLocalTime } from '../../../utils/orderTime'
 import { soldAs } from '../../../utils/status'
@@ -42,7 +42,7 @@ export default function OrderFacts({ order, payout, hasTeamPanel = false }: Orde
   const notes = whatTheyWrote(order.notes)
   const facts: [string, ReactNode][] = [
     ['Your Payout', <span className="font-medium text-wow-gold">{payoutEach(payout, order.required_boosters)}</span>],
-    ['Total', <span className={order.needs_price ? 'text-purple-400' : 'text-wow-gold'}>{orderPrice(order)}</span>],
+    ['Total', <span className={priceColor(order)}>{orderPrice(order)}</span>],
     ['Category', category && categoryName(category)],
     ['Lasts', minutes != null && formatDuration(minutes)],
     ['Team', isTeam && !hasTeamPanel && `${order.places_taken ?? 0} of ${order.required_boosters} places taken`],

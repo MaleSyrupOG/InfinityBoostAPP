@@ -534,15 +534,29 @@ test('the notes are what its customer wrote, without who booked it', async ({ pa
 });
 
 test('what the balance paid of an order is on its page', async ({ page }) => {
-  await lookup(page, { affiliate_balance_used: 40000, loyalty_balance_used: 5000, loyalty_discount_gold: 4000, loyalty_discount_percentage: 5, loyalty_tier_at_creation: 'silver', loyalty_discount_display: 'Silver discount (5%)' });
+  await lookup(page, { affiliate_balance_used: 40000, loyalty_balance_used: 5000, loyalty_discount_gold: 4000, loyalty_discount_percentage: 5, loyalty_tier_at_creation: 'silver', loyalty_discount_display: 'VIP of the guild discount (5%)' });
 
   await expect(fact(page, 'Affiliate balance')).toHaveText('−40,000g');
   await expect(fact(page, 'Milestone balance')).toHaveText('−5,000g');
-  await expect(fact(page, 'Silver discount (5%)')).toHaveText('−4,000g');
+  await expect(fact(page, 'VIP of the guild discount (5%)')).toHaveText('−4,000g');  // the name that the tier has now
   // Before the Total, which has all of it taken off already
-  expect((await page.getByRole('main').getByRole('term').allTextContents()).filter((name) => /discount|balance|Total/.test(name))).toEqual(['Silver discount (5%)', 'Affiliate balance', 'Milestone balance', 'Total']);
+  expect((await page.getByRole('main').getByRole('term').allTextContents()).filter((name) => /discount|balance|Total/.test(name))).toEqual(['VIP of the guild discount (5%)', 'Affiliate balance', 'Milestone balance', 'Total']);
   await expect(page.getByText(/tier discount|Loyalty Discount/)).toHaveCount(0);
 });
+
+for (const width of [390, 768, 1366]) {
+  test(`the longest name of a tier goes to the next line, and the gold that comes off stays whole, at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const name = `${'Ñandúàéîõü of the guild of the north '.repeat(2).slice(0, 50).trim()} discount (12.5%)`;
+    await lookup(page, { loyalty_discount_gold: 1_250_000, loyalty_discount_display: name });
+
+    const gold = fact(page, name);
+    await expect(gold).toHaveText('−1,250,000g');
+    expect((await gold.boundingBox())!.height).toBeLessThan(30);  // one line
+    expect(await gold.evaluate((one) => one.scrollWidth <= one.clientWidth && one.getBoundingClientRect().right <= one.closest('dl')!.getBoundingClientRect().right + 1)).toBe(true);
+    expect(await fitsTheScreen(page)).toBe(true);
+  });
+}
 
 test('My Orders says what each order is and who does it with the same words', async ({ page }) => {
   const row = (order_number: string, more: object) => ({ ...ORDER, id: order_number, order_number, booster_discord_username: null, ...more });

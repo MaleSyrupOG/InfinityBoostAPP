@@ -1,7 +1,7 @@
 import PageTitle from '../../components/PageTitle'
 import BlockTitle from '../../components/ui/BlockTitle'
 import StatusBadge, { CustomerStatusBadge } from '../../components/ui/StatusBadge'
-import { characterOf, formatDateTime, formatGold } from '../../utils/format'
+import { characterOf, formatDateTime, formatGold, goldColor } from '../../utils/format'
 import { useEffect, useRef, useState } from 'react'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router'
@@ -47,7 +47,7 @@ function Commission({ order }: { order: AdvertiserOrder }) {
   return (
     <>
       <span className="whitespace-nowrap">
-        <span className="font-medium text-wow-gold">{formatGold(gold)}</span>{' '}
+        <span className={`font-medium ${goldColor(gold)}`}>{formatGold(gold)}</span>{' '}
         {gold > 0 && <span className="text-xs text-gray-400">{order.commission_rate_display}</span>}
       </span>
       {state && <div className="mt-1"><StatusBadge kind="commission" status={state} /></div>}
@@ -118,8 +118,8 @@ function MyOrdersPage() {
         {earningsQuery.isLoadingError ? <FailedQuery query={earningsQuery} what="your commissions" /> : (
           <StatCards className={THREE}>
             {COMMISSION_STATES.map((state) => {
-              const { label, className } = stateOf('commission', state)
-              return <StatCard key={state} label={label} value={gold && formatGold(gold[state])} color={className.split(' ')[1]} />
+              const { label } = stateOf('commission', state)
+              return <StatCard key={state} label={label} value={gold && formatGold(gold[state])} color={goldColor(gold?.[state])} />
             })}
           </StatCards>
         )}
@@ -178,7 +178,7 @@ function MyOrdersPage() {
                   { name: 'Service', value: soldAs(order) },
                   { name: 'Character', value: characterOf(order) },
                   { name: 'Customer', value: order.customer_name },
-                  { name: 'Total', value: <span className="text-wow-gold">{formatGold(order.total_gold)}</span> },
+                  { name: 'Total', value: <span className={goldColor(order.total_gold)}>{formatGold(order.total_gold)}</span> },
                   { name: 'Commission', value: <Commission order={order} /> },
                   { name: 'Date', value: formatDateTime(order.created_at) },
                 ]}
@@ -213,13 +213,13 @@ function MyOrdersPage() {
                       <div className="text-sm">{soldAs(order)}</div>
                       <div className="text-xs text-gray-400">{characterOf(order)}</div>
                       <div className="lg:hidden text-xs text-gray-400">for {order.customer_name}</div>
-                      <div className="lg:hidden text-xs text-gray-300">Total <span className="text-wow-gold">{formatGold(order.total_gold)}</span></div>
+                      <div className="lg:hidden text-xs text-gray-300">Total <span className={goldColor(order.total_gold)}>{formatGold(order.total_gold)}</span></div>
                     </td>
                     <td className="py-3 pr-4 text-sm [overflow-wrap:anywhere] max-lg:hidden">{order.customer_name}</td>
                     <td className="py-3 pr-4 max-lg:hidden">
                       <CustomerStatusBadge order={order} />
                     </td>
-                    <td className="py-3 pr-4 text-right font-medium text-wow-gold max-lg:hidden">{formatGold(order.total_gold)}</td>
+                    <td className={`py-3 pr-4 text-right font-medium max-lg:hidden ${goldColor(order.total_gold)}`}>{formatGold(order.total_gold)}</td>
                     <td className="py-3 text-right">
                       <Commission order={order} />
                       {collectedMark(order)}

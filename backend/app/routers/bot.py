@@ -142,9 +142,7 @@ class BotSale(BaseModel):
 
 
 class BotLoyalty(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    tier: str
+    tier: str  # how it is called, as in /profile
     percentage: int
 
 
@@ -210,7 +208,7 @@ async def list_bot_services(
                 f"customer_price_{region}": price - loyalty.discount(price) if loyalty else price
                 for region, price in prices.items()
             },
-            loyalty=loyalty,
+            loyalty=BotLoyalty(tier=loyalty.called, percentage=loyalty.percentage) if loyalty else None,
             sale=sales[service.id],
             required_options=required_options(service),
             required_boosters=team_for(service).boosters,

@@ -15,7 +15,7 @@ import OrderRefund from '../../../components/OrderRefund'
 import BlockTitle from '../../../components/ui/BlockTitle'
 import Field from '../../../components/ui/Field'
 import { FailedQuery } from '../../../components/ui/QueryError'
-import { formatDateTime, formatGold } from '../../../utils/format'
+import { formatDateTime, formatGold, goldColor } from '../../../utils/format'
 import { characterName } from '../../../utils/handOver'
 import { whoGives } from '../../../utils/permissions'
 
@@ -50,7 +50,7 @@ function Row({ row, onDecide }: { row: HandOverRow; onDecide: (what: Deciding['w
           <p className="text-xs text-gray-400"><OrderLink number={row.order_number} id={row.id} /> of {row.customer} · {row.service_name}</p>
         </div>
         <div className="text-right">
-          {gold.since && <p className="font-bold text-wow-gold">{formatGold(gold.left)} has to come</p>}
+          {gold.since && <p className={`font-bold ${goldColor(gold.left, gold.is_late)}`}>{formatGold(gold.left)} has to come</p>}
           {gold.since && <p className={`text-xs ${gold.is_late ? 'text-red-400' : 'text-gray-400'}`}>since {formatDateTime(gold.since)}</p>}
         </div>
       </div>

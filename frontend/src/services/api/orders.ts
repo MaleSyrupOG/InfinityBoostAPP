@@ -171,12 +171,12 @@ export interface Order {
   version: number
   // One-click reorder tracking
   reorder_from_id: string | null
-  // Loyalty discount snapshot
+  // What came off it
   affiliate_balance_used?: number
   loyalty_balance_used?: number
-  loyalty_discount_percentage?: number | null
-  loyalty_tier_at_creation?: string | null
   loyalty_discount_gold?: number | null
+  /** What its line is called, with the name that the tier has now. */
+  loyalty_discount_display?: string | null
   /** What it bought in the run of a raid. Null: it is any other order. */
   seat?: SeatOfOrder | null
 }

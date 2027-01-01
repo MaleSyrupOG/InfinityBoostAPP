@@ -339,7 +339,7 @@ test('the price of a bundle and the one of its button are what they pay', async 
   expect(regular).toBeCloseTo(its, 0);
 
   await page.getByRole('button', { name: 'Order This Bundle' }).click();
-  await expect(page.getByText('Still to choose: Character Name, Realm, Faction')).toBeVisible();
+  await expect(page.getByText('Still missing: Character Name, Realm, Faction')).toBeVisible();
   for (const name of ['Character Name', 'Realm']) await expect(page.getByRole('textbox', { name })).toHaveAttribute('aria-required', 'true');
   await page.getByRole('textbox', { name: 'Character Name' }).fill('Árthás');
   await page.getByRole('textbox', { name: 'Realm' }).fill('Draenor');
@@ -364,7 +364,7 @@ test('a Custom Order chooses nothing for them, and says what is missing', async 
 
   await expect(form.getByRole('combobox', { name: 'Category' })).toHaveValue('');
   await expect(form.getByRole('combobox', { name: 'Category' }).locator('option').first()).toHaveText('Choose a category');
-  await expect(form.getByText('Still to choose: What You Need, Category, Region, Faction, Details')).toBeVisible();
+  await expect(form.getByText('Still missing: What You Need, Category, Region, Faction, Details')).toBeVisible();
   for (const name of ['Your Budget in Gold (optional)', 'Character Name (optional)', 'Realm (optional)']) await expect(form.getByRole('textbox', { name })).toBeVisible();
   await expect(main(page)).toContainText('An admin reads it and gives you a price in your Discord ticket.');
   await expect(main(page)).not.toContainText(/our team|personalized|!/i);
@@ -373,9 +373,9 @@ test('a Custom Order chooses nothing for them, and says what is missing', async 
   await form.getByRole('combobox', { name: 'Category' }).selectOption('RAID');
   await form.getByRole('radio', { name: 'EU' }).check();
   await form.getByRole('radio', { name: 'Horde' }).check();
-  await expect(form.getByText('Still to choose: Details')).toBeVisible();
+  await expect(form.getByText('Still missing: Details')).toBeVisible();
   await form.getByRole('textbox', { name: 'Details' }).fill('Heroic');
-  await expect(form.getByText(/^Still to choose/)).toHaveCount(0);
+  await expect(form.getByText(/^Still missing/)).toHaveCount(0);
   await expect(form.getByRole('button', { name: 'Submit Custom Order' })).toBeEnabled();
 });
 

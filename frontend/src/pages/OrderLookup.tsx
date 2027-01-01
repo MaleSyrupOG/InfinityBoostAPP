@@ -1,11 +1,10 @@
 import { CustomerStatusBadge } from '../components/ui/StatusBadge'
-import { COSTS_NOTHING, formatGold, goldPaid, hasGoldToPay, isPaidWithBalance, orderPrice } from '../utils/format'
+import { COSTS_NOTHING, formatGold, goldColor, goldPaid, hasGoldToPay, isPaidWithBalance, orderPrice, priceColor } from '../utils/format'
 import { isCollected, isWhole, refreshHandOvers } from '../utils/handOver'
 import { formatLocalTime } from '../utils/orderTime'
 import { whatComesBack } from '../utils/comesBack'
 import { copy } from '../utils/copy'
 import { whatTheyWrote } from '../utils/notes'
-import { discountName } from '../utils/price'
 import { isBundleOrder } from '../utils/bundle'
 import { apiReason, isNotThere } from '../utils/apiError'
 import { useState, useEffect, useRef, type ComponentProps } from 'react'
@@ -329,7 +328,7 @@ function OrderLookup() {
             {order.gold_paid === 0 && <PaymentDeadline dueAt={order.payment_due_at} payTo={order.pay_to} />}
             <div className="flex justify-between text-sm mb-3">
               <span className="text-gray-400">Amount Due:</span>
-              <span className="text-wow-gold font-bold">{formatGold(order.total_gold - order.gold_paid)}</span>
+              <span className={`font-bold ${goldColor(order.total_gold - order.gold_paid)}`}>{formatGold(order.total_gold - order.gold_paid)}</span>
             </div>
             {whyNotSaid}
             {sayItWasSent(order, SENT_THE_GOLD)}
@@ -465,8 +464,8 @@ function OrderLookup() {
                     </Fact>
                   )}
                   {/* As in the window where they bought it: first what comes off, and then the Total, which has it taken off */}
-                  {!!order.loyalty_discount_gold && order.loyalty_tier_at_creation && (
-                    <Fact name={discountName(nameOfKey(order.loyalty_tier_at_creation), order.loyalty_discount_percentage ?? 0)}>−{formatGold(order.loyalty_discount_gold)}</Fact>
+                  {!!order.loyalty_discount_gold && order.loyalty_discount_display && (
+                    <Fact name={order.loyalty_discount_display} isWhole>−{formatGold(order.loyalty_discount_gold)}</Fact>
                   )}
                   {([['Affiliate balance', order.affiliate_balance_used], ['Milestone balance', order.loyalty_balance_used]] as const).map(([name, used]) => !!used && (
                     <Fact key={name} name={name}>
@@ -474,8 +473,8 @@ function OrderLookup() {
                       {isCancelled ? `${formatGold(used)}, ${isCustomer && name === 'Milestone balance' ? 'back in your account' : 'given back'}` : `−${formatGold(used)}`}
                     </Fact>
                   ))}
-                  <Fact name="Total"><span className={`font-bold ${order.needs_price ? 'text-purple-400' : 'text-wow-gold'}`}>{orderPrice(order)}</span></Fact>
-                  {hasGoldToPay(order) && <Fact name="Gold Paid"><span className="text-wow-gold">{goldPaid(order)}</span></Fact>}
+                  <Fact name="Total"><span className={`font-bold ${priceColor(order)}`}>{orderPrice(order)}</span></Fact>
+                  {hasGoldToPay(order) && <Fact name="Gold Paid"><span className={goldColor(order.gold_paid || order.collected_by?.has)}>{goldPaid(order)}</span></Fact>}
                   {givenBack > 0 && <Fact name="Given Back">{formatGold(givenBack)}</Fact>}
                   <Fact name="Region">{order.region.toUpperCase()}</Fact>
                   <Fact name="Created">{formatLocalTime(order.created_at)}</Fact>

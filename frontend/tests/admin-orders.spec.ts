@@ -184,10 +184,10 @@ test('Change Status and Partly Done say what they are for, and the question says
 
   await button(page, 'Change Status').click();
   await expect(form(page)).toContainText('It changes the status without the usual checks. The reason goes to the Audit Log.');
-  await expect(form(page)).toContainText('Still to choose: New Status, Reason');
+  await expect(form(page)).toContainText('Still missing: New Status, Reason');
   await form(page).getByLabel('New Status').selectOption('Completed');
   await form(page).getByLabel('Reason').fill('It is done');
-  await expect(form(page)).not.toContainText('Still to choose');
+  await expect(form(page)).not.toContainText('Still missing');
   await form(page).getByRole('button', { name: 'Change Status' }).click();
   const question = page.getByRole('alertdialog', { name: 'Change Status' });
   await expect(question).toContainText('WOW-0001 goes from In Progress to Completed, without the usual checks. Whoever boosted it is owed their gold from now, and the customer is told.');
@@ -223,8 +223,8 @@ for (const [name, values, missing] of [
     // Each box that is empty is said, until none is
     const left: string[] = [...missing];
     const says = async () => {
-      if (left.length) await expect(record.getByText(/^Still to choose/)).toHaveText(`Still to choose: ${left.join(', ')}`);
-      else await expect(record.getByText(/^Still to choose/)).toHaveCount(0);
+      if (left.length) await expect(record.getByText(/^Still missing/)).toHaveText(`Still missing: ${left.join(', ')}`);
+      else await expect(record.getByText(/^Still missing/)).toHaveCount(0);
       await expect(record.getByRole('button', { name: 'Record Payment' })).toBeEnabled({ enabled: !left.length });
     };
     await says();
@@ -249,15 +249,15 @@ test('another price says what it changes', async ({ page }) => {
 test('a payment of an order without a service waits for its boosters and their roles too', async ({ page }) => {
   await onPage(page, { status: 'pending', gold_paid: 0, service_id: null, service_name: null });
   await button(page, 'Record Payment').click();
-  const left = form(page).getByText(/^Still to choose/);
+  const left = form(page).getByText(/^Still missing/);
 
   await form(page).getByLabel('Boosters Needed').fill('');
-  await expect(left).toHaveText('Still to choose: Character that received it, Its realm, Payment Code, Boosters Needed');
+  await expect(left).toHaveText('Still missing: Character that received it, Its realm, Payment Code, Boosters Needed');
   await form(page).getByLabel('Boosters Needed').fill('3');
   await form(page).getByRole('button', { name: 'Add Tank' }).click();
-  await expect(left).toHaveText('Still to choose: Character that received it, Its realm, Payment Code, Roles');
+  await expect(left).toHaveText('Still missing: Character that received it, Its realm, Payment Code, Roles');
   await form(page).getByRole('button', { name: 'Remove Tank' }).click();
-  await expect(left).toHaveText('Still to choose: Character that received it, Its realm, Payment Code');
+  await expect(left).toHaveText('Still missing: Character that received it, Its realm, Payment Code');
 });
 
 test('Partly Done asks before it ends an order, as Complete does', async ({ page }) => {
@@ -348,7 +348,7 @@ test('the menu of Reassign Booster has every booster, and says who takes orders 
   await button(page, 'Reassign Booster').click();
 
   await expect(form(page).getByLabel('New Booster').getByRole('option')).toHaveText(['Choose the booster', 'Ana · Available', `${LONG} · Unavailable`, 'Cid · Banned']);
-  await expect(form(page)).toContainText('Still to choose: New Booster, Reason');
+  await expect(form(page)).toContainText('Still missing: New Booster, Reason');
 });
 
 test('Create Order has one style of name, the menus of the design and what it still waits for', async ({ page }) => {
@@ -360,11 +360,11 @@ test('Create Order has one style of name, the menus of the design and what it st
   await expect(create.getByLabel('Faction').getByRole('option')).toHaveText(['Choose the faction', 'Alliance', 'Horde']);
   await expect(create.getByLabel('Region').getByRole('option')).toHaveText(['Choose the region', 'EU', 'US', 'KR', 'TW']);
   await expect(create.getByLabel('Service').getByRole('option').first()).toHaveText('Choose the service');
-  await expect(create).toContainText('Still to choose: Customer Discord ID, Service, Total, Name, Realm, Faction, Region');
+  await expect(create).toContainText('Still missing: Customer Discord ID, Service, Total, Name, Realm, Faction, Region');
   await create.getByRole('spinbutton', { name: 'Total', exact: true }).fill('100000');
   await expect(create).toContainText('Platform Earnings');
   await expect(create).not.toContainText(/Platform Cut|Total Gold/);
-  await expect(create).toContainText('Still to choose: Customer Discord ID, Service, Name, Realm, Faction, Region');
+  await expect(create).toContainText('Still missing: Customer Discord ID, Service, Name, Realm, Faction, Region');
   await create.getByLabel('Customer Discord ID').fill('12');
   await expect(create.getByLabel('Customer Discord ID')).toHaveAccessibleDescription('A Discord ID has 17 to 20 digits');
 });
@@ -428,7 +428,7 @@ for (const [name, values] of [['an order that is being done', DOING], ['a seat o
 
       await expect(form(page).getByRole('heading', { level: 2 })).toHaveText('Open a Dispute');
       await expect(form(page)).toContainText('Leo is told. They read everything you write here in My Disputes, and can add pictures or files. The dispute also gets a Discord ticket for them, the boosters of the order and the admins.');
-      await expect(form(page)).toContainText('Still to choose: Category, Subject, Description');
+      await expect(form(page)).toContainText('Still missing: Category, Subject, Description');
       await expect(form(page).getByLabel('Category').locator('option')).toHaveText([
         'Choose the category', 'Service Quality', 'Wrong Service', 'Communication', 'Timing', 'Payment', 'Account Issue', 'Behavior', 'Other']);
       const send = form(page).getByRole('button', { name: 'Open Dispute' });
@@ -437,11 +437,11 @@ for (const [name, values] of [['an order that is being done', DOING], ['a seat o
       await form(page).getByLabel('Category').selectOption('Timing');
       await form(page).getByLabel('Subject').fill('It is late');
       await form(page).getByLabel('Description').fill('Too short');
-      await expect(form(page)).toContainText('Still to choose: Description');
+      await expect(form(page)).toContainText('Still missing: Description');
       await form(page).getByLabel('Description').fill('They have waited for two days');
       await form(page).locator('input[type=file]').setInputFiles(files('trade.png', long));
       await expect(form(page).getByRole('list', { name: 'Evidence' }).getByRole('listitem')).toHaveCount(2);
-      await expect(form(page)).not.toContainText('Still to choose');
+      await expect(form(page)).not.toContainText('Still missing');
       await nothingOver(page);
       await send.click();
 
@@ -695,7 +695,7 @@ for (const [name, more, answer, gold, says] of [
     await expect(amount).toHaveAccessibleName(gold ? /^Refund Amount/ : 'Refund Amount (optional)');
     await expect(amount).toHaveAccessibleDescription(answer === 'Full Refund' ? 'Leave it empty to give back everything that is left.' : '');
     if (gold) {
-      await expect(settle(page)).toContainText('Still to choose: Refund Amount');  // the API asks for it
+      await expect(settle(page)).toContainText('Still missing: Refund Amount');  // the API asks for it
       await expect(amount).toHaveAttribute('aria-required', 'true');
       await expect(settle(page).getByText('(optional)')).toHaveCount(0);
       await settle(page).getByLabel('Refund Amount').fill(gold);
@@ -824,7 +824,7 @@ test('the panel of a dispute has the names and the badges of the list, and no bu
   await expect(settle(page).getByRole('button', { name: 'Mark Under Review' })).toHaveCount(0);
   await expect(settle(page).getByRole('button', { name: 'Escalate' })).toBeVisible();
   await expect(settle(page).getByRole('button', { name: /^(Cancel|Close)$/ })).toHaveText(['Cancel']);  // Closed is a state of it
-  await expect(settle(page)).toContainText('Still to choose: Resolution, Resolution Notes');
+  await expect(settle(page)).toContainText('Still missing: Resolution, Resolution Notes');
   await expect(settle(page).getByRole('combobox', { name: 'Resolution' }).getByRole('option')).toHaveText(['Choose the resolution', 'Full Refund', 'Partial Refund', 'Redo Service', 'Booster Warning', 'No Action Needed']);
 
   const ended = { status: 'resolved', booster: null, gives_back: null, resolution: { type: 'no_action', notes: 'They talked', refund_amount: null, resolved_at: '2026-12-27T10:00:00' } };

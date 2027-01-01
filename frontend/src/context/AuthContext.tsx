@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react'
+import { createContext, useContext, useState, useEffect, useCallback, useRef, ReactNode } from 'react'
 import { AxiosError } from 'axios'
 import { User, authApi } from '../services/api'
 import { saysNothing } from '../services/api/client'
@@ -49,15 +49,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Why it could not be read, with the seconds that the API asks to wait
   const [unread, setUnread] = useState<{ wait: number } | null>(null)
   const [isAsking, setIsAsking] = useState(false)
+  // How many times it has ended, or begun, in this page. An answer about the one of before comes too late: it is of somebody who has left
+  const session = useRef(0)
 
   const refreshUser = useCallback(async () => {
+    const asked = session.current
     setIsAsking(true)
     try {
       const response = await authApi.getMe()
+      if (session.current !== asked) return false
       setUser(response.data)
       setUnread(null)
       return true
     } catch (error) {
+      if (session.current !== asked) return false
       const answer = (error instanceof AxiosError) ? error.response : undefined
       const status = answer?.status
       if (status === 401) {
@@ -98,6 +103,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refreshUser])
 
   const login = useCallback((token: string, userData: User, refreshToken?: string) => {
+    session.current += 1
     localStorage.setItem('token', token)
     if (refreshToken) {
       localStorage.setItem('refresh_token', refreshToken)
@@ -107,6 +113,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const forgetSession = useCallback(() => {
+    session.current += 1
     localStorage.removeItem('token')
     localStorage.removeItem('refresh_token')
     setUser(null)
@@ -129,6 +136,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const onChange = ({ key }: StorageEvent) => {
       if (key !== 'token' || localStorage.getItem('token')) return
+      session.current += 1
       setUser(null)
       setUnread(null)
     }

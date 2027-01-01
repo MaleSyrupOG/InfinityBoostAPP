@@ -152,7 +152,7 @@ for (const where of ['form', 'header']) test(`who writes a Custom Order and sign
   await name.fill('Árthás');
   await details.fill('Heroic,\nwith loot');
   await sayWhere(form, { region: 'US', faction: 'Horde' });
-  await expect(form.getByText('Still to choose')).toHaveCount(0);  // they can sign in at any moment
+  await expect(form.getByText('Still missing')).toHaveCount(0);  // they can sign in at any moment
   await (where === 'form' ? form.getByRole('button', { name: 'Sign In to Order' }) : page.getByRole('banner').getByRole('button', { name: 'Sign in with Discord' })).click();
   await expect(page).toHaveURL(/^https:\/\/discord\.com\//);
 

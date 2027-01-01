@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Bell, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { useAuth } from '../context/AuthContext'
@@ -14,6 +15,7 @@ import {
 
 export function NotificationPrompt() {
   const { isAuthenticated, user } = useAuth()
+  const queryClient = useQueryClient()
   const [showPrompt, setShowPrompt] = useState(false)
   const { state, isTooSoon, turn } = useNotificationsHere()
   const saidOf = useRef<string>(undefined)
@@ -45,6 +47,7 @@ export function NotificationPrompt() {
           if (saidOf.current !== user.id) {
             saidOf.current = user.id
             await subscribeToPush()
+            void queryClient.invalidateQueries({ queryKey: ['notifications-here'] })  // Settings says how it went
           }
           return
         }
@@ -62,7 +65,7 @@ export function NotificationPrompt() {
     }
 
     checkStatus()
-  }, [isAuthenticated, user])
+  }, [isAuthenticated, user, queryClient])
 
   const handleEnable = () => turn.mutate(true, {
     onSuccess: (isOn) => {

@@ -1,4 +1,4 @@
-import { counted, formatDateTime, formatGold, utcDate } from '../../../utils/format'
+import { counted, formatDateTime, formatGold, goldColor, utcDate } from '../../../utils/format'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -247,14 +247,14 @@ export default function AdvertiserPaysTab() {
         key: 'total_earnings',
         header: 'Earned',
         sortable: true,
-        render: (row) => <span className="text-wow-gold">{formatGold(row.total_earnings)}</span>,
+        render: (row) => <span className={goldColor(row.total_earnings)}>{formatGold(row.total_earnings)}</span>,
         csvValue: (row) => String(row.total_earnings),
       },
       {
         key: 'total_paid',
         header: 'Paid',
         sortable: true,
-        render: (row) => <span className="text-wow-gold">{formatGold(row.total_paid)}</span>,
+        render: (row) => <span className={goldColor(row.total_paid)}>{formatGold(row.total_paid)}</span>,
         csvValue: (row) => String(row.total_paid),
       },
       {
@@ -262,7 +262,7 @@ export default function AdvertiserPaysTab() {
         header: 'Unpaid',
         sortable: true,
         render: (row) => (
-          <span className={`font-bold ${row.owes ? 'text-orange-400' : row.unpaid > 0 ? 'text-red-400' : 'text-white'}`}>
+          <span className={`font-bold ${goldColor(row.owes || row.unpaid, true)}`}>
             {row.owes ? `Owes ${formatGold(row.owes)}` : formatGold(row.unpaid)}
           </span>
         ),
@@ -293,7 +293,7 @@ export default function AdvertiserPaysTab() {
         sortable: true,
         render: (row) => (
           <span>
-            <span className={`font-bold ${row.amount < 0 ? 'text-red-400' : 'text-wow-gold'}`}>{formatGold(row.amount)}</span>
+            <span className={`font-bold ${goldColor(row.amount)}`}>{formatGold(row.amount)}</span>
             {historyKind(row) && <span className="block text-xs text-gray-400">{historyKind(row)}</span>}
           </span>
         ),
@@ -449,9 +449,9 @@ export default function AdvertiserPaysTab() {
               <DetailRow
                 label="Unpaid"
                 value={`${formatGold(selectedEarning.unpaid)}`}
-                className={selectedEarning.unpaid > 0 ? 'text-red-400 font-bold' : 'text-white font-bold'}
+                className={`font-bold ${goldColor(selectedEarning.unpaid, true)}`}
               />
-              {!!selectedEarning.owes && <DetailRow label="Owes" value={formatGold(selectedEarning.owes)} className="text-orange-400 font-bold" />}
+              {!!selectedEarning.owes && <DetailRow label="Owes" value={formatGold(selectedEarning.owes)} className={`font-bold ${goldColor(selectedEarning.owes, true)}`} />}
             </div>
             <div className="border-t border-gray-700 pt-4">
               <DetailRow label="Payout Status">

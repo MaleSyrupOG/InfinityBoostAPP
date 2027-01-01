@@ -1,4 +1,4 @@
-import { formatDateTime, formatGold } from '../../../utils/format'
+import { formatDateTime, formatGold, goldColor } from '../../../utils/format'
 import OrderLink from '../../../components/admin/OrderLink'
 import { DetailRow, SlidePanel } from '../../../components/admin/shared'
 import StatusBadge from '../../../components/ui/StatusBadge'
@@ -60,7 +60,7 @@ export default function EarningDetailPanel({ selectedEarning, onClose }: Earning
             <DetailRow
               label="Unpaid"
               value={`${formatGold(selectedEarning.unpaid)}`}
-              className={selectedEarning.unpaid > 0 ? 'text-red-400 font-bold' : 'text-white font-bold'}
+              className={`font-bold ${goldColor(selectedEarning.unpaid, true)}`}
             />
           </div>
           {selectedEarning.created_at && (

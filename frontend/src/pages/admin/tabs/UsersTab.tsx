@@ -437,7 +437,7 @@ export default function UsersTab() {
                 <>
                   <DetailRow label="Affiliate Balance" value={formatGold(selectedUser.affiliate.balance)} gold />
                   {selectedUser.affiliate.owes > 0 && (
-                    <p className="text-sm text-orange-400">
+                    <p className="text-sm text-red-400">
                       Owes {formatGold(selectedUser.affiliate.owes)}, of commissions that were taken back after they had used them. It comes off their next ones.
                     </p>
                   )}

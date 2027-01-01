@@ -130,8 +130,41 @@ test('one word for one thing, with its capitals: a menu says Choose, and what an
 
   expect(with_(/<option\b[^>]*>[^<]*\bSelect\b|placeholder=["'{][^>]*\bSelect\b/), 'Choose ...').toEqual([]);
   expect(with_(/Keep it["'`<]/), 'Keep It').toEqual([]);
+  expect(with_(/Still to (?:choose|write)/), 'Still missing').toEqual([]);  // of what is chosen and of what is written
   expect(with_(/Confirm refund|Sign out everywhere/), 'Confirm Refund, Sign Out Everywhere').toEqual([]);
   expect(with_(/>Total (?:Gold|Price|Gold Price)<|["'`]Total (?:Gold|Price|Gold Price)["'`]/), 'Total').toEqual([]);
+});
+
+test('a figure of gold takes its colour from goldColor, and has none of its own', () => {
+  const files = readdirSync('src', { recursive: true, encoding: 'utf8' }).filter((name) => /\.tsx$/.test(name)).map((name) => name.replace(/\\/g, '/'));
+  // A price of the shop, and gold that somebody trades, mails or is paid: it is always some, and it is theirs
+  const NEVER_NONE = [
+    'components/BundleCard', 'pages/BundleDetail', 'pages/Raids', 'pages/ServiceDetail', 'components/raids/BuySeat', 'components/TradeStep', 'components/HandOver',
+    'components/PaidToAdvertiser', 'components/addon/ArrivedMail', 'components/addon/GoldByMail', 'components/MyPayouts', 'pages/admin/tabs/ActivePayouts',
+  ].map((name) => `${name}.tsx`);
+  const from = /goldColor\(|priceColor\(/, found: string[] = [], without = new Set<string>();
+  let figures = 0;
+  for (const name of files) {
+    const code = readFileSync(join('src', name), 'utf8'), say = (what: string) => found.push(`${name}: ${what.replace(/\s+/g, ' ').slice(0, 110)}`);
+    // The cards and the lines of a panel, and an amount alone. A sentence with an amount has the colour of what it says, and an old price is crossed out
+    for (const [card] of code.matchAll(/<(?:StatCard|DetailRow)\b(?:[^>]|=>)*?\/?>/g)) {
+      if (!/value=\{[^}]*(?:formatGold|goldPaid|orderPrice|figure)\(/.test(card) || /value=\{`\$\{formatGold\([^{}]*\)\}[^`]/.test(card)) continue;
+      figures++;
+      if (!from.test(card) && !(card.startsWith('<DetailRow') && /\sgold(?=\s|\/)/.test(card))) say(card);
+    }
+    const ALONE = /<(span|div|p|strong|td|dd)(?: className=(?:"[^"]*"|\{(?:[^{}]|\{[^{}]*\})*\}))?>\s*\{(?:formatGold|goldPaid|orderPrice)\([^{}]*\)\}\s*<\/\1>/g;
+    for (const [amount] of code.matchAll(ALONE)) {
+      if (amount.includes('line-through')) continue;
+      figures++;
+      if (from.test(amount)) continue;
+      if (NEVER_NONE.includes(name) && /\btext-wow-gold\b/.test(amount)) without.add(name);
+      else say(amount);
+    }
+  }
+
+  expect(figures).toBeGreaterThan(70);
+  expect(found).toEqual([]);
+  expect([...without].sort()).toEqual([...NEVER_NONE].sort());
 });
 
 test('each thing is taken from where it is made, and no page gives again what is of another', () => {

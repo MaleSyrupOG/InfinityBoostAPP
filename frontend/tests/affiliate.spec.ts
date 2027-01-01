@@ -80,6 +80,19 @@ test('the numbers of an affiliate are what they earned and what is left, and whe
   await expect(page.getByText(/Pending Earnings|Confirmed Earnings/)).toHaveCount(0);
 });
 
+for (const [what, gold, colour] of [['gold', 7_500, 'rgb(255, 209, 0)'], ['white when there is none', 0, 'rgb(255, 255, 255)']] as const) {
+  test(`what an affiliate earned and their balance are ${what}, as on every page`, async ({ page }) => {
+    await open(page, '/affiliate', { answers: {
+      '/marketing/affiliate/tiers': { tiers: TIERS }, '/config': CONFIG,
+      '/marketing/affiliate/me': { ...ENROLLED, affiliate: { ...ENROLLED.affiliate, total_earnings: gold, available_balance: gold } },
+    } });
+
+    const figures = main(page).getByText(gold ? '7,500g' : '0g', { exact: true });
+    await expect(figures).toHaveCount(2);
+    for (const one of await figures.all()) await expect(one).toHaveCSS('color', colour);
+  });
+}
+
 for (const width of [390, 768, 1366]) {
   test(`an affiliate who had used a commission that was taken back reads what they owe and why, at ${width} px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });

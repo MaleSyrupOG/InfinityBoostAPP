@@ -359,16 +359,16 @@ test('the form of a dispute says over its button what is missing, and what is re
   await page.getByRole('button', { name: 'Open a Dispute' }).click();
   const it = page.getByRole('dialog'), send = it.getByRole('button', { name: 'Submit Dispute' });
 
-  await expect(it.getByText('Still to choose: Order, Category, Subject, Description')).toBeVisible();
+  await expect(it.getByText('Still missing: Order, Category, Subject, Description')).toBeVisible();
   await expect(send).toBeDisabled();
   for (const name of ['Order', 'Category', 'Subject', 'Description']) await expect(it.getByText(`${name} *`, { exact: true })).toBeVisible();
   await it.getByLabel('Order').selectOption('order-2');
   await it.getByLabel('Category').selectOption('timing');
   await it.getByLabel('Subject').fill('It was late');
-  await expect(it.getByText('Still to choose: Description')).toBeVisible();
+  await expect(it.getByText('Still missing: Description')).toBeVisible();
   await it.getByLabel('Description').fill('Two hours');
 
-  await expect(it.getByText('Still to choose')).toHaveCount(0);
+  await expect(it.getByText('Still missing')).toHaveCount(0);
   await expect(send).toBeEnabled();
 });
 
@@ -691,7 +691,7 @@ test('an order with a dispute leads to it, and the form does not offer it', asyn
 
   await page.goto('/disputes?order=order-1');  // an older link
   await expect(page.getByRole('dialog').getByLabel('Order').locator('option')).toHaveCount(2);
-  await expect(page.getByRole('dialog')).toContainText('Still to choose: Order');
+  await expect(page.getByRole('dialog')).toContainText('Still missing: Order');
 });
 
 test('the category and the end of a dispute have their names, and its payment is the one of that day', async ({ page }) => {
@@ -844,12 +844,12 @@ test('a review says which stars it needs, and what its button waits for', async 
   for (const name of ['Communication', 'Speed', 'Skill']) await expect(it.getByText(`${name} (optional)`, { exact: true })).toBeVisible();
 
   await stars(it, 'Skill').nth(3).click();
-  await expect(it.getByText('Still to choose: Overall Rating')).toBeVisible();
+  await expect(it.getByText('Still missing: Overall Rating')).toBeVisible();
   await expect(send).toBeDisabled();
-  await expect(send).toHaveAccessibleDescription('Still to choose: Overall Rating');
+  await expect(send).toHaveAccessibleDescription('Still missing: Overall Rating');
 
   await stars(it, 'Overall Rating').nth(3).click();
-  await expect(it.getByText('Still to choose')).toHaveCount(0);
+  await expect(it.getByText('Still missing')).toHaveCount(0);
   await expect(send).toBeEnabled();
 });
 
@@ -1037,6 +1037,19 @@ for (const width of [1280, 1366]) {
     }
     expect(await page.locator('table').evaluate((one) => one.scrollWidth - one.parentElement!.clientWidth)).toBeLessThanOrEqual(0);
     expect(await fitsTheScreen(page)).toBe(true);
+  });
+}
+
+for (const width of [390, 768, 1366]) {
+  test(`what can be done with an order has one size in its row of My Orders, at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await open(page, '/dashboard', { answers: { ...MINE, 'GET /orders/': listOf([order(1, { screenshot_count: 2 }), order(2, { status: 'confirmed', seat: { ...OVER, can_cancel: true } })]) } });
+    const actions = main(page).getByRole('link', { name: /^(View|Open a Dispute|Cancel seat)$/i }).or(main(page).getByRole('button', { name: /^(Reorder this service|Screenshots \(2\))$/ }));
+    await expect(actions).toHaveCount(7);
+
+    const sizes = await actions.evaluateAll((all) => all.map((one) => getComputedStyle(one).fontSize));
+    expect(new Set(sizes).size, sizes.join(' ')).toBe(1);
+    expect(parseFloat(sizes[0])).toBeGreaterThanOrEqual(12);
   });
 }
 

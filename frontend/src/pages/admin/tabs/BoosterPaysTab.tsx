@@ -1,5 +1,5 @@
 import Avatar from '../../../components/Avatar'
-import { formatGold, utcDate } from '../../../utils/format'
+import { formatGold, goldColor, utcDate } from '../../../utils/format'
 import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { refreshPayouts } from '../../../utils/payouts'
@@ -252,14 +252,14 @@ export default function BoosterPaysTab() {
         key: 'gold_paid',
         header: 'Gold Paid',
         sortable: true,
-        render: (row) => <span className="text-wow-gold text-right block">{formatGold(row.gold_paid)}</span>,
+        render: (row) => <span className={`text-right block ${goldColor(row.gold_paid)}`}>{formatGold(row.gold_paid)}</span>,
         csvValue: (row) => String(row.gold_paid),
       },
       {
         key: 'booster_earnings',
         header: 'Earned',
         sortable: true,
-        render: (row) => <span className="text-wow-gold text-right block">{formatGold(row.booster_earnings)}</span>,
+        render: (row) => <span className={`text-right block ${goldColor(row.booster_earnings)}`}>{formatGold(row.booster_earnings)}</span>,
         csvValue: (row) => String(row.booster_earnings),
       },
       {
@@ -267,7 +267,7 @@ export default function BoosterPaysTab() {
         header: 'Unpaid',
         sortable: true,
         render: (row) => (
-          <span className={`font-bold text-right block ${row.unpaid > 0 ? 'text-red-400' : 'text-white'}`}>
+          <span className={`font-bold text-right block ${goldColor(row.unpaid, true)}`}>
             {formatGold(row.unpaid)}
           </span>
         ),
@@ -290,7 +290,7 @@ export default function BoosterPaysTab() {
         key: 'amount',
         header: 'Amount',
         sortable: true,
-        render: (row) => <span className="text-wow-gold font-bold">{formatGold(row.amount)}</span>,
+        render: (row) => <span className={`font-bold ${goldColor(row.amount)}`}>{formatGold(row.amount)}</span>,
         csvValue: (row) => String(row.amount),
       },
       {
