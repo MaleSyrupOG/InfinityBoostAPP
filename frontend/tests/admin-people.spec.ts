@@ -192,6 +192,35 @@ test.describe('the Audit Log', () => {
     expect(saved[8]).toContain(',System,Line 8,');
   });
 
+  test('leads to the transcript of a ticket that was closed, and to no other address', async ({ page }) => {
+    const inDiscord = 'https://discord.com/channels/912345678901234500/912345678901234560/912345678901234599', another = 'https://discord.com.boost.test/channels/1/2/3';
+    const closed = (n: number, whose: string, details: object, more: object = {}) => log(n, 'ticket_closed', 'Ticket Closed', 'ticket', 'Ticket', whose, details, more);
+    for (const width of [1366, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await go(page, '/admin/system/audit', { ...AUDIT, '/admin/audit-logs': { logs: [
+        closed(1, LONG, { transcript: inDiscord }), closed(2, 'bruno', { reason: 'Nobody wrote in it for 48 hours', transcript: inDiscord }, { user_id: null, user_name: null, user_role: null }),
+        closed(3, 'mira_healz', { transcript: another }), closed(4, 'cid', { transcript: 'This server keeps none' }),
+      ], total: 4, orders: {} } });
+      const line = (whose: string) => main(page).locator('tbody tr, li').filter({ hasText: whose }).filter({ visible: true });
+
+      await expect(line(LONG)).toContainText('Transcript: In Discord');
+      await expect(line('bruno')).toContainText('Reason: Nobody wrote in it for 48 hours · Transcript: In Discord');
+      await nothingOver(page);
+      if (width === 1366) expect(await main(page).getByRole('table').evaluate((table) => table.scrollWidth <= table.parentElement!.clientWidth)).toBe(true);
+
+      await line(LONG).getByRole('button', { name: 'Details' }).click();
+      const panel = page.getByRole('dialog', { name: 'Audit Log Detail' });
+      await expect(panel.getByRole('link', { name: 'Open in Discord' })).toHaveAttribute('href', inDiscord);
+      await page.keyboard.press('Escape');
+      await line('mira_healz').getByRole('button', { name: 'Details' }).click();
+      await expect(fact(panel, 'Transcript')).toHaveText(another);
+      await expect(panel.getByRole('link')).toHaveCount(0);
+      await page.keyboard.press('Escape');
+    }
+    await page.setViewportSize({ width: 1366, height: 900 });
+    expect((await file(page))[1]).toContain(`Transcript: ${inDiscord}`);
+  });
+
   test('leads to the orders and to the raid run that its lines name, also when only their number was saved', async ({ page }) => {
     const made = log(3, 'order_created', 'Order Created', 'order', 'Order', 'WOW-0041 - Mythic+ 10', {}, { resource_id: 'WOW-0041' }), paid = log(2, 'payment_confirmed', 'Payment Confirmed', 'order', 'Order', 'WOW-0042', {}, { resource_id: 'WOW-0042' });
     await go(page, '/admin/system/audit', { ...AUDIT, '/admin/audit-logs': {

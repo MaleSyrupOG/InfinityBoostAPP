@@ -199,7 +199,7 @@ def _emptied(me: User, new_id: str) -> list[tuple[Table, object, dict]]:
         (referrals, referrals.c.referred_user_id == me.id, {"referral_source": None}),
         (payouts, payouts.c.affiliate_id.in_(theirs["affiliates"]), {"payout_details": None}),
         (logs, logs.c.user_id == me.id, {"user_name": DELETED_USER, "ip_address": None, "user_agent": None}),
-        (logs, and_(logs.c.resource_type == "character", logs.c.resource_id == me.discord_id), {
+        (logs, and_(logs.c.resource_type.in_(("character", "ticket")), logs.c.resource_id == me.discord_id), {
             "resource_name": DELETED_USER, "resource_id": new_id,
         }),
     ]

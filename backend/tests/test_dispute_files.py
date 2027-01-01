@@ -8,11 +8,14 @@ from pathlib import Path
 
 import pytest
 from sqlalchemy import delete, func, select
+from starlette.datastructures import UploadFile
 
+from app.models.customer_experience import OrderScreenshot
 from app.models.operations import Dispute, DisputeCategory, DisputeEvidence, DisputeStatus
 from app.models.order import Order
 from app.services import operations_service
 from app.services.operations_service import MAX_EVIDENCE
+from app.services.screenshots import MAX_SCREENSHOTS
 from tests.conftest import make_token
 from tests.test_disputes import VALID_PNG, _create_order_in_db
 from tests.test_team_recovery import apart  # noqa: F401  a fixture
@@ -47,6 +50,35 @@ async def test_a_dispute_takes_twenty_files(customer_client, db_session, custome
     assert set(SAVED_IN.iterdir()) == before
     assert await db_session.scalar(select(func.count()).where(DisputeEvidence.dispute_id == dispute.id)) == 20
     assert (await customer_client.post(f"/operations/disputes/{empty.id}/evidence", files=PICTURE)).status_code == 200
+
+
+async def test_with_no_room_the_file_is_not_even_read(customer_client, booster_client, bot_client, db_session, customer_user, booster_user, test_service, monkeypatch):
+    """Reading a picture is work for the only process of the API, so what can be said before it is said before. The same with the ones of an order."""
+    order = await _create_order_in_db(db_session, customer_user.id, test_service.id, booster_id=booster_user.id)
+    dispute = _with_files(order, MAX_EVIDENCE, customer_user.id)
+    db_session.add_all([dispute, *(
+        OrderScreenshot(order_id=order.id, booster_id=booster_user.id, image_url=f"/uploads/screenshots/{number}.png") for number in range(MAX_SCREENSHOTS)
+    )])
+    await db_session.commit()
+    read = []
+
+    async def reads(self, size=-1):
+        read.append(self.filename)
+        return b""
+    monkeypatch.setattr(UploadFile, "read", reads)
+
+    refused = [
+        await customer_client.post(f"/operations/disputes/{dispute.id}/evidence", files=PICTURE),
+        await booster_client.post(f"/orders/{order.id}/screenshots", files=PICTURE),
+        await bot_client.post(f"/bot/orders/{order.order_number}/progress/picture", files=PICTURE, data={
+            "booster_discord_id": booster_user.discord_id, "message": "Half way",
+        }),
+    ]
+
+    assert [(one.status_code, one.json()["detail"]) for one in refused] == [
+        (400, "Maximum 20 files per dispute"), *[(400, "Maximum 20 screenshots per order")] * 2,
+    ]
+    assert read == []
 
 
 async def test_the_files_of_a_minute_are_more_than_the_ones_of_a_dispute(customer_client):

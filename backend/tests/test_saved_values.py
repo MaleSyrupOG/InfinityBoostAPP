@@ -90,6 +90,7 @@ ELSEWHERE = {
     "SetCustomCodeRequest.code": "Affiliate.custom_code",
     "ScreenshotMessage.channel_id": "OrderScreenshot.discord_channel_id",
     "ScreenshotMessage.message_id": "OrderScreenshot.discord_message_id",
+    "ClosedTicket.opened_by": "AuditLog.resource_id",
     "TrackReferralRequest.source": "AffiliateReferral.referral_source", "TransactionCreate.total_gold": "Order.total_gold",
     # What comes in the address of the route, or with a file.
     "/admin/orders/{order_id}/assign?version": "Order.version", "/admin/users/{user_id}/ban?reason": "User.ban_reason",
@@ -116,7 +117,7 @@ NOT_SAVED = {
     "/booster-payments/bot/confirm?discord_id", "/booster-payments/bot/confirm?payment_code",
     "/bot/advertiser-applications/{app_id}/review?admin_discord_id",
     "/bot/booster-applications/{app_id}/review?admin_discord_id",
-    "OpenTicket.channel_id", "OpenTicket.order_number", "PastedInDiscord.discord_id", "LeaderChoice.discord_id",
+    "OpenTicket.channel_id", "OpenTicket.order_number", "ClosedTicket.channel_id", "ClosedTicket.closed_by", "PastedInDiscord.discord_id", "LeaderChoice.discord_id",
     *(f"/bot/raids/{{number}}/{what}?discord_id" for what in (
         "signup", "withdraw", "leader", "boosters/{booster_id}/accept", "boosters/{booster_id}/decline", "boosters/{booster_id}/spec",
         "seats", "move", "cancel", "seat/price", "seat/cancel", "seat/absent", "seat/wrong", "start", "report", "wrong", "closing", "close",
@@ -129,6 +130,8 @@ NOT_SAVED = {
     "BotOrderUpdate.deleted_channel_id", "RunStart.payments_seen", "ConfirmPayment.payment_code", "TransactionCreate.payment_code",
     "BotTransactionCreate.payment_code", "BotTransactionCreate.arrived_before", "TransactionCreate.arrived_before",
     "ConfirmPayment.left", "CreateOrderRequest.expected_price", "PaidBackRequest.had", "ForgiveDebt.owes",
+    # In the details of a line of the Audit Log, which take any text.
+    "ClosedTicket.why", "ClosedTicket.transcript",
     # A step is one of a list, which their routes look at.
     "BotTrackingUpdate.step", "LiveTrackingUpdate.step",
     # How many minutes from now.

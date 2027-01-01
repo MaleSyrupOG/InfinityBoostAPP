@@ -146,19 +146,40 @@ test('All Orders names a booster who was deleted, in the list, in its panel and 
   await expect(panel.getByText('Unknown')).toHaveCount(0);
 });
 
+/** The cells that a sheet makes of a file. In Spain and in half of Europe it cuts a line where there is a ';'. */
+function cellsOf(text: string, separator: string): string[] {
+  const cells: string[] = [];
+  for (let at = 0; at <= text.length; at++) {
+    let cell = '';
+    if (text[at] === '"') {
+      for (at++; at < text.length && (text[at] !== '"' || text[at + 1] === '"'); at++) cell += text[at] === '"' ? text[at++] : text[at];
+      at++;
+    }
+    while (at < text.length && text[at] !== separator && !'\r\n'.includes(text[at])) cell += text[at++];
+    cells.push(cell);
+  }
+  return cells;
+}
+
 test('a name in the file of a table is only text for whoever opens it as a sheet', async ({ page }) => {
-  const names = ['=1+1', '+34 600', '-Ana-', '@Bea', '\t=2+2', '-', 'Zoë = Bea'];
+  const inside = ['x;=1+1;y', 'x\t=1+1', 'x\n=1+1', 'x; @Bea', 'x;"=1+1"', 'x,;-Ana-', '1;-500', 'x;=', '1;2', 'Azjol-Nerub', '-500'];
+  const names = ['=1+1', '+34 600', '-Ana-', '@Bea', '\t=2+2', '-', 'Zoë = Bea', ...inside];
   const orders = names.map((name, i) => ({
     id: `o-${i}`, order_number: `WOW-000${i}`, status: 'completed', service_name: 'Mythic+ 10', total_gold: 5, gold_paid: 5, customer_discord_username: name,
     customer_discord_avatar: null, booster_id: null, created_at: '2026-12-20T10:00:00', updated_at: '2026-12-20T10:00:00',
   }));
-  await open(page, '/admin/orders', { user: BOSS, answers: { 'GET /orders/': { orders, total: 7, page: 1, page_size: 20 }, '/admin/boosters': [] } });
+  await open(page, '/admin/orders', { user: BOSS, answers: { 'GET /orders/': { orders, total: names.length, page: 1, page_size: 20 }, '/admin/boosters': [] } });
   await expect(page.getByRole('main').getByText('WOW-0006')).toBeVisible();
 
   const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export CSV' }).click()]);
 
   const text = readFileSync((await file.path())!, 'utf8');
-  for (const said of [",'=1+1,", ",'+34 600,", ",'-Ana-,", ",'@Bea,", ",'\t=2+2,", ',-,', ',Zoë = Bea,']) expect(text).toContain(said);
+  for (const said of [",'=1+1,", ",'+34 600,", ",'-Ana-,", ",'@Bea,", ",\t'=2+2,", ',-,', ',Zoë = Bea,', ",x;'=1+1;y,", ',1;2,', ',Azjol-Nerub,', ',-500,']) {
+    expect(text).toContain(said);
+  }
+  for (const separator of [',', ';', '\t']) {
+    expect(cellsOf(text, separator).filter((cell) => /^\s*[=+\-@]\s*\S/.test(cell) && !/^-?\d*$/.test(cell))).toEqual([]);
+  }
 });
 
 test('no page paints the picture of somebody by itself', () => {

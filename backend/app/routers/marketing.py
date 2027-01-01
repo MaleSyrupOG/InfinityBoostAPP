@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.models.marketing import Affiliate, Bundle, FlashSale
-from app.upload_validation import validate_image_upload
+from app.upload_validation import validate_image_upload, why_no_picture
 from app.models.audit import AuditLog, AuditAction
 from app.models.game import Game
 from app.models.order import Order
@@ -710,8 +710,8 @@ async def upload_bundle_image(
 
     try:
         content, ext = validate_image_upload(content)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid image format")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=why_no_picture(e))
 
     filename = f"{uuid.uuid4()}.{ext}"
     filepath = BUNDLE_UPLOAD_DIR / filename

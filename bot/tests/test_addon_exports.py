@@ -23,9 +23,10 @@ PEOPLE = {ORDER: "all_invite_targets", ROSTER: "players", WHISPER: "targets"}
 @pytest.fixture
 def export(fake_bot):
     """Run the command for these orders. Each one has a buyer and a booster of its own, or all of them the booster `who`. `plays`: the faction of
-    who boosts, None if nobody said it. `in_us`: the orders that are not in EU, where the characters are. `alone`: the ones without a booster."""
+    who boosts, None if nobody said it. `in_us`: the orders that are not in EU, where the characters are. `alone`: the ones without a booster. `team`:
+    how many boosters each order has."""
     async def run(
-        command, orders: str, known: int, linked=True, buyer="Buyer", booster="Booster", plays="horde", odd=(), who=None, in_us=(), alone=(),
+        command, orders: str, known: int, linked=True, buyer="Buyer", booster="Booster", plays="horde", odd=(), who=None, in_us=(), alone=(), team=1,
     ):
         run.asked = []
 
@@ -43,7 +44,9 @@ def export(fake_bot):
             return FakeReply(200, {
                 "character_name": f"{buyer}{n}", "character_realm": "Argent Dawn", "faction": "alliance", "service_name": "Mythic+ 10",
                 "region": "us" if n in in_us else "eu",
-                "boosters": [] if n in alone else [{"discord_id": str(who or n), "discord_username": f"somebody-with-a-long-name-{who or n}"}],
+                "boosters": [] if n in alone else [
+                    {"discord_id": str(who or n + 100 * k), "discord_username": f"somebody-with-a-long-name-{who or n + 100 * k}"} for k in range(team)
+                ],
             })
 
         said = []
@@ -70,6 +73,42 @@ def export(fake_bot):
 
 def _numbers(count: int) -> str:
     return ",".join(f"WOW-{n:04}" for n in range(1, count + 1))
+
+
+def _wrong(count: int) -> str:
+    """What is not a number of anything, as long as fits."""
+    return ",".join(f"{n:02}" + "9" * 98 for n in range(count))
+
+
+@ALL
+async def test_the_same_one_is_asked_for_once(command, export, fake_api):
+    """However many times somebody types it: each one is several requests, and the page of a run is a long one."""
+    message, fields = await export(command, ",".join(["WOW-0001", "wow-0001 "] * 300), known=1)
+    assert len([one for one in export.asked if "/orders/" in one]) == 1 and fields["Orders"] == "WOW-0001"
+
+    await export(command, ",".join(["RUN-12", "run-12", "RUN-012"] * 300), known=0)
+    assert [args[0] for args, _ in fake_api.called("get_run_crew")] == [12]
+
+
+@ALL
+@pytest.mark.parametrize("last", ["WOW-0051", "RUN-12"])
+async def test_more_than_fifty_are_not_asked_for(command, last, export, fake_api):
+    """And who asks reads how many can be. Fifty are, and one that is there twice does not count twice."""
+    message, _ = await export(command, f"{_numbers(50)},{last}", known=51)
+
+    assert message["content"] == "50 orders or runs at most, and these are 51. Export the others apart."
+    assert export.asked == [] and fake_api.calls == []
+
+    _, fields = await export(command, f"{_numbers(50)},WOW-0001", known=50)
+    assert fields["Orders"].startswith("WOW-0001, WOW-0002") and len({one for one in export.asked if "/orders/" in one}) == 50
+
+
+@ALL
+@pytest.mark.parametrize("typed", ["", " , ,"])
+async def test_nothing_is_nothing(command, typed, export):
+    message, _ = await export(command, typed, known=1)
+
+    assert message["content"] == "Provide at least one order number." and export.asked == []
 
 
 @ALL
@@ -111,7 +150,7 @@ async def test_the_names_go_as_they_are(command, export):
 @pytest.mark.parametrize("known", [1, 0], ids=["one is right", "none is"])
 async def test_the_numbers_that_do_not_exist_fit_too(command, known, export):
     """They come as they were typed, and Discord lets somebody type 6,000 characters."""
-    message, fields = await export(command, f"{_numbers(400)},{'9' * 2000}", known=known)
+    message, fields = await export(command, f"{_numbers(5)},{_wrong(45)}", known=known)
 
     said = fields["Not Found"] if known else message["content"]
     assert f"WOW-{known + 1:04}, WOW-{known + 2:04}" in said and " more" in said
@@ -225,7 +264,7 @@ async def test_everything_that_is_wrong_at_once_fits(export, fake_api):
     """Names that the game cannot have, a run where nobody has a character, and many numbers that do not exist. Discord does not take a longer answer."""
     fake_api.responses["get_run_crew"] = _page([{**GOES[2], "name": f"nobody-with-a-name-that-is-long-{n:04}"} for n in range(40)], [])
 
-    message, _ = await export(ROSTER, f"RUN-12,{_numbers(400)}", known=20, odd=range(21), booster="Boosterwithalongernamex")
+    message, _ = await export(ROSTER, f"RUN-12,{_numbers(21)},{_wrong(28)}", known=20, odd=range(21), booster="Boosterwithalongernamex")
 
     said = message["content"]
     assert said.startswith("There is nobody to invite. The game has no character called") and said.count(" more") == 3 and "WOW-0021" in said
@@ -233,7 +272,7 @@ async def test_everything_that_is_wrong_at_once_fits(export, fake_api):
 
 async def test_the_boosters_without_a_character_fit(export):
     """Two teams of forty, and none of them has linked their character."""
-    message, _ = await export(ROSTER, _numbers(80), known=80, linked=False)
+    message, _ = await export(ROSTER, _numbers(2), known=2, linked=False, team=40)
 
     said = message["content"]
     assert "somebody-with-a-long-name-1, " in said and " more" in said

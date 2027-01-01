@@ -39,7 +39,7 @@ def is_administrator():
 
 class RoleNeeded(app_commands.CheckFailure):
     """A command that is shown to everybody and is for the ones with a role. Whoever used it reads which one. The refusals of the
-    buttons are written like this too: str(RoleNeeded("Booster", "close a ticket"))."""
+    buttons are written like this too: str(RoleNeeded("Booster", "use the quick replies"))."""
 
     def __init__(self, role: str, to: str = "use this command") -> None:
         super().__init__(f"You need the {role} role to {to}.")

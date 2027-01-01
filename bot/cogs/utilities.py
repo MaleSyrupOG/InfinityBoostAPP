@@ -11,6 +11,7 @@ from roll_embed import order_price
 from validation import as_text
 from datetime import datetime, timezone
 import io
+from typing import Literal
 
 logger = logging.getLogger(__name__)
 
@@ -63,41 +64,20 @@ class AuditLogger:
             logger.error("[AuditLog] Error: %s", e)
 
 
-class TranscriptGenerator:
-    """Generate ticket transcripts."""
+# Of each file of a transcript. Discord takes 10 MB in a server without boosts
+MOST_OF_A_FILE = 8 * 1024 * 1024
 
-    @staticmethod
-    async def generate(channel: discord.TextChannel) -> str:
-        """Generate a transcript of a channel's messages. All of them: the channel is deleted after it."""
-        messages = []
-        async for message in channel.history(limit=None, oldest_first=True):
-            timestamp = message.created_at.strftime("%Y-%m-%d %H:%M:%S")
-            content = message.content or "[No text content]"
 
-            # Handle embeds
-            if message.embeds:
-                embed_text = []
-                for embed in message.embeds:
-                    if embed.title:
-                        embed_text.append(f"[Embed: {embed.title}]")
-                    if embed.description:
-                        embed_text.append(embed.description[:200])
-                if embed_text:
-                    content += " " + " ".join(embed_text)
-
-            # Handle attachments
-            if message.attachments:
-                attachments = [f"[Attachment: {a.filename}]" for a in message.attachments]
-                content += " " + " ".join(attachments)
-
-            messages.append(f"[{timestamp}] {message.author}: {content}")
-
-        header = f"=== Ticket Transcript: #{channel.name} ===\n"
-        header += f"Generated: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}\n"
-        header += f"Total Messages: {len(messages)}\n"
-        header += "=" * 50 + "\n\n"
-
-        return header + "\n".join(messages)
+def line_of(message: discord.Message) -> str:
+    """A message in a transcript, with who wrote it and when. Only its first line looks like one: the channel is deleted, and nobody can
+    compare it with what its author wrote in the others."""
+    content = message.content or "[No text content]"
+    for embed in message.embeds:
+        content += f" [Embed: {embed.title}]" if embed.title else ""
+        content += f" {embed.description}" if embed.description else ""
+        content += "".join(f"\n{field.name}: {field.value}" for field in embed.fields)  # why somebody opened the ticket is in one
+    content += "".join(f" [Attachment: {one.filename}]" for one in message.attachments)
+    return "\n    ".join(f"[{message.created_at:%Y-%m-%d %H:%M:%S}] {message.author}: {content}".splitlines())
 
 
 class UtilitiesCog(BaseCog):
@@ -178,8 +158,11 @@ class UtilitiesCog(BaseCog):
 
     # ==================== TICKET TRANSCRIPTS ====================
 
-    async def save_transcript(self, channel: discord.TextChannel, closed_by: discord.User) -> bool | None:
-        """Save a transcript of a ticket channel. False if it was not saved, None if no channel is set up for them."""
+    async def save_transcript(self, channel: discord.TextChannel, closed_by: discord.User) -> str | Literal[False] | None:
+        """Save a transcript of a ticket channel, and say where it is. False if it was not saved, None if no channel is set up for them.
+
+        All of it, however long it is: the channel is deleted after it. It goes in files that Discord takes, each one as soon as it is
+        full, so only one is in memory. The last one says what it is of."""
         if not Config.TRANSCRIPT_CHANNEL_ID:
             return None
 
@@ -188,22 +171,29 @@ class UtilitiesCog(BaseCog):
             logger.error("[Transcript] Channel <#%s> not found", Config.TRANSCRIPT_CHANNEL_ID)
             return False
 
-        embed = discord.Embed(
-            title=f"Ticket Transcript: #{channel.name}",
-            color=discord.Color.blue(),
-            timestamp=datetime.now(timezone.utc)
-        )
+        now = datetime.now(timezone.utc)
+        embed = discord.Embed(title=f"Ticket Transcript: #{channel.name}", color=discord.Color.blue(), timestamp=now)
         embed.add_field(name="Closed By", value=f"{closed_by.mention}", inline=True)
         embed.add_field(name="Channel", value=channel.name, inline=True)
+        most = min(MOST_OF_A_FILE, channel.guild.filesize_limit)
+        part, files, messages = io.BytesIO(), 0, 0
+        part.write(f"=== Ticket Transcript: #{channel.name} ===\nGenerated: {now:%Y-%m-%d %H:%M:%S UTC}\n{'=' * 50}\n".encode())
+
+        async def send(number: str, **what) -> discord.Message:
+            part.seek(0)
+            return await transcript_channel.send(file=discord.File(part, filename=f"transcript-{channel.name}-{now:%Y%m%d-%H%M%S}{number}.txt"), **what)
 
         try:
-            transcript_text = await TranscriptGenerator.generate(channel)
-            file = discord.File(
-                io.BytesIO(transcript_text.encode('utf-8')),
-                filename=f"transcript-{channel.name}-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}.txt"
-            )
-            await transcript_channel.send(embed=embed, file=file)
-            return True
+            async for message in channel.history(limit=None, oldest_first=True):
+                line = f"\n{line_of(message)}".encode()
+                if part.tell() + len(line) > most:
+                    files += 1
+                    await send(f"-{files}")
+                    part = io.BytesIO()
+                part.write(line)
+                messages += 1
+            embed.add_field(name="Messages", value=f"{messages:,}", inline=True)
+            return (await send(f"-{files + 1}" if files else "", embed=embed)).jump_url
         except Exception as e:  # whatever it was, the conversation is only in the ticket
             logger.error("[Transcript] Error saving %s: %s", channel.mention, e)
             return False
@@ -239,7 +229,7 @@ class UtilitiesCog(BaseCog):
             for status, (orders, total) in listed.items():
                 look, is_open = looks.ORDER[status], status != "completed"
                 lines = [
-                    f"`{o['order_number']}` - {as_text(o['service_name'], 30)}"
+                    f"`{o['order_number']}` - {as_text(o['public_name'], 30)}"
                     + (f" ({order_price(o)})" if status in ("pending", "confirmed") else "") for o in orders
                 ]
                 if is_open and total > len(orders):

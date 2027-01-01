@@ -162,17 +162,13 @@ async def refresh_team(db, order, *extra_ids, invitation_only=False, ended=None)
         data["ended_invitation"] = str(ended)
     message = {"type": "team_update", "data": data}
     ids = select(OrderBooster.booster_id).where(OrderBooster.order_id == order.id)
-    accounts = await db.scalars(select(User.discord_id).where(
+    accounts = (await db.scalars(select(User.discord_id).where(
         User.id.in_(ids) | User.id.in_([order.customer_id, order.booster_id, *extra_ids])
-    ))
+    ))).all()
     await db.commit()  # it only read: whoever is told next can take seconds, and needs no connection
-    reached = set()
     try:
-        for discord_id in accounts:
-            if discord_id:
-                reached |= await manager.send_personal(message, discord_id)
         # The admins build teams too, from the page of the order.
-        await manager.broadcast(message, audience={"admin"}, skip=reached)
+        await manager.send_to(message, accounts, audience={"admin"})
     except Exception:
         logger.warning("Team session offline for %s", order.order_number)
 

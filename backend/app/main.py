@@ -170,7 +170,9 @@ class CacheControlMiddleware(BaseHTTPMiddleware):
 
 
 # HTTPS enforcement middleware (for production behind reverse proxy)
-_INTERNAL_HOSTS = frozenset({"localhost", "127.0.0.1", "backend", "0.0.0.0"})
+# Who calls from inside the server has no certificate to look at. A name without a dot is one of the network of Docker, such as the
+# `backend` of this installation or the one of a copy for a client (API_URL in whitelabel/templates/env.template)
+_INTERNAL_HOSTS = frozenset({"127.0.0.1", "0.0.0.0"})
 
 
 class HTTPSRedirectMiddleware(BaseHTTPMiddleware):
@@ -190,7 +192,8 @@ class HTTPSRedirectMiddleware(BaseHTTPMiddleware):
         settings = get_settings()
         if not settings.debug and forwarded_proto == "http":
             host = request.headers.get("Host", "")
-            if host.split(":")[0] not in _INTERNAL_HOSTS:
+            name = host.split(":")[0]
+            if "." in name and name not in _INTERNAL_HOSTS:
                 url = request.url.replace(scheme="https")
                 return RedirectResponse(url=str(url), status_code=301)
 
@@ -1398,6 +1401,9 @@ app.add_middleware(HTTPSRedirectMiddleware)
 # Add audit logging middleware
 app.add_middleware(AuditLogMiddleware)
 
+# What a request can ask for. Any other word is counted as one, because whoever sends it chooses it
+_METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"})
+
 # Metrics middleware — track request count, duration, and active connections.
 # Skips /metrics itself to avoid self-instrumentation loops.
 @app.middleware("http")
@@ -1413,16 +1419,18 @@ async def metrics_middleware(request: Request, call_next):
     finally:
         duration = time.monotonic() - start
         # Of the route, and not of the request: its path can have the Discord ID of somebody, and the monitoring keeps it. Whatever has no
-        # route is counted together, but for the pictures of the catalogue
-        endpoint = getattr(request.scope.get("route"), "path", None) or request.scope.get("root_path") or "no route"
+        # route is counted together, but for the pictures of the catalogue. A route that does not take this method is not one for it
         status_code = response.status_code if response is not None else 500
+        route = getattr(request.scope.get("route"), "path", None) or request.scope.get("root_path")
+        endpoint = route if route and status_code != 405 else "no route"
+        method = request.method if request.method in _METHODS else "other"
         REQUEST_COUNT.labels(
-            method=request.method,
+            method=method,
             endpoint=endpoint,
             status_code=status_code,
         ).inc()
         REQUEST_DURATION.labels(
-            method=request.method,
+            method=method,
             endpoint=endpoint,
         ).observe(duration)
         ACTIVE_CONNECTIONS.dec()

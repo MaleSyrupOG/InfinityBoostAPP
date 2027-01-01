@@ -352,7 +352,7 @@ def test_a_team_has_places(fake_bot):
     assert ready.footer.text == "4 of 4 places taken. Leader: use /start to begin"
 
 
-@pytest.mark.parametrize("button, what", [("close_ticket", "close a ticket"), ("add_user", "add somebody to a ticket"), ("canned_responses", "use the quick replies")])
+@pytest.mark.parametrize("button, what", [("add_user", "add somebody to a ticket"), ("canned_responses", "use the quick replies")])
 async def test_a_button_says_which_role_it_needs(button, what, fake_bot, fake_guild):
     event = SimpleNamespace(user=FakeMember(9, "Somebody"), guild=fake_guild, channel=FakeChannel(77), response=AsyncMock())
 

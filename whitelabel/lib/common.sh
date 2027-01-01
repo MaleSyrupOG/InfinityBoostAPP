@@ -189,6 +189,29 @@ remove_containers_of_before() {
   done
 }
 
+# The user of a tenant, which its backend goes in with, reads and writes rows and nothing more, as the one of Infinity Boost
+# (postgres/init-user.sql): what makes and changes the tables is migrate_tenant. Every update says it again, for the tenants that exist
+# already: whatever else the user had goes, and its tables are of postgres. All at once, so a backend that is running does not notice.
+limit_database_user() {
+  local tenant_id="$1" db_name="\"${1}_db\"" db_user="\"${1}_user\""
+  docker exec -i wow_pos_db psql -U postgres -q -v ON_ERROR_STOP=1 -1 -d "${tenant_id}_db" <<SQL
+REASSIGN OWNED BY ${db_user} TO postgres;
+REVOKE ALL ON DATABASE ${db_name} FROM ${db_user};
+GRANT CONNECT ON DATABASE ${db_name} TO ${db_user};
+REVOKE ALL ON SCHEMA public FROM ${db_user};
+GRANT USAGE ON SCHEMA public TO ${db_user};
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM ${db_user};
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${db_user};
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM ${db_user};
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${db_user};
+ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM ${db_user};
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ${db_user};
+ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM ${db_user};
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO ${db_user};
+SQL
+  log_ok "The user of '${tenant_id}' reads and writes rows in its database, and nothing more"
+}
+
 # Bring the database of a tenant up to date with the backend that was just built, before it starts: it has the packages and the
 # settings that the migrations need. They are not in its image (backend/.dockerignore), so it reads the ones of the repository.
 # As postgres, because the user of the tenant does not own the tables.

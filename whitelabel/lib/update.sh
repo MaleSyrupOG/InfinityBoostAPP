@@ -41,6 +41,7 @@ update_tenant() {
   if [[ "$run_migrations" == "true" ]]; then
     migrate_tenant "$tenant_id"
   fi
+  limit_database_user "$tenant_id"
 
   log_info "Restarting containers..."
   remove_containers_of_before "$tenant_id"

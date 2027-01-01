@@ -36,12 +36,16 @@ const roleOf = ({ user_role }: AuditLogEntry) => (user_role && user_role !== 'sy
 /** What it was done to: "WOW-0027", and of a transaction "WOW-0030 · 50,000g". */
 const whichOne = ({ resource_name }: AuditLogEntry) => resource_name?.replace(/ - (\d+)g$/, (_, gold: string) => ` · ${formatGold(Number(gold))}`)
 
+/** A message of Discord, such as the transcript of a ticket. Any other address is only text: somebody can have written it. */
+const isInDiscord = (value: string) => /^https:\/\/discord\.com\/channels\/[\d/]+$/.test(value)
+
 const inOneLine = (details: Detail[]) => details.map(({ name, value }) => `${name}: ${value}`).join(' · ')
 /** What there is room for in the list: the gold first, and neither an id nor a name that the line has already. The file and what a row opens have
  *  everything. */
 function inShort(row: AuditLogEntry): string {
   const said = [row.resource_name, whoDid(row)]
   const some = auditDetails(row.details).filter(({ isId, value }) => !isId && !said.includes(value))
+    .map((one) => (isInDiscord(one.value) ? { ...one, value: 'In Discord' } : one))
   return inOneLine([...some.filter(({ isGold }) => isGold), ...some.filter(({ isGold }) => !isGold)])
 }
 
@@ -249,7 +253,11 @@ function AuditLogDetail({ entry, ids }: { entry: AuditLogEntry; ids: Record<stri
           <h3 className="text-sm font-medium text-gray-400 mb-2">Details</h3>
           <div className="bg-midnight-deep border border-midnight-purple/30 rounded-lg p-3 space-y-3">
             {details.map(({ name, value }) => (
-              <DetailRow key={name} label={name}><span className="text-white text-sm text-right min-w-0 [overflow-wrap:anywhere]">{value}</span></DetailRow>
+              <DetailRow key={name} label={name}>
+                {isInDiscord(value) ? (
+                  <a href={value} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[44px] items-center text-wow-gold text-sm hover:underline">Open in Discord</a>
+                ) : <span className="text-white text-sm text-right min-w-0 [overflow-wrap:anywhere]">{value}</span>}
+              </DetailRow>
             ))}
           </div>
         </div>

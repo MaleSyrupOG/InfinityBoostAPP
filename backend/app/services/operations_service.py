@@ -447,9 +447,11 @@ class OperationsService:
         dispute._cached_order_number = order_number
         return dispute
 
-    async def refuse_more_evidence(self, db: AsyncSession, dispute_id: uuid.UUID) -> None:
-        """Before the file is saved. The dispute is locked until the commit: two at once could both be the last one."""
-        await db.execute(select(Dispute.id).where(Dispute.id == dispute_id).with_for_update())
+    async def refuse_more_evidence(self, db: AsyncSession, dispute_id: uuid.UUID, *, lock: bool) -> None:
+        """Before the file is read, and again with a `lock` before it is saved. The dispute stays locked until the commit: two at once could
+        both be the last one."""
+        if lock:
+            await db.execute(select(Dispute.id).where(Dispute.id == dispute_id).with_for_update())
         if await count_evidence(db, dispute_id) >= MAX_EVIDENCE:
             raise ValueError(f"Maximum {MAX_EVIDENCE} files per dispute")
 

@@ -84,7 +84,7 @@ async def test_the_owner_answers_an_application(kind, click, owner):
     assert ((await click(button.callback, owner))[0], (await click(button.callback, next(PEOPLE)))[0]) == (False, True)
 
 
-@pytest.mark.parametrize("name", ["close_ticket", "add_user", "canned_responses"])
+@pytest.mark.parametrize("name", ["add_user", "canned_responses"])
 async def test_the_owner_uses_the_buttons_of_a_ticket(name, click, fake_bot, owner):
     view = tickets.TicketControlView(SimpleNamespace(bot=fake_bot))
     button = getattr(view, name).callback

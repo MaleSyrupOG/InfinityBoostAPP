@@ -532,6 +532,7 @@ async def test_an_update_without_a_picture_is_as_before(progress, backend):
     (400, "Invalid image format"), (400, "Maximum 20 screenshots per order"),
     (403, "Only the boosters of this order or an admin can upload screenshots"),
     (413, "Image exceeds maximum allowed size of 10 MB"),
+    (429, "Too many files are arriving at once. Wait a moment and send it again"),  # and not that it may be posted already
 ])
 async def test_a_refused_picture_says_why_and_posts_nothing(refusal, progress, backend, ticket, customer_member):
     backend.refusal = refusal

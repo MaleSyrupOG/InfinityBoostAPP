@@ -3,6 +3,7 @@
 Covers:
 - Every message with the name of a service, one by one. Each place of the code that writes one has its message here
 - No text of the bot has the name as it came: a new place without as_text is found in the code
+- What everybody in a channel reads does not say what a customer asked for: there it is a Custom Order
 - The character that somebody linked: one from before the API looked at its name can be any text, and an admin reads it. The one of an
   order has the rules of the game (validate_wow_name), so it cannot carry a link
 """
@@ -102,7 +103,7 @@ def world(fake_bot, fake_api, fake_guild, booster_cog, make_order, customer_memb
     )
 
     def order(**changes):
-        made = make_order(service_name=NAMES[0], customer_name="Leo", customer_discord_id="222", booster_discord_id="111", **changes)
+        made = make_order(service_name=NAMES[0], public_name="Custom Order", customer_name="Leo", customer_discord_id="222", booster_discord_id="111", **changes)
         fake_api.responses.update(get_order=made, list_orders=[made], staff_orders={"orders": [made], "total": 1})
         return made
     fake_api.responses.update(change_order={"success": True}, get_payment={"left": 5, "pay_to": None, "code": "PAY-1", "waits": True})
@@ -127,12 +128,6 @@ async def the_gold_of_an_order(world):
         **world.order(status="cancelled"), "left": 0, "code": "PAY-ABC123", "refund": {"status": "pending", "amount": 5},
     }
     return [ask_for_code(gold, {"gold_amount": 5}), ask_to_return(gold)]
-
-
-@written_by("cogs/admin.py complete_order")
-async def an_order_that_an_admin_completes(world):
-    world.order(status="in_progress")
-    return await world.use(AdminCog.complete_order, AdminCog(world.bot), NUMBER)
 
 
 @written_by("cogs/admin.py set_price")
@@ -286,14 +281,6 @@ async def what_a_booster_has_earned(world):
     return await world.use(BoosterCog.view_earnings, world.booster_cog)
 
 
-@written_by("cogs/utilities.py update_order_status_channel")
-async def the_board_of_the_orders(world):
-    world.api.responses["newest_orders"] = [world.order()], 1
-    cog = UtilitiesCog(world.bot)
-    await cog.update_order_status_channel.coro(cog)
-    return world.channel(61)
-
-
 def _to_the_customer(handler, **body):
     async def told(world):
         assert (await ask(handler, order_number=NUMBER, service_name=NAMES[0], customer_discord_id="222", **body))[0] == 200
@@ -363,6 +350,40 @@ async def test_a_link_in_the_name_is_read_as_text(place, name, world, monkeypatc
     monkeypatch.setitem(globals(), "LINKS", name.removeprefix("[Custom] "))
 
     assert_shown(await MESSAGES[place](world))
+
+
+async def an_order_that_an_admin_completes(world):
+    world.order(status="in_progress")
+    return await world.use(AdminCog.complete_order, AdminCog(world.bot), NUMBER)
+
+
+async def the_board_of_the_orders(world):
+    world.api.responses["newest_orders"] = [world.order()], 1
+    cog = UtilitiesCog(world.bot)
+    await cog.update_order_status_channel.coro(cog)
+    return world.channel(61)
+
+
+@pytest.mark.parametrize("message", [the_board_of_the_orders, an_order_that_an_admin_completes], ids=lambda one: one.__name__)
+async def test_what_everybody_reads_does_not_say_what_somebody_asked_for(message, world):
+    read = texts(*await message(world))
+
+    assert [text for text in read if "Custom Order" in text] and "a.test" not in str(read)
+
+
+def test_no_answer_that_everybody_reads_has_the_name():
+    """A command that answers in its channel, and not only to who used it."""
+    public = {}
+    for path in SOURCES:
+        for one in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(one, ast.AsyncFunctionDef) and any(
+                isinstance(call, ast.Call) and ast.unparse(call.func).endswith(("followup.send", "response.send_message"))
+                and not {word.arg for word in call.keywords} & {"ephemeral", None} for call in ast.walk(one)
+            ):
+                public[one.name] = ast.unparse(one)
+
+    assert {"assign_booster", "cancel_order", "complete_order", "manual_report"} <= public.keys()
+    assert [name for name, code in public.items() if "service_name" in code] == []
 
 
 async def test_an_order_without_a_name_is_a_custom_order(world):

@@ -24,6 +24,7 @@ from validation import as_text, validate_order_number
 logger = logging.getLogger(__name__)
 
 _RUN = re.compile(r"RUN-(\d{1,9})")
+MOST = 50  # in one export: each one is some requests to the API
 
 
 def _key(one: dict) -> str:
@@ -138,6 +139,19 @@ class OrderExportCog(BaseCog):
             role.id in (Config.ADVERTISER_ROLE_ID, Config.BOOSTER_ROLE_ID) for role in member.roles
         )
 
+    @staticmethod
+    async def _chosen(interaction: discord.Interaction, orders: str) -> list[str]:
+        """The orders and the runs that somebody typed, each one once, before anything is asked for. Without any, or with too many, they read
+        it and there is nothing to do."""
+        numbers = list(dict.fromkeys(re.sub(r"^RUN-0+(?=\d+$)", "RUN-", one.strip().upper()) for one in orders.split(",") if one.strip()))
+        if 0 < len(numbers) <= MOST:
+            return numbers
+        await interaction.followup.send(
+            f"{MOST} orders or runs at most, and these are {len(numbers)}. Export the others apart." if numbers else "Provide at least one order number.",
+            ephemeral=True,
+        )
+        return []
+
     async def _fetch_order(self, order_number: str, user: discord.Member) -> dict | None:
         """An order with its boosters, if whoever asks is in it or manages the orders: the API decides. For anybody else it is
         not found, and so is what is not the number of an order."""
@@ -218,16 +232,15 @@ class OrderExportCog(BaseCog):
 
         await interaction.response.defer(ephemeral=True)
 
+        order_numbers = await self._chosen(interaction, orders)
+        if not order_numbers:
+            return
+
         characters_cog, char = self.bot.get_cog("CharactersCog"), None
         if characters_cog:
             char = await characters_cog._require_linked_character(interaction)
             if not char:
                 return
-
-        order_numbers = [o.strip().upper() for o in orders.split(",") if o.strip()]
-        if not order_numbers:
-            await interaction.followup.send("Provide at least one order number.", ephemeral=True)
-            return
 
         # Collect all buyers and boosters across orders, deduplicated
         all_buyers = {}  # key: "name-realm"
@@ -334,16 +347,15 @@ class OrderExportCog(BaseCog):
 
         await interaction.response.defer(ephemeral=True)
 
+        order_numbers = await self._chosen(interaction, orders)
+        if not order_numbers:
+            return
+
         characters_cog = self.bot.get_cog("CharactersCog")
         if characters_cog:
             char = await characters_cog._require_linked_character(interaction)
             if not char:
                 return
-
-        order_numbers = [o.strip().upper() for o in orders.split(",") if o.strip()]
-        if not order_numbers:
-            await interaction.followup.send("Provide at least one order number.", ephemeral=True)
-            return
 
         # Collect all boosters deduplicated
         all_players = {}  # key: "name-realm"
@@ -456,16 +468,15 @@ class OrderExportCog(BaseCog):
 
         await interaction.response.defer(ephemeral=True)
 
+        order_numbers = await self._chosen(interaction, orders)
+        if not order_numbers:
+            return
+
         characters_cog, char = self.bot.get_cog("CharactersCog"), None
         if characters_cog:
             char = await characters_cog._require_linked_character(interaction)
             if not char:
                 return
-
-        order_numbers = [o.strip().upper() for o in orders.split(",") if o.strip()]
-        if not order_numbers:
-            await interaction.followup.send("Provide at least one order number.", ephemeral=True)
-            return
 
         targets = {}  # key: "name-realm"
         no_customers = []

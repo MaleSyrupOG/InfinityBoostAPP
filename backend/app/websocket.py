@@ -17,6 +17,13 @@ STAFF_ROLES = frozenset({"admin", "booster", "advertiser"})
 # seven times in the first minute (LONGEST_WAIT_MS in useWebSocket.ts). The rest is for whoever loads it again and again.
 TIMES_A_MINUTE = 12
 
+# How long a page has to take a message. It only waits when more than the buffers of the two computers is on its way to it already, and a message
+# is some hundred letters: a page that reads, also on a slow phone, takes it at once.
+SECONDS_TO_TAKE_IT = 3
+# How long whoever sends it waits for the pages. One that reads has it before, and the others can go on by themselves: many notices are told to one
+# person after another.
+A_MOMENT = 0.1
+
 
 class ConnectionManager:
     """Manages WebSocket connections for real-time updates."""
@@ -44,6 +51,8 @@ class ConnectionManager:
         self.tokens: Dict[WebSocket, dict] = {}
         # The ones that are being closed: asyncio only keeps a weak reference to a task.
         self._closing: Set[asyncio.Task] = set()
+        # What the pages are taking now, which whoever sent it may not wait for
+        self._sending: Set[asyncio.Task] = set()
         # Internal user id -> Discord id, for the users connected right now.
         self._discord_ids: Dict[str, str] = {}
         # Track connections per IP for DoS prevention
@@ -177,22 +186,46 @@ class ConnectionManager:
         `user_id` may be the Discord id or the internal user id. Returns the
         connections reached; a user who is not connected is skipped.
         """
-        key = str(user_id)
-        if key not in self.active_connections:
-            key = self._discord_ids.get(key)
-        connections = self.active_connections.get(key) if key else None
-        if not connections:
+        return await self._send(message, self.active_connections.get(self._key(user_id), ()))
+
+    def _key(self, user_id) -> str:
+        """The Discord id of somebody who is connected, by either of their ids."""
+        return self._discord_ids.get(str(user_id), str(user_id))
+
+    async def send_to(self, message: dict, user_ids: Iterable, audience: Iterable[str] = STAFF_ROLES) -> None:
+        """To these people and to whoever holds one of the `audience` roles: each page once, and all of them at once, so that nobody waits for
+        the page of somebody else."""
+        people = dict.fromkeys(self._key(who) for who in user_ids if who)
+        theirs = [page for who in people for page in self.active_connections.get(who, ())]
+        await asyncio.gather(*(self.send_personal(message, who) for who in people), self.broadcast(message, audience=audience, skip=theirs))
+
+    async def _send(self, message: dict, connections: Iterable[WebSocket]) -> Set[WebSocket]:
+        """To all of them at once, so nobody waits for the page of somebody else, and whoever sends it waits only a moment. The ones that took
+        it by then."""
+        sending = {asyncio.create_task(self._send_one(message, one)): one for one in connections}
+        if not sending:
             return set()
-        reached: Set[WebSocket] = set()
-        # Sending yields, and a connect or disconnect may change the set meanwhile.
-        for connection in list(connections):
-            try:
+        for task in sending:
+            self._sending.add(task)
+            task.add_done_callback(self._sending.discard)
+        ended, _ = await asyncio.wait(sending, timeout=A_MOMENT)
+        return {sending[task] for task in ended if task.result()}
+
+    async def _send_one(self, message: dict, connection: WebSocket) -> bool:
+        """False if the page is not there, and it hears nothing more. One that has stopped reading is closed, and comes back when it can: the
+        pings of the server wait behind what it has not read, so they do not see it."""
+        try:
+            async with asyncio.timeout(SECONDS_TO_TAKE_IT):
                 await connection.send_json(message)
-                reached.add(connection)
-            except Exception:  # Intentionally broad: any send failure means dead connection
-                connections.discard(connection)
-                self._roles.pop(connection, None)
-        return reached
+            return True
+        except Exception as error:  # Intentionally broad: any send failure means dead connection
+            whose = next((who for who, pages in self.active_connections.items() if connection in pages), None)
+            if isinstance(error, TimeoutError) and whose:
+                logger.info("A live page did not take a message in %d seconds, and was closed", SECONDS_TO_TAKE_IT)
+                self.close_page(connection, whose, 1013)  # Try Again Later
+            self._roles.pop(connection, None)
+            self.active_connections.get(whose, set()).discard(connection)
+            return False
 
     async def broadcast(
         self,
@@ -204,36 +237,22 @@ class ConnectionManager:
 
         Messages carry identifiers, not order details: each client then asks the
         API for what it is allowed to see. `skip` leaves out connections that
-        already got the message personally.
+        get the message personally.
         """
         wanted = frozenset(audience)
         skipped = set(skip)
-        for connection, roles in list(self._roles.items()):
-            if connection in skipped or not roles & wanted:
-                continue
-            try:
-                await connection.send_json(message)
-            except Exception:  # Intentionally broad: any send failure means dead connection
-                self._roles.pop(connection, None)
-
-    async def _notify_parties(self, message: dict, *user_ids: str | None):
-        """Send to the given users, then to the rest of the staff, once each."""
-        reached: Set[WebSocket] = set()
-        for user_id in user_ids:
-            if user_id:
-                reached |= await self.send_personal(message, user_id)
-        await self.broadcast(message, skip=reached)
+        await self._send(message, [one for one, roles in self._roles.items() if one not in skipped and roles & wanted])
 
     async def notify_order_update(self, order_data: dict, customer_id: str | None = None, booster_id: str | None = None):
         """Tell the customer, the booster and the staff that an order changed.
 
         `customer_id` and `booster_id` may be Discord ids or internal user ids.
         """
-        await self._notify_parties({"type": "order_update", "data": order_data}, customer_id, booster_id)
+        await self.send_to({"type": "order_update", "data": order_data}, (customer_id, booster_id))
 
     async def notify_step_update(self, order_data: dict, customer_id: str | None = None, booster_id: str | None = None):
         """Tell the customer, the booster and the staff about boost step progress."""
-        await self._notify_parties({"type": "step_update", "data": order_data}, customer_id, booster_id)
+        await self.send_to({"type": "step_update", "data": order_data}, (customer_id, booster_id))
 
     def give_roles(self, discord_id: str, roles: Iterable[str]) -> None:
         """Their open pages hear what is of these roles from now on. They had the ones of when they opened."""
@@ -268,11 +287,7 @@ class ConnectionManager:
         """
         # Closing yields, and each page that goes takes itself out of these sets meanwhile.
         pages = [*self._counted]
-        for ws in pages:
-            try:
-                await ws.close(code=1001)
-            except Exception:  # Intentionally broad: connection may already be dead during shutdown
-                pass
+        await asyncio.gather(*(self._close(page, 1001) for page in pages))
         self.active_connections.clear()
         self.broadcast_connections.clear()
         self._ip_connections.clear()

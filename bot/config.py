@@ -74,6 +74,9 @@ class Config:
                 "Neither SLA_ALERT_CHANNEL_ID nor AUDIT_LOG_CHANNEL_ID is set: what needs an admin is not said in Discord"
             )
 
+        if not cls.TRANSCRIPT_CHANNEL_ID:
+            logger.warning("TRANSCRIPT_CHANNEL_ID is not set: nothing is kept of what was said in a support ticket once it closes")
+
     @classmethod
     def alerts_channel_id(cls) -> int:
         """The channel where all the admins read what needs one of them, and who takes care of it."""

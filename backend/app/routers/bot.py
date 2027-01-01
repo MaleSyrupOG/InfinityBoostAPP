@@ -47,7 +47,7 @@ from app.services.assembly_service import (
     open_orders,
 )
 from sqlalchemy.orm import joinedload
-from uuid import UUID, uuid4
+from uuid import NAMESPACE_OID, UUID, uuid4, uuid5
 from app.models.user import User, UserRole
 from app.services.auth import (
     NOT_A_BOOSTER, YOU_ARE_NO_BOOSTER, YOU_HAVE_NO_PROFILE, discord_account, has_role, refuse_outside_the_server, refuse_unless_booster,
@@ -108,7 +108,7 @@ from app.routers.orders._helpers import (
 )
 from app.services.audit_service import log_audit_event, log_order_event
 from app.services.screenshots import CAPTION_LENGTH, add_screenshot, announce_screenshots, waiting_for_discord
-from app.models.audit import AuditAction
+from app.models.audit import AuditAction, AuditLog
 from app.wording import category_name, counted
 
 logger = logging.getLogger(__name__)
@@ -345,6 +345,7 @@ class BotOrderResponse(BaseModel):
     started_at: datetime | None = None
     first_started_at: datetime | None = None
     former_boosters: list[str] = []  # who had a place in it and has not now: they are not in its ticket
+    public_name: str | None = None  # the service, in a message that everybody reads. Not of an order that has just been made
     # Of an order that an advertiser has just booked.
     advertiser_cut: int = 0
     commission_rate_display: str | None = None
@@ -719,6 +720,7 @@ async def get_bot_order(
         booster_names=names,
         discord_channel_id=order.discord_channel_id,
         service_name=service_name,
+        public_name=order.shown_as(service),
         scheduled_for=order.scheduled_for,
         current_step=order.current_step,
         character_name=order.character_name,
@@ -1035,6 +1037,7 @@ async def list_bot_orders(
             "booster_names": names,
             "discord_channel_id": order.discord_channel_id,
             "service_name": service_name,
+            "public_name": order.shown_as(service),  # for a message that everybody reads
             "character_name": order.character_name,
             "character_realm": order.character_realm,
             "region": order.region.value,
@@ -1112,6 +1115,38 @@ async def list_ended_tickets(data: OpenTickets, db: AsyncSession = Depends(get_d
                 "cancel_reason": order.cancel_reason, "payment_expired": order.payment_expired,
             })
     return {"tickets": ended}
+
+
+class ClosedTicket(BaseModel):
+    """A support ticket that is not there any more. People are their Discord ID."""
+    model_config = ConfigDict(strict=True)
+
+    channel_id: str = Field(..., pattern=r"^\d{1,20}$")  # no other ticket has it
+    opened_by: str | None = Field(None, max_length=50)  # None: the bot could not tell
+    closed_by: str | None = Field(None, max_length=50)  # None: nobody did, and `why` says it
+    why: str | None = Field(None, max_length=200)
+    transcript: str | None = Field(None, max_length=200)  # its link. None: the server keeps none
+
+
+@router.post("/tickets/closed")
+async def write_down_a_closed_ticket(data: ClosedTicket, db: AsyncSession = Depends(get_db), _: bool = Depends(verify_bot_key)):
+    """One line of the Audit Log, which is all that the website knows of the ticket. The bot asks again if the answer does not arrive."""
+    line = uuid5(NAMESPACE_OID, f"ticket {data.channel_id}")
+    if await db.get(AuditLog, line):
+        return {"success": True}
+    people = {user.discord_id: user for user in await db.scalars(select(User).where(User.discord_id.in_([data.opened_by, data.closed_by])))}
+    opened_by, nobody_here = people.get(data.opened_by), "Somebody without an account"
+    # Only an account has its name and its ID in the line, which go with it (accounts.py). Of anybody else, also of whoever asked in the ticket
+    # to be deleted, nobody could take them out of here: the transcript has who they are. Only who opened it and the admins can close it
+    await log_audit_event(
+        db, AuditAction.TICKET_CLOSED, people.get(data.closed_by), resource_type="ticket", id=line,
+        user_name=None if not data.closed_by else nobody_here if data.closed_by == data.opened_by else "An admin without an account",
+        resource_id=opened_by.discord_id if opened_by else None,
+        resource_name=opened_by.discord_username if opened_by else nobody_here if data.opened_by else "Not known",
+        details={**({"reason": data.why} if data.why else {}), "transcript": data.transcript or "This server keeps none"},
+    )
+    await db.commit()
+    return {"success": True}
 
 
 @router.patch("/orders/{order_number}")

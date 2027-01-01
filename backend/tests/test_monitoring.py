@@ -20,6 +20,7 @@ from app.config import get_settings
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
+WHO = "00000000-0000-0000-0000-000000000000"
 MONITORING = Path(__file__).resolve().parents[2] / "monitoring"
 RULES = [
     rule for path in sorted(MONITORING.glob("*.rules.yml"))
@@ -110,6 +111,32 @@ async def test_without_a_key_nobody_reads_them(client, monkeypatch):
 
 async def _nothing(*_):
     return None
+
+
+# ------------------------------------------------------------------------------- how many numbers there are
+
+
+def _counted() -> set[tuple[str, str]]:
+    """Each pair of a method and a route that there is a number of, in both."""
+    return {
+        (sample.labels["method"], sample.labels["endpoint"])
+        for metric in (metrics.REQUEST_COUNT, metrics.REQUEST_DURATION) for family in metric.collect() for sample in family.samples
+    }
+
+
+async def test_what_somebody_sends_makes_no_number_of_its_own(client):
+    """Each one stays until the API starts again, and is read every 15 seconds. Whatever is asked, there are as many as routes, and a few more."""
+    metrics.REQUEST_COUNT.clear(), metrics.REQUEST_DURATION.clear()
+
+    for method in ("PROPFIND", "LOCK", "M-SEARCH", "SUBSCRIBE", "ANYTHING"):
+        for path in ("/services", "/auth/me", f"/orders/{WHO}/screenshots", "/nothing", "/uploads/services/a.png"):
+            assert (await client.request(method, path)).status_code in (404, 405)
+    for method in ("DELETE", "PUT", "HEAD", "PATCH"):
+        assert (await client.request(method, f"/orders/{WHO}/screenshots")).status_code == 405
+    assert _counted() == {(method, "no route") for method in ("other", "DELETE", "PUT", "HEAD", "PATCH")}
+
+    await client.get("/auth/me")
+    assert ("GET", "/auth/me") in _counted()
 
 
 # ------------------------------------------------------------------------------- what is watched besides the requests

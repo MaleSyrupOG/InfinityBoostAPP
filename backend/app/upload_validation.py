@@ -15,7 +15,8 @@ two validators:
   MP4, and WebM with a 10 MB limit.
 
 Both raise ``ValueError`` with a generic message on rejection to avoid
-leaking the server's allowlist to potential attackers.
+leaking the server's allowlist to potential attackers. Only a picture that is
+too large says so: whoever sends it can make it smaller.
 
 They return what has to be saved: a picture comes back without what the phone
 wrote in it (picture_notes.py).
@@ -25,7 +26,7 @@ from __future__ import annotations
 
 import filetype
 
-from app.picture_notes import without_notes
+from app.picture_notes import TooManyPixels, without_notes
 
 # ---------------------------------------------------------------------------
 # Image uploads (service images, order screenshots)
@@ -65,8 +66,15 @@ GENERIC_REJECTION: str = "Upload failed. Please try a different file."
 def _picture(content: bytes, mime: str) -> bytes:
     try:
         return without_notes(content, mime)
+    except TooManyPixels:
+        raise
     except ValueError:  # it only begins like a picture
         raise ValueError(GENERIC_REJECTION) from None
+
+
+def why_no_picture(refused: ValueError) -> str:
+    """For a route that only takes pictures: what whoever sends one reads."""
+    return str(refused) if isinstance(refused, TooManyPixels) else "Invalid image format"
 
 
 def validate_image_upload(content: bytes, max_size: int = MAX_IMAGE_SIZE) -> tuple[bytes, str]:

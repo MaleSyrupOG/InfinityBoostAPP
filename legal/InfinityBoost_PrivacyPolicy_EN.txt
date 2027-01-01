@@ -1,12 +1,12 @@
 Privacy Policy – Infinity Boost
-Last updated: December 31, 2026
+Last updated: January 1, 2027
 
 1. Data controller: Infinity Boost, without registered fiscal address, email: admin@infinityboost.me
 2. Data collected:
 - From Discord, when you sign in: your ID, your name, your picture and your roles in our server, which we read again every few minutes. Discord is the only way to sign in, and it does not give us your email address.
 - If you write them in Settings: an email address, for the notices of your orders, and your Battle.net tag. You can take them off there.
 - Your orders: the character, its realm, class, faction and region, your notes, the history of the order and the pictures of its progress.
-- What you write or send: reviews, disputes and their files, applications to join the team, saved characters and orders, and our Discord tickets. When a ticket closes, a copy of it can be kept in our Discord server.
+- What you write or send: reviews, disputes and their files, applications to join the team, saved characters and orders, and our Discord tickets. When a ticket closes, a copy of it can be kept in our Discord server. The website keeps where that copy is, and who opened the ticket and who closed it if they have an account here.
 - If you are a booster or an advertiser: your characters, your rolls, your rating, your profile and the warnings that you got.
 - Who gave you the code that you used, if somebody did, and your balance.
 - Your IP address, with your sign-ins, your orders and what you change on the website.

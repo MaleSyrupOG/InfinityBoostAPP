@@ -105,6 +105,7 @@ def make_order():
             "order_number": "WOW-0001",
             "status": "rolling",
             "service_name": "Mythic+ 10",
+            "public_name": "Mythic+ 10",
             "region": "eu",
             "faction": "horde",
             "total_gold": 100000,

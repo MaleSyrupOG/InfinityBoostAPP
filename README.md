@@ -213,6 +213,7 @@ copy the ID of a server, a channel or a role, turn on **Developer Mode** in Disc
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `DISCORD_BOT_TOKEN` | From the application |
 | `DISCORD_GUILD_ID` | Your server |
 | `ORDER_CHANNEL_ID`, `TICKET_CATEGORY_ID` | The channel for rolls and the category for tickets |
+| `TRANSCRIPT_CHANNEL_ID` | The channel where each support ticket is kept when it closes. Only the admins should read it |
 | `ADMIN_ROLE_ID`, `BOOSTER_ROLE_ID`, `ADVERTISER_ROLE_ID` | The roles in your server |
 | `OWNER_DISCORD_ID` | [Your own ID](#the-owner-and-the-first-admins) |
 | `SECRET_KEY`, `BOT_API_KEY`, `METRICS_KEY`, `DB_PASSWORD`, `APP_DB_PASSWORD`, `REDIS_PASSWORD`, `GRAFANA_ADMIN_PASSWORD` | A different `openssl rand -hex 32` for each |
@@ -240,9 +241,10 @@ server in your DNS, write them in [`proxy/Caddyfile`](proxy/Caddyfile), copy it 
 In the firewall, only SSH and the ports 80 and 443 are open.
 
 With another reverse proxy or a tunnel, do the same as that file: `yourdomain.com` goes to `localhost:3000` and `api.yourdomain.com` to
-`localhost:8000`, http goes to https in both, files of 11 MB and WebSocket get in, and `/bot/`, `/booster-payments/bot/`, `/metrics` and the
-header `X-Bot-Key` do not. nginx has to send `Host` and `X-Forwarded-Proto $scheme` too, and not to write the addresses of `/uploads/` in
-its log: they open private files for some minutes. With Cloudflare in front, turn on **Always Use HTTPS**.
+`localhost:8000`, http goes to https in both, WebSocket and files of 11 MB get in, with five minutes to arrive, and `/bot/`,
+`/booster-payments/bot/`, `/metrics` and the header `X-Bot-Key` do not. nginx has to send `Host` and `X-Forwarded-Proto $scheme` too, and not
+to write the addresses of `/uploads/` in its log: they open private files for some minutes. With Cloudflare in front, turn on **Always Use
+HTTPS**.
 
 Grafana and Prometheus are only for you. From your computer, `ssh -L 3001:localhost:3001 you@your-server` opens Grafana at
 <http://localhost:3001/grafana/>, with the user `admin`.
@@ -254,7 +256,10 @@ front of nginx. Caddy also needs that one in its `trusted_proxies`, or it drops 
 your proxy, and not straight to the API, write `BEHIND_CLOUDFLARE=true`.
 
 The API takes files of up to 10 MB, and refuses anything larger than 11 MB before it reads it. nginx takes 1 MB if nobody says it: give it the
-same limit, `client_max_body_size 11m;`.
+same limit, `client_max_body_size 11m;`. A file has five minutes to arrive, so that a slow phone can send one, and anything else 30 seconds.
+Caddy waits as long. nginx keeps a file until it has all of it, which is right, and only counts the time in which nothing comes: write
+`client_body_timeout 30s;`. Each address sends up to 3 files at once, and all of them together 10: whoever sends one more is asked to wait a
+moment.
 
 **5. Copies.** The gold, the balances and the files of the disputes are only on this server. Make the first copy, and write in
 `/etc/cron.d/infinityboost` the line that makes one every night, with the folder where you have the repository:

@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 from app.database import get_db
 from app.list_pages import Search
 from app.redis import redis_client
-from app.upload_validation import validate_image_upload
+from app.upload_validation import validate_image_upload, why_no_picture
 
 # Ensure uploads directory exists
 UPLOAD_DIR = Path("/app/uploads/services")
@@ -578,8 +578,8 @@ async def upload_service_image(
     # Validate via magic bytes
     try:
         content, ext = validate_image_upload(content)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid image format")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=why_no_picture(e))
 
     # Generate unique filename using validated extension
     filename = f"{uuid_lib.uuid4()}.{ext}"

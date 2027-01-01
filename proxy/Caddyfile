@@ -6,6 +6,11 @@
 			request delete  # an error says what failed. The address of a request can have the key of a private file
 		}
 	}
+	servers {
+		timeouts {
+			read_body 5m  # what the API gives to a picture from a slow phone. A live page stays open for as long as it wants
+		}
+	}
 }
 
 yourdomain.com {

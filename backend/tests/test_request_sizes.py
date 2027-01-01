@@ -1,7 +1,9 @@
-"""How much of a request the app reads. It says no before it reads it, and before it asks who sends it.
+"""How much of a request the app reads, and for how long. It says no before it reads it.
 
 Covers:
-- What is written has one limit for every route, and a file has a larger one, only in the routes that take one
+- What is written has one limit for every route, and a file has a larger one, only in the routes that take one and in the form that a file comes in
+- A file comes from somebody: who sends it is looked at before its first byte is read, and only some of them arrive at once
+- What is sent has a time to arrive, and a picture from a slow phone gets here in it
 - It counts what a request says that it brings and also what really comes, when it says nothing or comes in parts
 - The largest thing that each form sends still gets in, and a file that is too large for its route hears it from that route
 - What goes whole into one column has a limit of its own
@@ -10,23 +12,30 @@ Covers:
 
 from __future__ import annotations
 
+import asyncio
 import json
+import re
 import uuid
+from datetime import timedelta
+from pathlib import Path
 
 import pytest
+import pytest_asyncio
 from fastapi import params
 from fastapi.routing import APIRoute
 from pydantic import ValidationError
 
-from app import validation
+from app import middleware, validation
+from app.config import get_settings
 from app.errors import MOST_REASONS
 from app.main import app
-from app.middleware import MAX_BODY, MAX_FILE_BODY
+from app.middleware import BODY_SECONDS, FILE_SECONDS, FILES_AT_ONCE, FILES_PER_ADDRESS, MAX_BODY, MAX_FILE_BODY
 from app.models.booster_application import BoosterApplication
 from app.models.marketing import Affiliate
 from app.models.user import BOOSTER_SPECIALTIES
 from app.routers import marketing
 from app.schemas.game import GameCreate, GameUpdate
+from app.services.auth import create_access_token, create_refresh_token
 from tests.test_disputes import VALID_PNG
 from tests.test_request_bodies import APPLICATION
 
@@ -39,6 +48,10 @@ TAKES_A_FILE = {
     "/admin/bulk-import/orders",
 }
 IN_JSON = {"Content-Type": "application/json"}
+TOO_MANY = "Too many files are arriving at once. Wait a moment and send it again"
+TOO_SLOW = "What you sent took too long to arrive. Look at your connection and send it again"
+FORM = {"Content-Type": "multipart/form-data; boundary=x"}
+HEAD = b'--x\r\nContent-Disposition: form-data; name="file"; filename="a.png"\r\nContent-Type: image/png\r\n\r\n'
 
 
 def _path(route: str) -> str:
@@ -115,24 +128,257 @@ def test_the_routes_that_take_a_file_are_these():
 
 
 @pytest.mark.parametrize("route", sorted(TAKES_A_FILE))
-async def test_a_file_that_is_too_large_is_refused_before_it_is_read(route, client):
-    head = b'--x\r\nContent-Disposition: form-data; name="file"; filename="a.png"\r\nContent-Type: image/png\r\n\r\n'
-    form = {"Content-Type": "multipart/form-data; boundary=x"}
-    parts = _Sent(20 * MB, head)
+async def test_a_file_that_is_too_large_is_refused_before_it_is_read(route, customer_client):
+    parts = _Sent(20 * MB, HEAD)
 
-    in_parts = await client.post(_path(route), content=parts, headers=form)
-    whole = await client.post(_path(route), content=head + b" " * MAX_FILE_BODY, headers=form)
+    in_parts = await customer_client.post(_path(route), content=parts, headers=FORM)
+    whole = await customer_client.post(_path(route), content=HEAD + b" " * MAX_FILE_BODY, headers=FORM)
 
     assert [(one.status_code, one.json()["detail"]) for one in (in_parts, whole)] == [(413, TOO_LARGE)] * 2
     assert parts.read <= MAX_FILE_BODY + 65536
 
 
 @pytest.mark.parametrize("route", sorted(TAKES_A_FILE))
-async def test_a_file_of_ten_mb_gets_to_its_route(route, client):
-    """There it hears that nobody said who they are."""
-    answer = await client.post(_path(route), files={"file": ("a.png", VALID_PNG + b"\0" * (10 * MB - len(VALID_PNG)), "image/png")})
+async def test_a_file_of_ten_mb_gets_to_its_route(route, client, customer_client, bot_client):
+    """There it hears that there is no such order, or that it is not for them. Whoever does not say who they are does not get there."""
+    picture = {"file": ("a.png", VALID_PNG + b"\0" * (10 * MB - len(VALID_PNG)), "image/png")}
+    form = {"booster_discord_id": "1", "message": "Half way"} if route.startswith("/bot/") else None
 
-    assert answer.status_code == 401, answer.text
+    of_nobody = await client.post(_path(route), files=picture, data=form)
+    of_somebody = await (bot_client if route.startswith("/bot/") else customer_client).post(_path(route), files=picture, data=form)
+
+    assert (of_nobody.status_code, of_nobody.json()["detail"]) == (401, "Not authenticated"), of_nobody.text
+    assert of_somebody.status_code in (403, 404), of_somebody.text
+
+
+@pytest.mark.parametrize("route", sorted(TAKES_A_FILE))
+@pytest.mark.parametrize("kind", ["application/json", "text/plain", "application/x-www-form-urlencoded", None])
+async def test_only_a_file_is_as_large_as_a_file(kind, route, customer_client, looked_at):
+    """In a route that takes one, what does not come in the form of a file has the limit of what is written."""
+    answer = await customer_client.post(_path(route), content=b"[" + b"[]," * 200_000 + b"[]]", headers={"Content-Type": kind} if kind else {})
+
+    assert (answer.status_code, answer.json()["detail"], looked_at) == (413, TOO_LONG, [])
+
+
+# ----------------------------------------------------------------------------------------------- whose file it is
+
+
+def _headers(token: str = "", **others: str) -> dict:
+    return {**FORM, **({"Authorization": f"Bearer {token}"} if token else {}), **others}
+
+
+@pytest.mark.parametrize("says", [str(10 * MB), None], ids=["it says its size", "it does not say it"])
+@pytest.mark.parametrize("route", sorted(TAKES_A_FILE))
+async def test_a_file_of_nobody_is_not_read(route, says, client, looked_at):
+    """Not one byte of it: a session is good if we signed it, and it is still its time."""
+    size = {"Content-Length": says} if says else {}
+    others = [
+        "", "x", create_access_token({"sub": "1"})[:-4] + "aaaa", create_access_token({"sub": "1"}, timedelta(minutes=-1)),
+        await create_refresh_token("1"),
+    ]
+    for token in others:
+        parts = _Sent(10 * MB, HEAD)
+        answer = await client.post(_path(route), content=parts, headers=_headers(token, **size))
+        assert (answer.status_code, answer.json()["error"]["type"], parts.read) == (401, "authentication_error", 0)
+    parts = _Sent(10 * MB, HEAD)
+    assert (await client.post(_path(route), content=parts, headers=_headers(**{"X-Bot-Key": "x"}, **size))).status_code == 401
+
+    assert parts.read == 0 and looked_at == []
+
+
+async def test_a_small_file_hears_everything_from_its_route(client):
+    answer = await client.post(f"/orders/{uuid.uuid4()}/screenshots", files={"file": ("a.png", VALID_PNG, "image/png")})
+
+    assert (answer.status_code, answer.json()["detail"]) == (401, "Not authenticated")
+
+
+# ------------------------------------------------------------------------------------------------- how many at once
+
+
+class _Waiting:
+    """Files that have begun to arrive, and wait for the rest."""
+
+    def __init__(self, client):
+        self.client, self.sent = client, []
+
+    async def _parts(self, goes_on: asyncio.Event):
+        yield HEAD + b" " * 65536
+        await goes_on.wait()
+        yield b"\r\n--x--\r\n"
+
+    async def begin(self, how_many: int, *, path: str = "", **headers: str) -> None:
+        inside = _inside()
+        for _ in range(how_many):
+            goes_on = asyncio.Event()
+            self.sent.append((goes_on, asyncio.create_task(self.client.post(
+                path or f"/orders/{uuid.uuid4()}/screenshots", content=self._parts(goes_on), headers={**FORM, **headers},
+            ))))
+        async with asyncio.timeout(10):
+            while _inside() < inside + how_many:
+                await asyncio.sleep(0.01)
+
+    async def end(self) -> list[int]:
+        """One after the other: they share the session of the database of the tests."""
+        answers = []
+        while self.sent:
+            goes_on, answer = self.sent.pop()
+            goes_on.set()
+            answers.append((await answer).status_code)
+        return answers
+
+
+def _limit() -> middleware.BodyLimit:
+    one = app.middleware_stack
+    while not isinstance(one, middleware.BodyLimit):
+        one = one.app
+    return one
+
+
+def _inside() -> int:
+    """The large files that the app is taking now."""
+    return _limit().files.total() if app.middleware_stack else 0
+
+
+@pytest_asyncio.fixture(loop_scope="session")
+async def waiting(customer_client):
+    files = _Waiting(customer_client)
+    yield files
+    await files.end()
+    assert _inside() == 0
+
+
+async def _one_more(client, **headers) -> tuple[int, int]:
+    """What the next one hears, and how much of it was read."""
+    parts = _Sent(MB, HEAD)
+    answer = await client.post(f"/orders/{uuid.uuid4()}/screenshots", content=parts, headers={**FORM, **headers})
+    if answer.status_code == 429:
+        assert answer.json()["detail"] == TOO_MANY and int(answer.headers["Retry-After"]) > 0
+    return answer.status_code, parts.read
+
+
+async def test_an_address_sends_a_few_files_at_once(waiting, customer_client):
+    """The web sends them one after the other. The others of a house, or of a café, go on sending what is small."""
+    await waiting.begin(FILES_PER_ADDRESS)
+
+    assert await _one_more(customer_client) == (429, 0)
+    assert (await _one_more(customer_client, **{"X-Forwarded-For": "203.0.113.5"}))[0] == 422  # it gets to its route, and has no end
+    assert (await customer_client.get("/auth/me")).status_code == 200
+    assert (await customer_client.post(f"/orders/{uuid.uuid4()}/screenshots", files={"file": ("a.png", VALID_PNG, "image/png")})).status_code == 404
+
+    assert await waiting.end() == [404] * FILES_PER_ADDRESS
+    assert (await _one_more(customer_client))[0] == 422  # and there is room again
+
+
+async def test_all_the_addresses_together_have_a_limit_too(waiting, customer_client, bot_client):
+    """The memory is one for all of them. The bot is one address for everybody who writes in Discord, so only this one counts for it."""
+    picture = "/bot/orders/WOW-1/progress/picture"
+    await waiting.begin(FILES_PER_ADDRESS + 1, path=picture, **{"X-Bot-Key": get_settings().bot_api_key})
+    for number in range(FILES_AT_ONCE - FILES_PER_ADDRESS - 1):
+        await waiting.begin(1, **{"X-Forwarded-For": f"203.0.113.{number}"})
+
+    assert await _one_more(customer_client, **{"X-Forwarded-For": "203.0.113.200"}) == (429, 0)
+    parts = _Sent(MB, HEAD)
+    assert ((await bot_client.post(picture, content=parts, headers=FORM)).status_code, parts.read) == (429, 0)
+
+
+# ----------------------------------------------------------------------------------------------- how long it takes
+
+
+async def _that_does_not_end(first: bytes):
+    yield first
+    await asyncio.Event().wait()
+
+
+@pytest.mark.parametrize("route", sorted(TAKES_A_FILE))
+async def test_a_file_that_does_not_arrive_leaves_its_place(route, customer_client, monkeypatch):
+    monkeypatch.setattr(middleware, "FILE_SECONDS", 0.1)
+
+    for _ in range(FILES_PER_ADDRESS + 1):
+        answer = await asyncio.wait_for(customer_client.post(
+            _path(route), content=_that_does_not_end(HEAD + b" " * MB), headers={**FORM, "Content-Length": str(10 * MB)},
+        ), 10)
+        assert (answer.status_code, answer.json()["detail"]) == (408, TOO_SLOW)
+        assert (answer.headers["Connection"], answer.json()["error"]["type"], _inside()) == ("close", "bad_request", 0)
+
+
+@pytest.mark.parametrize("path", ["/auth/refresh", "/orders/", "/bot/orders", "/partner/orders"])
+async def test_what_is_written_has_less_time(path, client, monkeypatch):
+    monkeypatch.setattr(middleware, "BODY_SECONDS", 0.1)
+
+    answer = await asyncio.wait_for(client.post(path, content=_that_does_not_end(b'{"a": '), headers=IN_JSON), 10)
+
+    assert (answer.status_code, answer.json()["detail"]) == (408, TOO_SLOW)
+
+
+async def _that_drips(first: bytes):
+    yield first
+    while True:
+        await asyncio.sleep(0.03)
+        yield b" "
+
+
+async def test_the_time_is_for_all_of_it_and_not_for_each_part(client, customer_client, monkeypatch):
+    """One letter now and then would keep a place for ever."""
+    for name in ("FILE_SECONDS", "BODY_SECONDS"):
+        monkeypatch.setattr(middleware, name, 0.1)
+
+    for who, path, first, kind in ((customer_client, f"/orders/{uuid.uuid4()}/screenshots", HEAD, FORM), (client, "/auth/refresh", b'{"a": ', IN_JSON)):
+        answer = await asyncio.wait_for(who.post(path, content=_that_drips(first), headers=kind), 10)
+        assert (answer.status_code, answer.json()["detail"], _inside()) == (408, TOO_SLOW, 0)
+
+
+async def test_what_is_left_to_do_after_an_answer_holds_no_place():
+    """Once it is saved, the bot is told of a picture, and Discord can take seconds."""
+    places, heard = [], [{"type": "http.request", "body": HEAD}]
+
+    async def route(scope, receive, send):
+        await receive()
+        places.append(limit.files.total())
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        places.append(limit.files.total())
+
+    async def receive():
+        return heard.pop(0)
+
+    async def send(message):
+        places.append(message["type"])
+    limit = middleware.BodyLimit(route)
+    await limit({
+        "type": "http", "method": "POST", "path": "/bot/orders/WOW-1/progress/picture", "app": app, "client": ("203.0.113.9", 1),
+        "headers": [(b"content-type", FORM["Content-Type"].encode()), (b"x-bot-key", get_settings().bot_api_key.encode())],
+    }, receive, send)
+
+    assert places == [1, "http.response.start", 0] and not limit.files
+
+
+async def test_an_answer_can_take_longer_than_what_was_sent(client, monkeypatch):
+    """The time is for what arrives. Once all of it is here, whoever waits for the answer waits as long as it takes."""
+    monkeypatch.setattr(middleware, "BODY_SECONDS", 0.1)
+    said, heard = [], [{"type": "http.request", "body": b"{}", "more_body": True}, {"type": "http.request", "body": b""}, {"type": "http.disconnect"}]
+
+    async def slow(scope, receive, send):
+        said.extend([await receive(), await receive()])
+        await asyncio.sleep(0.2)
+        said.append(await receive())
+
+    async def receive():
+        return heard.pop(0)
+
+    await middleware.BodyLimit(slow)({"type": "http", "method": "POST", "path": "/", "headers": [], "app": app}, receive, None)
+
+    assert [one["type"] for one in said] == ["http.request", "http.request", "http.disconnect"]
+
+
+def test_a_slow_phone_has_time_for_a_picture_of_ten_mb():
+    """Where there is no 4G a phone sends some 0.4 Mbit/s, so a picture of 10 MB takes three minutes and a half. What somebody writes has the
+    time that its limit needs at a quarter of that. Caddy waits as long as the API: with less it would cut what the API still takes, and a
+    socket that says nothing for longer is of nobody."""
+    megabits = 0.4
+    assert MAX_FILE_BODY * 8 / (megabits * 1_000_000) < FILE_SECONDS <= 5 * 60
+    assert MAX_BODY * 8 / (megabits / 4 * 1_000_000) < BODY_SECONDS <= 30
+
+    proxy = (Path(__file__).resolve().parents[2] / "proxy" / "Caddyfile").read_text(encoding="utf-8")
+    assert re.findall(r"read_body (\d+)m", proxy) == [str(FILE_SECONDS // 60)]
 
 
 async def test_a_route_that_takes_no_file_does_not_read_one(client):

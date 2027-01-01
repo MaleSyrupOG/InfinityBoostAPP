@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import logging
 import re
+from typing import Literal
 from weakref import WeakValueDictionary
 
 import discord
@@ -159,8 +160,12 @@ def answer_text(order_number: str, action: str | None) -> str:
 CLOSES_AT = re.compile(r"closes automatically <t:(\d+):R>")
 STILL_WAITING = "This ticket is still waiting for an answer"
 NOT_SAVED = "The transcript could not be saved, so this ticket stays open"
+NOT_THEIRS = "Only whoever opened this ticket or an admin can close it."
+GREETS = re.compile(r"Hello <@!?(\d+)>")  # the first message of a ticket, to who opened it
 # The check runs every half an hour, so a warning can be this late when nothing went wrong.
 LATE = timedelta(minutes=30)
+# Seconds between one try and the next one to write the line of a ticket that is not there any more: the website can be starting again.
+TRIES_AGAIN = (10, 60, 300)
 
 
 @dataclass
@@ -317,6 +322,8 @@ class TicketsCog(BaseCog):
             ),
             inline=False
         )
+        # Discord shows the same buttons to everybody who reads this
+        embed.add_field(name="Closing It", value="You or an admin can, with **Close Ticket** or `/close-ticket`.", inline=False)
         hours = Config.TICKET_INACTIVE_HOURS
         if hours > 0 and category:
             embed.add_field(
@@ -368,10 +375,9 @@ class TicketsCog(BaseCog):
             return False
         return True
 
-    @app_commands.command(name="close-ticket", description="Close this support ticket")
+    @app_commands.command(name="close-ticket", description="Close this support ticket, if you opened it")
     @app_commands.guild_only()
     @app_commands.checks.cooldown(2, 15.0)
-    @is_booster_or_admin()
     async def close_ticket(self, interaction: discord.Interaction):
         # After a restart, active_tickets only has the ones of whoever is still in the server
         if interaction.channel.id not in self.active_tickets.values() and not self.is_support_ticket(interaction.channel):
@@ -380,9 +386,62 @@ class TicketsCog(BaseCog):
                 ephemeral=True
             )
             return
+        if not await self.lets_close(interaction):
+            return
 
-        await interaction.response.send_message("Closing ticket...", ephemeral=True)
+        await interaction.followup.send("Closing ticket...", ephemeral=True)
         self.start_closing(self.close_ticket_channel(interaction.channel, interaction.user))
+
+    async def _who_opened(self, channel: discord.TextChannel) -> int | None:
+        """Its first message greets them (create_ticket). Whoever was added later has a permission too, so that alone does not say it."""
+        async for message in channel.history(limit=5, oldest_first=True):
+            greeted = GREETS.match(message.embeds[0].description or "") if message.author == self.bot.user and message.embeds else None
+            if greeted:
+                return int(greeted[1])
+        asking = self._who_asks(channel)
+        return asking[0].id if len(asking) == 1 else None
+
+    async def can_close(self, member: discord.Member, channel: discord.TextChannel) -> bool:
+        """Whoever opened it, or an admin. The boosters answer in it, and what is said there can be about one of them."""
+        return can_act_as(member) or member.id == await self._who_opened(channel)
+
+    async def lets_close(self, interaction: discord.Interaction) -> bool:
+        """Can whoever asks close this ticket? If not, they read why. It is answered first: Discord waits three seconds, and it can take longer
+        to give the first messages."""
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        try:
+            why = None if await self.can_close(interaction.user, interaction.channel) else NOT_THEIRS
+        except discord.HTTPException as e:
+            logger.warning("[Tickets] Could not read who opened %s: %s", interaction.channel.mention, e)
+            why = "Discord does not answer. Try again in a minute."
+        if why:
+            await interaction.followup.send(why, ephemeral=True)
+        return not why
+
+    async def _write_down(
+        self, channel: discord.TextChannel, opened_by: int | None, closed_by: discord.User | None, transcript: str | None, why: str | None = None,
+    ) -> None:
+        """The line of the Audit Log about a ticket that is not there any more. `why`: nobody closed it. Nothing in Discord remembers it now, so
+        the website is asked again if it does not answer, and writes each channel once. The log says it from the first time, because the bot can
+        stop while it waits."""
+        ticket = {
+            "channel_id": str(channel.id), "opened_by": str(opened_by) if opened_by else None, "closed_by": str(closed_by.id) if closed_by else None,
+            "why": why, "transcript": transcript,
+        }
+        for tried, wait in enumerate((*TRIES_AGAIN, None)):
+            answer = await self.bot.shared_api.ticket_closed(ticket)
+            if answer and "error" not in answer:
+                if tried:
+                    logger.info("[Tickets] The Audit Log has now that %s closed", channel.mention)
+                return
+            if answer or wait is None:
+                break
+            if not tried:
+                logger.warning(
+                    "[Tickets] The website does not answer, so the Audit Log does not have yet that %s closed. It is asked again", channel.mention,
+                )
+            await asyncio.sleep(wait)
+        logger.warning("[Tickets] The Audit Log does not have that %s closed", channel.mention)
 
     def start_closing(self, closure) -> None:
         """Close a ticket on its own: it waits, and neither the check of the others nor the answer to a command does."""
@@ -408,6 +467,7 @@ class TicketsCog(BaseCog):
             with self._alone(channel) as alone:
                 if not alone:
                     return
+                opened_by = await self._who_opened(channel)
                 saved = await self._save_transcript(channel, closed_by)
                 if saved is False:
                     await channel.send(f"{NOT_SAVED}. Check the transcript channel and close it again.")
@@ -422,32 +482,35 @@ class TicketsCog(BaseCog):
                 await channel.send(embed=embed)
 
                 await asyncio.sleep(5)
-                await self._delete_ticket(channel, f"Ticket closed by {closed_by}")
+                if await self._delete_ticket(channel, f"Ticket closed by {closed_by}"):
+                    await self._write_down(channel, opened_by, closed_by, saved)
         except discord.HTTPException as e:
             logger.error("[Tickets] Could not close %s: %s", channel.mention, e)
 
-    async def _save_transcript(self, channel: discord.TextChannel, closed_by: discord.User) -> bool | None:
-        """True if it was saved, False if it should have been and was not, None if this server keeps none."""
+    async def _save_transcript(self, channel: discord.TextChannel, closed_by: discord.User) -> str | Literal[False] | None:
+        """Where it was saved, False if it should have been and was not, None if this server keeps none."""
         utilities_cog = self.bot.get_cog("UtilitiesCog")
         if not utilities_cog:
             return False if Config.TRANSCRIPT_CHANNEL_ID else None
         return await utilities_cog.save_transcript(channel, closed_by)
 
     @staticmethod
-    def _transcript_text(saved: bool | None) -> str:
+    def _transcript_text(saved: str | None) -> str:
         return "A transcript has been saved." if saved else "This server keeps no transcripts: this conversation is deleted."
 
-    async def _delete_ticket(self, channel: discord.TextChannel, reason: str) -> None:
+    async def _delete_ticket(self, channel: discord.TextChannel, reason: str) -> bool:
+        """False if Discord does not let it: it is still theirs."""
         try:
             await channel.delete(reason=reason)
         except discord.NotFound:
             pass
         except discord.HTTPException as e:
             logger.warning("[Tickets] Could not delete %s: %s", channel.mention, e)
-            return  # it is still theirs
+            return False
         for user_id, channel_id in list(self.active_tickets.items()):
             if channel_id == channel.id:
                 del self.active_tickets[user_id]
+        return True
 
     # ---------------------------------------------------------------- nobody writes in it
 
@@ -531,6 +594,7 @@ class TicketsCog(BaseCog):
             with self._alone(channel) as alone:
                 if not alone:
                     return
+                opened_by = await self._who_opened(channel)
                 saved = await self._save_transcript(channel, self.bot.user)
                 if saved is False:
                     if not wait.not_saved:
@@ -549,7 +613,8 @@ class TicketsCog(BaseCog):
                 if (await self._read_wait(channel)).since > wait.since:
                     await channel.send("Somebody wrote here: this ticket stays open.")
                     return
-                await self._delete_ticket(channel, "Auto-closed due to inactivity")
+                if await self._delete_ticket(channel, "Auto-closed due to inactivity"):
+                    await self._write_down(channel, opened_by, None, saved, f"Nobody wrote in it for {counted(Config.TICKET_INACTIVE_HOURS, 'hour')}")
         except discord.HTTPException as e:
             logger.warning("[InactiveTickets] Could not close %s: %s", channel.mention, e)  # the next check tries again
 
@@ -561,8 +626,7 @@ class TicketControlView(discord.ui.View):
 
     @discord.ui.button(label="Close Ticket", style=discord.ButtonStyle.danger, emoji="🔒", custom_id="close_ticket_btn")
     async def close_ticket(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if not can_act_as(interaction.user, "BOOSTER_ROLE_ID"):
-            await interaction.response.send_message(str(RoleNeeded("Booster", "close a ticket")), ephemeral=True)
+        if not await self.cog.lets_close(interaction):
             return
 
         embed = discord.Embed(
@@ -571,7 +635,7 @@ class TicketControlView(discord.ui.View):
             color=discord.Color.orange()
         )
         view = ConfirmCloseView(self.cog, interaction.channel)
-        await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
+        await interaction.followup.send(embed=embed, view=view, ephemeral=True)
 
     @discord.ui.button(label="Add User", style=discord.ButtonStyle.secondary, emoji="➕", custom_id="add_user_btn")
     async def add_user(self, interaction: discord.Interaction, button: discord.ui.Button):

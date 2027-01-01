@@ -43,6 +43,7 @@ STATUS_TO_TYPE: dict[int, str] = {
     401: ErrorType.AUTHENTICATION_ERROR,
     403: ErrorType.AUTHORIZATION_ERROR,
     404: ErrorType.NOT_FOUND,
+    408: ErrorType.BAD_REQUEST,
     409: ErrorType.CONFLICT,
     413: ErrorType.BAD_REQUEST,
     422: ErrorType.VALIDATION_ERROR,

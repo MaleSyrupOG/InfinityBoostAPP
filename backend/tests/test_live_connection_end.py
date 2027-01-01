@@ -23,7 +23,7 @@ import websockets
 from sqlalchemy import update
 from starlette.websockets import WebSocket
 
-from app import database, main
+from app import database, main, websocket
 from app.models.user import User, UserRole
 from app.redis import redis_client
 from app.services import auth
@@ -60,6 +60,21 @@ class Page:
             await self.answers.wait()
         if not self.is_there:
             raise OSError("gone")  # what uvicorn says of a page that closed
+
+
+@asynccontextmanager
+async def _a_real_server(**settings):
+    """The API as uvicorn serves it. Where its live connections are."""
+    server = uvicorn.Server(uvicorn.Config(main.app, port=0, lifespan="off", log_config=None, **settings))
+    serves = asyncio.create_task(server.serve())
+    async with asyncio.timeout(10):
+        while not server.started:
+            await asyncio.sleep(0.01)
+    try:
+        yield f"ws://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}/ws/orders"
+    finally:
+        server.should_exit = True
+        await serves
 
 
 @pytest.fixture
@@ -149,13 +164,7 @@ async def test_who_is_refused_is_not_written_one_by_one(monkeypatch, caplog):
     manager = ConnectionManager()
     monkeypatch.setattr(main, "manager", manager)
     monkeypatch.setattr(manager.opened, "limit", 1)
-    server = uvicorn.Server(uvicorn.Config(main.app, port=0, lifespan="off", log_config=None))
-    serves = asyncio.create_task(server.serve())
-    async with asyncio.timeout(10):
-        while not server.started:
-            await asyncio.sleep(0.01)
-    address = f"ws://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}/ws/orders"
-    try:
+    async with _a_real_server() as address:
         with caplog.at_level("INFO"):
             async with websockets.connect(address):
                 pass
@@ -167,9 +176,6 @@ async def test_who_is_refused_is_not_written_one_by_one(monkeypatch, caplog):
                 manager.says_refused.cancel()  # and the minute goes by
                 manager._say_how_many_were_refused()
                 assert (manager.refused, manager.says_refused) == (0, None)
-    finally:
-        server.should_exit = True
-        await serves
 
     # Without the ports and the number of the process: they are random, and one with a 403 in it is not a line of a connection that was refused
     said = [re.sub(r"[:\[]\d+", "", record.getMessage()) for record in caplog.records if record.name in ("uvicorn.error", "app.websocket")]
@@ -352,6 +358,46 @@ async def test_a_page_that_the_server_refused(visitor):
     await main.websocket_orders(Page(visitor, three_more, CLOSED).socket)
 
     assert refused.heard == ["accept", "close"] and refused.codes == [1008]
+
+
+async def test_a_page_that_stops_reading_keeps_nobody_waiting(visitor, booster, admin_user, monkeypatch):
+    """By the real server, whose pings do not see it: they wait behind what the page has not read. It is closed, and comes back when it can."""
+    assert websocket.SECONDS_TO_TAKE_IT == 3  # nobody's page has so much waiting for it, however slow its phone is
+    monkeypatch.setattr(websocket, "SECONDS_TO_TAKE_IT", 0.5)
+    large = {"type": "notification", "data": {"text": "a" * 200_000}}
+
+    async def opens(address: str, discord_id: str):
+        page = await websockets.connect(address, compression=None, max_queue=1)
+        await page.send(json.dumps({"type": "auth", "token": make_token(discord_id)}))
+        assert json.loads(await page.recv()) == {"type": "connected"}
+        return page
+
+    async with _a_real_server(ws_ping_interval=0.3, ws_ping_timeout=0.3) as address:
+        stuck, also_stuck, reads = [await opens(address, who) for who in (booster.discord_id, visitor, admin_user.discord_id)]
+        heard = []
+
+        async def goes_on_reading():
+            async for message in reads:
+                heard.append(message)
+        reading = asyncio.create_task(goes_on_reading())
+        async with asyncio.timeout(10):
+            sent = 0
+            while manager._total_count() > 1:  # until what is on its way to them is as much as the two computers keep
+                await manager.broadcast(large)
+                await manager.send_personal(large, visitor)
+                sent += 1
+            await manager.broadcast({"type": "new_order"})
+            while len(heard) <= sent:
+                await asyncio.sleep(0.01)
+
+        assert json.loads(heard[-1]) == {"type": "new_order"}
+        assert booster.discord_id not in manager.active_connections and visitor not in manager.active_connections
+        assert [*manager._roles.values()] == [frozenset(admin_user.roles)]
+        for page in (stuck, also_stuck):
+            page.transport.abort()
+        await reads.close()
+        await reading
+        await asyncio.gather(*manager._closing)
 
 
 @pytest.mark.parametrize("peer, says, address", [

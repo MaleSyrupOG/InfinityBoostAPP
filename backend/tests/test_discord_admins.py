@@ -102,7 +102,7 @@ OF_OTHERS = {
     "POST /bot/orders/{order_number}/progress/picture", "GET /bot/orders/{order_number}/progress",
     "POST /bot/characters/link", "POST /bot/characters/verify", "GET /bot/characters/{discord_id}",
     "POST /bot/characters/payment-alt",
-    "GET /bot/orders/{order_number}", "GET /bot/orders/{order_number}/payment", "POST /bot/tickets/ended",
+    "GET /bot/orders/{order_number}", "GET /bot/orders/{order_number}/payment", "POST /bot/tickets/ended", "POST /bot/tickets/closed",
     "GET /bot/orders/{order_number}/hand-over", "POST /bot/orders/{order_number}/handed-over",
     # Each mail of a code of the addon is looked at on its own: test_gold_by_mail
     "GET /bot/addon/hand-overs", "POST /bot/addon/sent",

@@ -75,6 +75,10 @@ They share one Redis, and each one has a database of its own there, from 1 to 15
 other tenant has, and the next ones keep it. To choose it, write `redis_db` under `ports` in its `tenant.yaml`. `destroy` empties the
 one of the tenant, unless another tenant has the same number: then it says so and leaves it.
 
+The backend of each tenant goes in its database with a user of its own, `<id>_user`, which reads and writes rows and nothing more. The
+tables are made and changed as `postgres`, with the `DB_PASSWORD` of step 2. In a tenant that exists already, every update leaves that user
+so: `./cli.sh update <id>`, or `./cli.sh update-all` for all of them.
+
 The id of a tenant has lowercase letters, digits and hyphens: `my-copy` is the database `my-copy_db`.
 
 ## Tenants from before each one was a project

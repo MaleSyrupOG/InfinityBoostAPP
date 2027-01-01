@@ -21,7 +21,7 @@ from app.services.assignment_service import is_in_order
 from app.services.bot_webhook import tell_bot
 from app.services.order_notices import tell_followers
 from app.services.private_files import UPLOADS, signed
-from app.upload_validation import validate_image_upload
+from app.upload_validation import validate_image_upload, why_no_picture
 
 logger = logging.getLogger(__name__)
 
@@ -60,22 +60,27 @@ async def _read(file: UploadFile) -> bytes:
     return content
 
 
+async def _refuse_more(db: AsyncSession, order: Order) -> None:
+    if (await count_screenshots(db, [order.id])).get(order.id, 0) >= MAX_SCREENSHOTS:
+        raise HTTPException(status_code=400, detail=f"Maximum {MAX_SCREENSHOTS} screenshots per order")
+
+
 async def add_screenshot(
     db: AsyncSession, order: Order, user: User, file: UploadFile, caption: str | None,
 ) -> OrderScreenshot:
     """Add a picture to an order. The caller commits, and then calls announce_screenshots."""
     if not await is_in_order(db, order, user):
         refuse_unless_can(user, MANAGE_ORDERS, "Only the boosters of this order or an admin can upload screenshots")
+    await _refuse_more(db, order)
     content = await _read(file)
     try:
         content, extension = validate_image_upload(content, MAX_BYTES)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid image format")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=why_no_picture(e))
 
     # Two at once could both be the last one.
     await db.execute(select(Order.id).where(Order.id == order.id).with_for_update())
-    if (await count_screenshots(db, [order.id])).get(order.id, 0) >= MAX_SCREENSHOTS:
-        raise HTTPException(status_code=400, detail=f"Maximum {MAX_SCREENSHOTS} screenshots per order")
+    await _refuse_more(db, order)
 
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     name = f"{uuid.uuid4()}.{extension}"

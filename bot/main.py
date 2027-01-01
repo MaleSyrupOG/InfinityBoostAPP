@@ -269,8 +269,7 @@ async def help_command(interaction: discord.Interaction):
                 "`/applications` - View the applications\n"
                 "`/announce-prices` - Post the price list for the addon\n"
                 "`/payout-export` - Open the payouts of orders, or of a raid run, for the addon\n"
-                "`/admin-link` - Change the character of a user\n"
-                "`/close-ticket` - Close a support ticket"
+                "`/admin-link` - Change the character of a user"
             ),
             inline=False
         )
@@ -279,6 +278,7 @@ async def help_command(interaction: discord.Interaction):
         name="Support",
         value=(
             "`/ticket` - Ask us anything\n"
+            "`/close-ticket` - Close your ticket, in it\n"
             "`/recruit` - Get a message to look for people\n"
             "`/ping` - See if the bot answers"
         ),

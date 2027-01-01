@@ -13,11 +13,17 @@ import subprocess
 import sys
 from pathlib import Path
 
+import asyncpg
+import httpx
 import pytest
 import yaml
+from sqlalchemy.engine import make_url
+from starlette.responses import JSONResponse
 
-from app.config import Settings
+from app.config import Settings, get_settings
 from app.database import engine
+from app.main import HTTPSRedirectMiddleware
+from tests.conftest import TEST_DATABASE_URL
 
 REPOSITORY = Path(__file__).resolve().parents[2]  # in the container it is `/`, with these files (checks.yaml)
 COMPOSE = (REPOSITORY / "docker-compose.yml").read_text(encoding="utf-8")
@@ -386,6 +392,24 @@ def test_the_bot_of_a_copy_has_what_it_reads_and_nothing_else(cli, copies):
     assert files == {"backend": f"{made}/.env", "bot": f"{made}/bot.env", "frontend": None}
 
 
+async def test_the_bot_of_a_copy_reaches_its_api(cli, copies, monkeypatch):
+    """It calls from inside the server, where nobody has a certificate. A visitor is sent to https, as in the main installation."""
+    monkeypatch.setattr(get_settings(), "debug", False)
+    cli(copies({"one": 1, "my-copy": 2}) + "generate_configs one; generate_configs my-copy", script="generate.sh")
+    reads = [re.search(r"^API_URL=(.+)$", env.read_text(), re.M)[1] for env in sorted(copies.folder.glob("*/.generated/bot.env"))]
+
+    async def api(scope, receive, send):
+        await JSONResponse({})(scope, receive, send)
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=HTTPSRedirectMiddleware(api), client=("172.18.0.5", 1))) as caller:
+        inside = [await caller.get(f"{url}/bot/orders") for url in (*reads, SERVER["bot"]["environment"]["API_URL"], "http://localhost:8000")]
+        outside = await caller.get("http://api.yourdomain.com/orders", headers={"X-Forwarded-Proto": "http"})
+
+    assert reads == ["http://my-copy_backend:8000", "http://one_backend:8000"]
+    assert [one.status_code for one in inside] == [200] * 4
+    assert (outside.status_code, outside.headers["location"]) == (301, "https://api.yourdomain.com/orders")
+
+
 def test_a_copy_can_choose_its_redis_database(cli, copies):
     here = copies({"one": 3, "two": 7, "three": None, "four": None}, one=9, three=7)
 
@@ -439,7 +463,7 @@ def test_the_passwords_of_the_database_are_not_in_what_is_running(cli, tmp_path)
     migrated = cli("migrate_tenant one")
 
     assert not [line for line in made + migrated if "secret" in line]
-    assert typed == "CREATE USER \"one_user\" WITH PASSWORD 'its secret';\n"
+    assert typed.count("secret") == 1 and "CREATE USER \"one_user\" WITH PASSWORD 'its secret';\n" in typed
     # As postgres, which owns the tables, with the password of the environment
     assert (tmp_path / "given").read_text() == "postgresql+asyncpg://postgres:secret@wow_pos_db:5432/one_db\n"
     asks, = migrated
@@ -451,13 +475,73 @@ def test_the_database_of_a_copy_can_have_a_hyphen_in_its_name(cli):
     asked = cli("provision_database my-copy secret", script="create.sh") + cli("echo y | drop_database my-copy", script="destroy.sh")
 
     psql, name, user = "exec wow_pos_db psql -U postgres", '"my-copy_db"', '"my-copy_user"'
-    inside = f"{psql} -d my-copy_db -c"  # psql takes the name as it is: only what it runs needs the quotes
+    typed = "exec -i wow_pos_db psql -U postgres -q -v ON_ERROR_STOP=1"
     assert asked == [
-        f"{psql} -c CREATE DATABASE {name};", "exec -i wow_pos_db psql -U postgres -q -v ON_ERROR_STOP=1",  # it is typed: its user and the password
-        f"{psql} -c GRANT ALL PRIVILEGES ON DATABASE {name} TO {user};", f"{inside} GRANT ALL ON SCHEMA public TO {user};",
-        *(f"{inside} ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON {what} TO {user};" for what in ("TABLES", "SEQUENCES")),
+        f"{psql} -c CREATE DATABASE {name};", typed,  # its user and the password
+        f"{typed} -1 -d my-copy_db",  # what it can do there. psql takes the name as it is: only what it runs needs the quotes
         f"{psql} -c DROP DATABASE IF EXISTS {name};", f"{psql} -c DROP USER IF EXISTS {user};",
     ]
+
+
+async def test_the_user_of_a_copy_only_reads_and_writes_rows(cli, tmp_path):
+    """As the one of the main installation (postgres/init-user.sql): what makes and changes the tables goes in as postgres. What the scripts type
+    is run here in a database like the one of a copy: in one that exists already, whose user has more, and in a new one."""
+    if not TEST_DATABASE_URL:
+        pytest.skip("It needs a real PostgreSQL")
+    url = make_url(TEST_DATABASE_URL)
+    where = {"host": url.host, "port": url.port, "database": "my-copy_db"}
+
+    async def by_the_owner(*what: str, **other: str) -> None:
+        connection = await asyncpg.connect(**{**where, **other}, user=url.username, password=url.password)
+        for one in what:
+            await connection.execute(one)
+        await connection.close()
+
+    async def refused(*what: str) -> list[str]:
+        """Which of these the user of the copy cannot do."""
+        connection, refused = await asyncpg.connect(**where, user="my-copy_user", password="secret"), []
+        for one in what:
+            try:
+                await connection.execute(one)
+            except asyncpg.InsufficientPrivilegeError:
+                refused.append(one)
+        await connection.close()
+        return refused
+
+    rows = [
+        "INSERT INTO kept (what) VALUES ('a')", "UPDATE kept SET what = 'b'", "SELECT * FROM kept", "SELECT nextval('kept_id_seq')", "DELETE FROM kept",
+        "INSERT INTO later (what) VALUES ('a')",
+    ]
+    tables = [
+        "CREATE TABLE theirs (id int)", "CREATE SCHEMA theirs", "TRUNCATE kept", "TRUNCATE later", "DROP TABLE kept", "ALTER TABLE later ADD COLUMN more int",
+        "ALTER TABLE of_before ADD COLUMN more int", "CREATE TRIGGER one BEFORE INSERT ON kept EXECUTE FUNCTION suppress_redundant_updates_trigger()",
+    ]
+    before = [
+        'GRANT ALL PRIVILEGES ON DATABASE "my-copy_db" TO "my-copy_user"', 'GRANT ALL ON SCHEMA public TO "my-copy_user"',
+        *(f'ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON {what} TO "my-copy_user"' for what in ("TABLES", "SEQUENCES")),
+        "CREATE TABLE kept (id serial, what text)", "CREATE TABLE of_before (id int)", 'ALTER TABLE of_before OWNER TO "my-copy_user"',
+    ]
+    make_it, make_user = 'CREATE DATABASE "my-copy_db"', "CREATE USER \"my-copy_user\" WITH PASSWORD 'secret'"
+    try:
+        await by_the_owner(make_it, make_user, database=url.database)
+        await by_the_owner(*before)
+        assert await refused("CREATE TABLE theirs (id int)", "TRUNCATE kept", "DROP TABLE theirs") == []
+
+        for command, script in (("limit_database_user my-copy", "common.sh"), ("provision_database my-copy secret", "create.sh")):
+            cli(command, script=script)
+            typed = (tmp_path / "typed").read_text().removeprefix(f"{make_user};\n")
+            await by_the_owner(typed, "DROP TABLE IF EXISTS later", "CREATE TABLE later (id serial, what text)")
+            assert await refused(*rows, *tables) == tables
+    finally:
+        await by_the_owner('DROP DATABASE IF EXISTS "my-copy_db"', 'DROP USER IF EXISTS "my-copy_user"', database=url.database)
+
+
+def test_an_update_limits_the_user_of_a_copy_that_exists_already():
+    """With what the update brings, and before the backend starts with it."""
+    script = (REPOSITORY / "whitelabel" / "lib" / "update.sh").read_text(encoding="utf-8")
+    steps = [script.index(step) for step in ("migrate_tenant ", 'limit_database_user "$tenant_id"', 'tenant_compose "$tenant_id" up -d')]
+
+    assert steps == sorted(steps)
 
 
 def test_each_copy_is_a_project_of_its_own(cli):

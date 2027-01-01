@@ -9,7 +9,7 @@ Covers:
 - A personal message is delivered by Discord id and by internal user id
 - A user who is not connected is skipped without error
 - Disconnecting forgets the connection and, with the last one, the user
-- A dead connection does not stop a broadcast
+- A dead connection does not stop a broadcast, and one that does not take what it is sent does not hold up the others
 - An order update reaches each interested connection exactly once
 - The connections of an address are the ones that are open, and each person has their own
 - The ones that have not said whose they are have a few places apart, and the oldest one leaves its place to a new one
@@ -24,6 +24,7 @@ from types import SimpleNamespace
 import pytest
 from starlette.datastructures import Headers
 
+from app import websocket
 from app.config import get_settings
 from app.websocket import ConnectionManager
 
@@ -157,6 +158,130 @@ async def test_a_dead_connection_does_not_stop_a_broadcast():
     assert alive.sent == [MESSAGE, MESSAGE]
     # Dropped after the failed send, so it is not tried again.
     assert dead.sent == []
+
+
+class Stuck(FakeSocket):
+    """A page that has stopped reading."""
+
+    async def send_json(self, message: dict) -> None:
+        await asyncio.Event().wait()
+
+
+async def _gives_up(manager: ConnectionManager) -> None:
+    """The time of the pages that do not take what they were sent is over, and they are closed."""
+    await asyncio.wait_for(asyncio.gather(*manager._sending), 5)
+    await asyncio.gather(*manager._closing)
+
+
+async def test_a_page_that_does_not_take_a_message_is_closed_and_the_others_have_it(monkeypatch):
+    """The others have it at once, and not after it. And two of them take the time of one."""
+    monkeypatch.setattr(websocket, "SECONDS_TO_TAKE_IT", 1)
+    manager = ConnectionManager()
+    stuck = [Stuck(), Stuck()]
+    for number, page in enumerate(stuck):
+        await manager.connect(page, f"11{number}", roles=["booster"], account_id=uuid.uuid4())
+    good = await _join(manager, "222", ["booster"])
+
+    sending = asyncio.create_task(manager.broadcast(MESSAGE))
+    await asyncio.sleep(0.05)
+    assert good.sent == [MESSAGE]
+    await sending
+    assert [page.closed for page in stuck] == [[]] * 2  # whoever sent it goes on, and they still have a while
+    await asyncio.wait_for(_gives_up(manager), 1.6)
+
+    assert [page.closed for page in stuck] == [[1013]] * 2 and [*manager.active_connections] == ["222"]
+    assert await manager.send_personal(MESSAGE, "110") == set() and manager._sending == set()
+
+
+async def test_the_pages_of_a_person_do_not_wait_for_each_other(monkeypatch):
+    monkeypatch.setattr(websocket, "SECONDS_TO_TAKE_IT", 0.1)
+    manager = ConnectionManager()
+    stuck, good = Stuck(), FakeSocket()
+    for page in (stuck, good):
+        await manager.connect(page, "111", roles=["customer"], account_id=uuid.uuid4())
+
+    assert await asyncio.wait_for(manager.send_personal(MESSAGE, "111"), 2) == {good}
+    await _gives_up(manager)
+    assert (stuck.closed, good.sent, manager.active_connections) == ([1013], [MESSAGE], {"111": {good}})
+
+
+async def test_whoever_tells_several_people_one_after_the_other_does_not_wait_for_their_pages(monkeypatch):
+    """A notice is saved for each admin, or for each one of a raid run, and then sent to them: the last one has it at once too."""
+    monkeypatch.setattr(websocket, "SECONDS_TO_TAKE_IT", 2)
+    manager = ConnectionManager()
+    stuck = [Stuck() for _ in range(5)]
+    for number, page in enumerate(stuck):
+        await manager.connect(page, f"11{number}", roles=["admin"], account_id=uuid.uuid4())
+    last = await _join(manager, "222", ["admin"])
+
+    async with asyncio.timeout(1.5):
+        for who in (*(f"11{number}" for number in range(5)), "222"):
+            await manager.send_personal(MESSAGE, who)
+
+    assert last.sent == [MESSAGE] and [page.closed for page in stuck] == [[]] * 5
+    await _gives_up(manager)
+    assert [page.closed for page in stuck] == [[1013]] * 5
+
+
+async def test_a_page_that_is_slow_once_stays(monkeypatch):
+    """Nobody waits for it, and it has what it was sent."""
+    monkeypatch.setattr(websocket, "A_MOMENT", 0.01)
+    manager = ConnectionManager()
+    reads = asyncio.Event()
+
+    class Slow(FakeSocket):
+        async def send_json(self, message: dict) -> None:
+            await reads.wait()
+            await super().send_json(message)
+    slow = Slow()
+    await manager.connect(slow, "111", roles=["customer"], account_id=uuid.uuid4())
+
+    await manager.send_personal(MESSAGE, "111")
+    assert slow.sent == []
+    reads.set()
+    await _gives_up(manager)
+
+    assert (slow.sent, slow.closed, manager.active_connections) == ([MESSAGE], [], {"111": {slow}})
+
+
+async def test_a_customer_whose_page_is_stuck_does_not_hold_up_the_others(monkeypatch):
+    """Of an order hear its customer, its booster and then the staff. Each one has it at once, and once, also who is there by their two ids."""
+    monkeypatch.setattr(websocket, "SECONDS_TO_TAKE_IT", 1)
+    manager = ConnectionManager()
+    stuck, booster_id = Stuck(), uuid.uuid4()
+    await manager.connect(stuck, "111", roles=["customer"], account_id=uuid.uuid4())
+    booster = FakeSocket()
+    await manager.connect(booster, "222", roles=["booster"], account_id=booster_id)
+    admin, advertiser = await _join(manager, "333", ["admin"]), await _join(manager, "444", ["advertiser"])
+
+    sending = [
+        asyncio.create_task(manager.notify_order_update({"order_id": "o-1"}, "111", str(booster_id))),
+        asyncio.create_task(manager.send_to(MESSAGE, ["111", "222", str(booster_id), None, "nobody"], {"admin"})),
+    ]
+    await asyncio.sleep(0.05)
+    update = {"type": "order_update", "data": {"order_id": "o-1"}}
+    assert [page.sent for page in (booster, admin, advertiser)] == [[update, MESSAGE], [update, MESSAGE], [update]]
+    await asyncio.gather(*sending)
+    await asyncio.wait_for(_gives_up(manager), 1.6)
+    assert stuck.closed == [1013]
+
+
+async def test_a_page_that_does_not_close_does_not_hold_up_the_end_of_the_server():
+    manager = ConnectionManager()
+    ends = asyncio.Event()
+
+    class Asleep(FakeSocket):
+        async def close(self, code: int = 1000) -> None:
+            await ends.wait()
+    asleep, good = Asleep(), FakeSocket()
+    for page in (asleep, good):
+        await manager.connect(page, "111", roles=["customer"], account_id=uuid.uuid4())
+
+    closing = asyncio.create_task(manager.close_all())
+    await asyncio.sleep(0.05)
+    assert good.closed == [1001]
+    ends.set()
+    assert await closing == 2
 
 
 async def test_an_order_update_reaches_each_connection_once():

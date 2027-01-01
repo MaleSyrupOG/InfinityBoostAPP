@@ -794,6 +794,10 @@ async def add_dispute_evidence(
     # Block evidence uploads on resolved/closed disputes
     if dispute.status in (DisputeStatus.RESOLVED, DisputeStatus.CLOSED):
         raise HTTPException(status_code=400, detail="Cannot add evidence to a resolved or closed dispute")
+    try:
+        await operations_service.refuse_more_evidence(db, dispute_id, lock=False)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     # Read file content in chunks with a 10 MB hard limit (evidence files)
     max_size = 10 * 1024 * 1024  # 10 MB
     chunk_size = 1024 * 1024     # 1 MB
@@ -815,7 +819,7 @@ async def add_dispute_evidence(
     # Validate via magic bytes
     try:
         content, ext, file_type = validate_evidence_upload(content)
-        await operations_service.refuse_more_evidence(db, dispute_id)
+        await operations_service.refuse_more_evidence(db, dispute_id, lock=True)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 

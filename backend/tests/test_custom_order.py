@@ -122,6 +122,24 @@ async def test_any_other_order_needs_a_price(order, price, status, reason, clien
     assert await db_session.scalar(select(func.count(User.id)).where(User.discord_id == NEWCOMER)) == 0
 
 
+async def test_for_everybody_it_is_only_a_custom_order(ask, clients, db_session, customer_user, test_service):
+    """What somebody asked for is for them and for who works here. A message that everybody reads has a name of its own for it."""
+    order = await ask(service_name="[CUSTOM] All of https://boost.test")
+    bought = Order(
+        order_number="WOW-PUB1", verification_code="IB-PUBLIC1", customer_id=customer_user.id, service_id=test_service.id, status=OrderStatus.PENDING, total_gold=5,
+        character_name="Thrall", character_realm="Draenor", faction=order.faction, region=order.region, created_at=_utc_now_naive(), updated_at=_utc_now_naive(),
+    )
+    db_session.add(bought)
+    await db_session.commit()
+
+    listed = {one["order_number"]: one for one in (await clients.bot.get("/bot/orders", params={"status": "pending"})).json()["orders"]}
+    for number, name, public in (
+        (order.order_number, "[Custom] All of https://boost.test", "Custom Order"), ("WOW-PUB1", test_service.name, test_service.name),
+    ):
+        for one in (listed[number], (await clients.bot.get(f"/bot/orders/{number}")).json()):
+            assert (one["service_name"], one["public_name"]) == (name, public)
+
+
 async def test_a_custom_request_cannot_be_scheduled_without_a_price(clients, db_session):
     orders = await db_session.scalar(select(func.count(Order.id)))
 

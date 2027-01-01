@@ -26,7 +26,7 @@ const sections = [
           <li>From Discord, when you sign in: your ID, your name, your picture and your roles in our server, which we read again every few minutes. Discord is the only way to sign in, and it does not give us your email address.</li>
           <li>If you write them in Settings: an email address, for the notices of your orders, and your Battle.net tag. You can take them off there.</li>
           <li>Your orders: the character, its realm, class, faction and region, your notes, the history of the order and the pictures of its progress.</li>
-          <li>What you write or send: reviews, disputes and their files, applications to join the team, saved characters and orders, and our Discord tickets. When a ticket closes, a copy of it can be kept in our Discord server.</li>
+          <li>What you write or send: reviews, disputes and their files, applications to join the team, saved characters and orders, and our Discord tickets. When a ticket closes, a copy of it can be kept in our Discord server. The website keeps where that copy is, and who opened the ticket and who closed it if they have an account here.</li>
           <li>If you are a booster or an advertiser: your characters, your rolls, your rating, your profile and the warnings that you got.</li>
           <li>Who gave you the code that you used, if somebody did, and your balance.</li>
           <li>Your IP address, with your sign-ins, your orders and what you change on the website.</li>
@@ -128,7 +128,7 @@ export default function PrivacyPolicy() {
       />
       <LegalPageLayout
         title="Privacy Policy"
-        lastUpdated="December 31, 2026"
+        lastUpdated="January 1, 2027"
         sections={sections}
       />
     </>

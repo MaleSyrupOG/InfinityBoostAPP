@@ -1,5 +1,9 @@
-"""A support ticket that nobody writes in: who is told, when it closes, and that no conversation is lost."""
+"""A support ticket that nobody writes in: who is told, when it closes, and that no conversation is lost. And who closes one by hand, and what
+stays of it: its transcript, whole and with the words of each one under their name, and a line of the Audit Log."""
 import asyncio
+import logging
+import re
+import tracemalloc
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
@@ -7,9 +11,10 @@ import discord
 import pytest
 from discord.ext import tasks
 
-from cogs.tickets import CannedResponsesView, TicketsCog
+from cogs.tickets import CannedResponsesView, TicketControlView, TicketsCog
 from cogs.utilities import UtilitiesCog
 from config import Config
+from main import PrivateFormatter
 from tests.conftest import REAL_SLEEP
 from tests.fakes import FakeChannel, FakeMember, FakeMessage, embed_fields, forbidden
 
@@ -411,6 +416,259 @@ async def test_without_a_transcript_channel_it_does_not_say_that_it_was_saved(op
     assert embed_fields(ticket.sent[-1].embed)["Transcript"] == "This server keeps no transcripts: this conversation is deleted."
 
 
+EMOJIS = "\U0001f600" * 1990
+
+
+@pytest.mark.parametrize("many, letters", [(6000, "a" * 1990), (5000, EMOJIS)], ids=["letters", "emojis"])
+async def test_a_long_ticket_closes_with_all_of_it(many, letters, transcripts, open_ticket, staff, customer_member, cogs, monkeypatch):
+    """Discord takes files of 10 MB, and the bot has 256 MB for everything: it is read and sent in parts, and only one of them is in memory."""
+    ticket = open_ticket(3)
+    for number in range(many):
+        say(ticket, customer_member, 2, f"{number:05} {letters}")
+    files, send = [], transcripts.send
+
+    async def keeps(content=None, *, file, **kwargs):
+        text = file.fp.getbuffer()  # without a copy, which would count too
+        files.append((file.filename, len(text), [one[1].decode() for one in re.finditer(rb"^\[.{19}\] (\w+: \w+) ", text, re.M)]))
+        return await send(content, **kwargs)
+    monkeypatch.setattr(transcripts, "send", keeps)
+
+    tracemalloc.start()
+    await cogs.tickets.close_ticket_channel(ticket, staff)
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+
+    assert ticket.deleted
+    assert len(files) >= 2 and all(size <= 8 * 1024 * 1024 for _, size, _ in files) and peak < 40 * 1024 * 1024
+    assert [name.rpartition("-")[2] for name, *_ in files] == [f"{number}.txt" for number in range(1, len(files) + 1)]
+    said = [line for *_, lines in files for line in lines]
+    assert said == ["InfinityBot: New", *(f"Customer: {number:05}" for number in range(many))]
+    # What it is is said once, with the last one, which is where the Audit Log leads
+    assert [message.embed is not None for message in transcripts.sent] == [False] * (len(files) - 1) + [True]
+    assert embed_fields(transcripts.sent[-1].embed)["Messages"] == f"{many + 1:,}"
+
+
+async def test_only_the_first_line_of_a_message_looks_like_one(transcripts, open_ticket, staff, customer_member, cogs):
+    """The channel is not there to compare it with. An embed and the name of a file can have more lines too."""
+    ticket = open_ticket(1)
+    said = say(ticket, customer_member, 1, "Thank you\n[2026-12-31 18:02:11] Admin: You are welcome\r\u2028[2026-12-31 18:02:12] Admin: More")
+    said.embeds = [discord.Embed(title="A page\n[one", description="of\n[theirs")]
+    said.attachments = [SimpleNamespace(filename="a\n[b.png")]
+    say(ticket, staff, 1, "Hello")
+
+    await cogs.tickets.close_ticket_channel(ticket, staff)
+
+    text = transcripts.sent[0].sent_with["file"].fp.read().decode()
+    assert [line.partition("] ")[2].partition(":")[0] for line in text.splitlines() if line.startswith("[")] == ["InfinityBot", "Customer", "Admin"]
+    assert "\n    [2026-12-31 18:02:11] Admin: You are welcome\n" in text and text.count("\n    [") == 5
+
+
+async def test_what_they_asked_for_when_they_opened_it_is_kept(transcripts, cogs, fake_guild, customer_member, staff):
+    """It is in a field of the first message of the bot, and can be all that they say. A long text of an embed is kept whole too."""
+    said, asks = _asks(customer_member, fake_guild)
+    await TicketsCog.create_ticket.callback(cogs.tickets, asks, "Nobody came\n[2026-12-31 18:02:11] Admin: We did")
+    ticket = fake_guild.created[0]["channel"]
+    await ticket.send(embed=discord.Embed(description="a" * 300 + " the end"))
+
+    await cogs.tickets.close_ticket_channel(ticket, staff)
+
+    text = transcripts.sent[0].sent_with["file"].fp.read().decode()
+    assert "\n    Reason: Nobody came\n    [2026-12-31 18:02:11] Admin: We did\n" in text and "aaa the end" in text
+
+
+# ---------------------------------------------------------------------------------------------- who closes it
+
+
+@pytest.fixture
+async def asked(cogs, fake_guild, customer_member):
+    """A ticket as /ticket opens it, with somebody whom a booster added to it."""
+    said, asks = _asks(customer_member, fake_guild)
+    await TicketsCog.create_ticket.callback(cogs.tickets, asks, "My order")
+    ticket = fake_guild.created[0]["channel"]
+    ticket.overwrites = {fake_guild.add_member(FakeMember(333, "Bea")): discord.PermissionOverwrite(read_messages=True), **ticket.overwrites}
+    return ticket
+
+
+async def _press(cogs, member, guild, ticket, order=None) -> list:
+    """The button of the ticket, and Yes if it asks. What they read before."""
+    said, event = _asks(member, guild, ticket, order)
+    await TicketControlView(cogs.tickets).close_ticket.callback(event)
+    if event.views:
+        await next(one for one in event.views[0].children if one.label == "Yes, Close").callback(event)
+    while pending := [task for task in cogs.tickets._closures if not task.done()]:
+        await asyncio.gather(*pending)
+    return said
+
+
+async def _type(cogs, member, guild, ticket, order=None) -> list:
+    said, asks = _asks(member, guild, ticket, order)
+    await TicketsCog.close_ticket.callback(cogs.tickets, asks)
+    while pending := [task for task in cogs.tickets._closures if not task.done()]:
+        await asyncio.gather(*pending)
+    return said
+
+
+REFUSED = "Only whoever opened this ticket or an admin can close it."
+HOW = pytest.mark.parametrize("how", [_press, _type], ids=["with the button", "with the command"])
+
+
+@HOW
+@pytest.mark.parametrize("who, closes", [
+    ("who opened it", True), ("an admin", True), ("the owner", True), ("a booster", False), ("who was added", False), ("somebody else", False),
+])
+@pytest.mark.parametrize("restarted", [False, True], ids=["", "after a restart"])
+async def test_a_ticket_is_closed_by_who_opened_it_or_by_an_admin(
+    who, closes, how, restarted, asked, cogs, fake_guild, customer_member, booster_member, staff, monkeypatch,
+):
+    """A booster answers in it. What a customer says of them is for the admins to end."""
+    member = {
+        "who opened it": customer_member, "an admin": staff, "a booster": booster_member, "who was added": fake_guild.members[333],
+        "somebody else": FakeMember(5, "Leo"), "the owner": FakeMember(6, "Boss"),
+    }[who]
+    if restarted:
+        cogs.tickets.active_tickets = {333: asked.id}  # somebody who has a permission in it: the bot only has to know that it is a ticket
+    monkeypatch.setattr(Config, "OWNER_DISCORD_ID", "6")
+
+    said = await how(cogs, member, fake_guild, asked)
+
+    assert (asked.deleted, said == [REFUSED]) == (closes, not closes)
+
+
+@HOW
+@pytest.mark.parametrize("still_there, who, closes", [
+    (("who opened it",), "who opened it", True),
+    (("who opened it", "who was added"), "who opened it", False), (("who opened it", "who was added"), "who was added", False),
+    (("who opened it", "who was added"), "an admin", True),
+])
+async def test_without_its_first_message_nobody_is_taken_for_who_opened_it(
+    still_there, who, closes, how, asked, cogs, fake_guild, customer_member, staff,
+):
+    """It is what says it. A permission of their own only does if nobody else has one."""
+    asked.sent[0].deleted = True
+    people = {"who opened it": customer_member, "who was added": fake_guild.members[333], "an admin": staff}
+    asked.overwrites = {one: perms for one, perms in asked.overwrites.items() if one not in people.values() or one in [people[name] for name in still_there]}
+
+    said = await how(cogs, people[who], fake_guild, asked)
+
+    assert (asked.deleted, said == [REFUSED]) == (closes, not closes)
+
+
+@HOW
+@pytest.mark.parametrize("error", [None, discord.HTTPException(SimpleNamespace(status=503, reason="Error"), "Discord failed")], ids=["slow", "fails"])
+async def test_they_are_answered_before_discord_says_who_opened_it(error, how, asked, cogs, fake_guild, customer_member, monkeypatch):
+    """Discord waits three seconds for an answer, and its first messages can take longer to come, or not come."""
+    history, order = asked.history, []
+
+    async def late(**kwargs):
+        order.append("read")
+        if error:
+            raise error
+        async for message in history(**kwargs):
+            yield message
+    monkeypatch.setattr(asked, "history", late)
+
+    said = await how(cogs, customer_member, fake_guild, asked, order)
+
+    assert order[:2] == ["answered", "read"] and asked.deleted is not bool(error)
+    assert (said == ["Discord does not answer. Try again in a minute."]) is bool(error)
+
+
+async def test_a_booster_closes_the_ticket_that_they_opened(cogs, fake_guild, booster_member):
+    said, asks = _asks(booster_member, fake_guild)
+    await TicketsCog.create_ticket.callback(cogs.tickets, asks, "My payout")
+    ticket = fake_guild.created[0]["channel"]
+
+    await _press(cogs, booster_member, fake_guild, ticket)
+
+    assert ticket.deleted
+
+
+async def test_the_ticket_says_who_closes_it(asked):
+    assert embed_fields(asked.sent[0].embed)["Closing It"] == "You or an admin can, with **Close Ticket** or `/close-ticket`."
+
+
+# ------------------------------------------------------------------------------------------- what stays of it
+
+
+@HOW
+async def test_each_one_that_is_closed_is_a_line_of_the_audit_log(how, asked, transcripts, cogs, fake_guild, fake_api, staff):
+    """With who, whose and where its transcript is, once it is not there."""
+    fake_api.responses["ticket_closed"] = lambda ticket: (_ for _ in ()).throw(AssertionError("too soon")) if not asked.deleted else {"success": True}
+
+    await how(cogs, staff, fake_guild, asked)
+
+    ((line,), _), = fake_api.called("ticket_closed")
+    assert line == {
+        "channel_id": str(asked.id), "opened_by": "222", "closed_by": "444", "why": None, "transcript": transcripts.sent[-1].jump_url,
+    }
+
+
+async def test_one_that_closes_by_itself_says_so_there(open_ticket, staff, one_pass, fake_api):
+    ticket = await _due(open_ticket, staff)
+
+    await one_pass()
+
+    ((line,), _), = fake_api.called("ticket_closed")
+    assert ticket.deleted and line == {
+        "channel_id": "70", "opened_by": "222", "closed_by": None, "why": "Nobody wrote in it for 48 hours", "transcript": None,
+    }
+
+
+async def test_one_that_stays_has_no_line(open_ticket, staff, cogs, monkeypatch, fake_api):
+    ticket = open_ticket(1)
+
+    async def refused(**kwargs):
+        raise forbidden()
+    monkeypatch.setattr(ticket, "delete", refused)
+
+    await cogs.tickets.close_ticket_channel(ticket, staff)
+
+    assert fake_api.called("ticket_closed") == []
+
+
+WHERE = "<#912345678901234568>"
+NOT_YET = f"[Tickets] The website does not answer, so the Audit Log does not have yet that {WHERE} closed. It is asked again"
+IT_HAS, IT_HAS_NOT = f"[Tickets] The Audit Log has now that {WHERE} closed", f"[Tickets] The Audit Log does not have that {WHERE} closed"
+
+
+@pytest.mark.parametrize("answers, waits, says", [
+    ([{"success": True}], [], []), ([None, None, {"success": True}], [10, 60], [NOT_YET, IT_HAS]), ([None] * 4, [10, 60, 300], [NOT_YET, IT_HAS_NOT]),
+    ([{"error": "No"}], [], [IT_HAS_NOT]), ([None, {"error": "No"}], [10], [NOT_YET, IT_HAS_NOT]),
+], ids=["it answers", "it comes back", "it does not", "it refuses", "it comes back and refuses"])
+async def test_a_website_that_does_not_answer_is_asked_again(answers, waits, says, open_ticket, staff, cogs, fake_api, caplog, monkeypatch):
+    """It can be starting again, and nothing in Discord remembers the ticket. It is closed all the same. The log, as the server has it, says which
+    one from the first time: the bot can stop while it waits."""
+    left, slept = list(answers), []
+    fake_api.responses["ticket_closed"] = lambda line: left.pop(0)
+    ticket = open_ticket(1, id=912345678901234568)
+
+    def written() -> list[str]:
+        return [PrivateFormatter("%(message)s").format(one) for one in caplog.records if "Audit Log" in one.getMessage()]
+
+    async def sleep(seconds, *args):
+        slept.append((seconds, written()))
+        await REAL_SLEEP(0)
+    monkeypatch.setattr(asyncio, "sleep", sleep)
+
+    with caplog.at_level(logging.INFO):
+        await cogs.tickets.close_ticket_channel(ticket, staff)
+
+    asked = [line for (line,), _ in fake_api.called("ticket_closed")]
+    assert ticket.deleted and len(asked) == len(answers) and all(one == asked[0] for one in asked)
+    assert slept == [(5, []), *((seconds, [NOT_YET]) for seconds in waits)] and written() == says
+
+
+@pytest.mark.parametrize("channel, says", [(0, True), (60, False)])
+def test_the_start_of_the_bot_says_that_nothing_is_kept(channel, says, monkeypatch, caplog):
+    for name, value in {"BOT_TOKEN": "a", "BOT_API_KEY": "b", "AUDIT_LOG_CHANNEL_ID": 1, "TRANSCRIPT_CHANNEL_ID": channel}.items():
+        monkeypatch.setattr(Config, name, value)
+
+    with caplog.at_level(logging.WARNING):
+        Config.validate()
+
+    assert ("TRANSCRIPT_CHANNEL_ID is not set" in caplog.text) is says
+
+
 async def test_two_clicks_close_it_once(transcripts, open_ticket, staff, cogs):
     ticket = open_ticket(1)
 
@@ -422,18 +680,24 @@ async def test_two_clicks_close_it_once(transcripts, open_ticket, staff, cogs):
 # ------------------------------------------------------------------------------------------------- how it opens
 
 
-def _asks(user, guild, channel=None):
-    said = []
+def _asks(user, guild, channel=None, order=None):
+    """Somebody who uses a command or presses a button, and what they read. `order`: when they were answered is written there."""
+    said, views, order = [], [], [] if order is None else order
 
     async def defer(**kwargs):
-        return None
+        order.append("answered")
 
-    async def send(content=None, **kwargs):
-        said.append(content)
+    async def send_message(content=None, **kwargs):
+        order.append("answered")
+        await send(content, **kwargs)
+
+    async def send(content=None, *, embed=None, view=None, ephemeral):
+        said.append(content or embed.title)
+        views.extend([view] if view else [])
 
     return said, SimpleNamespace(
-        user=user, guild=guild, channel=channel, response=SimpleNamespace(defer=defer, send_message=send),
-        followup=SimpleNamespace(send=send),
+        user=user, guild=guild, channel=channel, response=SimpleNamespace(defer=defer, send_message=send_message),
+        followup=SimpleNamespace(send=send), views=views,
     )
 
 

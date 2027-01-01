@@ -53,10 +53,7 @@ async def tell_followers(db: AsyncSession, order: Order, message: dict) -> None:
         User.id.in_(team), User.id.in_([order.customer_id, order.booster_id, order.advertiser_id]),
     )))).all()
     try:
-        reached = set()
-        for discord_id in people:
-            reached |= await manager.send_personal(message, discord_id)
-        await manager.broadcast(message, audience={"admin"}, skip=reached)
+        await manager.send_to(message, people, audience={"admin"})
     except Exception:
         logger.warning("Could not refresh the pages of %s", order.order_number, exc_info=True)
 

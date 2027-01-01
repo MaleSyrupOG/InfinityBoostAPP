@@ -26,6 +26,7 @@ EVERYBODY = {
     "order", "schedule", "my-status", "my-orders", "profile", "referral", "apply-referral", "services", "raids", "ticket", "recruit",
     "apply-booster", "apply-advertiser", "help", "ping", "confirm-payout", "hand-over", "gold-sent",
     "link-character", "verify-character", "my-character", "set-payout-alt",
+    "close-ticket",  # whoever opened it, or an admin: test_quiet_tickets.py
 }
 # Only in the ticket of a team, and for who is in it: the team says who they are (test_team_invitations.py).
 OF_A_TEAM = {"invite", "remove", "start", "leave"}
@@ -33,7 +34,7 @@ OF_A_TEAM = {"invite", "remove", "start", "leave"}
 BOOSTER, ADVERTISER, ADMIN = ("Booster",), ("Advertiser",), ("dmin",)
 ROLES = {
     **dict.fromkeys(("booster available", "booster my-orders", "booster track", "booster complete", "booster progress"), BOOSTER),
-    **dict.fromkeys(("booster specialties", "booster earnings", "my-payouts", "close-ticket"), BOOSTER),
+    **dict.fromkeys(("booster specialties", "booster earnings", "my-payouts"), BOOSTER),
     **dict.fromkeys(("book-order", "my-ad-orders", "ad-earnings", "macro-export"), ADVERTISER),
     **dict.fromkeys(("order-export", "roster-export", "whisper-export", "report-session", "log-trades"), (*BOOSTER, *ADVERTISER)),
     **dict.fromkeys(("payout-export", "announce-prices", "admin-link", "leader"), ADMIN),
@@ -200,7 +201,7 @@ async def _opens(name: str, member: FakeMember, guild, is_in_the_list: bool) -> 
 @pytest.mark.parametrize("who, opens", [
     ("an admin", True), ("a booster", True), ("an administrator of the server", True), ("an advertiser", False), ("a customer", False),
 ])
-@pytest.mark.parametrize("name", ["close_ticket", "add_user", "canned_responses"])
+@pytest.mark.parametrize("name", ["add_user", "canned_responses"])
 async def test_the_buttons_of_a_support_ticket(name, who, opens, is_in_the_list, fake_bot, fake_guild, monkeypatch):
     monkeypatch.setattr(Config, "ADVERTISER_ROLE_ID", ROLE_IDS["ADVERTISER_ROLE_ID"])
     member = FakeMember(next(PEOPLE), "Somebody", role_ids={"an admin": (40,), "a booster": (50,), "an advertiser": (70,)}.get(who, ()))

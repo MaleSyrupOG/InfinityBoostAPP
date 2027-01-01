@@ -75,6 +75,9 @@ class AuditAction(str, enum.Enum):
     BOOSTER_SUSPENDED = "booster_suspended"
     BOOSTER_SPECIALTIES_CHANGED = "booster_specialties_changed"  # by an admin, and not by themselves
 
+    # A support ticket of Discord, which is not there any more
+    TICKET_CLOSED = "ticket_closed"
+
     # Dispute actions
     DISPUTE_CREATED = "dispute_created"
     DISPUTE_RESOLVED = "dispute_resolved"

@@ -17,10 +17,11 @@ which role they need, nobody else sees that answer, and nothing is done.
 | Who can use it | Commands |
 |----------------|----------|
 | Everybody | The customer commands |
+| Whoever opened a support ticket, in it, and the admins | `/close-ticket` |
 | Everybody, for what is theirs | `/hand-over` for the gold of an order that they booked, and `/gold-sent` for the gold that they sent with the addon |
 | Whoever has a payout for a boost, with its code | `/confirm-payout`. An advertiser confirms theirs in Payouts, on the website |
 | Whoever is in the team of the ticket, and the admins | `/invite`, `/remove`, `/start`, `/leave`, each one with [its rule](#the-rules-of-the-teams) |
-| Boosters and admins | The ones of `/booster`, `/my-payouts`, `/close-ticket` |
+| Boosters and admins | The ones of `/booster`, `/my-payouts` |
 | Advertisers and admins | `/book-order`, `/my-ad-orders`, `/ad-earnings`, `/macro-export` |
 | Boosters, advertisers and admins, with a linked character | `/order-export`, `/roster-export`, `/whisper-export`, `/report-session`, `/log-trades` |
 | Admins | The rest: `/admin`, `/applications`, `/report`, `/admin-link`, `/announce-prices`, `/leader`, `/payout-export` |
@@ -52,6 +53,7 @@ server. `bot/tests/test_who_can_use.py` goes through all of the commands.
 | `/my-character` | View your linked character |
 | `/set-payout-alt` | Choose another character to receive your gold |
 | `/ticket` | Open a private channel to ask the boosters and the admins anything |
+| `/close-ticket` | Close that channel, in it |
 | `/apply-booster` | Apply to become a booster |
 | `/apply-advertiser` | Apply to become an advertiser. It says what each tier earns now |
 | `/recruit` | Get a message to look for boosters, advertisers or customers, to paste anywhere |
@@ -141,8 +143,13 @@ The answer lists the price, the discount and what is left to pay, and leads to t
 - `/set-payout-alt` takes a character of the region of the main one. Without a name, payouts go to the main one again, and so they do if
   the main one changes to a character of another region.
 
-`/ticket`
+`/ticket` and `/close-ticket`
 - If it cannot be opened, whoever asked reads it and the admins are called in the channel of their alerts.
+- Whoever opened it closes it, or an admin, with its button or with `/close-ticket`. The boosters read it and answer in it, add people and
+  use the quick replies, but do not close it.
+- Its transcript goes to the channel of `TRANSCRIPT_CHANNEL_ID`, with all that was said, in files of up to 8 MB. Without that setting nothing
+  is left of it. The Audit Log of the website says of each ticket that closes who closed it, whose it was and where its transcript is. Of
+  somebody without an account there it does not say who they are: the transcript does.
 - If the admins have answered and nobody writes for 48 hours (`TICKET_INACTIVE_HOURS`), it closes by itself with its transcript.
   Whoever asked is mentioned 24 hours before.
 - While they wait for an answer it stays open, and the admins are called after 24 hours.
@@ -179,7 +186,6 @@ The boosters have all of the customer commands too.
 | `/remove` | Take a booster out of the team, or withdraw their invitation, in its ticket |
 | `/start` | Start the order once every place of the team is taken, in its ticket |
 | `/leave` | Leave the team of an order before it starts, in its ticket |
-| `/close-ticket` | Close a support ticket. For the boosters and the admins |
 
 ### The rules of the orders
 
@@ -283,6 +289,7 @@ in the message, it comes in a file.
 
 What the three that export have in common:
 
+- Each one takes 50 orders or runs at most, and one that is written twice counts once.
 - Of an order, only whoever does it or booked it gets it, and any order for an admin with Manage Orders. Another one comes out as not found.
 - Of a run, its leader, the boosters who go and the admins with Manage Orders, until it is over or cancelled. It has who boosts in it and its
   customers, each with the character of the run.

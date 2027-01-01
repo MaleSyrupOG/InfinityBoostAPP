@@ -57,11 +57,14 @@ interface DataTableProps<T extends { id: string }> {
   }
 }
 
-/** A sheet works out what starts like a formula, and people choose their names: those are written as text. A number stays a number. */
-const LOOKS_LIKE_A_FORMULA = /^\s*[=+\-@]\s*\S/
+/** A sheet works out what starts like a formula, and people choose their names: those are written as text. A number, or a line in its place, stays
+ *  as it is. A cell also starts inside a value, after what a sheet can take for its separator: in half of Europe it is ';', and there our quotes
+ *  do not count. */
+const STARTS_A_FORMULA = /((?:^|[;\t\r\n])[\s"]*)(?=[=+\-@])/g
+const IS_A_NUMBER = /^[+-]?[\d.,]*%?$/
 
 function escapeCsvValue(value: string): string {
-  if (LOOKS_LIKE_A_FORMULA.test(value) && !/^[+-]?[\d.,]+%?$/.test(value)) value = `'${value}`
+  if (!IS_A_NUMBER.test(value)) value = value.replace(STARTS_A_FORMULA, "$1'")
   if (value.includes(',') || value.includes('"') || value.includes('\n') || value.includes('\r')) {
     return `"${value.replace(/"/g, '""')}"`
   }

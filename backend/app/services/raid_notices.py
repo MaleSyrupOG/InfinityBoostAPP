@@ -328,7 +328,7 @@ async def tell_it_is_over(db: AsyncSession, run: RaidRun, tasks: BackgroundTasks
 async def refresh_pages(db: AsyncSession, run: RaidRun, people: list[User]) -> None:
     """A live message for who is in the run or waits for a spot, for the admins, and for these ones, who were in it until now. It only says which
     run: each page reads what it may."""
-    message, reached = {"type": "raid_update", "data": {"run_number": run.number}}, set()
+    message = {"type": "raid_update", "data": {"run_number": run.number}}
     boosters = await db.scalars(
         select(User.discord_id).join(RaidSignup, RaidSignup.booster_id == User.id)
         .where(RaidSignup.run_id == run.id, RaidSignup.status.in_(("applied", *WENT)))
@@ -338,9 +338,7 @@ async def refresh_pages(db: AsyncSession, run: RaidRun, people: list[User]) -> N
         .where(Order.raid_run_id == run.id, Order.status != OrderStatus.CANCELLED)
     )
     try:
-        for discord_id in {*(who.discord_id for who in people), *boosters, *customers}:
-            reached |= await manager.send_personal(message, discord_id)
-        await manager.broadcast(message, audience={"admin"}, skip=reached)
+        await manager.send_to(message, (*(who.discord_id for who in people), *boosters, *customers), audience={"admin"})
     except Exception:
         logger.warning("Could not refresh the pages of %s", run.name, exc_info=True)
 

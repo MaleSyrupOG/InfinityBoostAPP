@@ -5,7 +5,8 @@ Covers:
 - It still goes the right way up: that is the only thing that is kept of what the phone wrote
 - What a phone saves after the end of a picture, such as another picture or a video, goes too
 - A GIF goes on moving, as many times as it did, without what somebody wrote in it
-- A file that only begins like a picture is not one
+- A file that only begins like a picture is not one, and neither is one in many more blocks than a picture needs
+- A picture that is too large to be open is refused, and it says so: a small file can have more pixels than a computer has memory
 """
 
 from __future__ import annotations
@@ -16,7 +17,10 @@ import zlib
 
 import pytest
 
+from app import picture_notes
 from app.models.operations import Dispute, DisputeCategory
+from app.models.marketing import Bundle
+from app.picture_notes import MOST_BLOCKS, MOST_PIXELS
 from app.upload_validation import validate_evidence_upload, validate_image_upload
 from tests.test_team_invitations import _ok, as_user, build, invite, invited, person  # noqa: F401  most of them are fixtures
 from tests.test_team_recovery import team  # noqa: F401  a fixture
@@ -187,6 +191,96 @@ def test_a_picture_that_was_cut_keeps_what_came():
     assert HOME not in clean and b"\xff\xda" in clean
 
 
+# ------------------------------------------------------------------------------------- how much of it there is
+
+LARGE = 10 * 1024 * 1024
+
+
+def _riff(parts: bytes) -> bytes:
+    return b"RIFF" + struct.pack("<I", 4 + len(parts)) + b"WEBP" + parts
+
+
+def _one_picture_of_a_gif(*parts: bytes) -> bytes:
+    return b"," + b"\0" * 4 + b"\1\0\1\0\0\2" + b"".join(bytes((len(part),)) + part for part in parts) + b"\0"
+
+
+# Each one is made when it is asked for: together they are 80 MB
+IN_CRUMBS = {
+    "a JPEG of empty blocks": lambda: JPEG[:2] + b"\xff\xdb\0\2" * (LARGE // 4) + b"\xff\xda\0\2\0", "a JPEG of empty drawings": lambda: JPEG[:2] + b"\xff\xda\0\0" * (LARGE // 4),
+    "a JPEG of ones": lambda: JPEG[:3] + b"\xff" * LARGE,
+    "a JPEG with too many notes": lambda: JPEG[:2] + _block(0xE1, b"Exif\0\0MM\0*\0\0\0\x08\xff\xff" + b"\0" * 65_000) * 160 + JPEG[2:],
+    "a PNG of empty pieces": lambda: PNG[:33] + _chunk(b"IDAT", b"") * (LARGE // 12), "a WebP of empty pictures": lambda: _riff(b"VP8 \0\0\0\0" * (LARGE // 8)),
+    "a GIF of empty times": lambda: GIF[:19] + b"!\xf9\0" * (LARGE // 3), "a GIF in parts of one": lambda: GIF[:19] + _one_picture_of_a_gif()[:-1] + b"\1a" * (LARGE // 2) + b"\0;",
+}
+
+
+@pytest.mark.parametrize("make", IN_CRUMBS.values(), ids=IN_CRUMBS)
+def test_a_picture_is_not_made_of_crumbs(make, monkeypatch):
+    """Nobody else is answered while it is read, so it is not read to its end."""
+    read, sent = [], make()
+
+    class Blocks(picture_notes._Blocks):
+        def __init__(self):
+            super().__init__()
+            read.append(self)
+    monkeypatch.setattr(picture_notes, "_Blocks", Blocks)
+
+    with pytest.raises(ValueError, match="Upload failed. Please try a different file."):
+        validate_image_upload(sent, len(sent))
+
+    assert [one.read for one in read] == [MOST_BLOCKS + 1]
+
+
+def test_the_largest_pictures_have_room():
+    """As the programs write them: a PNG in pieces of 8 KB, a GIF in parts of 255 bytes and with thousands of pictures, a JPEG with its marks for
+    whoever reads only a part of it, and with small copies of itself in its notes."""
+    a_part = bytes(range(1, 255)) * 33
+    png = PNG[:33] + _chunk(b"IDAT", a_part[:8192]) * (LARGE // 8204) + PNG[-12:]
+    gif = GIF[:19] + (GIF[38:46] + _one_picture_of_a_gif(*[a_part[:255]] * 16, b"the end")) * 2_500 + b";"
+    small = GIF[:19] + (GIF[38:46] + _one_picture_of_a_gif(b"the end")) * 15_000 + b";"
+    drawn = b"".join(a_part[:4000] + bytes((0xFF, 0xD0 + number % 8)) for number in range(2_000)) + b"\xff\0"
+    webp = _riff(_part(b"VP8 ", WEBP * (LARGE // len(WEBP) - 10)))
+    jpeg = JPEG[:-2] + drawn + JPEG[-2:]
+
+    for picture in (png, gif, small, webp, jpeg):
+        assert validate_evidence_upload(picture)[0] == picture and len(picture) < LARGE
+    assert validate_evidence_upload(JPEG[:2] + _block(0xE1, b"Exif\0\0" + _notes() + JPEG * 100) + _block(0xE2, b"MPF\0" + JPEG * 100) * 20 + jpeg[2:])[0].endswith(jpeg[2:])
+
+
+def _of(width: int, height: int) -> dict[str, bytes]:
+    """The pictures of these tests, each one saying that it is so large."""
+    def put(picture: bytes, at: int, size: bytes) -> bytes:
+        return picture[:at] + size + picture[at + len(size):]
+    big, less = struct.pack(">HH", height & 0xFFFF, width & 0xFFFF), [(one - 1).to_bytes(3, "little") for one in (width, height)]
+    little = struct.pack("<HH", width & 0xFFFF, height & 0xFFFF)
+    lossy = struct.pack("<HH", width & 0x3FFF | 0x4000, height & 0x3FFF | 0x8000)
+    return {
+        "PNG": put(PNG, 16, struct.pack(">II", width, height)),
+        "JPEG": put(JPEG, JPEG.index(b"\xff\xc0") + 5, big), "JPEG in parts": put(JPEG_IN_PARTS, JPEG_IN_PARTS.index(b"\xff\xc2") + 5, big),
+        "GIF": put(GIF, 6, little), "a picture of a GIF": put(GIF, GIF.rindex(b",") + 5, little),
+        "WebP": put(WEBP, 21, (((height - 1) << 14 | (width - 1)) & 0xFFFFFFF).to_bytes(4, "little")),
+        "WebP with less detail": _riff(_part(b"VP8 ", b"\x30\1\0\x9d\1\x2a" + lossy + b"\0" * 20)),
+        "WebP with more than a picture": _riff(_part(b"VP8X", b"\0" * 4 + b"".join(less)) + WEBP[12:]),
+        "WebP that moves": _riff(_part(b"VP8X", b"\2" + b"\0" * 9) + _part(b"ANMF", b"\0" * 6 + b"".join(less) + b"\0" * 4 + WEBP[12:])),
+    }
+
+
+HUGE = _of(16_000, 16_000)
+
+
+@pytest.mark.parametrize("kind", HUGE)
+@pytest.mark.parametrize("read", [validate_image_upload, validate_evidence_upload])
+def test_a_picture_has_as_many_pixels_as_a_screen_or_a_phone(read, kind):
+    """An 8K screen, and the photo of a phone of 50 megapixels. The page of a dispute opens each picture of it by itself."""
+    for width, height in ((7680, 4320), (4320, 7680), (8192, 6144)):
+        read(_of(width, height)[kind])
+    with pytest.raises(ValueError) as refused:
+        read(HUGE[kind])
+
+    assert MOST_PIXELS < 2 * 7680 * 4320
+    assert str(refused.value) == "This picture is too large: 16,000 x 16,000 pixels, and 52 million is the most. Make it smaller and send it again"
+
+
 # ------------------------------------------------------------------------------------------- by each door
 
 
@@ -209,3 +303,23 @@ async def test_whoever_opens_it_reads_nothing_of_the_phone(kind, team, as_user, 
     for url in (of_the_customer["file_url"], of_the_booster["image_url"], *(one["image_url"] for one in shown)):
         saved = (await client.get(url)).content
         assert HOME not in saved and (saved.startswith(b"GIF89a") if kind == "GIF" else ONLY_THE_WAY in saved), url
+
+
+async def test_a_picture_that_is_too_large_hears_why_by_each_door(team, as_user, bot_client, admin_client, customer_user, booster_user, db_session, test_service):  # noqa: F811
+    order, *_ = await team()
+    dispute = Dispute(order_id=order.id, customer_id=customer_user.id, category=DisputeCategory.OTHER, subject="Late", description="Nobody came")
+    bundle = Bundle(name="All of it", description="Two services", discount_type="percentage", discount_value=10)
+    db_session.add_all([dispute, bundle])
+    await db_session.commit()
+    picture = {"file": ("photo", HUGE["PNG"], "image/png")}
+
+    answers = [
+        await as_user(customer_user).post(f"/operations/disputes/{dispute.id}/evidence", files=picture),
+        await as_user(booster_user).post(f"/orders/{order.id}/screenshots", files=picture),
+        await bot_client.post(f"/bot/orders/{order.order_number}/progress/picture", files=picture, data={
+            "booster_discord_id": booster_user.discord_id, "message": "Half way",
+        }),
+        *[await admin_client.post(f"{path}/image", files=picture) for path in (f"/services/{test_service.id}", f"/marketing/bundles/{bundle.id}")],
+    ]
+
+    assert {(one.status_code, one.json()["detail"].partition(":")[0]) for one in answers} == {(400, "This picture is too large")}

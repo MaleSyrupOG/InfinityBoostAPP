@@ -72,6 +72,8 @@ services:
       # The copies of its data
       - ../scripts/backup.sh:/scripts/backup.sh:ro
       - ../scripts/restore.sh:/scripts/restore.sh:ro
+      # How long the way in from the Internet waits
+      - ../proxy/Caddyfile:/proxy/Caddyfile:ro
       - ../frontend/vite.config.ts:/frontend/vite.config.ts:ro
       # What the copy of the app for a client gets
       - ../whitelabel/templates:/whitelabel/templates:ro

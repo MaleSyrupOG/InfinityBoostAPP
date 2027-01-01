@@ -248,11 +248,11 @@ class SharedAPIClient:
             return False
 
     @staticmethod
-    async def _answer_or_reason(resp) -> dict | None:
-        """What the API answers, {"error": reason} if it refuses, or None if it fails."""
+    async def _answer_or_reason(resp, also: tuple[int, ...] = ()) -> dict | None:
+        """What the API answers, {"error": reason} if it refuses, or None if it fails. `also`: what is a refusal too for this request."""
         if resp.status == 200:
             return await resp.json()
-        if resp.status in (400, 403, 404, 409, 413, 422):
+        if resp.status in (400, 403, 404, 409, 413, 422, *also):
             reason = (await resp.json()).get("detail", "Request failed")
             if isinstance(reason, dict):
                 reason = reason.get("message")
@@ -297,12 +297,17 @@ class SharedAPIClient:
             form.add_field("progress_percent", str(percent))
         name, content = picture
         form.add_field("file", content, filename=name, content_type="application/octet-stream")
-        return await self._ask("post", f"{path}/picture", form)
+        # Too many files arrive at once: nothing was read, so it is not posted
+        return await self._ask("post", f"{path}/picture", form, also=(429,))
 
     async def ended_tickets(self, tickets: list[dict]) -> list[dict]:
         """POST /bot/tickets/ended: which of these open tickets are of an order that ended. None of them if it fails."""
         answer = await self._ask("post", "/bot/tickets/ended", {"tickets": tickets})
         return answer.get("tickets", []) if answer else []
+
+    async def ticket_closed(self, ticket: dict) -> dict | None:
+        """POST /bot/tickets/closed: the line of the Audit Log about a support ticket that is not there any more."""
+        return await self._ask("post", "/bot/tickets/closed", ticket)
 
     # ======================== Screenshots ========================
 
@@ -725,14 +730,14 @@ class SharedAPIClient:
 
     # ======================== Assembly (Multi-Booster) ========================
 
-    async def _ask(self, method: str, path: str, body: dict | aiohttp.FormData | None = None) -> dict | None:
+    async def _ask(self, method: str, path: str, body: dict | aiohttp.FormData | None = None, *, also: tuple[int, ...] = ()) -> dict | None:
         """One request: the answer, {"error": reason} if the API refuses, or None if it fails."""
         try:
             sent = {"data": body} if isinstance(body, aiohttp.FormData) else {"json": body}
             async with getattr(self._session, method)(path, **sent) as resp:
                 if resp.status != 200:
                     logger.warning("%s %s answered %s", method.upper(), path, resp.status)  # not why: the reason can name somebody
-                return await self._answer_or_reason(resp)
+                return await self._answer_or_reason(resp, also)
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
             logger.warning("API connection error (%s): %s", path, e)
             return None

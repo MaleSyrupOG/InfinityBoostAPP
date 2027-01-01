@@ -100,6 +100,7 @@ class FakeAPI:
         self.calls: list[tuple[str, tuple, dict]] = []
         self.responses: dict[str, object] = {
             "list_orders": [], "update_order": True, "assign_booster": {"success": True},
+            "ticket_closed": {"success": True},
         }
 
     def called(self, name: str) -> list[tuple[tuple, dict]]:
@@ -165,6 +166,10 @@ class FakeMessage:
     @property
     def embed(self):
         return self.embeds[0] if self.embeds else None
+
+    @property
+    def jump_url(self) -> str:
+        return f"https://discord.com/channels/{self.channel.guild.id}/{self.channel.id}/{self.id}"
 
     @property
     def components(self) -> list:
@@ -284,6 +289,9 @@ class FakeMember:
         self.dm_id = id + 10**6  # the channel where they are
         self.bot = False
         self.dm_error = dm_error
+
+    def __str__(self) -> str:
+        return self.name
 
     async def send(self, content=None, **kwargs) -> FakeMessage:
         if self.dm_error is not None:

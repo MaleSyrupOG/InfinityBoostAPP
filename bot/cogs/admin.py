@@ -390,7 +390,7 @@ class AdminCog(BaseCog):
             return
 
         embed = discord.Embed(**looks.heading("completed", "Order Completed"), description=f"Order **{order_number}** is completed.")
-        embed.add_field(name="Service", value=as_text(order["service_name"]), inline=True)
+        embed.add_field(name="Service", value=as_text(order["public_name"]), inline=True)  # everybody in the channel reads it
         if order.get("booster_discord_id"):
             embed.add_field(name="Booster", value=f"<@{order['booster_discord_id']}>", inline=True)
 

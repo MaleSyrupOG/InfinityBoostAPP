@@ -261,6 +261,8 @@ async def check_custom_order():
 
         order = await api.get_order(number)
         assert request in order["notes"] and order["needs_price"] and order["payment_due_at"] is None
+        listed = next(one for one in (await api.newest_orders("pending", 5))[0] if one["order_number"] == number)
+        assert order["public_name"] == listed["public_name"] == looks.CUSTOM_ORDER, listed  # what the board of the orders says of it
         status = (await invoke("my-status")).followup.send.call_args.kwargs["embed"]
         reads = {field.name: field.value for field in status.fields}
         assert (reads["Total"], reads["Status"]) == ("Price TBD", "⏳ Pending"), reads  # there is nothing to pay yet
@@ -1995,6 +1997,44 @@ async def check_specialties():
         finally:
             await call(mine, "PUT", "/booster/specialties", json={"specialties": me["said_specialties"]})
     print("OK what a booster says that they boost is the same on the web and in Discord, and an admin corrects it with their name")
+
+
+async def check_closed_ticket():
+    """A support ticket from /ticket to its end: a booster who answers in it does not close it, its customer does, and the Audit Log of the
+    website says who, whose and where its transcript is."""
+    from cogs.tickets import TicketControlView
+
+    customer, booster = FakeMember(900000000000000001, "Local Customer"), FakeMember(900000000000000002, "Local Booster", role_ids=(Config.BOOSTER_ROLE_ID,))
+    guild = FakeGuild([FakeChannel(43, "tickets"), FakeChannel(46, "transcripts")], [customer, booster])
+    cog = bot.get_cog("TicketsCog")
+
+    def presses(member, ticket):
+        return SimpleNamespace(user=member, guild=guild, channel=ticket, response=AsyncMock(), followup=AsyncMock())
+
+    with patch.object(Config, "TICKET_CATEGORY_ID", 43), patch.object(Config, "TRANSCRIPT_CHANNEL_ID", 46), patch.object(type(bot), "user", guild.me), \
+            patch("cogs.tickets.asyncio.sleep", AsyncMock()), patch("fakes._channel_ids", iter([new_channel_id()])):  # one line for each channel
+        await cog.create_ticket.callback(cog, presses(customer, None), "My order")
+        ticket = guild.created[0]["channel"]
+        await ticket.send("Nobody has come yet\n[2026-12-31 18:02:11] Local Admin: They will")
+        for member, asks in ((booster, False), (customer, True)):
+            event = presses(member, ticket)
+            await TicketControlView(cog).close_ticket.callback(event)
+            view = event.followup.send.call_args.kwargs.get("view")
+            assert bool(view) == asks and not ticket.deleted, event.followup.send.call_args
+        await next(one for one in view.children if one.label == "Yes, Close").callback(event)
+        await asyncio.gather(*cog._closures)
+
+    saved, = guild.get_channel(46).sent
+    text = saved.sent_with["file"].fp.read().decode()
+    assert ticket.deleted and "Nobody has come yet\n    [2026-12-31 18:02:11] Local Admin: They will" in text, text
+    async with web_client() as web:
+        boss, _ = await sign_in(web, "admin")
+        async with web.get("/admin/audit-logs?action=ticket_closed&limit=1", headers=boss) as response:
+            line, = (await response.json())["logs"]
+    assert (line["user_name"], line["action_name"], line["resource_name"], line["details"]) == (
+        "Local Customer", "Ticket Closed", "Local Customer", {"transcript": saved.jump_url},
+    ), line
+    print("OK a support ticket is closed by who opened it, and the Audit Log says it")
 
 
 async def check_booking_rules():
@@ -4034,6 +4074,7 @@ async def main():
         await check_balance()
         await check_shared_rules()
         await check_specialties()
+        await check_closed_ticket()
         await check_booking_rules()
         await check_advertiser_collects()
         await check_permissions()

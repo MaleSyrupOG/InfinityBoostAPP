@@ -29,7 +29,7 @@ RESOURCE_NAMES = {
     "bundle": "Bundle", "character": "Character", "customer_loyalty_tier_config": "Loyalty tier", "customer_milestone_config": "Milestone",
     "dispute": "Dispute", "flash_sale": "Flash sale", "gold_receiver": "Gold receiver", "order": "Order", "orders": "Orders",
     "payout_reminder": "Payout reminder", "raid_run": "Raid run", "referral_reward_config": "Reward for a friend", "review": "Review", "service": "Service",
-    "tier_config": "Advertiser tier", "transaction": "Transaction", "user": "User",
+    "ticket": "Ticket", "tier_config": "Advertiser tier", "transaction": "Transaction", "user": "User",
 }
 
 
@@ -61,7 +61,8 @@ async def log_audit_event(
     resource_name: Optional[str] = None,
     details: Optional[dict] = None,
     ip_address: Optional[str] = None,
-    user_agent: Optional[str] = None
+    user_agent: Optional[str] = None,
+    id: Optional[UUID] = None,
 ) -> AuditLog:
     """
     Create an audit log entry.
@@ -79,6 +80,7 @@ async def log_audit_event(
         details: Additional JSON details
         ip_address: Client IP address
         user_agent: Client user agent string
+        id: Of the entry, if whoever writes it has to know it again (optional)
 
     Returns:
         Created AuditLog entry
@@ -92,6 +94,7 @@ async def log_audit_event(
         user_name = user_name or SYSTEM
 
     audit_entry = AuditLog(
+        id=id,
         user_id=user_id,
         user_name=user_name,
         user_role=user_role,
