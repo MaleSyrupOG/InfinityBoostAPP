@@ -65,7 +65,7 @@ test('everything that is downloaded to make the app or to test it has its exact 
   const made = files().filter(({ file }) => /(^|\/)Dockerfile|compose.*\.ya?ml$|^local\/.*\.ya?ml$|^\.github\/workflows\//.test(file));
   const images = made.flatMap(({ file, text }) => [...text.matchAll(/^(?:FROM|\s+image:) +(\S+)/gm)].map(([, image]) => ({ file, image })));
   // The names of the ones that are made here, and of the first part of a Dockerfile
-  const ours = /^(ib-local-[\w-]+:dev|base|test|builder)$/;
+  const ours = /^(ib-local-[\w-]+:dev|\$\{COMPOSE_PROJECT_NAME\}-[\w-]+|base|test|builder)$/;
 
   expect(images.filter(({ image }) => !ours.test(image)).length).toBeGreaterThan(12);
   expect(images.filter(({ image }) => !ours.test(image) && !/:[\w.-]*\d+\.\d+[\w.-]*@sha256:[0-9a-f]{64}$/.test(image))).toEqual([]);

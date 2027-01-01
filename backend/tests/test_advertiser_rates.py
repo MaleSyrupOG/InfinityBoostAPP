@@ -144,6 +144,7 @@ async def test_a_change_in_the_panel_reaches_everything(
     assert [row["rate_display"] for row in public if row["tier"] == "gold"] == ["12.34%"]
 
 
+@pytest.mark.usefixtures("the_owner")
 @pytest.mark.parametrize("name", ["", "   "])
 async def test_a_tier_always_has_a_name(admin_client, advertiser_client, client, seller, name):
     async def is_called() -> set[str]:
