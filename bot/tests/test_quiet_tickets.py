@@ -7,6 +7,7 @@ import tracemalloc
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
+import aiohttp
 import discord
 import pytest
 from discord.ext import tasks
@@ -526,7 +527,8 @@ async def test_a_ticket_is_closed_by_who_opened_it_or_by_an_admin(
         "somebody else": FakeMember(5, "Leo"), "the owner": FakeMember(6, "Boss"),
     }[who]
     if restarted:
-        cogs.tickets.active_tickets = {333: asked.id}  # somebody who has a permission in it: the bot only has to know that it is a ticket
+        cogs.tickets.active_tickets, fake_guild.get_channel(20).text_channels = {}, [asked]
+        await cogs.tickets._reconstruct_tickets()
     monkeypatch.setattr(Config, "OWNER_DISCORD_ID", "6")
 
     said = await how(cogs, member, fake_guild, asked)
@@ -581,6 +583,94 @@ async def test_a_booster_closes_the_ticket_that_they_opened(cogs, fake_guild, bo
     await _press(cogs, booster_member, fake_guild, ticket)
 
     assert ticket.deleted
+
+
+# ---------------------------------------------------------------------------------------------- after a restart
+
+
+@pytest.fixture
+def start_again(fake_bot, fake_guild):
+    """The bot starts again with these tickets open."""
+    async def start(*tickets) -> TicketsCog:
+        fake_guild.get_channel(20).text_channels = [*tickets]
+        cog = TicketsCog(fake_bot)
+        await cog._reconstruct_tickets()
+        return cog
+    return start
+
+
+@pytest.mark.parametrize("greets", ["Hello <@222>,\n\nAn admin", "Welcome <@222>!\n\nA staff member"], ids=["", "opened before 2026-12-31"])
+async def test_who_opened_a_ticket_has_it_after_a_restart_and_who_was_added_does_not(greets, asked, start_again, fake_guild, customer_member):
+    """Who was added to it, here the first one with a permission, can open their own."""
+    asked.sent[0].embed.description = f"{greets} will be with you shortly."
+    cog = await start_again(asked)
+
+    assert cog.active_tickets == {222: asked.id}
+    for member, reads in ((customer_member, "You already have an open ticket"), (fake_guild.members[333], "Your ticket is open")):
+        said, asks = _asks(member, fake_guild)
+        await TicketsCog.create_ticket.callback(cog, asks, "My order")
+        assert [one.partition(":")[0] for one in said] == [reads]
+
+
+async def test_who_left_the_server_still_has_their_ticket_after_a_restart(asked, start_again, fake_guild, customer_member):
+    """Discord keeps their permission in it, so they find it if they come back."""
+    del fake_guild.members[222]
+    asked.overwrites = {discord.Object(222) if one is customer_member else one: perms for one, perms in asked.overwrites.items()}
+
+    assert (await start_again(asked)).active_tickets == {222: asked.id}
+
+
+@pytest.mark.parametrize("error", [
+    None, discord.HTTPException(SimpleNamespace(status=503, reason="Error"), "Discord failed"), aiohttp.ServerDisconnectedError(), TimeoutError(),
+], ids=["", "Discord fails", "the connection is lost", "it takes too long"])
+async def test_a_ticket_that_does_not_say_whose_it_is_is_of_nobody_after_a_restart(
+    error, asked, open_ticket, start_again, fake_guild, booster_member, staff, monkeypatch,
+):
+    """The others are found all the same, and it is still a ticket: an admin closes it."""
+    async def fails(**kwargs):
+        raise error
+        yield
+    other = open_ticket(1, id=71, asker=booster_member)
+    with monkeypatch.context() as patch:
+        if error:
+            patch.setattr(asked, "history", fails)
+        else:
+            asked.sent[0].deleted = True
+        cog = await start_again(asked, other)
+
+    assert cog.active_tickets == {booster_member.id: 71}
+    await _type(SimpleNamespace(tickets=cog), staff, fake_guild, asked)
+    assert asked.deleted
+
+
+@pytest.mark.parametrize("in_time", [True, False], ids=["in time", "too late"])
+async def test_who_asks_while_the_tickets_are_read_after_a_restart_keeps_the_one_they_have(
+    in_time, asked, fake_bot, fake_guild, customer_member, monkeypatch,
+):
+    """Discord gives the first messages of one ticket after the ones of another. They wait for it, but not for ever: then the new one is theirs."""
+    history, comes = asked.history, asyncio.Event()
+
+    async def late(**kwargs):
+        await comes.wait()
+        async for message in history(**kwargs):
+            yield message
+    monkeypatch.setattr(asked, "history", late)
+    monkeypatch.setattr("cogs.tickets.WAIT_FOR_THE_OTHERS", 30 if in_time else 0)
+    fake_guild.get_channel(20).text_channels = [asked]
+    cog = TicketsCog(fake_bot)
+    await cog.cog_load()
+    said, asks = _asks(customer_member, fake_guild)
+    asking = asyncio.create_task(TicketsCog.create_ticket.callback(cog, asks, "My order"))
+
+    for _ in range(20):  # what does not wait for anything is done by then
+        await REAL_SLEEP(0)
+    assert asking.done() is not in_time
+    comes.set()
+    await asyncio.gather(asking, cog._reads_tickets)
+
+    has = asked if in_time else fake_guild.created[1]["channel"]
+    assert said == [("You already have an open ticket: " if in_time else "Your ticket is open: ") + has.mention]
+    assert len(fake_guild.created) == (1 if in_time else 2) and cog.active_tickets == {222: has.id}
 
 
 async def test_the_ticket_says_who_closes_it(asked):
@@ -711,7 +801,7 @@ async def test_the_ticket_says_when_it_closes(cogs, fake_guild, customer_member)
 
 
 async def test_the_staff_closes_the_ticket_of_somebody_who_left(cogs, open_ticket, fake_guild, staff):
-    """After a restart the bot only knows the tickets of whoever is still in the server."""
+    """Also after a restart, if the bot does not know whose it is."""
     ticket = open_ticket(1)
     cogs.tickets.active_tickets.clear()
     said, asks = _asks(staff, fake_guild, ticket)

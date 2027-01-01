@@ -7,6 +7,7 @@ import re
 from typing import Literal
 from weakref import WeakValueDictionary
 
+import aiohttp
 import discord
 import looks
 from addon_text import FIELD
@@ -161,7 +162,10 @@ CLOSES_AT = re.compile(r"closes automatically <t:(\d+):R>")
 STILL_WAITING = "This ticket is still waiting for an answer"
 NOT_SAVED = "The transcript could not be saved, so this ticket stays open"
 NOT_THEIRS = "Only whoever opened this ticket or an admin can close it."
-GREETS = re.compile(r"Hello <@!?(\d+)>")  # the first message of a ticket, to who opened it
+# The first message of a ticket, to who opened it. It said Welcome until 2026-12-31, and a ticket can be open for long
+GREETS = re.compile(r"(?:Hello|Welcome) <@!?(\d+)>")
+# Seconds that somebody who asks for a ticket waits, if the bot is still reading the ones from before it started.
+WAIT_FOR_THE_OTHERS = 30
 # The check runs every half an hour, so a warning can be this late when nothing went wrong.
 LATE = timedelta(minutes=30)
 # Seconds between one try and the next one to write the line of a ticket that is not there any more: the website can be starting again.
@@ -184,6 +188,7 @@ class TicketsCog(BaseCog):
         self.active_tickets = {}
         self._closing: set[int] = set()  # channels that somebody is closing now
         self._closures: set[asyncio.Task] = set()
+        self._reads_tickets: asyncio.Task | None = None  # the ones that were open before the bot started
 
     def cog_unload(self):
         for task in self._closures:
@@ -197,10 +202,11 @@ class TicketsCog(BaseCog):
         # after a restart (live roll state is per-process and not recoverable).
         self.bot.add_view(StaleOrderRollView())
         # Schedule reconstruction after bot is ready (can't block cog_load)
-        asyncio.create_task(self._reconstruct_tickets())
+        self._reads_tickets = asyncio.create_task(self._reconstruct_tickets())
 
     async def _reconstruct_tickets(self):
-        """Reconstruct active_tickets from existing ticket channels after restart."""
+        """Reconstruct active_tickets from existing ticket channels after restart. One that does not say whose it is stays out: whoever was only
+        added to it can open their own."""
         await self.bot.wait_until_ready()
         guild = self.bot.get_guild(Config.GUILD_ID)
         if not guild or not Config.TICKET_CATEGORY_ID:
@@ -214,16 +220,14 @@ class TicketsCog(BaseCog):
         for channel in category.text_channels:
             if not channel.name.startswith("ticket-"):
                 continue
-            # Find the ticket owner by checking member overwrites with read_messages=True
-            for target, overwrite in channel.overwrites.items():
-                if (
-                    isinstance(target, discord.Member)
-                    and target.id != guild.me.id
-                    and overwrite.read_messages is True
-                ):
-                    self.active_tickets[target.id] = channel.id
-                    recovered += 1
-                    break
+            try:
+                opened_by = await self._who_opened(channel)
+            except (discord.HTTPException, aiohttp.ClientError, OSError) as e:  # also a lost connection: the other tickets do not wait for it
+                logger.warning("[Tickets] Could not read who opened %s: %s", channel.mention, e)
+                continue
+            if opened_by:
+                self.active_tickets.setdefault(opened_by, channel.id)  # they can have opened one since the bot started
+                recovered += 1
 
         if recovered:
             logger.info("[Tickets] Recovered %d active ticket(s) from channel scan", recovered)
@@ -233,6 +237,8 @@ class TicketsCog(BaseCog):
     @app_commands.describe(reason="Reason for creating the ticket")
     async def create_ticket(self, interaction: discord.Interaction, reason: str = "General Support"):
         await interaction.response.defer(ephemeral=True)
+        if self._reads_tickets:
+            await asyncio.wait([self._reads_tickets], timeout=WAIT_FOR_THE_OTHERS)  # one of them can be theirs
 
         # Check if user already has an open ticket
         if interaction.user.id in self.active_tickets:
@@ -379,7 +385,7 @@ class TicketsCog(BaseCog):
     @app_commands.guild_only()
     @app_commands.checks.cooldown(2, 15.0)
     async def close_ticket(self, interaction: discord.Interaction):
-        # After a restart, active_tickets only has the ones of whoever is still in the server
+        # After a restart, active_tickets only has the ones that say who opened them
         if interaction.channel.id not in self.active_tickets.values() and not self.is_support_ticket(interaction.channel):
             await interaction.response.send_message(
                 "This is not a ticket channel.",

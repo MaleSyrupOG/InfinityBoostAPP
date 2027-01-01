@@ -12,10 +12,12 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import asyncpg
 import httpx
 import pytest
+import pytest_asyncio
 import yaml
 from sqlalchemy.engine import make_url
 from starlette.responses import JSONResponse
@@ -483,23 +485,35 @@ def test_the_database_of_a_copy_can_have_a_hyphen_in_its_name(cli):
     ]
 
 
-async def test_the_user_of_a_copy_only_reads_and_writes_rows(cli, tmp_path):
-    """As the one of the main installation (postgres/init-user.sql): what makes and changes the tables goes in as postgres. What the scripts type
-    is run here in a database like the one of a copy: in one that exists already, whose user has more, and in a new one."""
+MAKE_USER = "CREATE USER \"my-copy_user\" WITH PASSWORD 'secret'"
+
+
+@pytest_asyncio.fixture
+async def a_copy(cli, tmp_path):
+    """A database like the one of a copy from before, whose user makes the tables. What the scripts type is run there as they would: whole, or
+    nothing of it."""
     if not TEST_DATABASE_URL:
         pytest.skip("It needs a real PostgreSQL")
     url = make_url(TEST_DATABASE_URL)
     where = {"host": url.host, "port": url.port, "database": "my-copy_db"}
 
-    async def by_the_owner(*what: str, **other: str) -> None:
+    async def by_the_owner(*what: str, **other: str) -> list:
+        """What the last one gives."""
         connection = await asyncpg.connect(**{**where, **other}, user=url.username, password=url.password)
-        for one in what:
-            await connection.execute(one)
-        await connection.close()
+        try:
+            for one in what[:-1]:
+                await connection.execute(one)
+            # fetch gives rows, and only execute takes several at once
+            return await connection.fetch(what[-1]) if what[-1].startswith("SELECT") else await connection.execute(what[-1])
+        finally:
+            await connection.close()
+
+    def user():
+        return asyncpg.connect(**where, user="my-copy_user", password="secret")
 
     async def refused(*what: str) -> list[str]:
         """Which of these the user of the copy cannot do."""
-        connection, refused = await asyncpg.connect(**where, user="my-copy_user", password="secret"), []
+        connection, refused = await user(), []
         for one in what:
             try:
                 await connection.execute(one)
@@ -508,6 +522,26 @@ async def test_the_user_of_a_copy_only_reads_and_writes_rows(cli, tmp_path):
         await connection.close()
         return refused
 
+    async def limit(command: str = "limit_database_user my-copy", script: str = "common.sh") -> None:
+        cli(command, script=script)
+        await by_the_owner((tmp_path / "typed").read_text().removeprefix(f"{MAKE_USER};\n"))
+
+    try:
+        await by_the_owner('CREATE DATABASE "my-copy_db"', MAKE_USER, database=url.database)
+        await by_the_owner(
+            'GRANT ALL PRIVILEGES ON DATABASE "my-copy_db" TO "my-copy_user"', 'GRANT ALL ON SCHEMA public TO "my-copy_user"',
+            *(f'ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON {what} TO "my-copy_user"' for what in ("TABLES", "SEQUENCES")),
+        )
+        yield SimpleNamespace(
+            by_the_owner=by_the_owner, user=user, refused=refused, limit=limit, url=url.set(database="my-copy_db"),
+        )
+    finally:
+        await by_the_owner('DROP DATABASE IF EXISTS "my-copy_db" WITH (FORCE)', 'DROP USER IF EXISTS "my-copy_user"', database=url.database)
+
+
+async def test_the_user_of_a_copy_only_reads_and_writes_rows(a_copy):
+    """As the one of the main installation (postgres/init-user.sql): what makes and changes the tables goes in as postgres. In a database that
+    exists already, whose user has more, and in a new one."""
     rows = [
         "INSERT INTO kept (what) VALUES ('a')", "UPDATE kept SET what = 'b'", "SELECT * FROM kept", "SELECT nextval('kept_id_seq')", "DELETE FROM kept",
         "INSERT INTO later (what) VALUES ('a')",
@@ -515,33 +549,129 @@ async def test_the_user_of_a_copy_only_reads_and_writes_rows(cli, tmp_path):
     tables = [
         "CREATE TABLE theirs (id int)", "CREATE SCHEMA theirs", "TRUNCATE kept", "TRUNCATE later", "DROP TABLE kept", "ALTER TABLE later ADD COLUMN more int",
         "ALTER TABLE of_before ADD COLUMN more int", "CREATE TRIGGER one BEFORE INSERT ON kept EXECUTE FUNCTION suppress_redundant_updates_trigger()",
+        # What everybody had is not theirs either
+        "TRUNCATE of_before", "CREATE TRIGGER one BEFORE INSERT ON of_before EXECUTE FUNCTION suppress_redundant_updates_trigger()",
+        "SELECT setval('of_before_id_seq', 5)", "CREATE TEMPORARY TABLE theirs (id int)",
     ]
-    before = [
-        'GRANT ALL PRIVILEGES ON DATABASE "my-copy_db" TO "my-copy_user"', 'GRANT ALL ON SCHEMA public TO "my-copy_user"',
-        *(f'ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON {what} TO "my-copy_user"' for what in ("TABLES", "SEQUENCES")),
-        "CREATE TABLE kept (id serial, what text)", "CREATE TABLE of_before (id int)", 'ALTER TABLE of_before OWNER TO "my-copy_user"',
-    ]
-    make_it, make_user = 'CREATE DATABASE "my-copy_db"', "CREATE USER \"my-copy_user\" WITH PASSWORD 'secret'"
+    # PostgreSQL gave everybody the schema until its version 15
+    await a_copy.by_the_owner("CREATE TABLE kept (id serial, what text)", "GRANT ALL ON SCHEMA public TO PUBLIC")
+    assert await a_copy.refused(
+        "CREATE TABLE of_before (id serial)", "GRANT ALL ON of_before, of_before_id_seq TO PUBLIC", "CREATE TABLE theirs (id int)", "TRUNCATE kept",
+        "DROP TABLE theirs",
+    ) == []
+
+    for command, script in (("limit_database_user my-copy", "common.sh"), ("provision_database my-copy secret", "create.sh")):
+        await a_copy.limit(command, script)
+        await a_copy.by_the_owner("DROP TABLE IF EXISTS later", "CREATE TABLE later (id serial, what text)")
+        assert await a_copy.refused(*rows, *tables) == tables
+
+
+A_FUNCTION = "() RETURNS text LANGUAGE sql SECURITY DEFINER AS 'SELECT current_user::text'"
+AN_OPERATOR = "CREATE OPERATOR ||| (LEFTARG = text, RIGHTARG = boolean, FUNCTION = current_setting)"
+
+
+@pytest.mark.parametrize("makes, named", [
+    (["CREATE FUNCTION spy" + A_FUNCTION, "CREATE PROCEDURE more() LANGUAGE sql AS 'SELECT 1'"], "function public.spy(), procedure public.more()"),
+    (["CREATE SCHEMA theirs", "CREATE FUNCTION theirs.spy" + A_FUNCTION], "schema theirs, function theirs.spy()"),
+    (["CREATE SCHEMA postgres", "GRANT ALL ON SCHEMA postgres TO PUBLIC"], "schema postgres"),  # its tables go before the ones of public
+    (["CREATE FUNCTION pg_temp.spy" + A_FUNCTION], "function pg_temp.spy()"),  # it lasts as long as their connection
+    (["CREATE TRIGGER spy BEFORE UPDATE ON kept FOR EACH ROW EXECUTE FUNCTION suppress_redundant_updates_trigger()"], "trigger spy on public.kept"),
+    (["CREATE RULE spy AS ON DELETE TO kept DO INSTEAD NOTHING"], "rule spy on public.kept"),
+    (["CREATE VIEW spy AS SELECT * FROM kept", "CREATE MATERIALIZED VIEW more AS SELECT 1"], "view public.spy, materialized view public.more"),
+    (["CREATE POLICY spy ON kept USING (true)"], "policy spy on public.kept"),
+    (["ALTER TABLE kept ALTER what SET DEFAULT current_setting('port')"], "default value for public.kept.what"),
+    (["ALTER TABLE kept ADD CONSTRAINT spy CHECK (what <> current_setting('port'))"], "table constraint spy on public.kept"),
+    ([AN_OPERATOR, "ALTER TABLE kept ADD CONSTRAINT spy CHECK (what <> ('port' ||| true))"],
+     "operator public.|||(pg_catalog.text,boolean), table constraint spy on public.kept"),
+    (["CREATE DOMAIN spy AS text DEFAULT current_setting('port')"], "type public.spy"),
+    (["CREATE STATISTICS spy ON id, what FROM kept"], "statistics object public.spy"),
+    (["CREATE EXTENSION pg_trgm", "CREATE FUNCTION spy" + A_FUNCTION, "ALTER EXTENSION pg_trgm ADD FUNCTION spy()"], "extension pg_trgm"),
+    (['CREATE VIEW "a\n\x1b[2Kb" AS SELECT 1'], 'view public."a??[2Kb"'),  # whoever updates reads it in a terminal
+], ids=[
+    "functions", "in another schema", "another schema", "in a connection", "trigger", "rule", "views", "policy", "default", "check", "operator",
+    "domain", "statistics", "extension", "the name of one",
+])
+async def test_what_the_app_does_not_make_stops_it_and_nothing_changes(makes, named, a_copy):
+    """It is named, and what the user of the copy had is as it was."""
+    how_it_is = (
+        "SELECT relname::text, relowner::regrole::text, relacl::text FROM pg_class WHERE relnamespace = 'public'::regnamespace "
+        "UNION ALL SELECT nspname::text, nspowner::regrole::text, nspacl::text FROM pg_namespace UNION ALL SELECT 'later', '', defaclacl::text "
+        "FROM pg_default_acl UNION ALL SELECT proname::text, proowner::regrole::text, proacl::text FROM pg_proc ORDER BY 1, 2, 3"
+    )
+    user = await a_copy.user()
     try:
-        await by_the_owner(make_it, make_user, database=url.database)
-        await by_the_owner(*before)
-        assert await refused("CREATE TABLE theirs (id int)", "TRUNCATE kept", "DROP TABLE theirs") == []
-
-        for command, script in (("limit_database_user my-copy", "common.sh"), ("provision_database my-copy secret", "create.sh")):
-            cli(command, script=script)
-            typed = (tmp_path / "typed").read_text().removeprefix(f"{make_user};\n")
-            await by_the_owner(typed, "DROP TABLE IF EXISTS later", "CREATE TABLE later (id serial, what text)")
-            assert await refused(*rows, *tables) == tables
+        for one in ("CREATE TABLE kept (id serial, what text DEFAULT 'a', at timestamptz DEFAULT now(), CHECK (id > 0))", *makes):
+            await user.execute(one)
+        before = await a_copy.by_the_owner(how_it_is)
+        with pytest.raises(asyncpg.RaiseError) as stopped:
+            await a_copy.limit()
+        assert await a_copy.by_the_owner(how_it_is) == before
     finally:
-        await by_the_owner('DROP DATABASE IF EXISTS "my-copy_db"', 'DROP USER IF EXISTS "my-copy_user"', database=url.database)
+        await user.close()
+
+    assert re.sub(r"pg_temp_\d+", "pg_temp", stopped.value.message) == f"my-copy_db has what the app does not make: {named}"
+    assert stopped.value.hint.startswith("Nothing was changed. ")
 
 
-def test_an_update_limits_the_user_of_a_copy_that_exists_already():
-    """With what the update brings, and before the backend starts with it."""
+async def test_what_the_app_makes_goes_on(a_copy):
+    """All that the migrations leave, when they run after it, as in an update. One that makes something else has to say so in limit_database_user,
+    or the next update stops."""
+    await a_copy.limit()
+    subprocess.run(
+        [sys.executable, "-P", "-m", "alembic", "upgrade", "head"], cwd=Path(__file__).resolve().parents[1], check=True, capture_output=True,
+        env={**os.environ, "DATABASE_URL": a_copy.url.render_as_string(hide_password=False)},
+    )
+    await a_copy.limit()
+
+    asks = ["SELECT * FROM orders", "DELETE FROM orders", "ALTER TABLE orders ADD COLUMN more int"]
+    assert await a_copy.refused(*asks) == asks[-1:]
+
+
+async def test_the_functions_of_a_copy_are_not_for_its_user(a_copy):
+    """The app uses none outside the ones of PostgreSQL, so neither everybody nor they have them. An extension that the owner of the server added
+    goes on, and so does the update."""
+    await a_copy.by_the_owner(
+        "CREATE EXTENSION pg_trgm", 'GRANT EXECUTE ON FUNCTION show_trgm(text) TO "my-copy_user"',
+        'ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT EXECUTE ON ROUTINES TO "my-copy_user"',
+    )
+    assert await a_copy.refused("SELECT show_trgm('a')") == []
+
+    await a_copy.limit()
+    await a_copy.by_the_owner(
+        "CREATE SCHEMA more", 'GRANT USAGE ON SCHEMA more TO "my-copy_user"', "CREATE FUNCTION later" + A_FUNCTION,
+        "CREATE FUNCTION more.later" + A_FUNCTION,
+    )
+
+    asks = ["SELECT show_trgm('a')", "SELECT later()", "SELECT more.later()"]
+    assert await a_copy.refused(*asks, "SELECT gen_random_uuid(), now()") == asks
+
+
+def test_an_update_limits_the_user_of_a_copy_before_anything_else():
+    """It goes in first, and again next to the migrations, because the build takes minutes: they find only what the app makes. What they bring is
+    limited too: the user has the same in the tables that postgres makes later (test_the_user_of_a_copy_only_reads_and_writes_rows)."""
     script = (REPOSITORY / "whitelabel" / "lib" / "update.sh").read_text(encoding="utf-8")
-    steps = [script.index(step) for step in ("migrate_tenant ", 'limit_database_user "$tenant_id"', 'tenant_compose "$tenant_id" up -d')]
+    limits = 'limit_database_user "$tenant_id"'
+    steps = [script.index(limits), *(script.index(step) for step in ('generate_configs "$tenant_id"', 'tenant_compose "$tenant_id" build'))]
+    steps += [script.rindex(limits), *(script.index(step) for step in ("migrate_tenant ", 'tenant_compose "$tenant_id" up -d'))]
 
     assert steps == sorted(steps)
+
+
+@pytest.mark.parametrize("command", ["update_tenant one true", "update_all true"])
+def test_an_update_that_stops_leaves_a_copy_as_it_was(command, cli, copies, tmp_path):
+    """Its old version goes on running, with its settings and its image."""
+    psql = 'docker() { echo "$*" >> ' + str(tmp_path / "stopped") + "; cat > /dev/null; echo 'ERROR:  one_db has more' >&2; return 3; }; "
+    folder = copies({"one": 1})
+    (copies.folder / "one" / "assets").mkdir()
+    for asset in ("logo.png", "favicon.ico", "og-image.png", "pwa-192.png", "pwa-512.png"):
+        (copies.folder / "one" / "assets" / asset).write_text("")
+    before = {path: path.read_bytes() for path in copies.folder.rglob("*") if path.is_file()}
+
+    cli(psql + folder + command, script="update.sh", refuses="one_db has more")
+
+    asked = (tmp_path / "stopped").read_text().splitlines()
+    assert asked == ["exec -i wow_pos_db psql -U postgres -q -v ON_ERROR_STOP=1 -1 -d one_db"]
+    assert {path: path.read_bytes() for path in copies.folder.rglob("*") if path.is_file()} == before
 
 
 def test_each_copy_is_a_project_of_its_own(cli):

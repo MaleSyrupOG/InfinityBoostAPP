@@ -259,8 +259,8 @@ your proxy, and not straight to the API, write `BEHIND_CLOUDFLARE=true`.
 The API takes files of up to 10 MB, and refuses anything larger than 11 MB before it reads it. nginx takes 1 MB if nobody says it: give it the
 same limit, `client_max_body_size 11m;`. A file has five minutes to arrive, so that a slow phone can send one, and anything else 30 seconds.
 Caddy waits as long. nginx keeps a file until it has all of it, which is right, and only counts the time in which nothing comes: write
-`client_body_timeout 30s;`. Each address sends up to 3 files at once, and all of them together 10: whoever sends one more is asked to wait a
-moment.
+`client_body_timeout 30s;`. Each address, and each person, sends up to 3 files at once, and all of them together 10: whoever sends one
+more is asked to wait a moment.
 
 **5. Copies.** The gold, the balances and the files of the disputes are only on this server. Make the first copy, and write in
 `/etc/cron.d/infinityboost` the line that makes one every night, with the folder where you have the repository:

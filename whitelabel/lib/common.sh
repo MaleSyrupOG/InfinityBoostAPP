@@ -192,29 +192,79 @@ remove_containers_of_before() {
 # The user of a tenant, which its backend goes in with, reads and writes rows and nothing more, as the one of Infinity Boost
 # (postgres/init-user.sql): what makes and changes the tables is migrate_tenant. Every update says it again, for the tenants that exist
 # already: whatever else the user had goes, and its tables are of postgres. All at once, so a backend that is running does not notice.
+#
+# It goes before anything else that is done as postgres there, and postgres only gets what the app makes. Its migrations make tables, indexes,
+# sequences and types, all of them in public, and nothing that runs by itself when somebody uses a table: if there is any, this stops, says what
+# it is, and all stays as it was.
+# - It is looked for after REASSIGN, so what is made at the same time is not missed.
+# - What an extension brought is fine, unless the extension was of the user, who can add to it.
+# - A default or a check can call the functions of PostgreSQL that always give the same, and the ones that the app uses: an id, a number, and
+#   now() with or without its time zone. An operator is one more way to call them. An index can only call the first ones, so it is not looked at.
+# - A table in another schema can go before the one of public with its name, so no schema is right, also an empty one.
+# - What PostgreSQL brings has a number under 16384.
 limit_database_user() {
   local tenant_id="$1" db_name="\"${1}_db\"" db_user="\"${1}_user\""
   docker exec -i wow_pos_db psql -U postgres -q -v ON_ERROR_STOP=1 -1 -d "${tenant_id}_db" <<SQL
+SET LOCAL search_path = pg_catalog;
 REASSIGN OWNED BY ${db_user} TO postgres;
-REVOKE ALL ON DATABASE ${db_name} FROM ${db_user};
+DO \$\$
+DECLARE
+  others text;
+BEGIN
+  SELECT string_agg(regexp_replace(what.type || ' ' || what.identity, '[[:cntrl:]]', '?', 'g'), ', ' ORDER BY id) INTO others
+  FROM (
+    SELECT tableoid, oid, 0::oid, NULL::text FROM pg_proc
+    UNION ALL SELECT tableoid, oid, 0, NULL FROM pg_operator
+    UNION ALL SELECT tableoid, oid, 0, NULL FROM pg_namespace WHERE nspname <> 'public' AND nspname !~ '^pg_'  -- only PostgreSQL makes pg_ ones
+    UNION ALL SELECT tableoid, oid, tgrelid, NULL FROM pg_trigger WHERE NOT tgisinternal
+    UNION ALL SELECT tableoid, oid, ev_class, NULL FROM pg_rewrite WHERE ev_type <> '1'  -- 1 is what a view says, and it has its own line
+    UNION ALL SELECT tableoid, oid, oid, NULL FROM pg_class WHERE relkind IN ('v', 'm')
+    UNION ALL SELECT tableoid, oid, polrelid, NULL FROM pg_policy
+    UNION ALL SELECT tableoid, oid, stxrelid, NULL FROM pg_statistic_ext
+    UNION ALL SELECT tableoid, oid, 0, NULL FROM pg_type WHERE typtype = 'd'
+    UNION ALL SELECT tableoid, oid, adrelid, adbin::text FROM pg_attrdef
+    UNION ALL SELECT tableoid, oid, conrelid, conbin::text FROM pg_constraint WHERE conbin IS NOT NULL
+    UNION ALL SELECT tableoid, oid, 0, NULL FROM pg_extension WHERE xmin = pg_current_xact_id()::xid  -- it was of the user until now
+  ) AS made (kind, id, of_table, says), pg_identify_object(kind, id, 0) AS what
+  WHERE id >= 16384
+    AND NOT EXISTS (
+      SELECT FROM pg_depend
+      WHERE deptype = 'e' AND (classid = kind AND objid = id OR classid = 'pg_class'::regclass AND objid = of_table)
+    )
+    AND (says IS NULL OR EXISTS (
+      SELECT FROM regexp_matches(says, ':(?:op)?funcid (\d+)', 'g') AS calls (number) JOIN pg_proc ON oid = number[1]::oid
+      WHERE provolatile <> 'i' AND proname NOT IN ('gen_random_uuid', 'nextval', 'now', 'timestamp')
+    ));
+  IF others IS NOT NULL THEN
+    RAISE EXCEPTION '% has what the app does not make: %', current_database(), others
+      USING HINT = 'Nothing was changed. Read each one with \sf, \d+, \do+ or \dn+, without using it, drop it, and run this again.';
+  END IF;
+END
+\$\$;
+-- From everybody too: what PostgreSQL gives to all of them, and what the user gave when the tables were theirs
+REVOKE ALL ON DATABASE ${db_name} FROM PUBLIC, ${db_user};
 GRANT CONNECT ON DATABASE ${db_name} TO ${db_user};
-REVOKE ALL ON SCHEMA public FROM ${db_user};
+REVOKE ALL ON SCHEMA public FROM PUBLIC, ${db_user};
 GRANT USAGE ON SCHEMA public TO ${db_user};
-REVOKE ALL ON ALL TABLES IN SCHEMA public FROM ${db_user};
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC, ${db_user};
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${db_user};
-REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM ${db_user};
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC, ${db_user};
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${db_user};
+REVOKE ALL ON ALL ROUTINES IN SCHEMA public FROM PUBLIC, ${db_user};
 ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM ${db_user};
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ${db_user};
 ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM ${db_user};
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO ${db_user};
+ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON ROUTINES FROM ${db_user};
+-- In every schema: PostgreSQL gives a function to everybody, and does not take that back in only one. The app needs no extension
+ALTER DEFAULT PRIVILEGES REVOKE ALL ON ROUTINES FROM PUBLIC;
 SQL
   log_ok "The user of '${tenant_id}' reads and writes rows in its database, and nothing more"
 }
 
 # Bring the database of a tenant up to date with the backend that was just built, before it starts: it has the packages and the
 # settings that the migrations need. They are not in its image (backend/.dockerignore), so it reads the ones of the repository.
-# As postgres, because the user of the tenant does not own the tables.
+# As postgres, because the user of the tenant does not own the tables, and after limit_database_user, which looks at what is there.
 migrate_tenant() {
   local tenant_id="$1"
   log_info "Running migrations..."

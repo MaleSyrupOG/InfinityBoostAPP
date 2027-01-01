@@ -77,7 +77,9 @@ one of the tenant, unless another tenant has the same number: then it says so an
 
 The backend of each tenant goes in its database with a user of its own, `<id>_user`, which reads and writes rows and nothing more. The
 tables are made and changed as `postgres`, with the `DB_PASSWORD` of step 2. In a tenant that exists already, every update leaves that user
-so: `./cli.sh update <id>`, or `./cli.sh update-all` for all of them.
+so: `./cli.sh update <id>`, or `./cli.sh update-all` for all of them. If the database has something that the app does not make and that can
+run by itself, such as a function, a trigger, a view or another schema, the update stops, says what it is, and the version of before goes on
+running. Read it in `psql` with `\sf`, `\d+`, `\do+` or `\dn+`, without using it, drop it, and run the update again.
 
 The id of a tenant has lowercase letters, digits and hyphens: `my-copy` is the database `my-copy_db`.
 

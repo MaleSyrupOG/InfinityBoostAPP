@@ -29,7 +29,7 @@ from app import middleware, validation
 from app.config import get_settings
 from app.errors import MOST_REASONS
 from app.main import app
-from app.middleware import BODY_SECONDS, FILE_SECONDS, FILES_AT_ONCE, FILES_PER_ADDRESS, MAX_BODY, MAX_FILE_BODY
+from app.middleware import BODY_SECONDS, FILE_SECONDS, FILES_AT_ONCE, FILES_PER_ADDRESS, FILES_PER_PERSON, MAX_BODY, MAX_FILE_BODY
 from app.models.booster_application import BoosterApplication
 from app.models.marketing import Affiliate
 from app.models.user import BOOSTER_SPECIALTIES
@@ -244,7 +244,7 @@ async def waiting(customer_client):
     files = _Waiting(customer_client)
     yield files
     await files.end()
-    assert _inside() == 0
+    assert _inside() == 0 and not _limit().files_of
 
 
 async def _one_more(client, **headers) -> tuple[int, int]:
@@ -256,9 +256,15 @@ async def _one_more(client, **headers) -> tuple[int, int]:
     return answer.status_code, parts.read
 
 
+def _by(person: int | str) -> dict:
+    """Somebody else who has signed in."""
+    return {"Authorization": f"Bearer {create_access_token({'sub': str(person)})}"}
+
+
 async def test_an_address_sends_a_few_files_at_once(waiting, customer_client):
     """The web sends them one after the other. The others of a house, or of a café, go on sending what is small."""
-    await waiting.begin(FILES_PER_ADDRESS)
+    for person in range(FILES_PER_ADDRESS):
+        await waiting.begin(1, **_by(person))
 
     assert await _one_more(customer_client) == (429, 0)
     assert (await _one_more(customer_client, **{"X-Forwarded-For": "203.0.113.5"}))[0] == 422  # it gets to its route, and has no end
@@ -269,12 +275,27 @@ async def test_an_address_sends_a_few_files_at_once(waiting, customer_client):
     assert (await _one_more(customer_client))[0] == 422  # and there is room again
 
 
+async def test_a_person_sends_a_few_files_at_once_from_any_address(waiting, customer_client, customer_user):
+    """Who they are is in their session, also in another one of theirs. Somebody else goes on."""
+    for number in range(FILES_PER_PERSON):
+        await waiting.begin(1, **{"X-Forwarded-For": f"203.0.113.{number}"})
+    somewhere_else = {"X-Forwarded-For": "203.0.113.200"}
+
+    assert await _one_more(customer_client, **somewhere_else) == (429, 0)
+    assert await _one_more(customer_client, **somewhere_else, **_by(customer_user.discord_id)) == (429, 0)
+    assert (await _one_more(customer_client, **somewhere_else, **_by(1)))[0] == 404  # it gets to its route: this account does not exist
+
+    assert await waiting.end() == [404] * FILES_PER_PERSON
+    assert (await _one_more(customer_client, **somewhere_else))[0] == 422
+
+
 async def test_all_the_addresses_together_have_a_limit_too(waiting, customer_client, bot_client):
-    """The memory is one for all of them. The bot is one address for everybody who writes in Discord, so only this one counts for it."""
+    """The memory is one for all of them, and each file counts once in it. The bot is one address for everybody who writes in Discord, so only
+    this one counts for it."""
     picture = "/bot/orders/WOW-1/progress/picture"
     await waiting.begin(FILES_PER_ADDRESS + 1, path=picture, **{"X-Bot-Key": get_settings().bot_api_key})
     for number in range(FILES_AT_ONCE - FILES_PER_ADDRESS - 1):
-        await waiting.begin(1, **{"X-Forwarded-For": f"203.0.113.{number}"})
+        await waiting.begin(1, **{"X-Forwarded-For": f"203.0.113.{number}"}, **_by(number))
 
     assert await _one_more(customer_client, **{"X-Forwarded-For": "203.0.113.200"}) == (429, 0)
     parts = _Sent(MB, HEAD)
@@ -327,28 +348,29 @@ async def test_the_time_is_for_all_of_it_and_not_for_each_part(client, customer_
         assert (answer.status_code, answer.json()["detail"], _inside()) == (408, TOO_SLOW, 0)
 
 
-async def test_what_is_left_to_do_after_an_answer_holds_no_place():
+@pytest.mark.parametrize("is_person", [False, True], ids=["the bot", "a person"])
+async def test_what_is_left_to_do_after_an_answer_holds_no_place(is_person):
     """Once it is saved, the bot is told of a picture, and Discord can take seconds."""
     places, heard = [], [{"type": "http.request", "body": HEAD}]
 
     async def route(scope, receive, send):
         await receive()
-        places.append(limit.files.total())
+        places.append((limit.files.total(), limit.files_of.total()))
         await send({"type": "http.response.start", "status": 200, "headers": []})
-        places.append(limit.files.total())
+        places.append((limit.files.total(), limit.files_of.total()))
 
     async def receive():
         return heard.pop(0)
 
     async def send(message):
         places.append(message["type"])
-    limit = middleware.BodyLimit(route)
+    limit, sends = middleware.BodyLimit(route), _by(7) if is_person else {"X-Bot-Key": get_settings().bot_api_key}
     await limit({
         "type": "http", "method": "POST", "path": "/bot/orders/WOW-1/progress/picture", "app": app, "client": ("203.0.113.9", 1),
-        "headers": [(b"content-type", FORM["Content-Type"].encode()), (b"x-bot-key", get_settings().bot_api_key.encode())],
+        "headers": [(name.lower().encode(), value.encode()) for name, value in {**FORM, **sends}.items()],
     }, receive, send)
 
-    assert places == [1, "http.response.start", 0] and not limit.files
+    assert places == [(1, int(is_person)), "http.response.start", (0, 0)] and not limit.files and not limit.files_of
 
 
 async def test_an_answer_can_take_longer_than_what_was_sent(client, monkeypatch):

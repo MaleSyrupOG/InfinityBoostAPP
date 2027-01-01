@@ -14,6 +14,9 @@ update_tenant() {
   validate_tenant_id "$tenant_id"
   validate_tenant_dir "$tenant_id"
 
+  # First, because it can stop here: then the old version goes on running, with everything as it was
+  limit_database_user "$tenant_id"
+
   # Regenerate configs (picks up any tenant.yaml changes + new code)
   generate_configs "$tenant_id"
 
@@ -39,9 +42,10 @@ update_tenant() {
   rm -f "$REPO_ROOT/bot/brand_config.py"
 
   if [[ "$run_migrations" == "true" ]]; then
+    # Again, because the build takes minutes and the migrations go over what there is now
+    limit_database_user "$tenant_id"
     migrate_tenant "$tenant_id"
   fi
-  limit_database_user "$tenant_id"
 
   log_info "Restarting containers..."
   remove_containers_of_before "$tenant_id"

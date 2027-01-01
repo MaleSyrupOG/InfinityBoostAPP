@@ -234,8 +234,8 @@ MAX_FILE_BODY = 11 * 1024 * 1024
 # How many seconds all of it has to arrive. What somebody writes takes a moment, also with a bad connection. A picture of 10 MB takes three
 # minutes and a half at 0.4 Mbit/s, which is what a phone sends where there is no 4G. proxy/Caddyfile waits as long.
 BODY_SECONDS, FILE_SECONDS = 30, 5 * 60
-# How many large ones there can be at once, of one address and of all of them: they are in the memory of the only process.
-FILES_PER_ADDRESS, FILES_AT_ONCE = 3, 10
+# How many large ones there can be at once, of one address, of one person and of all of them: they are in the memory of the only process.
+FILES_PER_ADDRESS, FILES_PER_PERSON, FILES_AT_ONCE = 3, 3, 10
 
 
 class BodyLimit:
@@ -251,7 +251,9 @@ class BodyLimit:
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
         self._take_a_file: list[APIRoute] | None = None
-        self.files: Counter[str] = Counter()  # the large ones that are inside now, by who sends them (counted_as)
+        # The large ones that are inside now: all of them by their address (counted_as), and the ones of a person also by who they are
+        self.files: Counter[str] = Counter()
+        self.files_of: Counter[str] = Counter()
 
     def _takes_a_file(self, scope: Scope) -> bool:
         if self._take_a_file is None:
@@ -262,14 +264,14 @@ class BodyLimit:
         return any(route.matches(scope)[0] is Match.FULL for route in self._take_a_file)
 
     @staticmethod
-    def _is_of_somebody(headers: Headers) -> bool:
-        """A session that we signed and is not over, without asking the database: its route looks at the rest."""
+    def _who_sends(headers: Headers) -> str | None:
+        """Of whom is the session, if we signed it and it is not over. Without asking the database: its route looks at the rest."""
         from app.services.auth import decode_token
         kind, _, token = headers.get("Authorization", "").partition(" ")
         try:
-            return kind.lower() == "bearer" and bool(decode_token(token.strip()))
+            return decode_token(token.strip()).get("sub") if kind.lower() == "bearer" else None
         except HTTPException:
-            return False
+            return None
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -287,17 +289,22 @@ class BodyLimit:
         )
         if size is not None and size > most:
             return await as_answer(HTTPException(413, too_large))(scope, receive, send)
-        who = None
+        places: list[tuple[Counter[str], str]] = []
         if is_large:
             is_bot = is_bot_key(headers.get("X-Bot-Key"))
-            if not is_bot and not self._is_of_somebody(headers):
+            person = None if is_bot else self._who_sends(headers)
+            if not is_bot and not person:
                 return await as_answer(HTTPException(401, "Not authenticated"))(scope, receive, send)
-            who = counted_as(HTTPConnection(scope))
-            # The bot has one address for everybody who writes in Discord
-            if self.files.total() >= FILES_AT_ONCE or (not is_bot and self.files[who] >= FILES_PER_ADDRESS):
+            address = counted_as(HTTPConnection(scope))
+            # The bot writes for everybody in Discord: it has one address, and is no person
+            if self.files.total() >= FILES_AT_ONCE or (
+                person and (self.files[address] >= FILES_PER_ADDRESS or self.files_of[person] >= FILES_PER_PERSON)
+            ):
                 refusal = HTTPException(429, "Too many files are arriving at once. Wait a moment and send it again", {"Retry-After": "10"})
                 return await as_answer(refusal)(scope, receive, send)
-            self.files[who] += 1
+            places = [(self.files, address), *([(self.files_of, person)] if person else [])]
+            for count, who in places:
+                count[who] += 1
         came, is_whole, ends = 0, False, asyncio.get_running_loop().time() + seconds
 
         async def counted() -> Message:
@@ -317,11 +324,11 @@ class BodyLimit:
             return message
 
         def leaves() -> None:
-            nonlocal who
-            if who is not None:
-                self.files[who] -= 1
-                self.files += Counter()  # whoever has none goes out
-                who = None
+            while places:
+                count, who = places.pop()
+                count[who] -= 1
+                if not count[who]:
+                    del count[who]
 
         async def answered(message: Message) -> None:
             leaves()  # what is left to do after an answer, such as telling the bot, holds no place
