@@ -37,7 +37,7 @@ class Notification(Base):
 
     # Who receives this notification
     user_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("users.id")
+        UUID(as_uuid=True), ForeignKey("users.id"), index=True
     )
 
     # Related order (optional)

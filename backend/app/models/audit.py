@@ -163,7 +163,7 @@ class AuditLog(Base):
     # Action details
     action = Column(String(100), nullable=False)
     resource_type = Column(String(50))  # e.g., "order", "user", "service"
-    resource_id = Column(String(100))   # ID of affected resource
+    resource_id = Column(String(100), index=True)   # ID of affected resource
     resource_name = Column(String(200)) # e.g., order number, username
 
     # Additional context

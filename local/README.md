@@ -162,3 +162,23 @@ npx playwright test --config playwright.mock.config.ts
 La primera batería usa la API local. La segunda levanta Vite en el puerto 49321 y simula respuestas con Chromium. Deja libre el puerto 49321 y no pongas nada a escuchar en el 19322: las peticiones que una prueba no simula se envían ahí para que fallen al instante. El pipeline separa las pruebas, las compilaciones y las auditorías de cada componente.
 
 Antes de plantear un despliegue, valida las migraciones sobre una copia representativa sin datos personales, concilia los cobros históricos y prueba las integraciones externas en un servidor de ensayo. Esta rama no despliega servicios.
+
+### Cuánta gente aguanta a la vez
+
+`python3 local/crowd_check.py`, en Linux o en la distribución WSL, arranca el servidor de verdad, el del `docker-compose.yml` de la raíz, en un proyecto propio que borra al terminar, también si se para a medias con Ctrl+C. Le pone los datos de un año (5.000 pedidos, 1.000 clientes, 150 boosters, 30 anunciantes y 60 runs) y manda gente: 25, 50, 100, 200 y 400 a la vez, tres minutos cada vez. Dura una media hora, y más la primera vez. Hace falta un equipo con cuatro procesadores o más que no esté haciendo otra cosa: si no, las cifras son del equipo y no de la aplicación. El pipeline no lo ejecuta.
+
+- **El servidor** tiene solo los procesadores 0 y 1, y entre todas sus partes no pueden pasar de 4 GB, sin memoria de intercambio. Cada una conserva el límite que tiene en `docker-compose.yml`. En WSL, Docker no sabe quitar la memoria de intercambio y la quita el programa, que para eso se ejecuta como root. Si no puede, lo dice.
+- **La gente** está en un contenedor aparte que usa todos los demás procesadores y ninguno de esos dos, así que lo que cuesta ser cuatrocientas personas no se lo quita al servidor. Entra por el proxy, con HTTPS. Cada persona tiene su dirección, su sesión, su conexión en directo y las pausas de quien lee. Si este programa falla o se retrasa con lo suyo, lo dice, y de ese paso no saca nada sobre el servidor.
+- **Quién es y qué hace** está en las tablas del principio del archivo (`PAGES`, `PEOPLE` y `HEARS`), para poder cambiarlo: 70 de cada 100 miran o compran, 20 hacen boosts, 7 son anunciantes y 3 administran.
+- **Dos momentos de mucha gente**, mientras otras 50 personas siguen a lo suyo: 100 boosters que tiran en el mismo segundo, en un sorteo y en tres a la vez, y 60 clientes que quieren las 20 plazas de una run.
+- **Va bien** si 95 de cada 100 respuestas tardan menos de medio segundo, no falla ninguna, un aviso llega a las páginas abiertas en menos de dos segundos y ninguna parte del servidor se cae. En un sorteo o una run, llegar tarde cuenta aparte de estar mal: solo termina con error si alguien tiene lo que era de otro, si las cuentas no cuadran o si alguien no oye el final. Al final las cuentas tienen que cuadrar: la media de cada booster, cada saldo, las plazas de cada run, y ningún pedido pagado dos veces ni sorteo con dos ganadores.
+
+Con `--only steps`, `--only roll`, `--only run` o `--only data` (los datos y sus cuentas, sin gente) hace solo una parte, y `--help` explica las demás opciones. Para probar que funciona, sin medir nada, basta con unos minutos:
+
+```sh
+python3 local/crowd_check.py --people 5,10 --minutes 1 --roll 5 --run 6 --seats 2 --beside 3 --year 0.1 --alone 60
+```
+
+Lo que encuentra queda en `crowd-check.json`: cada ruta con cuántas veces se pidió, la mediana, lo que tardan 95 de cada 100, la más lenta y lo que falló, lo que gastó cada contenedor, las conexiones de la base de datos y sus preguntas más lentas, con su plan.
+
+**Qué dijo la última vez:** todavía no se ha medido. Aquí van la fecha, el tamaño del servidor y cuánta gente aguanta bien.

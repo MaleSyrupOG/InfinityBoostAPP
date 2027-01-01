@@ -7,6 +7,9 @@
 **/.env
 **/**.env.local
 
+# What local/crowd_check.py found
+crowd-check.json
+
 # What the companion keeps of whoever enters with it
 companion/config.yaml
 

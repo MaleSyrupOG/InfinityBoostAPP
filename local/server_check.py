@@ -7,10 +7,12 @@ the demo and beside a real installation, and it reads the .env of neither.
 """
 import json
 import os
+from contextlib import contextmanager
 from pathlib import Path
 import re
 import secrets
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -186,12 +188,16 @@ def settings_of(example: str) -> str:
 
 
 class Server:
-    def __init__(self, files: Path):
+    """A real server, in a project of its own. local/crowd_check.py starts the same one, with more in `compose`."""
+
+    def __init__(self, files: Path, project: str = PROJECT, compose: tuple[str, ...] = ()):
+        self.files, self.project = files, project
         example = (HERE / ".env.example").read_text(encoding="utf-8")
         # What is in the environment, as in the pipeline, would go before what is in the file
         others = {*re.findall(r"^([A-Z_]+)=", example, re.M)}
         self.env = {name: value for name, value in os.environ.items() if name not in others and not name.startswith("COMPOSE_")} | {
-            "COMPOSE_PROJECT_NAME": PROJECT, "COMPOSE_FILE": f"{HERE}/docker-compose.yml:{HERE}/local/server.yaml",
+            "COMPOSE_PROJECT_NAME": project,
+            "COMPOSE_FILE": ":".join(f"{HERE}/{one}" for one in ("docker-compose.yml", "local/server.yaml", *compose)),
             "COMPOSE_ENV_FILES": str(files / "settings"), "SERVER_CHECK_FILES": str(files), "BACKUP_DIR": str(files / "copies"),
         }
         (files / "settings").touch(0o600)
@@ -215,6 +221,36 @@ class Server:
     def compose(self, *command: str, **more) -> str:
         return self.run("docker", "compose", *command, **more)
 
+    @contextmanager
+    def raised(self, start=None):
+        """From nothing, with step 3 of README.md, and at the end all of it is taken away. `start` does the last of its commands in another way,
+        once there is a certificate."""
+        readme = (HERE / "README.md").read_text(encoding="utf-8")
+        steps = re.search(r"\*\*3\. Start\.\*\*.*?```bash\n(.*?)```", readme, re.S)[1]
+        assert "docker compose up -d --build --wait" in steps
+        made_here = not (HERE / "postgres" / "ssl").exists()
+        if made_here and not shutil.which("openssl"):  # the images of Python have it
+            image = re.search(r"^FROM (\S+)", (HERE / "backend" / "Dockerfile").read_text(encoding="utf-8"))[1]
+            (self.files / "openssl").write_text(f'#!/bin/sh\nexec docker run --rm -v "$PWD:/here" -w /here {image} openssl "$@"\n')
+            (self.files / "openssl").chmod(0o755)
+            self.env["PATH"] = f"{self.files}:{self.env['PATH']}"
+        where = steps.index("docker compose")
+        try:
+            self.run("sh", "-ec", (steps[:where] if made_here else "") + ("" if start else steps[where:]))
+            if start:
+                start()
+            yield
+        finally:
+            # Whoever stops it now would leave a half of it behind. Ctrl+C reaches every program of its terminal, so these ones are in none
+            for one in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+                signal.signal(one, signal.SIG_IGN)
+            say("all of it is taken away now")
+            alone = {"capture_output": True, "start_new_session": True}
+            subprocess.run(["docker", "compose", "down", "-v", "--remove-orphans"], cwd=HERE, env=self.env, **alone)
+            subprocess.run(["docker", "rmi", *(f"{self.project}-{one}" for one in ("db", "migrate", "backend", "bot", "frontend"))], **alone)
+            if made_here:
+                shutil.rmtree(HERE / "postgres" / "ssl", ignore_errors=True)
+
     def inside(self, what: str, *said: str, how: tuple[str, ...] = ("exec", "-T")) -> str:
         return self.compose(*how, "backend", "python", "server_check.py", what, *said)
 
@@ -234,17 +270,10 @@ def say(what: str) -> None:
 def check(files: Path) -> None:
     server = Server(files)
     readme = (HERE / "README.md").read_text(encoding="utf-8")
-    steps, update = (re.search(rf"{title}.*?```bash\n(.*?)```", readme, re.S)[1] for title in (r"\*\*3\. Start\.\*\*", "### Updates"))
-    assert "docker compose up -d --build --wait" in steps and "--force-recreate prometheus grafana" in update.splitlines()[-1]
-    made_here = not (HERE / "postgres" / "ssl").exists()
-    if made_here and not shutil.which("openssl"):  # the images of Python have it
-        image = re.search(r"^FROM (\S+)", (HERE / "backend" / "Dockerfile").read_text(encoding="utf-8"))[1]
-        (files / "openssl").write_text(f'#!/bin/sh\nexec docker run --rm -v "$PWD:/here" -w /here {image} openssl "$@"\n')
-        (files / "openssl").chmod(0o755)
-        server.env["PATH"] = f"{files}:{server.env['PATH']}"
-    try:
-        say("from nothing, with the steps of README.md")
-        server.run("sh", "-ec", steps if made_here else steps[steps.index("docker compose"):])
+    update = re.search(r"### Updates.*?```bash\n(.*?)```", readme, re.S)[1]
+    assert "--force-recreate prometheus grafana" in update.splitlines()[-1]
+    say("from nothing, with the steps of README.md")
+    with server.raised():
         say("every part answers\n" + server.compose("ps", "-a", "--format", "{{.Service}}: {{.Status}}"))
         server.compose(
             "run", "--rm", "--no-deps", "-T", "-v", f"{HERE}/monitoring:/monitoring:ro", "--entrypoint", "promtool",
@@ -305,11 +334,6 @@ def check(files: Path) -> None:
         server.compose("up", "-d", "--wait")
         assert WHO in server.compose("exec", "-T", "db", "psql", "-U", "postgres", "-d", "wow_pos", "-Atc", "SELECT discord_id FROM users")
         say("and the app starts with it")
-    finally:
-        subprocess.run(["docker", "compose", "down", "-v", "--remove-orphans"], cwd=HERE, env=server.env, capture_output=True)
-        subprocess.run(["docker", "rmi", *(f"{PROJECT}-{one}" for one in ("db", "migrate", "backend", "bot", "frontend"))], capture_output=True)
-        if made_here:
-            shutil.rmtree(HERE / "postgres" / "ssl", ignore_errors=True)
 
 
 if __name__ == "__main__":
