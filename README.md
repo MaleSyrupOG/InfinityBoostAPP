@@ -4,7 +4,7 @@ A platform for communities that sell World of Warcraft services for in-game gold
 boosters roll for the job, and the app follows the order until everybody has been paid. No real money is involved: players trade the
 gold inside the game, and the app keeps the accounts.
 
-It is a FastAPI backend, a React website, a Discord bot and an addon for the game, with more than 4,000 tests. If you have one
+It is a FastAPI backend, a React website, a Discord bot and an addon for the game, with more than 15,000 tests. If you have one
 minute, read the [decisions behind it](#decisions-worth-reading). To see it working, [start the local demo](#the-local-demo), which
 needs no Discord account. It is not deployed at the moment.
 
@@ -32,7 +32,7 @@ needs no Discord account. It is not deployed at the moment.
 
 - The addon in the real game. It sends gold by mail, invites a whole raid and writes to its customers, and all of it is tested against a
   small copy of the game.
-- A review of the panels, to take out what is there twice.
+- A whole evening in a real Discord server, with people. The tests use a simulated one.
 
 ## What each person does
 
@@ -142,7 +142,7 @@ its own brand, database and Discord server, from one configuration file.
 
 ### Tests
 
-Over 2,700 for the API, over 1,000 for the bot and over 800 for the web. The [pipeline](.github/workflows/ci.yml) runs them on every push
+Over 9,000 for the API, over 3,000 for the bot and over 3,000 for the web. The [pipeline](.github/workflows/ci.yml) runs them on every push
 and pull request to `main`. To run them yourself on Linux:
 
 ```bash
@@ -156,6 +156,10 @@ npx playwright test --config playwright.mock.config.ts
 ```
 
 `python3 local/server_check.py` starts a real installation from nothing in containers of its own, and takes them away at the end.
+
+`python3 local/crowd_check.py` measures how many people that installation takes at once. The last time, with 2 processors, 4 GB and the
+data of a year, 95 of each 100 answers took less than 0.25 seconds with 100 people, and 1.3 seconds with 200. With 400 it was over its
+limit. [How it measures, and the whole result](local/README.md#cuánta-gente-aguanta-a-la-vez) (in Spanish).
 
 On Windows, with the demo prepared, the first two are `.\local\windows.ps1 -Action test` and `-Action test-bot` in PowerShell 7.
 

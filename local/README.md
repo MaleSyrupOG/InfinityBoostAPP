@@ -181,4 +181,19 @@ python3 local/crowd_check.py --people 5,10 --minutes 1 --roll 5 --run 6 --seats 
 
 Lo que encuentra queda en `crowd-check.json`: cada ruta con cuántas veces se pidió, la mediana, lo que tardan 95 de cada 100, la más lenta y lo que falló, lo que gastó cada contenedor, las conexiones de la base de datos, cuántas se usaban a la vez y sus preguntas más lentas, con su plan.
 
-**Qué dijo la última vez:** todavía no se ha medido. Aquí van la fecha, el tamaño del servidor y cuánta gente aguanta bien.
+**Qué dijo la última vez** (2 de enero de 2027, con 2 procesadores, 4 GB y los datos de un año): aguanta bien **100 personas a la vez**.
+
+| A la vez | 95 de cada 100 respuestas, en menos de | 95 de cada 100 avisos, en menos de | Peticiones que fallan |
+|---|---|---|---|
+| 25 | 0,09 s | 0,08 s | 0 |
+| 50 | 0,07 s | 0,08 s | 0 |
+| 100 | 0,21 s | 0,22 s | 0 |
+| 200 | 1,33 s | 4,76 s | 0 |
+| 400 | 14,3 s | 8,2 s, y 3.435 no llegan | 1.131 |
+
+- **Con 200** todo funciona, pero ya se espera. **400** son demasiadas: la API se queda sin sus 512 MB y vuelve a arrancar.
+- **100 boosters que tiran en el mismo segundo**, con otras 50 personas en la web: todas las tiradas contestadas en 6,2 s, un solo ganador y nada mal. En tres sorteos a la vez, 15 de las 300 tiradas llegaron con su ronda ya cerrada, y se perdieron avisos.
+- **60 clientes para 20 plazas**: 20 tienen plaza, los otros 40 no, y todo acaba en 29 s.
+- Todas las cuentas cuadran antes y después.
+
+Lo que pone el límite es la API, que es un solo proceso, y no la base de datos ni la memoria del equipo. Otro procesador puede ser más lento que el de esta medida: repítela en el servidor definitivo.
