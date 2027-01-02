@@ -65,8 +65,9 @@ class Settings(BaseSettings):
     vapid_claims_email: str = "admin@infinityboost.me"
 
     # Payout
-    group_roll_seconds: int = Field(default=10, ge=10, le=3600)
-    solo_roll_seconds: int = Field(default=10, ge=10, le=3600)
+    # How long a round is open after its first roll, for a team and for one booster
+    group_roll_seconds: int = Field(default=30, ge=10, le=3600)
+    solo_roll_seconds: int = Field(default=30, ge=10, le=3600)
     payment_deadline_hours: int = Field(default=24, ge=1)  # Hours to pay before an unpaid order is cancelled
     # How many orders of a customer can wait for their first payment at once. Each one has a ticket in Discord, where a category takes 50
     unpaid_orders_per_customer: int = Field(default=10, ge=1)

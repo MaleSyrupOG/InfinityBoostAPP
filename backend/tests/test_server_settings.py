@@ -36,9 +36,9 @@ DEMO = yaml.safe_load((REPOSITORY / "local" / "compose.yaml").read_text(encoding
 OF_THE_CODE = {
     "backend": {
         "ACCESS_TOKEN_EXPIRE_MINUTES", "ALGORITHM", "APP_NAME", "BOOSTER_EARNINGS_RATE_BP", "COMPANION_REDIRECT_URI",
-        "DEBUG", "GROUP_ROLL_SECONDS", "NGROK_DOMAIN", "ORDER_CHANNEL_ID", "PAYMENT_STALE_ALERT_HOURS",
+        "DEBUG", "NGROK_DOMAIN", "ORDER_CHANNEL_ID", "PAYMENT_STALE_ALERT_HOURS",
         "PREVIOUS_BOT_API_KEY", "PREVIOUS_SECRET_KEY", "REFRESH_TOKEN_EXPIRE_DAYS", "REVIEW_REMINDER_DELAY_HOURS",
-        "SECRET_KEY_ROTATED_AT", "SOLO_ROLL_SECONDS", "TICKET_CATEGORY_ID",
+        "SECRET_KEY_ROTATED_AT", "TICKET_CATEGORY_ID",
     },
     "bot": {"PRESENCE_GRACE_MINUTES", "PRESENCE_MANUAL_OVERRIDE_MINUTES"},
 }
@@ -186,12 +186,12 @@ def test_who_the_owner_is_is_written_once():
     assert Settings.model_fields["owner_discord_id"].default == ""
 
 
-def test_the_limits_the_sessions_and_what_is_in_front_of_the_server():
+def test_the_limits_the_rolls_the_sessions_and_what_is_in_front_of_the_server():
     """The same in a server that says nothing, in the code and in the copy of a client."""
     env = (REPOSITORY / "whitelabel" / "templates" / "env.template").read_text(encoding="utf-8")
     for name, value in (
         ("LIVE_PAGES_PER_ADDRESS", 5), ("LIVE_PAGES_PER_PERSON", 3), ("TRUSTED_PROXY_COUNT", 1), ("BEHIND_CLOUDFLARE", False),
-        ("UNPAID_ORDERS_PER_CUSTOMER", 10), ("SESSION_MAX_DAYS", 30),
+        ("UNPAID_ORDERS_PER_CUSTOMER", 10), ("SESSION_MAX_DAYS", 30), ("GROUP_ROLL_SECONDS", 30), ("SOLO_ROLL_SECONDS", 30),
     ):
         assert Settings.model_fields[name.lower()].default == value
         assert _given("backend")[name] == f"${{{name}:-{str(value).lower()}}}"

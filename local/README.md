@@ -192,7 +192,7 @@ Lo que encuentra queda en `crowd-check.json`: cada ruta con cuántas veces se pi
 | 400 | 14,3 s | 8,2 s, y 3.435 no llegan | 1.131 |
 
 - **Con 200** todo funciona, pero ya se espera. **400** son demasiadas: la API se queda sin sus 512 MB y vuelve a arrancar.
-- **100 boosters que tiran en el mismo segundo**, con otras 50 personas en la web: todas las tiradas contestadas en 6,2 s, un solo ganador y nada mal. En tres sorteos a la vez, 15 de las 300 tiradas llegaron con su ronda ya cerrada, y se perdieron avisos.
+- **100 boosters que tiran en el mismo segundo**, con otras 50 personas en la web: todas las tiradas contestadas en 6,2 s, un solo ganador y nada mal. En tres sorteos a la vez, con rondas de 10 segundos, 15 de las 300 tiradas llegaron con su ronda ya cerrada, y se perdieron avisos. Por eso una ronda dura ahora 30 segundos, y se cambia con `SOLO_ROLL_SECONDS` y `GROUP_ROLL_SECONDS`. Con ellos, medido otra vez, ninguna llega tarde: 298 tienen su número y 2 se quedan sin respuesta, porque la API tarda más de 30 segundos en llegar a ellas. Los avisos se siguen perdiendo. Con 50 boosters, los tres sorteos a la vez salen bien: las 150 tiradas contestadas en 6,9 s y ningún aviso perdido.
 - **60 clientes para 20 plazas**: 20 tienen plaza, los otros 40 no, y todo acaba en 29 s.
 - Todas las cuentas cuadran antes y después.
 

@@ -374,7 +374,7 @@ async def test_a_status_change_cannot_reopen_the_roll_of_an_assigned_order(
 async def test_solo_roll_seconds_has_the_bounds_of_group_roll_seconds():
     required = {"database_url": "postgresql+asyncpg://u:p@localhost/x", "bot_api_key": "k", "secret_key": "s"}
 
-    assert Settings(**required).solo_roll_seconds == 10
+    assert Settings(**required).solo_roll_seconds == 30
     with pytest.raises(ValidationError):
         Settings(**required, solo_roll_seconds=9)
     with pytest.raises(ValidationError):
