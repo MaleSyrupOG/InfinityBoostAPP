@@ -189,6 +189,9 @@ for (const [kind, title] of [['booster', 'Booster Application'], ['advertiser', 
   });
 }
 
+/** A page that lost its connection opens it again within a second, and then reads what it shows by chance in the next five (liveRefresh.ts). */
+const ONCE_IT_IS_BACK = { timeout: 10_000 };
+
 for (const connection of ['open', 'lost for a moment']) {
   test(`what the booster writes shows in the open page of the order, with the live connection ${connection}`, async ({ page }) => {
     let written: object[] = [];
@@ -203,7 +206,7 @@ for (const connection of ['open', 'lost for a moment']) {
     if (connection === 'open') await send({ type: 'progress_update', data: { order_id: 'order-1' } });
     else await drop(); // and the message with it
 
-    await expect(page.getByText('Second boss down')).toBeVisible();
+    await expect(page.getByText('Second boss down')).toBeVisible(connection === 'open' ? undefined : ONCE_IT_IS_BACK);
   });
 }
 
@@ -223,7 +226,7 @@ for (const [before, name, after, shown] of [
     await drop(); // and the message with it. An unpaid order is asked for every 15 seconds, which is later than this waits
 
     // One that is cancelled says it under its number, with the reason
-    await expect(after === 'cancelled' ? page.getByText('Cancelled', { exact: true }) : statusOf(page)).toContainText(shown);
+    await expect(after === 'cancelled' ? page.getByText('Cancelled', { exact: true }) : statusOf(page)).toContainText(shown, ONCE_IT_IS_BACK);
   });
 }
 
@@ -260,5 +263,5 @@ test('a change that was made while the connection was lost shows in the panel of
   members = [...members, member('place-2', 'Bea')];
   await drop();
 
-  await expect(team.getByText('Bea').first()).toBeVisible();
+  await expect(team.getByText('Bea').first()).toBeVisible(ONCE_IT_IS_BACK);
 });
