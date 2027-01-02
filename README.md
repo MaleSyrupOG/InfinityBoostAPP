@@ -173,7 +173,7 @@ the messages that it would send. The first start needs the Internet to download 
 On **Linux**, with Docker Engine, Compose v2 and Python 3:
 
 ```bash
-git clone -b codex/entorno-local-aislado https://github.com/MaleSyrupOG/InfinityBoostAPP.git
+git clone https://github.com/MaleSyrupOG/InfinityBoostAPP.git
 cd InfinityBoostAPP
 python3 local/manage.py up
 ```
