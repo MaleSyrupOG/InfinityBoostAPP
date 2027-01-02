@@ -1614,7 +1614,8 @@ async def check_solo_discord():
                 assert [button.label for button in offer.view.children] == ["Tank", "Healer", "Melee DPS", "Ranged DPS"]
                 await offer.view.children[2].callback(click)
                 # The first roll changes when it ends, so the page reads the list again. Of the next ones it only hears how many there are.
-                assert (await live_message(page, order_id, "rolling_update"))["lists"] == ["rolls"]
+                first = await live_message(page, order_id, "rolling_update")
+                assert (first["rolls"], first["lists"]) == (1, ["rolls"]), first
                 rolls = await web_rolls()
                 assert rolls.keys() == {booster.name}
                 role, value = rolls[booster.name]
@@ -1632,7 +1633,8 @@ async def check_solo_discord():
                 async with web.post(f"/orders/{order_id}/roll", headers=session, json={"role": "healer"}) as response:
                     response.raise_for_status()
                     rolls[rival.name] = ("healer", (await response.json())["roll_value"])
-                assert (await live_message(page, order_id, "rolling_update"))["rolls"] == 2
+                second = await live_message(page, order_id, "rolling_update")
+                assert (second["rolls"], "lists" in second) == (2, False), second
                 assert await web_rolls() == rolls
                 state, painted = await show_round()
                 for name, (role, value) in rolls.items():

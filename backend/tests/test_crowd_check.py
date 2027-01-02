@@ -397,15 +397,18 @@ async def test_a_list_of_rolls_that_was_on_its_way_when_somebody_rolled_is_read_
 
 
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize("before", [[{"id": "9", "roll_count": 0}], [], None])
-async def test_the_first_roll_brings_the_end_near_and_only_the_list_has_it(booster, monkeypatch, before):
-    """Whoever looks at that roll reads it at once, and the others a moment later. Also a page that does not have it, or whose list failed."""
+@pytest.mark.parametrize("before, says", [
+    ([{"id": "9", "roll_count": 0}], {}), ([], {}), (None, {}), ([{"id": "9", "roll_count": 3}], {"lists": ["rolls"]}),
+])
+async def test_the_first_roll_brings_the_end_near_and_only_the_list_has_it(booster, monkeypatch, before, says):
+    """Whoever looks at that roll reads it at once, and the others a moment later. Also a page that does not have it, whose list failed, or that still
+    has the rolls of the round before: the notice says that the list has changed."""
     monkeypatch.setattr(crowd.random, "random", lambda: 0.2)
     booster.says["GET /orders/rolling/active"] = before
     await booster.open("an open roll")
     booster.last["rolling-orders"] = before
     booster.asked.clear()
-    somebody_rolled = {"type": "rolling_update", "data": {"order_id": "9", "rolls": 1}}
+    somebody_rolled = {"type": "rolling_update", "data": {"order_id": "9", "rolls": 1, **says}}
     booster.hear(somebody_rolled)
     await asyncio.sleep(0.15)
     assert booster.asked == []
@@ -947,6 +950,8 @@ async def test_what_each_one_does_gets_to_its_end(year, test_app, bot_client, mo
     ("ix_audit_logs_resource_id", "SELECT user_id, details FROM audit_logs WHERE action = 'order_price_set' AND resource_id = '1' ORDER BY created_at"),
     # The bell of every page that is open, each half minute
     ("ix_notifications_user_id", "SELECT count(*) FROM notifications WHERE user_id = '00000000-0000-0000-0000-000000000000' AND is_read = false"),
+    # Each page of an order that is open, when its booster writes how it goes
+    ("ix_order_progress_order_id", "SELECT message FROM order_progress WHERE order_id = '00000000-0000-0000-0000-000000000000' ORDER BY created_at"),
 ])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_what_is_asked_often_does_not_read_a_whole_table(db_session, index, question):

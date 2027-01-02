@@ -1334,7 +1334,7 @@ class Person:
             self.ends[str(order)] = time.monotonic()
         at_once, later = to_read(kind, about, self.known.get("order"))
         if kind == "rolling_update" and about.get("rolls") is not None:
-            if not any(one["id"] == str(order) and one["roll_count"] for one in self.last.get("rolling-orders") or ()):
+            if about.get("lists") or not any(one["id"] == str(order) and one["roll_count"] for one in self.last.get("rolling-orders") or ()):
                 # The first roll brings its end near, and only the list says it. Whoever looks at that one reads it at once
                 at_once, later = (at_once + LISTS["rolls"], ()) if at_once else ((), LISTS["rolls"])
             elif self.reading["rolling-orders"]:

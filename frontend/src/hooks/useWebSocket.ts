@@ -40,7 +40,7 @@ interface WebSocketMessage {
     lists?: string[]
     /** In `order_update`, with `lists`: whoever hears it is in the order, or was until now. */
     yours?: boolean
-    /** In `rolling_update`: somebody rolled, and there are so many. The round goes on. */
+    /** In `rolling_update`: somebody rolled, and there are so many. The round goes on. With `lists`, that roll also changed when it ends. */
     rolls?: number
     message?: string
     booster_name?: string
@@ -255,7 +255,7 @@ export function useOrderWebSocket() {
             if (order_id && rolls !== undefined) {
               live.refresh(['rolls', order_id])
               const isOnScreen = !!queryClient.getQueryCache().find({ queryKey: ['rolls', order_id], type: 'active' })
-              if (!countRolls(queryClient, order_id, rolls)) (isOnScreen ? live.refresh : live.refreshShared)(['rolling-orders'])
+              if (!countRolls(queryClient, order_id, rolls) || lists) (isOnScreen ? live.refresh : live.refreshShared)(['rolling-orders'])
               // An answer that is on its way can be from before it
               else if (queryClient.isFetching({ queryKey: ['rolling-orders'] })) live.refreshShared(['rolling-orders'])
               break

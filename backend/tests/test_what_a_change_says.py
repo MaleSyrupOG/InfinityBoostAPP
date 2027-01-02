@@ -225,7 +225,7 @@ async def test_the_first_roll_says_that_the_list_of_the_rolls_has_changed(side, 
 
     assert ends[0] - ends[1] > timedelta(minutes=50) and ends[1] == ends[2]
     of_it = {"order_id": str(w.id), "order_number": w.number}
-    assert w.heard("another booster", "rolling_update") == [{**of_it, "lists": ["rolls"]}, {**of_it, "rolls": 2}]
+    assert w.heard("another booster", "rolling_update") == [{**of_it, "rolls": 1, "lists": ["rolls"]}, {**of_it, "rolls": 2}]
 
 
 async def test_the_time_of_a_round_that_an_admin_opened_by_hand_is_told(world):

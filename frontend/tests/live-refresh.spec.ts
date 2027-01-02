@@ -264,7 +264,7 @@ test.describe('What changed for everybody', () => {
     for (const where of [row(1), row(2), ofTheOpenOne]) await expect(where).toContainText(/Time left: 59:/);
 
     list = [roll(1, { roll_count: 1, ...await endsSoon() }), list[1]];
-    await tells('rolling_update', { order_id: 'o-1', order_number: 'WOW-0001', rolls: 1 });
+    await tells('rolling_update', { order_id: 'o-1', order_number: 'WOW-0001', rolls: 1, lists: ['rolls'] });
     await wait(150);
     expect(now()).toEqual(['/orders/o-1/rolls', ROLLS]);  // they look at it
     for (const where of [row(1), ofTheOpenOne]) await expect(where).toContainText(/Time left: 0:(09|10)/);
@@ -282,6 +282,12 @@ test.describe('What changed for everybody', () => {
     await wait(2000);
     expect(now()).toEqual([ROLLS]);
     await expect(row(2)).toContainText(/Time left: 0:0[789]/);
+
+    // A new round, and the page still has the rolls of the one before
+    list = [roll(1, { roll_count: 1, ...await endsSoon() }), list[1]];
+    await tells('rolling_update', { order_id: 'o-1', order_number: 'WOW-0001', rolls: 1, lists: ['rolls'] });
+    await wait(150);
+    expect(now()).toEqual(['/orders/o-1/rolls', ROLLS]);
   });
 
   test('a list of rolls that was on its way when somebody rolled is asked for again', async ({ page }) => {

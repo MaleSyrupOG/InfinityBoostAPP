@@ -404,12 +404,12 @@ async def notify_bot_roll_state(state: dict) -> None:
 async def announce_roll(state: dict) -> None:
     """Tell the web that somebody rolled, after the commit. `state`: roll_state.
 
-    Of most of the rolls a page only needs how many there are. The first one changes when the round ends (add_roll), and that is read in the
-    list of the open rolls: without it the others would see minutes where there are seconds.
+    Of most of the rolls a page only needs how many there are. The first one also changes when the round ends (add_roll), and that is read in
+    the list of the open rolls: without it the others would see minutes where there are seconds.
     """
     rolls = len(state["rolls"])
     await manager.broadcast({"type": "rolling_update", "data": {
-        "order_id": state["order_id"], "order_number": state["order_number"], **({"lists": [ROLLS]} if rolls == 1 else {"rolls": rolls}),
+        "order_id": state["order_id"], "order_number": state["order_number"], "rolls": rolls, **({"lists": [ROLLS]} if rolls == 1 else {}),
     }})
 
 
