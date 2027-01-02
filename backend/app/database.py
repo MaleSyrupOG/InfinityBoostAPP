@@ -10,9 +10,10 @@ engine = create_async_engine(
     settings.database_url,
     echo=settings.debug,
     hide_parameters=True,   # The text of an error reaches the logs: without the data of anybody
-    # Connection pooling for high-traffic production
-    pool_size=50,           # Keep 50 connections in pool
-    max_overflow=20,        # Allow 20 more connections on demand
+    # What one process with one processor can use. Each connection is some MB of PostgreSQL, and prepares every question again. One over the size
+    # is closed as soon as it is given back and opened again for the next burst, so there are none: whoever comes meanwhile waits for their turn
+    pool_size=12,
+    max_overflow=0,
     pool_recycle=1800,      # Recycle connections every 30 minutes
     pool_pre_ping=True,     # Verify connections before use
     pool_timeout=30,        # Wait up to 30s for available connection

@@ -85,10 +85,11 @@ def told(monkeypatch, db_session):
     return sent
 
 
-def _order_update(order: Order, status: str) -> dict:
+def _order_update(order: Order, status: str, lists: list[str]) -> dict:
+    """What everybody hears. Who is in the order hears it too, in a copy of their own: test_what_a_change_says.py."""
     return {
         "type": "order_update",
-        "data": {"order_id": str(order.id), "order_number": order.order_number, "status": status},
+        "data": {"order_id": str(order.id), "order_number": order.order_number, "status": status, "lists": lists},
     }
 
 
@@ -116,7 +117,7 @@ async def test_accepting_starts_the_order(
         order.total_gold, 1, get_settings().booster_earnings_rate_bp
     )
     assert told["bot"] == [(order.order_number, "accepted", booster_user.discord_id)]
-    assert told["staff"] == [_order_update(order, "in_progress")]
+    assert told["staff"] == [_order_update(order, "in_progress", ["owed"])]
     assert told["personal"] == [("Booster Assigned", str(customer_user.id))]
 
     again = await _answer(side, "accept", order, booster_client, bot_client, booster_user)
@@ -141,7 +142,7 @@ async def test_declining_returns_the_order_to_the_queue(
     assert [slot.status for slot in await _slots(db_session, order)] == [OrderBoosterStatus.DECLINED]
     assert str(order.id) in {item["id"] for item in (await booster_client.get("/orders/queue")).json()}
     assert told["bot"] == [(order.order_number, "declined", booster_user.discord_id)]
-    assert told["staff"] == [_order_update(order, "confirmed")]
+    assert told["staff"] == [_order_update(order, "confirmed", ["queue"])]
     assert told["personal"] == []
 
 
@@ -288,7 +289,7 @@ async def test_an_expired_winner_releases_the_order(
     assert order.booster_id is None and order.roll_winner_id is None
     assert (await _slot(db_session, order, booster_user)).status == OrderBoosterStatus.DECLINED
     assert told["bot"] == [(order.order_number, "expired", booster_user.discord_id)]
-    assert [m for m in told["staff"] if m["type"] == "order_update"] == [_order_update(order, "confirmed")]
+    assert [m for m in told["staff"] if m["type"] == "order_update"] == [_order_update(order, "confirmed", ["queue"])]
     assert told["personal"] == [("Assignment Expired", booster_user.discord_id)]
     assert await main.expire_assignments(db_session) == []
     assert len(told["bot"]) == 1

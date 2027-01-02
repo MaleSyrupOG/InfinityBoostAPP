@@ -10,7 +10,7 @@ from datetime import timedelta
 
 from app.database import get_db
 from app.own_days import FirstDay, LastDay, days_of, so_long_before
-from app.websocket import manager
+from app.websocket import OWED, QUEUE, manager
 
 from app.models.order import Order, OrderStatus
 from app.models.order import OrderBooster, OrderBoosterStatus, PaymentStatus
@@ -31,6 +31,7 @@ from app.services import assignment_service
 from app.services.auth import get_booster_or_admin
 from app.services.bot_webhook import tell_ticket
 from app.services.notification_service import notify_booster_assigned, notify_order_status_change
+from app.services.order_notices import everybody_in
 from app.services.team_sync import tell_customer
 from app.services.assembly_service import booster_share, estimated_share
 from app.services.booster_payouts import open_payout_filter, paid_orders
@@ -522,19 +523,20 @@ async def answer_assignment(
         await tell_customer(db, order, notify_order_status_change(
             db, order, OrderStatus.CONFIRMED, order.status, tasks=background_tasks,
         ))
+    people = await everybody_in(db, order.id)
     # Background tasks run before get_db commits, and the bot writes the ticket on
     # this order before it answers: with the notification still open, both would wait.
     await db.commit()
 
-    # Broadcast order update via WebSocket. After a decline the queue refreshes with it.
-    await manager.broadcast({
-        "type": "order_update",
-        "data": {
-            "order_id": str(order.id),
-            "order_number": order.order_number,
-            "status": order.status.value,
-        }
-    })
+    # Broadcast order update via WebSocket. After a decline the queue refreshes with it, and one that starts is in what its booster and its
+    # advertiser earn. It is saved: a notice that fails is only logged
+    try:
+        await manager.notify_order_update(
+            {"order_id": str(order.id), "order_number": order.order_number, "status": order.status.value}, str(order.customer_id), booster_discord_id,
+            lists=[OWED] if answer == "accepted" else [QUEUE], people=people,
+        )
+    except Exception:
+        logger.warning("WebSocket notification failed for order %s", order.id, exc_info=True)
 
     # Discord opens the order's ticket, or offers the order again. Only a roll winner answers an invitation: whoever an
     # admin named had the order already, and only needs its ticket.

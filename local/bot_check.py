@@ -394,14 +394,14 @@ async def told_of(number, *expected, timeout=10):
 
 
 async def live_message(page, order_id, kind, status=None, timeout=10):
-    """Wait for a live message about an order, as an open page of the web does."""
+    """Wait for a live message about an order, as an open page of the web does. What it says."""
     async with asyncio.timeout(timeout):
         while True:
             message = await page.receive_json()
             data = message.get("data") or {}
             if (message["type"] == kind and order_id in (data.get("id"), data.get("order_id"))
                     and status in (None, data.get("status"))):
-                return
+                return data
 
 
 addresses = count(1)
@@ -1598,8 +1598,8 @@ async def check_solo_discord():
         }
         try:
             assert (await api.create_transaction({**gold, "type": "payment", "without_code": True, "arrived_before": 0}))["order_status"] == "confirmed"
-            # offline_bot.py opens the round of a paid order, as the real bot does.
-            await live_message(page, order_id, "rolling_update")
+            # offline_bot.py opens the round of a paid order, as the real bot does. The page hears which lists it has to read again.
+            assert (await live_message(page, order_id, "rolling_update"))["lists"] == ["queue", "rolls"]
 
             with patch.object(Config, "ORDER_CHANNEL_ID", 42), patch.object(Config, "TICKET_CATEGORY_ID", 43), \
                     patch.object(bot, "get_guild", return_value=guild), patch.object(type(bot), "user", guild.me):
@@ -1613,7 +1613,8 @@ async def check_solo_discord():
                 click.user, click.channel = booster, channel
                 assert [button.label for button in offer.view.children] == ["Tank", "Healer", "Melee DPS", "Ranged DPS"]
                 await offer.view.children[2].callback(click)
-                await live_message(page, order_id, "rolling_update")
+                # The first roll changes when it ends, so the page reads the list again. Of the next ones it only hears how many there are.
+                assert (await live_message(page, order_id, "rolling_update"))["lists"] == ["rolls"]
                 rolls = await web_rolls()
                 assert rolls.keys() == {booster.name}
                 role, value = rolls[booster.name]
@@ -1631,6 +1632,7 @@ async def check_solo_discord():
                 async with web.post(f"/orders/{order_id}/roll", headers=session, json={"role": "healer"}) as response:
                     response.raise_for_status()
                     rolls[rival.name] = ("healer", (await response.json())["roll_value"])
+                assert (await live_message(page, order_id, "rolling_update"))["rolls"] == 2
                 assert await web_rolls() == rolls
                 state, painted = await show_round()
                 for name, (role, value) in rolls.items():
@@ -1638,13 +1640,15 @@ async def check_solo_discord():
                 assert not state["closed"] and state["roll_ends_at"] == deadline
 
                 # Nobody ends the round. The backend does, and not before its deadline.
-                await live_message(page, order_id, "order_update", "confirmed", seconds_left(deadline) + 8)
+                closed = await live_message(page, order_id, "order_update", "confirmed", seconds_left(deadline) + 8)
                 assert seconds_left(deadline) == 0, "The round closed before its deadline"
                 state, painted = await show_round()
                 best = max(value for _, value in rolls.values())
                 assert state["closed"] and state["winner"]["roll_value"] == best
                 winner, loser = (booster, rival) if state["winner"]["discord_id"] == str(booster.id) else (rival, booster)
                 role = ROLE_LABELS[rolls[winner.name][0]]
+                # The open page is the one of `rival`: the order is theirs from now on only if they won it.
+                assert (closed["lists"], "yours" in closed) == (["queue", "rolls"], winner is rival), closed
                 assert f"(🎲 {best}, {role})" in painted, painted
                 assert offer.embed.title == won_title(number) and all(button.disabled for button in offer.view.children)
                 assert f"**{winner.name}** won the roll with **{best}**, and has to accept the order." in painted
@@ -1665,7 +1669,8 @@ async def check_solo_discord():
                 click.user, click.message = winner, question
                 await question.view.children[0].callback(click)
                 assert not question.view and "You accepted order" in question.content
-                await live_message(page, order_id, "order_update", "in_progress")
+                started = await live_message(page, order_id, "order_update", "in_progress")
+                assert (started["lists"], "yours" in started) == (["owed"], winner is rival), started
                 saved = await api.get_order(number)
                 assert saved["status"] == "in_progress" and saved["booster_discord_id"] == str(winner.id)
                 assert await who_does_it() == ([winner.name], winner.name)

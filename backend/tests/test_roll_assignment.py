@@ -116,7 +116,7 @@ async def test_web_and_discord_are_told(
     assert (await _assign(route, status, order, booster_user, admin_client, bot_client)).status_code == 200
 
     assert [m for m in told["all"] if m["type"] == "rolling_update"] == [
-        {"type": "rolling_update", "data": {"order_id": str(order.id), "order_number": order.order_number}}
+        {"type": "rolling_update", "data": {"order_id": str(order.id), "order_number": order.order_number, "lists": ["queue", "rolls"]}}
     ]
     assert told["bot"] == [{
         "order_id": str(order.id),

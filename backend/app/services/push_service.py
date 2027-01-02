@@ -93,6 +93,7 @@ async def send_push_notification(
         query = query.where(PushSubscription.notify_promotions == True)
     result = await db.execute(query)
     subscriptions = result.scalars().all()
+    await db.commit()  # it only read: each browser can take seconds to answer, and needs no connection
 
     if not subscriptions:
         return {"sent": 0, "failed": 0, "message": "No subscriptions found"}
@@ -172,8 +173,8 @@ async def send_push_notification(
     }
 
 
-# Pushes still on their way: asyncio only keeps a weak reference to a task. Each one holds a connection
-# to the database while it waits, and a whole team can be invited at once.
+# Pushes still on their way: asyncio only keeps a weak reference to a task. Each one waits in a thread for
+# the browsers of somebody, and a whole team can be invited at once.
 on_their_way: set[asyncio.Task] = set()
 _a_few_at_once = asyncio.Semaphore(5)
 

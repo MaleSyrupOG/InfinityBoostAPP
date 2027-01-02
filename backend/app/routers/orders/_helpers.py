@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import selectinload
 
-from app.websocket import manager
+from app.websocket import QUEUE, ROLLS, manager
 from app.models.order import (
     FORMER_BOOSTER_STATUSES, Order, OrderBooster, OrderBoosterStatus, OrderStatus,
 )
@@ -35,6 +35,7 @@ from app.services.customer_tier_service import (
 )
 from app.services.customer_milestone_service import apply_milestone_reward, check_and_award_milestones
 from app.services.notification_service import notify_booster_assigned, notify_order_status_change, notify_person
+from app.services.order_notices import everybody_in
 from app.services.push_service import push_soon
 from app.services.assembly_service import SAID_YES, booster_share, filled_team_slots, free_roles
 from app.services.team_sync import tell_customer, tell_leader
@@ -400,6 +401,18 @@ async def notify_bot_roll_state(state: dict) -> None:
     await tell_bot("roll-state", state)
 
 
+async def announce_roll(state: dict) -> None:
+    """Tell the web that somebody rolled, after the commit. `state`: roll_state.
+
+    Of most of the rolls a page only needs how many there are. The first one changes when the round ends (add_roll), and that is read in the
+    list of the open rolls: without it the others would see minutes where there are seconds.
+    """
+    rolls = len(state["rolls"])
+    await manager.broadcast({"type": "rolling_update", "data": {
+        "order_id": state["order_id"], "order_number": state["order_number"], **({"lists": [ROLLS]} if rolls == 1 else {"rolls": rolls}),
+    }})
+
+
 async def announce_closed_roll(db: AsyncSession, state: dict, tasks: BackgroundTasks) -> None:
     """Tell the web that a round is over, after the commit, whoever closed it.
 
@@ -409,7 +422,7 @@ async def announce_closed_roll(db: AsyncSession, state: dict, tasks: BackgroundT
     hears who they are now. `tasks` are the messages of Discord, for after the answer.
     """
     order_id, number = state["order_id"], state["order_number"]
-    await manager.broadcast({"type": "rolling_update", "data": {"order_id": order_id, "order_number": number}})
+    await manager.broadcast({"type": "rolling_update", "data": {"order_id": order_id, "order_number": number, "lists": [QUEUE, ROLLS]}})
 
     order, service = (await db.execute(
         select(Order, Service)
@@ -417,6 +430,7 @@ async def announce_closed_roll(db: AsyncSession, state: dict, tasks: BackgroundT
         .where(Order.id == UUID(order_id))
         .execution_options(populate_existing=True)
     )).one()
+    people = await everybody_in(db, order.id)
     booster_id = str(order.booster_id) if order.booster_id else None
     if state["pending_acceptance"] and booster_id:
         await notify_web_pending_acceptance(
@@ -427,9 +441,10 @@ async def announce_closed_roll(db: AsyncSession, state: dict, tasks: BackgroundT
         leader = await db.get(User, order.booster_id)
         await tell_leader(db, order, leader)
         await tell_customer(db, order, notify_booster_assigned(db, order, leader.discord_username, tasks))
-        await db.commit()
+    await db.commit()  # the pages can take a moment, and need no connection
     await manager.notify_order_update(
         {"id": order_id, "order_number": number, "status": state["status"]}, str(order.customer_id), booster_id,
+        lists=[QUEUE, ROLLS], people=people,
     )
 
 
@@ -467,7 +482,7 @@ async def announce_assigned_over_roll(state: dict, background_tasks: BackgroundT
     """
     await manager.broadcast({
         "type": "rolling_update",
-        "data": {"order_id": state["order_id"], "order_number": state["order_number"]},
+        "data": {"order_id": state["order_id"], "order_number": state["order_number"], "lists": [QUEUE, ROLLS]},
     })
     background_tasks.add_task(notify_bot_roll_state, state)
 

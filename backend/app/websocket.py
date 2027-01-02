@@ -13,6 +13,11 @@ logger = logging.getLogger(__name__)
 # messages addressed to them.
 STAFF_ROLES = frozenset({"admin", "booster", "advertiser"})
 
+# Which lists of everybody something has changed: the orders of the queue, the open rolls, and what the boosters and the advertisers earn, are
+# owed or were paid. order_update and rolling_update say it in `lists`, and a page asks again only for those. Without `lists` nobody has looked at it, and
+# the page asks for everything: a word too many is a question too many, and one that is missing leaves a page with what was before.
+QUEUE, ROLLS, OWED = "queue", "rolls", "owed"
+
 # How many times each page of an address can come in a minute. One that comes back by itself after a restart waits longer each time, and tries
 # seven times in the first minute (LONGEST_WAIT_MS in useWebSocket.ts). The rest is for whoever loads it again and again.
 TIMES_A_MINUTE = 12
@@ -192,12 +197,15 @@ class ConnectionManager:
         """The Discord id of somebody who is connected, by either of their ids."""
         return self._discord_ids.get(str(user_id), str(user_id))
 
-    async def send_to(self, message: dict, user_ids: Iterable, audience: Iterable[str] = STAFF_ROLES) -> None:
+    async def send_to(
+        self, message: dict, user_ids: Iterable, audience: Iterable[str] = STAFF_ROLES, *, for_them: dict | None = None,
+    ) -> None:
         """To these people and to whoever holds one of the `audience` roles: each page once, and all of them at once, so that nobody waits for
-        the page of somebody else."""
+        the page of somebody else. `for_them`: what these people get in its place."""
         people = dict.fromkeys(self._key(who) for who in user_ids if who)
         theirs = [page for who in people for page in self.active_connections.get(who, ())]
-        await asyncio.gather(*(self.send_personal(message, who) for who in people), self.broadcast(message, audience=audience, skip=theirs))
+        await asyncio.gather(
+            *(self.send_personal(for_them or message, who) for who in people), self.broadcast(message, audience=audience, skip=theirs))
 
     async def _send(self, message: dict, connections: Iterable[WebSocket]) -> Set[WebSocket]:
         """To all of them at once, so nobody waits for the page of somebody else, and whoever sends it waits only a moment. The ones that took
@@ -243,12 +251,24 @@ class ConnectionManager:
         skipped = set(skip)
         await self._send(message, [one for one, roles in self._roles.items() if one not in skipped and roles & wanted])
 
-    async def notify_order_update(self, order_data: dict, customer_id: str | None = None, booster_id: str | None = None):
+    async def notify_order_update(
+        self, order_data: dict, customer_id: str | None = None, booster_id: str | None = None, *, lists: Iterable[str] | None = None,
+        people: Iterable = (),
+    ):
         """Tell the customer, the booster and the staff that an order changed.
 
-        `customer_id` and `booster_id` may be Discord ids or internal user ids.
+        `customer_id` and `booster_id` may be Discord ids or internal user ids. `lists`: the lists of everybody that this changes (QUEUE, ROLLS,
+        OWED), if that is known. Then `people` is everybody who is in the order or was (everybody_in of order_notices.py), and their copy says
+        that it is `yours`: what is of each one is read again by them and by nobody else.
         """
-        await self.send_to({"type": "order_update", "data": order_data}, (customer_id, booster_id))
+        if lists is None:
+            await self.send_to({"type": "order_update", "data": order_data}, (customer_id, booster_id, *people))
+            return
+        data = {"order_id": order_data.get("id"), **order_data, "lists": [*lists]}
+        await self.send_to(
+            {"type": "order_update", "data": data}, (customer_id, booster_id, *people),
+            for_them={"type": "order_update", "data": {**data, "yours": True}},
+        )
 
     async def notify_step_update(self, order_data: dict, customer_id: str | None = None, booster_id: str | None = None):
         """Tell the customer, the booster and the staff about boost step progress."""

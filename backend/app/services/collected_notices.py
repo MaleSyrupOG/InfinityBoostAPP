@@ -6,7 +6,7 @@ reads the ticket of the order. The table is in docs/superpowers/specs/2026-12-26
 in collected_orders.py.
 """
 import logging
-from typing import Sequence
+from typing import Iterable, Sequence
 from uuid import UUID
 
 from fastapi import BackgroundTasks
@@ -28,10 +28,10 @@ from app.services.collected_orders import (
 from app.services.commission_service import advertiser_totals, kept_of
 from app.services.gold_receivers import place
 from app.services.notification_service import notify_person, order_page
-from app.services.order_notices import announce_refused_payment, open_payment_ticket
+from app.services.order_notices import announce_refused_payment, everybody_in, open_payment_ticket
 from app.services.push_service import push_soon
 from app.services.team_sync import announce_status, announce_team, notify_team
-from app.websocket import manager
+from app.websocket import OWED, QUEUE, manager
 from app.wording import time_mark
 
 logger = logging.getLogger(__name__)
@@ -41,10 +41,13 @@ PAYMENTS = "/advertiser/earnings"
 INFO, GOLD = NotificationType.PROGRESS_UPDATE, NotificationType.PAYMENT_RECEIVED
 
 
-async def _refresh(order: Order) -> None:
-    """The open pages that show the order read it again: the ones of its customer, its advertiser and the admins."""
+async def _refresh(order: Order, lists: Iterable[str] | None = None, people: Iterable[str] = ()) -> None:
+    """The open pages that show the order read it again: the ones of its customer, its advertiser and the admins. `lists`: the ones of everybody
+    that it changes, if that is known, and then `people` is everybody_in (notify_order_update)."""
     try:
-        await manager.notify_order_update({"order_id": str(order.id), "order_number": order.order_number}, str(order.customer_id))
+        await manager.notify_order_update(
+            {"order_id": str(order.id), "order_number": order.order_number}, str(order.customer_id), lists=lists, people=people,
+        )
     except Exception:
         logger.warning("Could not refresh the pages of %s", order.order_number, exc_info=True)
 
@@ -203,8 +206,9 @@ async def announce_paid_to_advertiser(db: AsyncSession, order: Order, by: User, 
             tasks, "hand_over", GOLD,
         )
         _in_the_ticket(order, tasks)
+    people = await everybody_in(db, order.id)
     await db.commit()
-    await _refresh(order)
+    await _refresh(order, [], people)
 
 
 async def announce_handed_over(
@@ -218,7 +222,7 @@ async def announce_handed_over(
     for order, first in said:
         if first:
             await announce_paid_to_advertiser(db, order, advertiser, tasks)
-    views = await hand_overs(db, orders)
+    views, people = await hand_overs(db, orders), {order.id: await everybody_in(db, order.id) for order in orders}
     gold_of = mailed or {order.id: views[order.id].left for order in orders}
     each = [(order.order_number, gold_of[order.id], f" to {named(to)}" if (to := views[order.id].to) else "") for order in orders]
     how = "mailed" if mailed else "handed over"
@@ -235,7 +239,7 @@ async def announce_handed_over(
         HAND_OVERS, tasks=tasks, discord=Discord.CHANNEL, call=True,
     )
     for order in orders:
-        await _refresh(order)
+        await _refresh(order, [], people[order.id])
 
 
 async def tell_gold_out_of_place(
@@ -291,8 +295,9 @@ async def announce_hand_over(db: AsyncSession, order: Order, before: OrderStatus
             )
         else:
             await _tell_debt(db, order, view, tasks, f"An admin has the {view.arrived:,}g. {what_was_kept(view)}")
+    people = await everybody_in(db, order.id)
     await db.commit()
-    await _refresh(order)
+    await _refresh(order, [QUEUE, OWED], people)
 
 
 async def _tell_refund(db: AsyncSession, order: Order, tasks: BackgroundTasks) -> None:

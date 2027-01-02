@@ -557,7 +557,7 @@ def test_nothing_else_names_an_order_after_its_service():
     root = Path(app.__file__).parent
     by_service = re.compile(
         r"\b(?:order|o|t\.order)\.service\.name\b|\b(?:service|svc)\.name if (?:service|svc)\b"
-        r"|\bService\.name\.label\(\"service_name\"\)"
+        r"|\bService\.name\.label\(\"service(?:_name)?\"\)"
     )
     found = {
         path.relative_to(root).as_posix(): len(by_service.findall(path.read_text(encoding="utf-8")))
@@ -566,6 +566,7 @@ def test_nothing_else_names_an_order_after_its_service():
 
     assert {path: times for path, times in found.items() if times} == {
         "models/order.py": 1,  # sold_as
+        "routers/admin/payments.py": 1,  # a list of columns, which are named with the function of sold_as (what_was_sold)
         "routers/customer_experience.py": 1,  # a favourite, which is a service
         "services/order_import.py": 1,  # a file only has services
     }

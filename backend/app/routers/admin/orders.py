@@ -42,12 +42,12 @@ from app.services.payment_deadline import restart_period
 from app.services.raid_prices import refuse_raids
 from app.services.roll_service import give_order, hand_over, refuse_if_assigned, refuse_without_booster, reset_round
 from app.services.gold_receivers import announce_filled, show_one
-from app.services.order_notices import announce_booster, announce_refused_payment
+from app.services.order_notices import announce_booster, announce_refused_payment, everybody_in
 from app.services.audit_service import log_order_event
 from app.services.assembly_service import assembly_service as _assembly_svc, estimate_payout_per_booster
 from app.services.team_sync import announce_status, announce_team, notify_team
 from app.validation import OrderVersion, as_written
-from app.websocket import manager
+from app.websocket import OWED, QUEUE, ROLLS, manager
 from app.routers.orders._helpers import ORDER_DETAIL, announce_assigned_over_roll, announce_new_order
 
 logger = logging.getLogger(__name__)
@@ -498,7 +498,7 @@ async def confirm_order_payment(
 
     await db.flush()
     await db.refresh(order)
-    response = OrderOwnerResponse.model_validate(order)
+    response, people = OrderOwnerResponse.model_validate(order), await everybody_in(db, order_id)
 
     await db.commit()
     if order.status == OrderStatus.CANCELLED:  # no seat was left for it, and the admin gives the gold back
@@ -512,6 +512,7 @@ async def confirm_order_payment(
             {"order_id": ws_order_id, "order_number": order_number},
             ws_customer_id,
             ws_booster_id,
+            lists=[QUEUE, ROLLS, OWED] if order.status == OrderStatus.CANCELLED else [QUEUE], people=people,
         )
     except Exception:
         logger.warning("WebSocket notification failed for order %s", ws_order_id, exc_info=True)

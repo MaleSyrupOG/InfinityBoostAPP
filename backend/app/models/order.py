@@ -149,6 +149,23 @@ def without_marks(name: str) -> str:
     return name
 
 
+def _what_they_asked_for(notes: str | None) -> str | None:
+    if not (notes or "").startswith(CUSTOM_REQUEST):
+        return None
+    asked = without_marks(notes.removeprefix(CUSTOM_REQUEST).split("\n")[0])
+    return f"[Custom] {asked[:50]}"
+
+
+def what_was_sold(bundle: str | None, service: str | None, run: int | None, notes: str | None) -> str:
+    """Order.sold_as, for a list that reads columns and not orders: the name of its bundle, the one of its service and the number of its raid run.
+    `notes`: only of an order without a service."""
+    if bundle:
+        return f"[BUNDLE] {bundle}"
+    if run is not None and service:
+        return f"{service} · RUN-{run}"
+    return service or _what_they_asked_for(notes) or CUSTOM_ORDER
+
+
 def loyalty_discount_name(percentage: int, tier: str) -> str:
     """What the line of the discount is called in the sum of an order, before and after they order, as in the window of the web (discountName of
     price.ts). `tier`: how it is called now."""
@@ -482,11 +499,10 @@ class Order(Base):
         A bundle comes first: its order has the first of its services too. It is never read from the notes, where
         anybody can write.
         """
-        if self.bundle:
-            return f"[BUNDLE] {self.bundle.name}"
-        if self.raid_run and service:
-            return f"{service.name} · {self.raid_run.name}"
-        return service.name if service else self.custom_name or CUSTOM_ORDER
+        return what_was_sold(
+            self.bundle.name if self.bundle else None, service.name if service else None, self.raid_run.number if self.raid_run else None,
+            None if self.service_id else self.notes,
+        )
 
     def shown_as(self, service: "Service | None") -> str:
         """The same for anybody who looks at the website: what the customer of a custom order asked for is not said."""
@@ -495,10 +511,7 @@ class Order(Base):
     @property
     def custom_name(self) -> str | None:
         """What to call an order without a service of the catalogue, as Discord does. None: nobody wrote it."""
-        if self.service_id or not (self.notes or "").startswith(CUSTOM_REQUEST):
-            return None
-        asked = without_marks(self.notes.removeprefix(CUSTOM_REQUEST).split("\n")[0])
-        return f"[Custom] {asked[:50]}"
+        return None if self.service_id else _what_they_asked_for(self.notes)
 
     @property
     def needs_price(self) -> bool:

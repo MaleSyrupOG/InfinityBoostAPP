@@ -16,6 +16,7 @@ def _utc_now_naive() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, and_, or_, text
+from sqlalchemy.exc import MultipleResultsFound
 from sqlalchemy.orm import selectinload
 
 from app.models.operations import (
@@ -159,6 +160,21 @@ MAX_EVIDENCE = 20  # as many as the pictures of an order
 
 async def count_evidence(db: AsyncSession, dispute_id: uuid.UUID) -> int:
     return await db.scalar(select(func.count(DisputeEvidence.id)).where(DisputeEvidence.dispute_id == dispute_id))
+
+
+def _closest(rules: list[SLAConfig], service_id: uuid.UUID | None, category: str | None) -> SLAConfig | None:
+    """The time limits that an order goes by: the ones of its service, of its category, or of everything. With two of the same thing nobody knows
+    which one it is, and it raises."""
+    of_it = (
+        [rule for rule in rules if service_id and rule.service_id == service_id], [rule for rule in rules if category and rule.category == category],
+        [rule for rule in rules if rule.service_id is None and rule.category is None],
+    )
+    for some in of_it:
+        if len(some) > 1:
+            raise MultipleResultsFound("Two rules of the time limits are of the same thing")
+        if some:
+            return some[0]
+    return None
 
 
 class OperationsService:
@@ -528,39 +544,11 @@ class OperationsService:
         category: Optional[str] = None
     ) -> Optional[SLAConfig]:
         """Get SLA config for a service or category, falling back to global."""
-        # Try service-specific
-        if service_id:
-            result = await db.execute(
-                select(SLAConfig).where(
-                    and_(SLAConfig.service_id == service_id, SLAConfig.is_active == True)
-                )
-            )
-            config = result.scalar_one_or_none()
-            if config:
-                return config
+        return _closest(await self._sla_rules(db), service_id, category)
 
-        # Try category-specific
-        if category:
-            result = await db.execute(
-                select(SLAConfig).where(
-                    and_(SLAConfig.category == category, SLAConfig.is_active == True)
-                )
-            )
-            config = result.scalar_one_or_none()
-            if config:
-                return config
-
-        # Fall back to global
-        result = await db.execute(
-            select(SLAConfig).where(
-                and_(
-                    SLAConfig.service_id.is_(None),
-                    SLAConfig.category.is_(None),
-                    SLAConfig.is_active == True
-                )
-            )
-        )
-        return result.scalar_one_or_none()
+    async def _sla_rules(self, db: AsyncSession) -> list[SLAConfig]:
+        """Every rule of the time limits that is on. They are a few, and an order goes by one of them (_closest)."""
+        return list(await db.scalars(select(SLAConfig).where(SLAConfig.is_active.is_(True))))
 
     async def create_or_update_sla_config(
         self,
@@ -618,9 +606,10 @@ class OperationsService:
     async def get_sla_status(self, db: AsyncSession, only: Collection[str] | None = None) -> list[tuple[Order, dict]]:
         """The orders of get_sla_orders with what check_order_sla says of each one. `only`: the ones whose worst state is one of these."""
         checked = []
-        for order, paid_at in await self.get_sla_orders(db):
+        orders, rules = await self.get_sla_orders(db), await self._sla_rules(db)
+        for order, paid_at in orders:
             try:
-                sla = await self.check_order_sla(db, order, paid_at)
+                sla = await self.check_order_sla(db, order, paid_at, rules)
             except Exception:
                 logger.exception("SLA check failed for order %s", order.id)
                 continue
@@ -632,12 +621,13 @@ class OperationsService:
         self,
         db: AsyncSession,
         order: Order,
-        paid_at: Optional[datetime] = None
+        paid_at: Optional[datetime] = None,
+        rules: Optional[list[SLAConfig]] = None,
     ) -> dict:
         """Check SLA status for an order.
 
-        `paid_at` is the when_paid() of the order. Whoever checks many reads it with
-        them: without it, each order that waits for a booster takes one more query.
+        `paid_at` is the when_paid() of the order, and `rules` the _sla_rules(). Whoever checks
+        many reads them once: without them, each order takes one or two more queries.
 
         Completion SLA uses a two-level fallback:
         1. SLAConfig.max_completion_time (if config exists and field is set)
@@ -645,7 +635,7 @@ class OperationsService:
         If neither is available, the completion check is skipped.
         """
         category = order.service.category.value if order.service and order.service.category else None
-        config = await self.get_sla_config(db, order.service_id, category)
+        config = _closest(await self._sla_rules(db) if rules is None else rules, order.service_id, category)
 
         # Determine completion time source (Task 1.1 / 1.2)
         completion_time = None

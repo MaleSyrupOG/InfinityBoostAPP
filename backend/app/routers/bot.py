@@ -58,7 +58,7 @@ from app.models.customer_experience import STEP_INFO, OrderScreenshot
 from app.models.transaction import Transaction, TransactionType, PaymentMethod
 from app.services.notification_service import notify_price_set
 from app.services.order_notices import (
-    announce_booster, announce_no_order_ticket, announce_no_ticket, announce_progress, announce_ready, announce_stage,
+    announce_booster, announce_no_order_ticket, announce_no_ticket, announce_progress, announce_ready, announce_stage, everybody_in,
 )
 from app.services.analytics_service import analytics_service, completion_rate
 from app.services.collected_notices import announce_new_price
@@ -89,7 +89,7 @@ from app.services.referral_service import (
     HOW_IT_WORKS, YOURS, promise_text, referral_info, use_friend_code,
 )
 from app.validation import CharacterName, DiscordId, OrderNotes, RealmName, refuse_bundle_mark
-from app.websocket import manager
+from app.websocket import QUEUE, ROLLS, manager
 from app.services.tier_service import WHAT_COUNTS, get_active_configs, get_tier_config, how_to_reach, next_by_orders
 from app.services.team_sync import (
     TEAM, announce_status, announce_team, refresh_team, refuse_unless_builder,
@@ -103,7 +103,7 @@ from app.services.roll_service import (
     refuse_if_assigned, refuse_without_booster, reset_round, roll_state,
 )
 from app.routers.orders._helpers import (
-    announce_assigned_over_roll, announce_balance, announce_new_order, announce_roll_closed_by_request,
+    announce_assigned_over_roll, announce_balance, announce_new_order, announce_roll, announce_roll_closed_by_request,
     notify_bot_roll_state, tell_paid_with_balance,
 )
 from app.services.audit_service import log_audit_event, log_order_event
@@ -2001,16 +2001,17 @@ async def bot_start_roll(
     # Set roll end time and change status
     await execute_status_transition(db, order, OrderStatus.ROLLING, actor_type=ActorType.SYSTEM, actor_id=None)
     order.roll_ends_at = _utc_now_naive() + timedelta(minutes=data.roll_duration_minutes)
+    people = await everybody_in(db, order.id)
 
     await db.commit()
-    await manager.broadcast({"type": "rolling_update", "data": {"order_id": str(order.id)}})
+    await manager.broadcast({"type": "rolling_update", "data": {"order_id": str(order.id), "lists": [QUEUE, ROLLS]}})
     await db.refresh(order)
 
     # Broadcast rolling status to web clients (manager auto-resolves UUID → discord_id)
     try:
         await manager.notify_order_update(
             {"id": str(order.id), "order_number": order.order_number, "status": "rolling"},
-            str(order.customer_id) if order.customer_id else None, None,
+            str(order.customer_id) if order.customer_id else None, None, lists=[QUEUE, ROLLS], people=people,
         )
     except Exception:
         pass
@@ -2084,10 +2085,7 @@ async def bot_roll_on_order(
     state = await roll_state(db, order)
 
     await db.commit()
-    await manager.broadcast({
-        "type": "rolling_update",
-        "data": {"order_id": state["order_id"], "order_number": state["order_number"]},
-    })
+    await announce_roll(state)
     # A roll made in Discord too: the message of the round is painted from this and nothing else.
     background_tasks.add_task(notify_bot_roll_state, state)
 

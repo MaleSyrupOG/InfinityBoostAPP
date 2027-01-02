@@ -12,6 +12,7 @@ import shutil
 import time
 import logging
 import asyncio
+import gc
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Literal
@@ -92,10 +93,11 @@ from app.routers.raids import (
     router as raids_router, admin_router as raids_admin_router, booster_router as raids_booster_router, bot_router as raids_bot_router,
 )
 from app.routers.specialties import router as specialties_router, bot_router as specialties_bot_router
-from app.websocket import manager
+from app.websocket import OWED, QUEUE, ROLLS, manager
 from app.services import private_files
 from app.services.auth import decode_token, follow_the_server, has_ended, roles_of
 from app.services.bot_webhook import tell_bot
+from app.services.order_notices import everybody_in
 from app.models.audit import asked_from
 from app.models.user import User
 from app.owner import say_if_there_is_none
@@ -599,17 +601,18 @@ async def expire_assignments(db) -> list[tuple[str, str]]:
             is_team = order.required_boosters > 1
             booster_discord_id = await db.scalar(select(User.discord_id).where(User.id == booster_id))
             is_free = await assignment_service.expire_assignment(db, order, slot)
+            people = await everybody_in(db, order_id)
             await db.commit()
             if is_team:
                 teams.append((order_id, number, slot_id, booster_discord_id))
             elif is_free:
-                released.append((order_id, number, status, booster_discord_id))
+                released.append((order_id, number, status, booster_discord_id, people))
             audit_logger.info("[ASSIGNMENT] The invitation of booster %s to order %s expired", booster_id, number)
         except Exception as e:
             await db.rollback()
             audit_logger.error("[ASSIGNMENT] Could not expire the assignment of order %s: %s", order_id, e, exc_info=True)
 
-    for order_id, number, status, booster_discord_id in released:
+    for order_id, number, status, booster_discord_id, people in released:
         try:
             await manager.send_personal({
                 "type": "notification",
@@ -621,10 +624,8 @@ async def expire_assignments(db) -> list[tuple[str, str]]:
                 }
             }, booster_discord_id)
             # Broadcast order update so it reappears in queue, if it is confirmed
-            await manager.broadcast({
-                "type": "order_update",
-                "data": {"order_id": str(order_id), "order_number": number, "status": status},
-            })
+            await manager.notify_order_update(
+                {"order_id": str(order_id), "order_number": number, "status": status}, lists=[QUEUE], people=people)
         except Exception as e:
             audit_logger.error("[ASSIGNMENT] Could not announce the expiry of %s: %s", number, e, exc_info=True)
 
@@ -640,7 +641,7 @@ async def expire_assignments(db) -> list[tuple[str, str]]:
             audit_logger.error("[ASSIGNMENT] Could not announce the expiry of %s: %s", number, e, exc_info=True)
 
     # At the end and together: a slow bot must not hold up the other orders.
-    expired = [(number, booster_discord_id) for _, number, _, booster_discord_id in released]
+    expired = [(number, booster_discord_id) for _, number, _, booster_discord_id, _ in released]
     await asyncio.gather(
         *(_helpers.notify_bot_assignment(number, "expired", discord_id) for number, discord_id in expired),
         *(team_sync.notify_team(number, "expire", discord_id=discord_id, member_id=str(slot_id))
@@ -734,7 +735,11 @@ async def close_expired_rolls(db) -> list[dict]:
                 continue
             if order.roll_ends_at is None:
                 order.roll_ends_at = _utc_now_naive() + timedelta(minutes=roll_service.ROLL_MINUTES)
+                number = order.order_number
                 await db.commit()
+                # Who read the list when it opened read that it is over: without its time, nobody can roll
+                await manager.broadcast({
+                    "type": "rolling_update", "data": {"order_id": str(order_id), "order_number": number, "lists": [ROLLS]}})
                 continue
             await roll_service.close_roll(db, order, ActorType.SYSTEM, None)
             state = await roll_service.roll_state(db, order)
@@ -819,7 +824,7 @@ async def cancel_unpaid_orders(db) -> list[dict]:
             await settle_cancellation(db, order, None, because="Payment deadline")
             notice = {
                 "id": order.id, "order_number": order.order_number, "customer_id": str(order.customer_id),
-                "booster_id": str(order.booster_id) if order.booster_id else None,
+                "booster_id": str(order.booster_id) if order.booster_id else None, "people": await everybody_in(db, order.id),
             }
             await db.commit()
             cancelled.append(notice)
@@ -846,7 +851,7 @@ async def run_payment_deadlines(db) -> None:
         try:
             await manager.notify_order_update(
                 {"id": str(notice["id"]), "order_number": number, "status": OrderStatus.CANCELLED.value},
-                notice["customer_id"], notice["booster_id"],
+                notice["customer_id"], notice["booster_id"], lists=[QUEUE, ROLLS, OWED], people=notice["people"],
             )
             await announce_end(db, await db.get(Order, notice["id"], populate_existing=True), tasks)
         except Exception as e:
@@ -1204,6 +1209,16 @@ async def discord_role_sync_task():
         await asyncio.sleep(300)  # 5 minutes
 
 
+def give_the_collector_less_to_do() -> None:
+    """The garbage collector looks at what is new each time that 700 objects are, and at all that there is in memory soon after, and nobody is
+    answered meanwhile. With a hundred people it took half of the time of the API. What the start made is there until the end, so it is not
+    looked at again, and the rest is less often. Not much less: what points at itself, as an order and its places do, only goes away with a
+    look at everything, and with one in half an hour the memory of two hundred people went on growing. This is one each few minutes."""
+    gc.collect()
+    gc.freeze()
+    gc.set_threshold(20_000, 10, 10)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Suppress successful health-check requests from uvicorn access logs
@@ -1307,6 +1322,7 @@ async def lifespan(app: FastAPI):
 
     logger.info("Listening on port 8000")
 
+    give_the_collector_less_to_do()
     yield
 
     # Shutdown

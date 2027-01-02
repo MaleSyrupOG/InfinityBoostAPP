@@ -204,9 +204,9 @@ remove_containers_of_before() {
 # - What PostgreSQL brings has a number under 16384.
 #
 # One PostgreSQL is for all of them and for Infinity Boost, so each user goes in the database that is theirs and in no other, and takes no more
-# connections than its backend: the 70 of backend/app/database.py, and some more for the ones of before that are still closing. PostgreSQL lets
+# connections than its backend: the 12 of backend/app/database.py, and some more for the ones of before that are still closing. PostgreSQL lets
 # everybody in a database until somebody says another thing, so this says it of every database that there is. app_user has its own permission.
-COPY_CONNECTIONS=80
+COPY_CONNECTIONS=30
 limit_database_user() {
   local tenant_id="$1" db_name="\"${1}_db\"" db_user="\"${1}_user\""
   docker exec -i wow_pos_db psql -U postgres -q -v ON_ERROR_STOP=1 -1 -d "${tenant_id}_db" <<SQL

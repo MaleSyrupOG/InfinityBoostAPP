@@ -13,7 +13,7 @@ from app.database import get_db
 from app.list_pages import Direction, Search, has_text, in_order
 from app.own_days import FirstDay, LastDay
 from app.routers.orders._settlement import announce_end, finish_order, settle_cancellation
-from app.websocket import manager
+from app.websocket import OWED, QUEUE, ROLLS, manager
 
 from app.models.customer_experience import OrderFavorite
 from app.models.order import Order, OrderStatus, ActorType, BoostStep
@@ -33,7 +33,7 @@ from app.schemas.order import (
 from app.permissions import MANAGE_ORDERS, has_permission, refuse_unless_can, require_permission, who_else_writes
 from app.services.auth import get_current_user, has_role
 from app.services.notification_service import STATUS_MESSAGES, order_page, send_discord_notification
-from app.services.order_notices import announce_booster, announce_submitted_payment, open_payment_ticket
+from app.services.order_notices import announce_booster, announce_submitted_payment, everybody_in, open_payment_ticket
 from app.services.order_service import (
     bundle_contents, charge_order_total, generate_order_number, given_before, pay_with_balance, refuse_another_price,
     refuse_more_requests, refuse_more_unpaid, sell_bundle, sold_as_column, team_for,
@@ -650,13 +650,14 @@ async def mark_payment_sent(
 
     order.payment_submitted_at = _utc_now_naive()
     order.payment_rejection_reason = None  # Clear any previous rejection on resubmission
+    people = await everybody_in(db, order.id)
     await db.commit()
     await db.refresh(order)
     await announce_submitted_payment(db, order, background_tasks)
     try:
         await manager.notify_order_update(
             {"order_id": str(order.id), "order_number": order.order_number, "status": order.status.value},
-            str(order.customer_id), str(order.booster_id) if order.booster_id else None,
+            str(order.customer_id), str(order.booster_id) if order.booster_id else None, lists=[], people=people,
         )
     except Exception:
         logger.warning("WebSocket notification failed for order %s", order.id, exc_info=True)
@@ -735,6 +736,7 @@ async def cancel_own_order(db: AsyncSession, order_id: UUID, current_user: User,
     )
 
     await settle_cancellation(db, order, current_user)
+    people = await everybody_in(db, order_id)
 
     await db.commit()
     await announce_end(db, order, background_tasks)
@@ -746,7 +748,7 @@ async def cancel_own_order(db: AsyncSession, order_id: UUID, current_user: User,
             "order_number": ws_order_number,
             "status": "cancelled",
         }
-        await manager.notify_order_update(order_data, ws_customer_id, ws_booster_id)
+        await manager.notify_order_update(order_data, ws_customer_id, ws_booster_id, lists=[QUEUE, ROLLS, OWED], people=people)
     except Exception:
         logger.debug("WebSocket notification failed for cancelled order %s", ws_order_id, exc_info=True)
 

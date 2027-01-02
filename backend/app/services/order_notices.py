@@ -7,15 +7,18 @@ invitation to a team, which says who invites (tell_invited).
 """
 import asyncio
 import logging
+from uuid import UUID
 
 from fastapi import BackgroundTasks
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
+from sqlalchemy.dialects.postgresql import array
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.models.customer_experience import STEP_INFO
 from app.models.notification import NotificationType
 from app.models.operations import Dispute
-from app.models.order import Order, OrderBooster, OrderBoosterStatus, OrderStatus
+from app.models.order import FORMER_BOOSTER_STATUSES, Order, OrderBooster, OrderBoosterStatus, OrderStatus
 from app.models.service import Service
 from app.models.transaction import Transaction
 from app.models.user import User
@@ -28,7 +31,7 @@ from app.services.notification_service import (
 )
 from app.services.payment_deadline import waits_for_receiver
 from app.services.team_sync import MY_ORDERS, announce_status, tell, tell_customer
-from app.websocket import manager
+from app.websocket import OWED, QUEUE, STAFF_ROLES, manager
 from app.wording import lasted, percent, time_mark
 
 logger = logging.getLogger(__name__)
@@ -39,6 +42,20 @@ LATE_TICKET = 15
 
 async def _name_of(db: AsyncSession, order: Order) -> str:
     return order.sold_as(await db.get(Service, order.service_id) if order.service_id else None)
+
+
+async def everybody_in(db: AsyncSession, order_id: UUID) -> list[str]:
+    """Whoever an order is of, for what their pages read of their own when it changes: its customer, its advertiser, its booster, and everybody who
+    has a place in it or had one. Of the ones who had it, only who works here still: the others cannot open it. Their Discord ids.
+
+    Ask it before the commit of the change. Nobody is told before it is saved, and to tell it then needs no connection, which can be one that
+    does not come: what was saved has to be heard."""
+    of_it = select(func.unnest(array([Order.customer_id, Order.advertiser_id, Order.booster_id]))).where(Order.id == order_id)
+    its = aliased(User)
+    places = select(OrderBooster.booster_id).join(its, its.id == OrderBooster.booster_id).where(OrderBooster.order_id == order_id, or_(
+        OrderBooster.status.not_in(FORMER_BOOSTER_STATUSES), *(its.roles.contains([role]) for role in sorted(STAFF_ROLES)),
+    ))
+    return list(await db.scalars(select(User.discord_id).where(User.id.in_(of_it.union_all(places)))))
 
 
 async def tell_followers(db: AsyncSession, order: Order, message: dict) -> None:
@@ -111,9 +128,11 @@ async def announce_payment(
             "a code to confirm that you have it.",
             tasks, order=order, url=order_page(order.order_number),
         )
+        people = await everybody_in(db, order.id)
+        await db.commit()
         try:  # its open page shows how the refund goes, and an order that ended reads nothing by itself
             await manager.notify_order_update(
-                {"order_id": str(order.id), "order_number": order.order_number}, str(order.customer_id),
+                {"order_id": str(order.id), "order_number": order.order_number}, str(order.customer_id), lists=[QUEUE, OWED], people=people,
             )
         except Exception:
             logger.warning("Could not refresh the pages of %s", order.order_number, exc_info=True)

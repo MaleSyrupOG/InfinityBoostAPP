@@ -641,7 +641,7 @@ def told(monkeypatch):
     """What one pass tells the web (the parties of an order, one user) and Discord."""
     sent = {"parties": [], "personal": [], "discord": []}
 
-    async def notify_order_update(data, customer_id=None, booster_id=None):
+    async def notify_order_update(data, customer_id=None, booster_id=None, **_lists):
         sent["parties"].append((data, customer_id, booster_id))
 
     async def send_personal(message, user_id):
@@ -689,7 +689,7 @@ async def test_a_failed_message_does_not_silence_the_rest(told, monkeypatch, db_
     first_number, second_number = first.order_number, second.order_number
     second_id = second.id
 
-    async def notify_order_update(data, *args):
+    async def notify_order_update(data, *args, **_lists):
         if data["order_number"] == first_number:
             raise RuntimeError("socket")
         told["parties"].append(data["order_number"])

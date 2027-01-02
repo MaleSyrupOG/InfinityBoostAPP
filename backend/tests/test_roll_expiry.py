@@ -376,7 +376,7 @@ async def test_a_round_that_changed_after_it_was_listed_is_left_alone(
 @pytest.fixture
 def told(monkeypatch):
     """What one pass tells the web (all, one user, the parties of an order) and the bot."""
-    sent = {"all": [], "personal": [], "parties": [], "bot": []}
+    sent = {"all": [], "personal": [], "parties": [], "lists": [], "bot": []}
 
     async def broadcast(message, *args, **kwargs):
         sent["all"].append(message)
@@ -385,8 +385,9 @@ def told(monkeypatch):
         sent["personal"].append((message, str(user_id)))
         return set()
 
-    async def notify_order_update(data, customer_id=None, booster_id=None):
+    async def notify_order_update(data, customer_id=None, booster_id=None, *, lists=None, people=()):
         sent["parties"].append((data, customer_id, booster_id))
+        sent["lists"].append((lists, sorted(people)))
 
     async def notify_bot_roll_state(state):
         sent["bot"].append(state)
@@ -413,7 +414,7 @@ async def test_a_closure_on_time_is_told_like_one_by_route(
 
     slot, = await _slots(db_session, order)
     ids = {"order_id": str(order.id), "order_number": order.order_number}
-    assert told["all"] == [{"type": "rolling_update", "data": ids}]
+    assert told["all"] == [{"type": "rolling_update", "data": {**ids, "lists": ["queue", "rolls"]}}]
     assert told["personal"] == [({
         "type": "booster_assigned",
         "data": {
@@ -429,6 +430,7 @@ async def test_a_closure_on_time_is_told_like_one_by_route(
         {"id": str(order.id), "order_number": order.order_number, "status": "confirmed"},
         str(customer_user.id), str(booster_user.id),
     )]
+    assert told["lists"] == [(["queue", "rolls"], sorted([customer_user.discord_id, booster_user.discord_id]))]
     assert [set(state) for state in told["bot"]] == [STATE_KEYS]
     assert told["bot"][0]["winner"]["roll_value"] == 77
 

@@ -550,6 +550,7 @@ async def create_dispute(
     if not boosters and dispute.booster_id:
         boosters = [await db.get(User, dispute.booster_id)]
     customer = await db.get(User, order.customer_id)  # an admin can open it for them
+    await db.commit()  # it only read: the bot can take seconds, and needs no connection
     channel = await tell_bot("dispute-created", {
         "dispute_id": str(dispute.id),
         "customer_discord_id": customer.discord_id,

@@ -24,7 +24,7 @@ from app.services.audit_service import log_audit_event
 from app.services.booster_payouts import open_payouts, owed_places
 from app.services.collected_notices import remind_late
 from app.services.collected_orders import ADVERTISER_PAYS, HAND_OVERS, LATE, hand_overs
-from app.services.commission_service import open_commission_filter, waiting_commissions
+from app.services.commission_service import open_commission_filter, waiting_commissions, waiting_commissions_of
 from app.services.refunds_to_give import refund_page, to_give_back
 from app.wording import counted, time_mark
 
@@ -120,8 +120,10 @@ async def _advertisers(db: AsyncSession, before: datetime) -> list[Waiting]:
     paid_back = select(AdvertiserPayment.advertiser_id).where(  # it can be owed to them without any completed order
         AdvertiserPayment.status == AdvertiserPaymentStatus.CONFIRMED.value, AdvertiserPayment.amount < 0, AdvertiserPayment.confirmed_at < before,
     )
-    for advertiser in (await db.scalars(select(User).where(or_(User.id.in_(done), User.id.in_(paid_back))))).all():
-        late = [(order, gold) for order, gold in await waiting_commissions(db, advertiser) if order.done_at < before]
+    advertisers = (await db.scalars(select(User).where(or_(User.id.in_(done), User.id.in_(paid_back))))).all()
+    left = await waiting_commissions_of(db, advertisers)
+    for advertiser in advertisers:
+        late = [(order, gold) for order, gold in left[advertiser.id] if order.done_at < before]
         if late:
             numbers = [order.order_number for order, _ in late if order.order_number]
             back = sum(gold for order, gold in late if not order.order_number)

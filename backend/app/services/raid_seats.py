@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from fastapi import BackgroundTasks, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import and_, inspect, or_, select
+from sqlalchemy import Row, and_, bindparam, inspect, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -189,11 +189,12 @@ async def _seat_in(db: AsyncSession, run: RaidRun, who: User) -> Order | None:
     ).execution_options(populate_existing=True))
 
 
-async def why_not_buy(db: AsyncSession, run: RaidRun, who: User | None, people: People) -> str | None:
-    """Why this customer cannot buy a seat of a run now. None: they can. `who`: None if they have no account yet."""
+async def why_not_buy(db: AsyncSession, run: RaidRun, who: User | None, people: People, order: Order | None = None) -> str | None:
+    """Why this customer cannot buy a seat of a run now. None: they can. `who`: None if they have no account yet. `order`: the seat that they have
+    in it, for whoever has read it already."""
     if not is_coming(run, now := _utc_now_naive()) or run.sales_close_at <= now:
         return f"The sales of {run.name} are closed"
-    if who and (order := await _seat_in(db, run, who)):
+    if who and (order := order or await _seat_in(db, run, who)):
         return f"You have a seat in {run.name} already: {order.order_number}. A friend buys theirs with their own account"
     if who and await db.scalar(select(RaidSignup.booster_id).where(
         RaidSignup.run_id == run.id, RaidSignup.booster_id == who.id, RaidSignup.status.in_(("applied", "accepted")),
@@ -395,7 +396,7 @@ async def _read_run(db: AsyncSession, run_id: uuid.UUID) -> RaidRun:
     return await db.scalar(select(RaidRun).where(RaidRun.id == run_id).options(*WITH_ITS_RAID).execution_options(populate_existing=True))
 
 
-async def _why_it_ends(db: AsyncSession, run: RaidRun, order: Order) -> str | None:
+def _why_it_ends(run: RaidRun, people: People, order: Order, bought: Sequence[RaidRunPrice]) -> str | None:
     """Why a seat does not go on with its run. None: it does. A payment that somebody says that they sent is never cancelled for the others:
     an admin looks for it first. One that arrived only in part is, when nobody can have the seat with the rest. After the sales close that rest
     can be in the mail, so an admin decides (raid_notices tells them)."""
@@ -405,7 +406,7 @@ async def _why_it_ends(db: AsyncSession, run: RaidRun, order: Order) -> str | No
         return None
     if run.status != "scheduled" or not order.gold_paid and _is_closed(run):
         return UNPAID_REASON
-    taken = _is_taken(run, (await people_in(db, [run]))[run.id], _bought(run, await _seat_of(db, order)))
+    taken = _is_taken(run, people, bought)
     return taken and f"Do not send the gold: {taken}"
 
 
@@ -422,6 +423,34 @@ def _behind():
         Order.status == OrderStatus.PENDING, and_(RaidRun.status == "cancelled", Order.status.in_(LIVE)),
         and_(RaidRun.status.in_(("in_progress", "reported")), Order.status == OrderStatus.CONFIRMED),
         and_(RaidRun.status == "completed", Order.status.in_(NOT_CLOSED)),
+    )
+
+
+async def _seats_behind(db: AsyncSession, run_id: uuid.UUID) -> Sequence[Row]:
+    """Those seats, the oldest first, each one with what it bought: what _has_to_follow and _has_something_to_hear look at."""
+    return (await db.execute(
+        select(
+            Order.id, Order.status, Order.payment_submitted_at, Order.gold_paid, Order.payment_due_at, RaidSeat.run_price_id, RaidSeat.item_id,
+            RaidSeat.told_to_wait,
+        ).join(RaidRun, RaidRun.id == Order.raid_run_id).outerjoin(RaidSeat, RaidSeat.order_id == Order.id)
+        .where(Order.raid_run_id == run_id, _behind()).order_by(Order.created_at)
+    )).all()
+
+
+def _has_to_follow(run: RaidRun, people: People, seat: Row) -> bool:
+    """Is there something for _follow to do with this one? It looks again once the seat is locked."""
+    return (
+        seat.status in NOT_CLOSED and run.status in PLAYED[OrderStatus.IN_PROGRESS]
+        or _why_it_ends(run, people, seat, _bought(run, seat)) is not None
+        or seat.payment_due_at is not None and seat.payment_due_at > run.sales_close_at
+    )
+
+
+def _has_something_to_hear(run: RaidRun, people: People, seat: Row) -> bool:
+    """The same, for _tell_if_they_wait."""
+    return (
+        seat.status == OrderStatus.PENDING and seat.payment_submitted_at is None and not _is_closed(run)
+        and _has_to_wait(run, people, seat, _bought(run, seat)) != seat.told_to_wait
     )
 
 
@@ -446,7 +475,10 @@ async def _follow(db: AsyncSession, order_id: uuid.UUID) -> Followed | None:
             earned, back = await _close_seat(db, order)
         await db.commit()
         return Followed(order, earned, back) if starts or ends else None
-    why = await _why_it_ends(db, run, order)
+    there, bought = People(), []
+    if run.status == "scheduled":
+        there, bought = (await people_in(db, [run]))[run.id], _bought(run, await _seat_of(db, order))
+    why = _why_it_ends(run, there, order, bought)
     if why is None:
         if order.payment_due_at and order.payment_due_at > run.sales_close_at:  # the run moved
             order.payment_due_at = run.sales_close_at
@@ -542,14 +574,17 @@ async def _take_back(db: AsyncSession) -> None:
 
 async def follow_run(db: AsyncSession, run_id: uuid.UUID, tasks: BackgroundTasks) -> None:
     """What a run did to its seats, each one on its own: after the commit of every change, and again each minute for what was left half way.
-    Doing it again changes nothing. One that fails does not stop the others, and the next pass looks at it again."""
+    Doing it again changes nothing. One that fails does not stop the others, and the next pass looks at it again.
+
+    All of them are read at once, and only the ones with something to do are locked and looked at again: with sixty who want a seat, a payment
+    changes nothing for most of them. Whoever changes one meanwhile comes here too, after their commit."""
     from app.routers.orders._settlement import announce_end
 
-    ids = (await db.scalars(
-        select(Order.id).join(RaidRun, RaidRun.id == Order.raid_run_id).where(Order.raid_run_id == run_id, _behind()).order_by(Order.created_at)
-    )).all()
+    run, seats = await _read_run(db, run_id), await _seats_behind(db, run_id)
+    people = (await people_in(db, [run]))[run_id]
     out, is_told, to_give_back = [], False, []
-    for order_id in ids:
+    behind = [seat.id for seat in seats if _has_to_follow(run, people, seat)]
+    for order_id in behind:
         try:
             if followed := await _follow(db, order_id):
                 order = followed.order
@@ -564,7 +599,10 @@ async def follow_run(db: AsyncSession, run_id: uuid.UUID, tasks: BackgroundTasks
     try:
         if to_give_back:  # one notice for all of them, for who pays
             await raid_notices.tell_gold_to_give_back(db, to_give_back, tasks)
-        for order_id in ids:
+        if behind:  # one that had paid a part held a seat until now
+            run, seats = await _read_run(db, run_id), await _seats_behind(db, run_id)
+            people = (await people_in(db, [run]))[run_id]
+        for order_id in [seat.id for seat in seats if _has_something_to_hear(run, people, seat)]:
             is_told |= await _tell_if_they_wait(db, order_id, tasks)
         is_told |= await _tell_it_is_over(db, run_id, tasks)
         if out or is_told:  # their pages show it, and whoever is out is not found in the run any more
@@ -651,21 +689,28 @@ async def follow_runs(db: AsyncSession) -> None:
 # ------------------------------------------------------------------------------------------- reading a seat
 
 
-async def seats_of(db: AsyncSession, orders: Sequence[Order]) -> dict[uuid.UUID, SeatOfOrder]:
-    """What each of these orders bought, and how its run is. The ones that are no seat are not here."""
+_line, _item, _leader = aliased(RaidRunPrice), aliased(RaidRunPrice), aliased(User)
+# Written once: every open page of a run asks it each time that somebody orders or pays, and to write it takes longer than the answer
+_SEATS = (
+    select(RaidSeat, RaidRun, _line, _item, _leader.discord_username, RaidSignup.character_name, RaidSignup.character_realm)
+    .join(Order, Order.id == RaidSeat.order_id).join(RaidRun, RaidRun.id == Order.raid_run_id)
+    .join(_line, _line.id == RaidSeat.run_price_id).outerjoin(_item, _item.id == RaidSeat.item_id)
+    .outerjoin(_leader, _leader.id == RaidRun.leader_id)
+    .outerjoin(RaidSignup, and_(RaidSignup.run_id == RaidRun.id, RaidSignup.booster_id == RaidRun.leader_id))
+    .where(RaidSeat.order_id.in_(bindparam("orders", expanding=True))).options(*WITH_ITS_RAID)
+)
+
+
+async def seats_of(
+    db: AsyncSession, orders: Sequence[Order], people: dict[uuid.UUID, People] | None = None,
+) -> dict[uuid.UUID, SeatOfOrder]:
+    """What each of these orders bought, and how its run is. The ones that are no seat are not here. `people`: people_in of their runs, for
+    whoever has read it already."""
     orders = {order.id: order for order in orders if order.raid_run_id}
     if not orders:
         return {}
-    line, item, leader = aliased(RaidRunPrice), aliased(RaidRunPrice), aliased(User)
-    rows = (await db.execute(
-        select(RaidSeat, RaidRun, line, item, leader.discord_username, RaidSignup.character_name, RaidSignup.character_realm)
-        .join(Order, Order.id == RaidSeat.order_id).join(RaidRun, RaidRun.id == Order.raid_run_id)
-        .join(line, line.id == RaidSeat.run_price_id).outerjoin(item, item.id == RaidSeat.item_id)
-        .outerjoin(leader, leader.id == RaidRun.leader_id)
-        .outerjoin(RaidSignup, and_(RaidSignup.run_id == RaidRun.id, RaidSignup.booster_id == RaidRun.leader_id))
-        .where(RaidSeat.order_id.in_(list(orders))).options(*WITH_ITS_RAID)
-    )).all()
-    people = await people_in(db, list({run.id: run for _, run, *_ in rows}.values()))
+    rows = (await db.execute(_SEATS, {"orders": list(orders)})).all()
+    people = people or await people_in(db, list({run.id: run for _, run, *_ in rows}.values()))
     found, now = {}, _utc_now_naive()
     for seat, run, bought, extra, leads, character, realm in rows:
         order, there, lines = orders[seat.order_id], people[run.id], [one for one in (bought, extra) if one]
@@ -703,15 +748,16 @@ async def seat_page(db: AsyncSession, number: int, who: User | None) -> SeatPage
     """A run for whoever wants a seat in it, or has one. `who`: None if they have no account yet."""
     refuse_suspended(who)
     run = await run_of_number(db, number)
-    shown, people = (await as_public(db, [run]))[0], (await people_in(db, [run]))[run.id]
+    people = await people_in(db, [run])
+    shown, = await as_public(db, [run], people)
     order, seat = await _seat_in(db, run, who) if who else None, None
     if order:
         seat = MySeat(
-            **(await seats_of(db, [order]))[order.id].model_dump(), order_id=order.id, order_number=order.order_number, status=order.status,
+            **(await seats_of(db, [order], people))[order.id].model_dump(), order_id=order.id, order_number=order.order_number, status=order.status,
             character_name=order.character_name, character_realm=order.character_realm, character_class=order.character_class,
             total_gold=order.total_gold, gold_paid=order.gold_paid or 0, balance_used=order.balance_used,
             affiliate_balance_used=order.affiliate_balance_used or 0,
             is_sent=order.status == OrderStatus.PENDING and order.payment_submitted_at is not None,
             pay_before=order.pay_before, is_back=not order.refund or order.refund["status"] == "refunded",
         )
-    return SeatPage(run=PublicRun(**shown), cannot_buy=await why_not_buy(db, run, who, people), seat=seat)
+    return SeatPage(run=PublicRun(**shown), cannot_buy=await why_not_buy(db, run, who, people[run.id], order), seat=seat)

@@ -798,9 +798,9 @@ async def read_runs(db: AsyncSession, *where, order_by=(RaidRun.start_at, RaidRu
     ))
 
 
-async def as_public(db: AsyncSession, runs: Sequence[RaidRun]) -> list[dict]:
-    """What anybody reads of each run: a PublicRun."""
-    people = await people_in(db, runs)
+async def as_public(db: AsyncSession, runs: Sequence[RaidRun], people: dict[uuid.UUID, People] | None = None) -> list[dict]:
+    """What anybody reads of each run: a PublicRun. `people`: people_in of them, for whoever has read it already."""
+    people = people or await people_in(db, runs)
     sales = await marketing_service.get_flash_sales_of(db, [run.service for run in runs])
     now, shown = _utc_now_naive(), []
     for run in runs:

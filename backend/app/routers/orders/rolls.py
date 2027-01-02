@@ -8,8 +8,6 @@ from sqlalchemy.orm import selectinload
 from uuid import UUID
 
 from app.database import get_db
-from app.websocket import manager
-
 from app.models.order import Order, OrderStatus, OrderRoll, ActorType
 from app.services.assembly_service import booster_share
 from app.models.user import User
@@ -22,6 +20,7 @@ from app.permissions import require_permission, what_they_do_not_do, writes_gold
 from app.services.roll_service import add_roll, close_roll, load_rolls, roll_state
 
 from app.routers.orders._helpers import (
+    announce_roll,
     announce_roll_closed_by_request,
     for_a_booster,
     notify_bot_roll_state,
@@ -75,13 +74,7 @@ async def roll_on_order(
 
     await db.commit()
 
-    await manager.broadcast({
-        "type": "rolling_update",
-        "data": {
-            "order_id": state["order_id"],
-            "order_number": state["order_number"],
-        }
-    })
+    await announce_roll(state)
     # Solo orders too: Discord shows the same round as the web.
     background_tasks.add_task(notify_bot_roll_state, state)
 

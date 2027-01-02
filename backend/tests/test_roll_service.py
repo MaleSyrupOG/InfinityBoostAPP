@@ -233,7 +233,7 @@ async def test_a_roll_refreshes_the_open_web_sessions(
     assert resp.status_code == 200, resp.text
     assert sent == [{
         "type": "rolling_update",
-        "data": {"order_id": str(order.id), "order_number": order.order_number},
+        "data": {"order_id": str(order.id), "order_number": order.order_number, "lists": ["rolls"]},  # the first one changes when it ends
     }]
 
 

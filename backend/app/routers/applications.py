@@ -20,6 +20,7 @@ async def send_application(
     _rl=Depends(rate_limit_submissions),
 ):
     """Apply. It is of the account that sends it, whatever else it says: a yes gives a role."""
+    await db.commit()  # it only read: Discord can take seconds, and needs no connection
     await refuse_outside_the_server(user.discord_id, TO_APPLY)
     sent = await applications.apply(db, user.discord_id, user.discord_username, data)
     await applications.tell_the_staff(sent)

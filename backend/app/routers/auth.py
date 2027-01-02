@@ -227,6 +227,7 @@ async def get_me(
     if recently_synced:
         return UserResponse.model_validate(user)
 
+    await db.commit()  # it only read: Discord can take seconds, and needs no connection
     try:
         member_data = await get_discord_guild_member(user.discord_id)
     except httpx.HTTPError as e:  # what is saved is what there is, and Discord is asked again in a minute

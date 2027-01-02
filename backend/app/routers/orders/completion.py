@@ -9,9 +9,10 @@ from uuid import UUID
 from app.database import get_db
 from app.routers.orders._helpers import for_a_booster
 from app.routers.orders._settlement import announce_end, finish_order
-from app.websocket import manager
+from app.websocket import OWED, manager
 
 from app.models.order import Order, OrderStatus, ActorType, BoostStep
+from app.services.order_notices import everybody_in
 from app.services.state_machine import execute_status_transition
 from app.models.user import User
 from app.permissions import MANAGE_ORDERS, has_permission, refuse_unless_can
@@ -76,6 +77,7 @@ async def complete(db: AsyncSession, order: Order | None, user: User, tasks: Bac
     ws_order_number = order.order_number
     ws_customer_id = str(order.customer_id)
     ws_booster_id = str(order.booster_id) if order.booster_id else None
+    people = await everybody_in(db, order.id)
 
     await db.commit()
     await db.refresh(order)
@@ -87,6 +89,7 @@ async def complete(db: AsyncSession, order: Order | None, user: User, tasks: Bac
             {"order_id": ws_order_id, "order_number": ws_order_number},
             ws_customer_id,
             ws_booster_id,
+            lists=[OWED], people=people,
         )
     except Exception:
         logger.warning("WebSocket notification failed for order %s", ws_order_id, exc_info=True)

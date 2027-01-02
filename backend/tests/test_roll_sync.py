@@ -61,7 +61,7 @@ def log(monkeypatch, db_session):
         entries.append(("personal", message["type"], str(user_id)))
         return set()
 
-    async def notify_order_update(data, customer_id=None, booster_id=None):
+    async def notify_order_update(data, customer_id=None, booster_id=None, **_lists):
         entries.append(("parties", data, customer_id, booster_id))
 
     monkeypatch.setattr(bot_webhook, "httpx", SimpleNamespace(

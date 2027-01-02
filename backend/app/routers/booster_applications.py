@@ -158,6 +158,7 @@ async def review_application(
     if data.approved:
         manager.give_roles(user.discord_id, roles_of(user))
 
+    await db.commit()  # it only read: the bot can take seconds, and needs no connection
     # Notify bot to assign role, send DM, and delete Discord message
     await tell_bot("application-result", {
         "application_id": str(application.id),
