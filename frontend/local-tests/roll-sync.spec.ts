@@ -2,7 +2,7 @@ import { expect, test, type Page, type WebSocket } from '@playwright/test';
 
 type Booster = { page: Page; id: string; socket: WebSocket; reloads: number };
 
-// A page groups the live messages and refreshes at most every 2 s. Its lists also poll every 5 and 10 s.
+// A page groups the live messages and refreshes at most every 2 s. By itself it asks for the rolls every 15 s, and for its lists once a minute.
 const LIVE = { timeout: 3500 };
 
 test('Two boosters follow a solo roll live until its winner declines, wins again and accepts', { tag: '@roll' }, async ({ browser, baseURL }, testInfo) => {
@@ -133,7 +133,7 @@ test('Two boosters follow a solo roll live until its winner declines, wins again
   await openRound(second);
 
   const [winner, other, round] = await test.step('Each roll reaches the page of the other booster at once', async () => {
-    // The page asks for the rolls again 5 s after an answer. Until then only the live message can bring this one.
+    // The page asks for the rolls again 15 s after an answer. Until then only the live message can bring this one.
     await second.page.waitForResponse(r => r.url().endsWith(path + '/rolls'));
     const polled = Date.now();
     const heard = hears(second, 'rolling_update');

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useCallback, useState } from 'react'
-import { focusManager, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { useAuth } from '../context/AuthContext'
 import { hasRole } from '../services/api/auth'
+import type { ordersApi } from '../services/api'
 import { dismissAssigned, dismissInvitation, showAssigned, showInvitation, showLead, showNotice } from '../utils/liveNotices'
 import { BALANCE_KEYS } from '../utils/balance'
 import { createLiveRefresh } from '../utils/liveRefresh'
@@ -33,8 +34,14 @@ interface WebSocketMessage {
     order_number?: string
     /** In `raid_update`: which run changed. */
     run_number?: number
-    /** The order's, in `order_update`. Many senders leave it out. */
+    /** The order's, in `order_update` and `new_order`. Many senders leave it out. */
     status?: string
+    /** What of everybody can have changed, in `order_update` and when a roll opens or closes: the words of LISTS. Without it nobody knows. */
+    lists?: string[]
+    /** In `order_update`, with `lists`: whoever hears it is in the order, or was until now. */
+    yours?: boolean
+    /** In `rolling_update`: somebody rolled, and there are so many. The round goes on. */
+    rolls?: number
     message?: string
     booster_name?: string
     booster_id?: string
@@ -80,10 +87,38 @@ const BELL_KEYS = [['notifications-unread-count'], ['notifications']] as const
  *  back all of it is read again, because nobody knows which messages did not arrive. */
 const LIVE_KEYS = [
   ...PAYOUT_KEYS, ...BALANCE_KEYS, ...BELL_KEYS, ...ADVERTISER_KEYS, ['raid-crew'], ['raid-run'], ['raid-seat'], ['raid-runs'], ['booster-raids'], ['admin-raid-runs'],
-  ['orders'], ['my-orders'], ['admin-stats'], ['rolling-orders'], ['rolls'], ['booster-orders'], ['order-lookup'], ['order-history'],
+  ['orders'], ['my-orders'], ['admin-stats'], ['admin-pending-orders'], ['rolling-orders'], ['rolls'], ['booster-orders'], ['order-lookup'], ['order-history'],
   ['order-progress'], ['tracking'], ['eta'], ['team'], ['screenshots'], ['customer-milestones'], ['sla-active'],
 ] as const
 type LiveKey = readonly [(typeof LIVE_KEYS)[number][0], ...unknown[]]
+
+/** What each word of `lists` changes. A word that is not here is of a newer API. */
+const LISTS: Record<string, readonly LiveKey[]> = {
+  queue: [['orders', 'queue']],
+  rolls: [['rolling-orders']],
+  owed: [['admin-owed'], ['admin-payout-queue'], ['admin-booster-earnings'], ['admin-advertiser-earnings'], ['admin-advertiser-payments']],
+}
+const listed = (words: string[]) => words.flatMap(word => LISTS[word] ?? [])
+/** The pages that have every order, which are of the admins: any change of any order is in them. */
+const EVERY_ORDER: readonly LiveKey[] = [
+  ['admin-orders'], ['admin-stats'], ['admin-pending-orders'], ['admin-transactions'], ['admin-transaction-stats'], ['admin-hand-overs'],
+]
+/** What is read of one order alone. */
+const ONE_ORDER = ['order', 'order-history', 'order-lookup', 'tracking'] as const
+
+/** Somebody rolled: in the list of the open rolls only their number changes, and it does not have to be read for that. But the first roll also brings
+ *  the end near. False: the page has that one without any roll, or does not have it, and has to read the list. */
+function countRolls(client: QueryClient, orderId: string, rolls: number): boolean {
+  const queryKey = ['rolling-orders'], list = client.getQueryData<Awaited<ReturnType<typeof ordersApi.getActiveRolls>>>(queryKey)
+  const known = list?.data.find(({ id }) => id === orderId)?.roll_count
+  if (!list || !known) return false
+  // One that comes later than the next one does not take it back. And the list is as old as it was
+  if (known < rolls) {
+    const data = list.data.map(one => (one.id === orderId ? { ...one, roll_count: rolls } : one))
+    client.setQueryData(queryKey, { ...list, data }, { updatedAt: client.getQueryState(queryKey)?.dataUpdatedAt })
+  }
+  return true
+}
 
 export function useOrderWebSocket() {
   const queryClient = useQueryClient()
@@ -98,6 +133,7 @@ export function useOrderWebSocket() {
   const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout>>(undefined)
   const reconnectAttemptsRef = useRef(0)
   const [isConnected, setIsConnected] = useState(false)
+  const [takenAt, setTakenAt] = useState(0)
 
   // Stable ref for reconnection — declared before connect so the closure can reference it
   const connectRef = useRef<() => void>(() => {})
@@ -129,7 +165,8 @@ export function useOrderWebSocket() {
             setIsConnected(true)
             const wasReconnect = reconnectAttemptsRef.current > 0
             reconnectAttemptsRef.current = 0
-            if (wasReconnect) live.refresh(...LIVE_KEYS)
+            if (wasReconnect) live.refreshMissed(...LIVE_KEYS)
+            else setTakenAt(Date.now())
             break
           }
 
@@ -170,7 +207,7 @@ export function useOrderWebSocket() {
           case 'raid_update':
             live.refresh(['raid-crew', String(message.data.run_number)], ['raid-run', String(message.data.run_number)], ['raid-seat', String(message.data.run_number)])
             // What a seat says of its run, on the page of its order, in My Orders and for the admins
-            live.refresh(['order-lookup'], ['orders'], ['my-orders'], ['admin-orders'], ['order'])
+            live.refresh(['order-lookup'], ['orders'], ['my-orders'], ['admin-orders'], ['admin-pending-orders'], ['order'])
             live.refresh(['raid-runs'], ['booster-raids'], ['admin-raid-runs'])
             break
 
@@ -184,12 +221,16 @@ export function useOrderWebSocket() {
             break
 
           case 'order_update': {
-            const orderId = message.data.order_id ?? message.data.id
-            live.refresh(['admin-payout-queue'])
+            const { lists, yours } = message.data, orderId = message.data.order_id ?? message.data.id
             // Only a confirmed order waits for its winner, and every roll that closes says so right
             // after the pop-up. Any other change ends the wait; an admin's comes without a status.
             // Whoever loses it is told with a `notification`, which stays in their bell.
             if (orderId && (message.data.reassigned || message.data.status !== 'confirmed')) dismissAssigned(orderId)
+            if (lists && !yours) {
+              live.refreshShared(...listed(lists), ...EVERY_ORDER, ...ONE_ORDER.map(key => [key, orderId] as const))
+              break
+            }
+            live.refresh(['admin-payout-queue'])
             live.refresh(['booster-orders'])
             live.refresh(['booster-earnings'])
             live.refresh(['admin-booster-earnings'])
@@ -200,6 +241,7 @@ export function useOrderWebSocket() {
             live.refresh(['my-orders'])
             live.refresh(['admin-orders'])
             live.refresh(['admin-stats'])
+            live.refresh(['admin-pending-orders'])
             live.refresh(['rolling-orders'])
             live.refresh(['tracking'])
             live.refresh(['order-history'])
@@ -208,19 +250,33 @@ export function useOrderWebSocket() {
             break
           }
 
-          case 'rolling_update':
-            live.refresh(['order-lookup', message.data.order_id])
+          case 'rolling_update': {
+            const { order_id, rolls, lists } = message.data
+            if (order_id && rolls !== undefined) {
+              live.refresh(['rolls', order_id])
+              const isOnScreen = !!queryClient.getQueryCache().find({ queryKey: ['rolls', order_id], type: 'active' })
+              if (!countRolls(queryClient, order_id, rolls)) (isOnScreen ? live.refresh : live.refreshShared)(['rolling-orders'])
+              // An answer that is on its way can be from before it
+              else if (queryClient.isFetching({ queryKey: ['rolling-orders'] })) live.refreshShared(['rolling-orders'])
+              break
+            }
+            live.refresh(['order-lookup', order_id])
+            live.refresh(['rolls'])
+            if (lists) {
+              live.refreshShared(...listed(lists), ['admin-orders'])
+              break
+            }
             live.refresh(['admin-orders'])
             live.refresh(['orders', 'assigned'])
             live.refresh(['rolling-orders'])
             live.refresh(['booster-orders'])
-            live.refresh(['rolls'])
             break
+          }
 
           case 'new_order':
-            live.refresh(['orders'])
-            live.refresh(['admin-orders'])
-            live.refresh(['admin-stats'])
+            // Nobody can roll for it before it is paid. What a file brings is told once, and does not say how each one is
+            if (!message.data.status || message.data.status === 'confirmed') live.refreshShared(['orders', 'queue'])
+            live.refreshShared(['admin-orders'], ['admin-stats'], ['admin-pending-orders'])
             if (hasRole(latest.current.user, 'admin')) {
               const { imported } = message.data
               if (imported) {
@@ -348,19 +404,10 @@ export function useOrderWebSocket() {
 
   useEffect(() => {
     if (!userId || isConnected) return
-    // Not in a tab that nobody looks at, like the queries that ask by themselves: that one reads as soon as somebody does
-    let isLate = false
-    const read = () => {
-      isLate = !focusManager.isFocused()
-      if (!isLate) live.refresh(...LIVE_KEYS)
-    }
-    const timer = setInterval(read, READ_ALONE_MS)
-    const stopWatching = focusManager.subscribe(() => { if (isLate) read() })
-    return () => {
-      clearInterval(timer)
-      stopWatching()
-    }
+    const timer = setInterval(() => live.refresh(...LIVE_KEYS), READ_ALONE_MS)
+    return () => clearInterval(timer)
   }, [live, userId, isConnected])
 
-  return { isConnected }
+  /** `takenAt`: when the server took this page, if it was the first time that it asked. Nobody told it what changed until then. */
+  return { isConnected, takenAt }
 }

@@ -2,6 +2,7 @@ import { dayBegins, dayOf, formatGold, goldColor } from '../../utils/format'
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Package, Calendar, Coins } from 'lucide-react'
+import { useAskEvery } from '../../context/WebSocketContext'
 import { adminApi } from '../../services/api'
 import BlockTitle from '../ui/BlockTitle'
 import StatusBadge from '../ui/StatusBadge'
@@ -27,7 +28,7 @@ function AdminStatsBar() {
   const statsQuery = useQuery({
     queryKey: ['admin-stats', today],
     queryFn: () => adminApi.getStats(today),
-    refetchInterval: 30_000,
+    refetchInterval: useAskEvery(30_000),
     refetchIntervalInBackground: false,
     staleTime: 5_000,
   })

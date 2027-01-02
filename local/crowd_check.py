@@ -45,15 +45,17 @@ MOST_LATE = 0.05  # seconds, of this program for its own things. With more, what
 
 class Ask(NamedTuple):
     """What an open page asks for. `key` is its name in the website, which is what a notice refreshes. `every`: seconds until it asks again by
-    itself. 0: only when the page opens, or when a notice says that it changed."""
+    itself. 0: only when the page opens, or when a notice says that it changed. `alone`: the seconds without the live connection, if they are fewer
+    (useAskEvery)."""
     key: str
     route: str
     every: int = 0
+    alone: int = 0
 
 
 _BELL = Ask("notifications-unread-count", "GET /notifications/unread-count", 30)
-_ROLLS, _QUEUE = Ask("rolling-orders", "GET /orders/rolling/active", 10), Ask("orders/queue", "GET /orders/queue", 15)
-_ASSIGNED = Ask("orders/assigned", "GET /orders/assigned", 10)
+_ROLLS, _QUEUE = Ask("rolling-orders", "GET /orders/rolling/active", 60, 10), Ask("orders/queue", "GET /orders/queue", 60, 15)
+_ASSIGNED = Ask("orders/assigned", "GET /orders/assigned", 60, 10)
 _EARNED, _SALES = Ask("advertiser-earnings", "GET /advertiser/earnings"), Ask("flashSales", "GET /marketing/flash-sales")
 _BOOSTERS = Ask("admin-boosters", "GET /admin/boosters?page=1&page_size=100")
 
@@ -86,34 +88,35 @@ PAGES = {
         Ask("eta", "GET /orders/{order}/eta", 60), Ask("order-progress", "GET /customer/orders/{order}/progress"),
     ),
     "queue": (_ROLLS, _QUEUE, Ask("booster-recommended", "GET /orders/recommended", 30)),
-    "an open roll": (_ROLLS, _QUEUE, Ask("booster-recommended", "GET /orders/recommended", 30), Ask("rolls", "GET /orders/{order}/rolls", 5)),
+    "an open roll": (_ROLLS, _QUEUE, Ask("booster-recommended", "GET /orders/recommended", 30), Ask("rolls", "GET /orders/{order}/rolls", 15, 5)),
     "their orders": (
-        _ASSIGNED, Ask("booster-orders/confirmed", "GET /orders/?status=confirmed&booster_orders=true&page_size=100", 30),
-        Ask("booster-orders/in_progress", "GET /orders/?status=in_progress&booster_orders=true&page_size=100", 30),
-        Ask("booster-orders/completed", "GET /orders/my-completed?page=1&page_size=20", 30),
+        _ASSIGNED, Ask("booster-orders/confirmed", "GET /orders/?status=confirmed&booster_orders=true&page_size=100", 60, 30),
+        Ask("booster-orders/in_progress", "GET /orders/?status=in_progress&booster_orders=true&page_size=100", 60, 30),
+        Ask("booster-orders/completed", "GET /orders/my-completed?page=1&page_size=20", 60, 30),
     ),
     "earnings": (
-        Ask("booster-earnings", "GET /orders/my-earnings", 10), Ask("my-payments", "GET /booster-payments/my-payments", 10),
-        Ask("my-history", "GET /booster-payments/my-history?page=1&page_size=10", 10),
+        Ask("booster-earnings", "GET /orders/my-earnings", 60, 10), Ask("my-payments", "GET /booster-payments/my-payments", 60, 10),
+        Ask("my-history", "GET /booster-payments/my-history?page=1&page_size=10", 60, 10),
     ),
     "performance": (
         Ask("my-performance", "GET /orders/my-performance", 30), Ask("my-trends", "GET /orders/my-performance/trends"),
         Ask("my-places", "GET /orders/my-performance/places", 300),
     ),
-    "booked": (Ask("advertiser-orders", "GET /advertiser/orders?page=1&page_size=20"), _EARNED, Ask("advertiser-tier", "GET /advertiser/tier", 30)),
+    "booked": (Ask("advertiser-orders", "GET /advertiser/orders?page=1&page_size=20"), _EARNED),
     "book": (Ask("services", "GET /services"), _SALES, Ask("bundles", "GET /marketing/bundles?region=eu"), _EARNED),
     "commissions": (Ask("advertiser-payments", "GET /advertiser-payments/my-payments", 10), _EARNED),
     "command center": (
-        Ask("admin-stats", "GET /admin/stats?today={today}", 30),
+        Ask("admin-stats", "GET /admin/stats?today={today}", 60, 30),
         Ask("sla-active", "GET /operations/sla/active?status_filter=warning,critical,breached"),
     ),
     "every order": (
         Ask("admin-orders", "GET /orders/?page=1&page_size=20"), _BOOSTERS, Ask("sla-active", "GET /operations/sla/active?limit=200&offset=0", 60),
     ),
     "one order": (Ask("order", "GET /orders/{order}"), Ask("order-history", "GET /orders/{order}/history")),
-    "payouts": (Ask("admin-booster-earnings", "GET /admin/booster-earnings", 10), Ask("admin-payout-queue", "GET /booster-payments/queue", 10)),
+    # Nothing tells them of the payout that another admin starts or sends, so they ask often
+    "payouts": (Ask("admin-booster-earnings", "GET /admin/booster-earnings?only=totals", 10), Ask("admin-payout-queue", "GET /booster-payments/queue", 10)),
     "gold with advertisers": (
-        Ask("admin-hand-overs", "GET /admin/hand-overs", 60), Ask("admin-advertiser-earnings", "GET /admin/advertiser-earnings"),
+        Ask("admin-hand-overs", "GET /admin/hand-overs", 60), Ask("admin-advertiser-earnings", "GET /admin/advertiser-earnings?only=totals"),
         Ask("admin-advertiser-payments", "GET /advertiser-payments/open"),
     ),
     "ledger": (
@@ -148,17 +151,18 @@ PEOPLE = {
     "booster": Kind(
         20, ("queue", "roll", "queue", "roll", "their orders", "accept", "work", "work", "earnings", "collect", "performance"),
         # The menu reads the first three when it opens and when a notice says so, and the page that shows one of them repeats it
-        (_BELL, *(ask._replace(every=0) for ask in (_ROLLS, _QUEUE, _ASSIGNED)), Ask("booster-raids", "GET /booster/raids", 30)),
+        (_BELL, *(ask._replace(every=0, alone=0) for ask in (_ROLLS, _QUEUE, _ASSIGNED)), Ask("booster-raids", "GET /booster/raids", 30)),
     ),
     "advertiser": Kind(
         7, ("booked", "book", "book_order", "booked", "hand_over", "commissions"),
-        (_BELL, Ask("advertiser-payments", "GET /advertiser-payments/my-payments", 10)),
+        # Under the name of every page there is a bar with their tier and what they earned
+        (_BELL, Ask("advertiser-payments", "GET /advertiser-payments/my-payments", 10), _EARNED, Ask("advertiser-tier", "GET /advertiser/tier", 30)),
     ),
     "admin": Kind(
         3, ("command center", "every order", "confirm", "confirm", "confirm", "payouts", "pay_booster", "gold with advertisers", "write_down", "ledger",
             "audit log"),
         (
-            _BELL, Ask("admin-pending-orders", "GET /orders/?status=pending", 10), Ask("dispute-stats", "GET /operations/disputes/stats", 60),
+            _BELL, Ask("admin-pending-orders", "GET /orders/?status=pending", 60, 10), Ask("dispute-stats", "GET /operations/disputes/stats", 60),
             Ask("admin-application-stats", "GET /admin/booster-applications/stats", 10),
             Ask("admin-advertiser-application-stats", "GET /admin/advertiser-applications/stats", 10), Ask("admin-owed", "GET /admin/owed", 30),
             Ask("gold-receivers", "GET /admin/gold-receivers", 60),
@@ -166,7 +170,8 @@ PEOPLE = {
     ),
 }
 
-# What an open page reads again when it hears each notice (useWebSocket.ts): at once, and then every two seconds at most (liveRefresh.ts)
+# What an open page reads again when it hears each notice (useWebSocket.ts). Of an order that changed or is rolled for the notice can say more, and
+# then to_read() says it: these are for when it does not
 _PAYOUTS = (
     "admin-owed", "admin-payout-queue", "admin-booster-earnings", "admin-advertiser-payments", "admin-transaction-stats", "admin-transactions",
     "admin-orders", "order", "booster-earnings", "booster-orders/confirmed", "booster-orders/in_progress", "booster-orders/completed", "my-payments",
@@ -178,21 +183,49 @@ _BOOKED = ("advertiser-orders", "advertiser-earnings", "advertiser-payments", "a
 HEARS = {
     "order_update": (
         "admin-payout-queue", *_BOOSTERS_ORDERS, "booster-earnings", "admin-booster-earnings", "order-lookup", "admin-transaction-stats",
-        "admin-transactions", "orders/queue", "orders/assigned", "my-orders", "admin-orders", "admin-stats", "rolling-orders", "order-history", "order",
-        *_BOOKED,
+        "admin-transactions", "orders/queue", "orders/assigned", "my-orders", "admin-orders", "admin-stats", "admin-pending-orders", "rolling-orders",
+        "order-history", "order", *_BOOKED,
     ),
     "rolling_update": ("order-lookup", "admin-orders", "orders/assigned", "rolling-orders", *_BOOSTERS_ORDERS, "rolls"),
-    "new_order": ("orders/queue", "orders/assigned", "admin-orders", "admin-stats"),
     "booster_assigned": ("orders/queue", "orders/assigned", "my-orders", "rolling-orders", "rolls"),
     "step_update": ("order-lookup", "admin-orders", "eta", "order-history", "order"),
     "progress_update": ("order-progress",),
     "payout_update": _PAYOUTS,
     "balance_update": ("loyalty-balance", "affiliate-balance"),
-    "raid_update": ("raid-run", "raid-seat", "order-lookup", "orders/queue", "orders/assigned", "my-orders", "admin-orders", "order", "raid-runs", "booster-raids"),
+    "raid_update": (
+        "raid-run", "raid-seat", "order-lookup", "orders/queue", "orders/assigned", "my-orders", "admin-orders", "admin-pending-orders", "order", "raid-runs",
+        "booster-raids",
+    ),
     "milestone": ("customer-milestones", "notifications-unread-count", "loyalty-balance"),
     "sla_alert": ("sla-active",),
     "notification": ("notifications-unread-count",),
 }
+# What each word of `lists` changes, what every change of an order changes for the admins, and what is read of that order alone
+LISTS = {
+    "queue": ("orders/queue",), "rolls": ("rolling-orders",),
+    "owed": ("admin-owed", "admin-payout-queue", "admin-booster-earnings", "admin-advertiser-earnings", "admin-advertiser-payments"),
+}
+EVERY_ORDER = ("admin-orders", "admin-stats", "admin-pending-orders", "admin-transactions", "admin-transaction-stats", "admin-hand-overs")
+ONE_ORDER = ("order", "order-history", "order-lookup")
+# How many seconds it waits before it reads, at most and by chance (liveRefresh.ts): for what is of whoever looks, for what all the pages hear at the
+# same moment, and for all that it shows once a connection that was lost is back. Never more often than every two seconds
+WAITS = {"own": 0, "shared": 1.5, "missed": 5}
+ON_ITS_WAY = 3  # seconds that an answer can be on its way: what it says can be from before the page heard anything (WebSocketContext.tsx)
+
+
+def to_read(kind: str, about: dict, there: str | None) -> tuple[tuple, tuple]:
+    """What a page that shows the order `there` reads again when it hears this: at once, and a moment later."""
+    lists, is_there = about.get("lists"), there is not None and there == str(about.get("order_id") or about.get("id"))
+    named = [key for word in lists or () for key in LISTS.get(word, ())]
+    if kind == "order_update" and lists is not None and not about.get("yours"):
+        return (), (*named, *EVERY_ORDER, *(ONE_ORDER if is_there else ()))
+    if kind == "rolling_update" and about.get("rolls") is not None:  # in the list only the number changes, but for the first one: see hear()
+        return ("rolls",) if is_there else (), ()
+    if kind == "rolling_update" and lists is not None:
+        return ("rolls", "order-lookup") if is_there else (), (*named, "admin-orders")
+    if kind == "new_order":
+        return (), (*(LISTS["queue"] if about.get("status") in (None, "confirmed") else ()), "admin-orders", "admin-stats", "admin-pending-orders")
+    return HEARS.get(kind, ()), ()
 
 
 def how_many(people: int) -> dict[str, int]:
@@ -241,7 +274,7 @@ def by_route(answers: list[tuple[str, float, int]]) -> list[dict]:
     return sorted(rows, key=lambda row: -row["95"])
 
 
-POOL = 70  # the most connections that the API opens: pool_size and max_overflow in backend/app/database.py
+POOL = 12  # the most connections that the API opens: pool_size and max_overflow in backend/app/database.py
 
 
 def what_fell(step: dict) -> list[str]:
@@ -264,7 +297,7 @@ def what_is_short(step: dict) -> str:
     """What was nearest to its limit, and so what there is to look at first."""
     parts = step["parts"]
     near = [
-        (step["processors"] / 2, "the two processors of the server"), (step["connections"] / POOL, "the connections of the database"),
+        (step["processors"] / 2, "the two processors of the server"), (step["connections in use"] / POOL, "the connections of the database"),
         *((part["processors"] / part["of"], f"the processor of {name}") for name, part in parts.items()),
         *((part["memory"] / part["of_memory"], f"the memory of {name}") for name, part in parts.items()),
     ]
@@ -1119,7 +1152,11 @@ class Person:
         self.address, self.tasks, self.asks, self.open_now = address, [], {}, ""
         self.known, self.last = {"today": crowd.today}, {}
         self.allowed_until: dict[tuple, float] = {}
-        self.stale, self.refreshed, self.refreshing = set(), 0.0, None
+        # Of each of WAITS: the routes that wait to be read, when it read the last time, and the wait itself
+        self.stale, self.refreshed, self.refreshing = defaultdict(set), dict.fromkeys(WAITS, 0.0), {}
+        self.reading = Counter()  # how many requests of each key are on their way
+        self.read_at: dict[str, float] = {}  # when each route was answered
+        self.taken_at = -math.inf  # when the server took their live connection, the first time
         self.rolled: set[str] = set()
         self.renewing = asyncio.Lock()
         self.refused: dict[tuple[str, str | None], str] = {}  # why, the last time that they tried each thing with each order
@@ -1206,9 +1243,8 @@ class Person:
         await asyncio.gather(*(self._read(ask) for ask in PEOPLE[self.kind].around))
 
     async def leave(self) -> None:
-        for task in (*self.tasks, *(task for _, task in self.asks.values()), self.refreshing):
-            if task:
-                task.cancel()
+        for task in (*self.tasks, *(task for _, task in self.asks.values()), *self.refreshing.values()):
+            task.cancel()
         self.crowd.notices.gone(self)
         await self.browser.aclose()
 
@@ -1218,12 +1254,22 @@ class Person:
         """False if it is of a game, an order or a run that they have not seen yet."""
         if not set(re.findall(r"{(\w+)}", ask.route)) <= self.known.keys():
             return False
-        self.last[ask.key] = await self.send(ask.route)
+        self.reading[ask.key] += 1
+        try:
+            self.last[ask.key] = await self.send(ask.route)
+        finally:
+            self.reading[ask.key] -= 1
+        self.read_at[ask.route] = time.monotonic()
         return True
 
     async def _again(self, ask: Ask) -> None:
+        alone = ask.alone or ask.every
         while ask.every:
-            await asyncio.sleep(ask.every)
+            for _ in range(ask.every // alone):
+                await asyncio.sleep(alone)
+                # Nothing else says it, or nobody told them what changed since they read it
+                if self not in self.crowd.connected or self.read_at.get(ask.route, 0) < self.taken_at + ON_ITS_WAY:
+                    break
             await self._read(ask)
 
     def _keep(self, ask: Ask) -> None:
@@ -1260,11 +1306,24 @@ class Person:
         elif page == "raid runs" and (runs := self.last.get("raid-runs")):
             self.known["run"] = random.choice(runs)["number"]
 
-    async def _refresh(self) -> None:
-        await asyncio.sleep(max(0.1, self.refreshed + 2 - time.monotonic()))
-        self.refreshed, routes, self.stale = time.monotonic(), self.stale, set()
-        self.refreshing = None
+    async def _refresh(self, turn: str) -> None:
+        last = self.refreshed["own"] if turn == "own" else max(self.refreshed.values())
+        await asyncio.sleep(max(0.1, random.random() * WAITS[turn], last + 2 - time.monotonic()))
+        self.refreshed[turn], routes = time.monotonic(), self.stale.pop(turn)
+        for others in self.stale.values():  # it is the same question
+            others -= routes
+        del self.refreshing[turn]
         await asyncio.gather(*(self._read(self.asks[route][0]) for route in routes if route in self.asks))
+
+    def _wants(self, turn: str, keys) -> None:
+        if routes := {route for route, (ask, _) in self.asks.items() if ask.key in keys}:
+            self.stale[turn] |= routes
+            if turn not in self.refreshing:
+                self.refreshing[turn] = asyncio.create_task(self._refresh(turn))
+
+    def comes_back(self) -> None:
+        """Their live connection was lost, and nobody knows what it did not say: all that a notice can change is read again."""
+        self._wants("missed", {key for keys in (*HEARS.values(), *LISTS.values(), EVERY_ORDER) for key in keys})
 
     def hear(self, message: dict) -> None:
         kind, about = message["type"], message.get("data") or {}
@@ -1273,15 +1332,21 @@ class Person:
             self.crowd.notices.heard(self, kind, str(order))
         if kind == "order_update" and status == "confirmed":
             self.ends[str(order)] = time.monotonic()
-        wanted = HEARS.get(kind, ())
-        self.stale |= {route for route, (ask, _) in self.asks.items() if ask.key in wanted}
-        if self.stale and not self.refreshing:
-            self.refreshing = asyncio.create_task(self._refresh())
+        at_once, later = to_read(kind, about, self.known.get("order"))
+        if kind == "rolling_update" and about.get("rolls") is not None:
+            if not any(one["id"] == str(order) and one["roll_count"] for one in self.last.get("rolling-orders") or ()):
+                # The first roll brings its end near, and only the list says it. Whoever looks at that one reads it at once
+                at_once, later = (at_once + LISTS["rolls"], ()) if at_once else ((), LISTS["rolls"])
+            elif self.reading["rolling-orders"]:
+                later = LISTS["rolls"]  # the answer that is on its way can be from before it
+        self._wants("own", at_once)
+        self._wants("shared", later)
 
     async def listen(self) -> None:
-        """The live connection of the page, as in smoke.py. One that is lost is opened again a moment later."""
+        """The live connection of the page, as in smoke.py. One that is lost is opened again a moment later, and later each time, up to a minute."""
         from websockets.asyncio.client import connect
         from websockets.exceptions import WebSocketException
+        times = 0
         while True:
             try:
                 async with connect(LIVE, ssl=self.crowd.trusts, additional_headers=self.address, origin=WEB, open_timeout=30) as page:
@@ -1290,6 +1355,11 @@ class Person:
                         message = json.loads(text)
                         if message["type"] == "connected":
                             self.crowd.connected.add(self)
+                            if times:
+                                self.comes_back()
+                            else:
+                                self.taken_at = time.monotonic()
+                            times = 0
                         else:
                             self.hear(message)
                 self.crowd.lost += 1
@@ -1299,7 +1369,8 @@ class Person:
             finally:
                 self.crowd.connected.discard(self)
                 self.crowd.notices.gone(self)
-            await asyncio.sleep(1 + random.random())
+            await asyncio.sleep(min(2 ** times, 60) * (0.5 + random.random() / 2))
+            times += 1
 
     # ---- what they do
 
@@ -1539,16 +1610,28 @@ def wrong_in_a_roll(told: dict[str, str], lists: list[list | None], order: dict 
     return wrong, slow
 
 
+def _why(crowd: Crowd, *routes: str) -> str:
+    """What was answered to those that did not go well."""
+    return "; ".join(one for one in crowd.why if one.startswith(routes)) or "there was no answer"
+
+
 async def a_roll(crowd: Crowd, people: dict[str, list[Person]], rolls: int) -> dict:
     """So many boosters press at once, in one roll or in several that are open at the same time. Each of them has one number, one wins each roll,
     and all of them hear and read the same end."""
     boosters, customer, admin = people["booster"], people["customer"][0], people["admin"][0]
     await _come([*boosters, customer, admin])
-    orders = []
-    for _ in range(rolls):
+    orders, they = [], {"rolls": rolls, "boosters": len(boosters)}
+
+    async def orders_one() -> str | None:
+        customer.known.pop("order", None)  # one of before is not what they roll for
         await customer.open("shop")
         await customer.order()
-        orders.append(order := customer.known["order"])
+        return customer.known.get("order")
+
+    for _ in range(rolls):
+        if not (order := await _surely(orders_one)):
+            return they | {"not seen": f"their customer could not order: {_why(crowd, 'GET /games', 'GET /services', 'POST /services/', 'POST /orders/ ')}"}
+        orders.append(order)
         crowd.kept.add(order)
         await customer.does("order_update", order, "POST /orders/{order}/submit-payment")
         await admin.confirm_it(order)
@@ -1561,7 +1644,8 @@ async def a_roll(crowd: Crowd, people: dict[str, list[Person]], rolls: int) -> d
 
     for order in orders:  # the bot opens them
         if not await _until(lambda: is_open(order), 60):
-            return {"rolls": rolls, "boosters": len(boosters), "wrong": [f"the roll of an order did not open in a minute: {await status(order)}"]}
+            why = f"the roll of an order did not open in a minute: {await status(order)}"
+            return they | ({"not seen": why} if crowd.failures("at once") else {"wrong": [why]})
 
     async def looks(one: Person) -> None:
         one.known["order"] = orders[0]
@@ -1605,8 +1689,8 @@ async def a_roll(crowd: Crowd, people: dict[str, list[Person]], rolls: int) -> d
             len(boosters) - len(heard(order)),
         )
         wrong, slow = wrong + found[0], slow + found[1]
-    return {
-        "rolls": rolls, "boosters": len(boosters), "pressed in": round(max(pressed), 3), "answered in": round(answered, 3), "ended in": round(ended, 3),
+    return they | {
+        "pressed in": round(max(pressed), 3), "answered in": round(answered, 3), "ended in": round(ended, 3),
         # From the first page that heard the end until 95 of 100 had
         "the end was heard in": round(at(95, [when - heard(order)[0] for order in orders for when in heard(order)]) or 0, 3),
         "wrong": wrong, "slow": slow,
@@ -1641,14 +1725,16 @@ async def a_run(crowd: Crowd, people: dict[str, list[Person]], seats: int) -> di
     from datetime import datetime, timedelta, timezone
     customers, admins = people["customer"], people["admin"]
     await _come([*customers, *admins])
-    form = await _surely(lambda: admins[0].send("GET /admin/raids/form"))
+    they = {"seats": seats, "customers": len(customers)}
+    if not (form := await _surely(lambda: admins[0].send("GET /admin/raids/form"))):
+        return they | {"not seen": f"the page that schedules a run did not open: {_why(crowd, 'GET /admin/raids/form')}"}
     raid = form["raids"][0]
     run = await admins[0].send("POST /admin/raids", {
         "service_id": raid["id"], "region": "eu", "start_at": (datetime.now(timezone.utc) + timedelta(days=5)).isoformat(), "seats": seats, "boosters": 10,
         "sells": [{"raid_price_id": line["id"], "price": line["price_eu"]} for line in raid["raid_prices"] if line["kind"] == "seat"],
     })
     if not run:
-        return {"seats": seats, "customers": len(customers), "wrong": [f"the run could not be scheduled: {[*crowd.why][-1:]}"]}
+        return they | {"not seen": f"the run could not be scheduled: {_why(crowd, 'POST /admin/raids')}"}
 
     async def looks(one: Person) -> None:
         one.known["run"] = run["number"]
@@ -1698,8 +1784,8 @@ async def a_run(crowd: Crowd, people: dict[str, list[Person]], seats: int) -> di
     bought = sum(order is not None for order in orders)
     left = (await _surely(lambda: customers[0].send("GET /raids/{run}")) or {}).get("seats_left")
     wrong, slow = wrong_in_a_run(seats, len(customers), bought, pages, left, failures)
-    return {
-        "seats": seats, "customers": len(customers), "ordered": bought, "have a seat": pages.count("confirmed"), "ordered in": round(ordered, 3),
+    return they | {
+        "ordered": bought, "have a seat": pages.count("confirmed"), "ordered in": round(ordered, 3),
         "ended in": round(ended, 3), "wrong": wrong, "slow": slow,
     }
 
@@ -1715,7 +1801,7 @@ async def crowd_of(asked: dict) -> dict:
     others = [one for one in crowd.people if one.group == "the crowd"]
     ends = time.monotonic() + asked["seconds"]
     going_on = [asyncio.create_task(one.lives(ends)) for one in others]
-    moment = None
+    moment, errors = None, []
     if what := asked.get("at once"):
         await asyncio.sleep(asked.get("after", 0))
         some = defaultdict(list)
@@ -1724,12 +1810,13 @@ async def crowd_of(asked: dict) -> dict:
                 some[one.kind].append(one)
         try:
             moment = await {"roll": a_roll, "run": a_run}[what[0]](crowd, some, what[1])
-        except Exception:  # the others go on, and what they found is not lost
-            moment = {"wrong": [traceback.format_exc()[-1500:]]}
-    done = await asyncio.gather(*going_on, return_exceptions=True)
+        except Exception as error:  # the others go on, and what they found is not lost
+            moment = {"not seen": "this program failed in the middle of it"}
+            errors.append(error)
+    errors += await asyncio.gather(*going_on, return_exceptions=True)
     await asyncio.sleep(Notices.LATE + 0.5)  # what was said at the end has its time too, and everybody is still connected
     found = crowd.summary() | {"at once": moment}
-    if broken := Counter("".join(traceback.format_exception(error))[-1500:] for error in done if isinstance(error, BaseException)):
+    if broken := Counter("".join(traceback.format_exception(error))[-1500:] for error in errors if isinstance(error, BaseException)):
         found["broken"] = broken
     clock.cancel()
     await asyncio.gather(*(one.leave() for one in crowd.people))
@@ -1791,6 +1878,10 @@ def in_words(plan: dict, deep: int = 0) -> str:
     return "\n".join([*lines, *(in_words(one, deep + 1) for one in plan.get("Plans", ()))])
 
 
+class Stopped(SystemExit):
+    """Somebody asked it to stop. What goes on without a part of the server does not go on after this."""
+
+
 class Measured:
     """The server while it is measured: what it has for each part, what each part takes, and what its database is asked."""
 
@@ -1829,6 +1920,15 @@ class Measured:
         except SystemExit as error:  # Compose only says which one did not start
             raise SystemExit(f"{error}\n{server.compose('logs', '--tail', '20')[-5000:]}")
         self.ask("CREATE EXTENSION pg_stat_statements")
+
+    def raise_again(self, fell: list[str]) -> None:
+        """Every part that fell starts again, as whoever looks after a server would do, and what comes next begins with all of them. Docker starts
+        some by itself, and then it does not forbid them the swap."""
+        from server_check import say
+        say(f"{' and '.join(fell)} fell in this step, and what comes next has to begin well: started again")
+        self.server.compose("restart", *fell)
+        self.server.compose("up", "-d", "--wait", "--no-recreate")
+        self.is_without_swap()
 
     def is_without_swap(self) -> bool:
         """Docker does not forbid the swap where it does not find how, as in WSL: it only warns. There is a file for it all the same, which root
@@ -1914,7 +2014,16 @@ class Measured:
         finally:
             watch.over.set()
             watch.join(30)
-        return {"people": len(everybody), "who": wanted, **found, **watch.summary(), "questions": self.slowest(began)}
+        found = {"people": len(everybody), "who": wanted, **found, **watch.summary(), "questions": []}
+        try:
+            if fell := [name for name, part in found["parts"].items() if part["died"] or part["out of memory"]]:
+                self.raise_again(fell)  # also before its questions are read: it can be the database
+            found["questions"] = self.slowest(began)
+        except Stopped:
+            raise
+        except SystemExit as error:  # how it fell is what there is to know, and the next one tries again
+            print(f"It did not start again: {str(error)[:2000]}", file=sys.stderr)
+        return found
 
 
 class Watch(threading.Thread):
@@ -1923,13 +2032,13 @@ class Watch(threading.Thread):
     def __init__(self, measured: Measured):
         super().__init__(daemon=True)
         self.measured, self.over = measured, threading.Event()
-        self.processors, self.memory, self.connections, self.wait = defaultdict(list), defaultdict(list), [], []
+        self.processors, self.memory, self.connections, self.used, self.wait = defaultdict(list), defaultdict(list), [], [], []
         self.before, self.empty = self._starts(), set()
 
     def _starts(self) -> dict[str, tuple]:
-        """How many times each part started, and when the last one was."""
+        """How many times each part started, when the last one was, and if it is there."""
         ids = {part["id"]: name for name, part in self.measured.limits.items()}
-        return {ids[one["Id"]]: (one["RestartCount"], one["State"]["StartedAt"]) for one in json.loads(self.measured.server.run("docker", "inspect", *ids))}
+        return {ids[one["Id"]]: (one["RestartCount"], one["State"]["StartedAt"], one["State"]["Running"]) for one in json.loads(self.measured.server.run("docker", "inspect", *ids))}
 
     def run(self) -> None:
         """Docker says that one ran out of memory when it happens, and forgets it once it has started again."""
@@ -1950,9 +2059,11 @@ class Watch(threading.Thread):
                     name = names[part["ID"][:12]]
                     self.processors[name].append(float(part["CPUPerc"].rstrip("%")) / 100)
                     self.memory[name].append(bytes_of(part["MemUsage"].split(" / ")[0]) / 2 ** 20)
-                total, wait = self.measured.ask(
-                    "SELECT count(*) || ' ' || count(*) FILTER (WHERE wait_event_type = 'Lock') FROM pg_stat_activity WHERE usename = 'app_user'").split()
+                total, used, wait = self.measured.ask(
+                    "SELECT concat_ws(' ', count(*), count(*) FILTER (WHERE state <> 'idle'), count(*) FILTER (WHERE wait_event_type = 'Lock')) "
+                    "FROM pg_stat_activity WHERE usename = 'app_user'").split()
                 self.connections.append(int(total))
+                self.used.append(int(used))
                 self.wait.append(int(wait))
             except (SystemExit, KeyError, ValueError) as error:  # a part that is starting again says nothing, and that is told apart (died)
                 print(f"Nothing was read of the server this time: {str(error)[:200]}", file=sys.stderr)
@@ -1962,10 +2073,11 @@ class Watch(threading.Thread):
         now, mean = self._starts(), lambda some: round(sum(some) / len(some), 3) if some else 0
         return {
             "processors": round(sum(mean(some) for some in self.processors.values()), 3), "connections": max(self.connections, default=0),
+            "connections in use": mean(self.used),  # the API keeps open the ones that it has opened once
             "wait for a lock": max(self.wait, default=0),
             "parts": {name: {
                 "processors": mean(self.processors[name]), "most": round(max(self.processors[name], default=0), 3), "of": part["of"],
-                "memory": round(max(self.memory[name], default=0)), "of_memory": part["of_memory"], "died": now[name] != self.before[name],
+                "memory": round(max(self.memory[name], default=0)), "of_memory": part["of_memory"], "died": now[name] != self.before[name] or not now[name][-1],
                 "out of memory": part["id"] in self.empty,
             } for name, part in self.measured.limits.items()},
         }
@@ -1979,7 +2091,7 @@ def told(step: dict) -> str:
         f"  {step['people']} people asked {step['asked']} times: half of them {ms(step['median'])}, 95 of 100 {ms(step['95'])}, and {step['failed']} failed",
         f"  {notices['heard']} notices got to an open page: half of them in {ms(notices['median'])}, 95 of 100 in {ms(notices['95'])}, and {notices['never']} did not {notices['which'] or ''}",
         f"  what they did: {', '.join(f'{number} {route}' for route, number in sorted(step['did'].items()))}",
-        f"  the server took {step['processors']:.2f} of its 2 processors, and {step['connections']} connections of the database",
+        f"  the server took {step['processors']:.2f} of its 2 processors, and {step['connections']} connections of the database, {step['connections in use']:.1f} of them in use",
         "  " + ", ".join(f"{name} {part['processors']:.2f}/{part['of']:g} and {part['memory']}/{part['of_memory']} MB" for name, part in parts.items()),
         *(f"  LOOK AT THIS: {one}" for one in (*what_fell(step), *what_is_ours(step))),
         *(f"  {row['95'] * 1000:>6.0f} ms  {row['route']}{'' if group == 'the crowd' else ', at once'}" for group, row in sorted(
@@ -2058,10 +2170,10 @@ def in_plain_words(found: dict) -> list[str]:
         says += [f"The server takes {well} people at once well." if well else "The server does not take well the fewest people that were tried.", why]
     for what, some in (("roll", found.get("rolls", [])), ("run", [found["the run"]] if "the run" in found else [])):
         for one in some:
-            wrong, slow = one["at once"]["wrong"], one["at once"].get("slow")
+            wrong, slow, not_seen = (one["at once"].get(name) for name in ("wrong", "slow", "not seen"))
             others, more = one["groups"].get("the crowd"), [*what_fell(one), *what_is_ours(one)]
-            says.append(f"The {what} of many at once ({', '.join(f'{name}: {value}' for name, value in one['at once'].items() if name not in ('wrong', 'slow'))}): "
-                        + (f"WRONG: {'; '.join(wrong)}." if wrong else "all of it was right.")
+            says.append(f"The {what} of many at once ({', '.join(f'{name}: {value}' for name, value in one['at once'].items() if name not in ('wrong', 'slow', 'not seen'))}): "
+                        + (f"NOT SEEN: {not_seen}." if not_seen else f"WRONG: {'; '.join(wrong)}." if wrong else "all of it was right.")
                         + (f" The server was slow for so many: {'; '.join(slow)}." if slow else "")
                         + (f" Meanwhile, of the others, 95 of 100 answers took {others['95']:.2f} s and {others['failed']} requests failed." if others else "")
                         + (f" And {', and '.join(more)}." if more else ""))
@@ -2071,8 +2183,8 @@ def in_plain_words(found: dict) -> list[str]:
 
 
 def is_right(says: list[str]) -> bool:
-    """Nobody got what was of somebody else, however many there were. How fast it was is another thing."""
-    return not any("WRONG" in one for one in says)
+    """Nobody got what was of somebody else, however many there were. How fast it was is another thing, and what could not begin says nothing."""
+    return not any(word in one for one in says for word in ("WRONG", "NOT SEEN"))
 
 
 def main() -> None:
@@ -2095,7 +2207,7 @@ def main() -> None:
     def stop(*_) -> None:
         for one in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             signal.signal(one, signal.SIG_IGN)  # it only has to be asked once: what is left is to take it away
-        raise SystemExit("Stopped. All of it was taken away")
+        raise Stopped("Stopped. All of it was taken away")
 
     for one in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(one, stop)

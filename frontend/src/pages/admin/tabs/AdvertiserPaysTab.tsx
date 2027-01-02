@@ -102,7 +102,7 @@ export default function AdvertiserPaysTab() {
 
   const earningsQuery = useQuery({
     queryKey: ['admin-advertiser-earnings'],
-    queryFn: () => adminApi.getAdvertiserEarnings(),
+    queryFn: () => adminApi.getAdvertiserEarnings('totals'),
     enabled: isAuthenticated && hasRole(user, 'admin'),
   })
 

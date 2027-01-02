@@ -375,10 +375,11 @@ export const adminApi = {
     api.get<TransactionStats>('/transactions/stats/summary'),
   getRefunds: () =>
     api.get<{ refunds: RefundRow[] }>('/admin/refunds'),
-  getBoosterEarnings: () =>
-    api.get('/admin/booster-earnings'),
-  getAdvertiserEarnings: () =>
-    api.get('/admin/advertiser-earnings'),
+  /** `only`: without the orders, which are all the ones of the year. */
+  getBoosterEarnings: (only?: 'totals') =>
+    api.get('/admin/booster-earnings', { params: { only } }),
+  getAdvertiserEarnings: (only?: 'totals') =>
+    api.get('/admin/advertiser-earnings', { params: { only } }),
   getReviews: (params?: { page?: number; page_size?: number }) =>
     api.get<{ reviews: AdminReview[]; total: number; stats: AdminReviewStats | null }>('/admin/reviews', { params }),
   setReviewHidden: (id: string, is_hidden: boolean) =>

@@ -7,6 +7,7 @@ import {
   operationsApi,
 } from '../services/api'
 import { useAuth } from '../context/AuthContext'
+import { useAskEvery } from '../context/WebSocketContext'
 import { hasPermission } from '../services/api/auth'
 import { QUERY_KEYS } from '../constants/queryKeys'
 
@@ -29,7 +30,7 @@ export function useActionableCounts(): ActionableCounts {
     queryKey: ['admin-pending-orders'],
     queryFn: () => ordersApi.list({ status: 'pending' }),
     staleTime: 30_000,
-    refetchInterval: 10_000,
+    refetchInterval: useAskEvery(10_000),
     enabled: can('MANAGE_ORDERS'),
   })
 

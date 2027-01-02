@@ -10,6 +10,7 @@ import { useScreenshots, useUploadScreenshot } from '../../../hooks/useScreensho
 import { ConfirmAction } from '../../../components/admin/shared'
 import Field from '../../../components/ui/Field'
 import { FailedQuery } from '../../../components/ui/QueryError'
+import { useAskEvery } from '../../../context/WebSocketContext'
 import { apiReason } from '../../../utils/apiError'
 import { customerExperienceApi, ordersApi, Order, OrderRoll, RollingOrder, LiveTracking } from '../../../services/api'
 import { BOOST_STEPS } from '../../../utils/boostSteps'
@@ -35,7 +36,7 @@ export default function OrderDetailPanel({ selectedOrder, userId }: OrderDetailP
     queryKey: ['rolls', selectedOrder.id],
     queryFn: () => ordersApi.getRolls(selectedOrder.id),
     enabled: selectedOrder.status === 'rolling',
-    refetchInterval: 5000,
+    refetchInterval: useAskEvery(5000, 15_000),
   })
   const allRolls: OrderRoll[] = rollsQuery.data?.data || []
   const myRoll = allRolls.find((roll) => roll.booster_id === userId)

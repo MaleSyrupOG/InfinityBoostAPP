@@ -5,6 +5,9 @@ import importlib.util
 import inspect
 import json
 import re
+import signal
+import sys
+import types
 from pathlib import Path
 
 import httpx
@@ -54,7 +57,36 @@ def test_each_thing_that_somebody_does_is_a_page_or_something_that_a_person_can_
 
 def test_a_notice_only_refreshes_what_some_page_asks_for():
     asked = {ask.key for asks in (*crowd.PAGES.values(), *(kind.around for kind in crowd.PEOPLE.values())) for ask in asks}
-    assert {key for keys in crowd.HEARS.values() for key in keys} <= asked
+    assert {key for keys in (*crowd.HEARS.values(), *crowd.LISTS.values(), crowd.EVERY_ORDER, crowd.ONE_ORDER) for key in keys} <= asked
+
+
+def test_every_page_of_an_advertiser_has_their_bar():
+    assert {"GET /advertiser/earnings", "GET /advertiser/tier"} <= {ask.route for ask in crowd.PEOPLE["advertiser"].around}
+
+
+OF_ALL = {"admin-orders", "admin-stats", "admin-pending-orders", "admin-transactions", "admin-transaction-stats", "admin-hand-overs"}
+
+
+@pytest.mark.parametrize("kind, about, at_once, later", [
+    ("order_update", {"lists": []}, set(), OF_ALL), ("order_update", {"lists": ["queue"]}, set(), {"orders/queue", *OF_ALL}),
+    ("order_update", {"lists": ["queue", "rolls", "a word of tomorrow"]}, set(), {"orders/queue", "rolling-orders", *OF_ALL}),
+    ("order_update", {"lists": ["owed"]}, set(),
+     {"admin-owed", "admin-payout-queue", "admin-booster-earnings", "admin-advertiser-earnings", "admin-advertiser-payments", *OF_ALL}),
+    ("order_update", {"order_id": "7", "lists": []}, set(), {"order", "order-history", "order-lookup", *OF_ALL}),
+    ("order_update", {"lists": [], "yours": True}, {*crowd.HEARS["order_update"]}, set()),
+    ("order_update", {}, {*crowd.HEARS["order_update"]}, set()),  # an API of before, or a place that does not know
+    ("rolling_update", {"rolls": 3}, set(), set()), ("rolling_update", {"order_id": "7", "rolls": 3}, {"rolls"}, set()),
+    ("rolling_update", {"order_id": "7", "lists": ["queue", "rolls"]}, {"rolls", "order-lookup"}, {"orders/queue", "rolling-orders", "admin-orders"}),
+    ("rolling_update", {}, {*crowd.HEARS["rolling_update"]}, set()),
+    ("new_order", {"status": "pending"}, set(), {"admin-orders", "admin-stats", "admin-pending-orders"}),
+    ("new_order", {"status": "confirmed"}, set(), {"orders/queue", "admin-orders", "admin-stats", "admin-pending-orders"}),
+    ("new_order", {"imported": 12}, set(), {"orders/queue", "admin-orders", "admin-stats", "admin-pending-orders"}),
+    ("progress_update", {"order_id": "9"}, {"order-progress"}, set()), ("connected", {}, set(), set()),
+])
+def test_what_an_open_page_reads_when_it_hears_something(kind, about, at_once, later):
+    """As useWebSocket.ts: what is of whoever looks at once, and what is of everybody a moment later. The page shows the order 7."""
+    now, after = crowd.to_read(kind, {"order_id": "9", **about}, "7")
+    assert ({*now}, {*after}) == (at_once, later)
 
 
 def _has(route: str) -> bool:
@@ -103,7 +135,8 @@ def test_a_page_that_the_api_refuses_has_failed():
 
 def _step(people, **more):
     return {
-        "people": people, "95": 0.1, "failed": 0, "notices": {"95": 0.2, "never": 0}, "live connections lost": 0, "processors": 0.5, "connections": 9,
+        "people": people, "95": 0.1, "failed": 0, "notices": {"95": 0.2, "never": 0}, "live connections lost": 0, "processors": 0.5,
+        "connections": crowd.POOL, "connections in use": 2.5,  # once a burst has opened them all, they stay open
         "the people were late": 0.01, "parts": _part("backend"), **more,
     }
 
@@ -138,8 +171,8 @@ def test_what_was_of_the_program_says_nothing_of_the_server(more, says, slow):
 
 
 @pytest.mark.parametrize("more, says", [
-    ({"processors": 1.95}, "the two processors"), ({"connections": 69}, "connections of the database"),
-    ({"parts": _part("redis", memory=500)}, "memory of redis"),
+    ({"processors": 1.95}, "the two processors"), ({"connections in use": 11.8}, "connections of the database"),
+    ({"parts": _part("redis", memory=500)}, "memory of redis"), ({}, "nothing of the server was near its limit"),
 ])
 def test_what_is_not_enough_is_what_is_nearest_to_its_limit(more, says):
     assert says in crowd.what_it_takes([_step(25, **{"95": 1}, **more)])[1]
@@ -169,6 +202,14 @@ def test_a_moment_says_who_was_too_late_and_how_the_others_were_meanwhile():
     assert "3 of 5 pressed in time" in roll and "bot had to start again" in roll and "slow" not in run
     assert all("of the others, 95 of 100 answers took 0.31 s and 2 requests failed" in one for one in (roll, run))
     assert crowd.is_right(says)
+
+
+def test_what_could_not_be_done_is_not_right_nor_wrong():
+    """Nobody knows how a roll that did not begin would have ended."""
+    one = _step(55, groups={}, **{"at once": {"boosters": 5, "not seen": "its customer could not order"}})
+    roll, _ = crowd.in_plain_words({"rolls": [one], "figures before": [], "figures after": []})
+    assert "NOT SEEN: its customer could not order" in roll and "WRONG" not in roll and "right" not in roll
+    assert not crowd.is_right([roll])
 
 
 # --------------------------------------------------------------------------- what is true after a roll and a run
@@ -309,8 +350,132 @@ async def test_an_open_page_reads_again_what_a_notice_says_once_for_many(booster
     for _ in range(3):
         booster.hear({"type": "order_update", "data": {"id": "7", "status": "confirmed"}})
     assert len(booster.crowd.notices.took) == 1 and "7" in booster.ends
-    await booster.refreshing
+    await _settles(booster)
     assert sorted(booster.asked) == ["GET /orders/assigned", "GET /orders/queue", "GET /orders/rolling/active"]
+
+
+async def _settles(page) -> None:
+    while page.refreshing:
+        await asyncio.gather(*page.refreshing.values())
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_what_is_of_everybody_waits_and_what_is_theirs_reads_it_too(booster, monkeypatch):
+    monkeypatch.setattr(crowd.random, "random", lambda: 0.2)
+    await booster.open("an open roll")
+    booster.asked.clear()
+    for lists in (["queue"], [], ["queue", "rolls"]):
+        booster.hear({"type": "order_update", "data": {"order_id": "9", "lists": lists}})
+    await asyncio.sleep(0.15)
+    assert booster.asked == [], "a third of a second, by chance"
+    await _settles(booster)
+    assert sorted(booster.asked) == ["GET /orders/queue", "GET /orders/rolling/active"]
+
+    booster.asked.clear()
+    booster.hear({"type": "order_update", "data": {"order_id": "9", "lists": ["queue"]}})  # two seconds since the last time
+    booster.hear({"type": "order_update", "data": {"order_id": "1", "lists": [], "yours": True}})
+    await asyncio.sleep(0.15)
+    assert sorted(booster.asked) == ["GET /orders/assigned", "GET /orders/queue", "GET /orders/rolling/active"]
+    await _settles(booster)
+    assert len(booster.asked) == 3, "the queue is read once"
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_a_list_of_rolls_that_was_on_its_way_when_somebody_rolled_is_read_again(booster, monkeypatch):
+    monkeypatch.setattr(crowd.random, "random", lambda: 0.0)
+    booster.says["GET /orders/rolling/active"] = [{"id": "9", "roll_count": 2}]
+    await booster.open("queue")
+    booster.asked.clear()
+    somebody_rolled = {"type": "rolling_update", "data": {"order_id": "9", "rolls": 3}}
+    booster.hear(somebody_rolled)
+    await _settles(booster)
+    assert booster.asked == [], "the list only says how many, and the notice says it"
+    booster.reading["rolling-orders"] += 1
+    booster.hear(somebody_rolled)
+    await _settles(booster)
+    assert booster.asked == ["GET /orders/rolling/active"]
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("before", [[{"id": "9", "roll_count": 0}], [], None])
+async def test_the_first_roll_brings_the_end_near_and_only_the_list_has_it(booster, monkeypatch, before):
+    """Whoever looks at that roll reads it at once, and the others a moment later. Also a page that does not have it, or whose list failed."""
+    monkeypatch.setattr(crowd.random, "random", lambda: 0.2)
+    booster.says["GET /orders/rolling/active"] = before
+    await booster.open("an open roll")
+    booster.last["rolling-orders"] = before
+    booster.asked.clear()
+    somebody_rolled = {"type": "rolling_update", "data": {"order_id": "9", "rolls": 1}}
+    booster.hear(somebody_rolled)
+    await asyncio.sleep(0.15)
+    assert booster.asked == []
+    await _settles(booster)
+    assert booster.asked == ["GET /orders/rolling/active"]
+
+    booster.asked.clear()
+    booster.known["order"] = "9"
+    booster.hear(somebody_rolled)
+    await asyncio.sleep(0.15)
+    assert sorted(booster.asked) == ["GET /orders/rolling/active", "GET /orders/{order}/rolls"]
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_a_page_asks_by_itself_once_a_minute_while_it_hears_the_notices_and_more_often_without_them(booster, monkeypatch):
+    slept = []
+
+    async def sleep(seconds):
+        slept.append(seconds)
+        if len(slept) > 12:
+            raise asyncio.CancelledError
+    monkeypatch.setattr(crowd.asyncio, "sleep", sleep)
+    ask = next(ask for ask in crowd.PAGES["queue"] if ask.key == "rolling-orders")
+    for is_connected, times in ((True, 2), (False, 12)):
+        slept.clear()
+        booster.asked.clear()
+        booster.crowd.connected = {booster} if is_connected else set()
+        with pytest.raises(asyncio.CancelledError):
+            await booster._again(ask)
+        assert {*slept} == {10} and len(booster.asked) == times, (is_connected, slept)
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_what_a_page_read_before_the_server_took_it_is_read_again_soon(booster, monkeypatch):
+    slept, read, reads = [], [], booster._read
+
+    async def sleep(seconds):
+        slept.append(seconds)
+        if len(slept) > 12:
+            raise asyncio.CancelledError
+
+    async def counted(ask):
+        read.append(sum(slept))
+        return await reads(ask)
+    ask = next(ask for ask in crowd.PAGES["queue"] if ask.key == "rolling-orders")
+    await booster._read(ask)
+    booster.crowd.connected, booster.taken_at = {booster}, crowd.time.monotonic()
+    monkeypatch.setattr(crowd.asyncio, "sleep", sleep)
+    monkeypatch.setattr(crowd, "ON_ITS_WAY", 0)
+    monkeypatch.setattr(booster, "_read", counted)
+    with pytest.raises(asyncio.CancelledError):
+        await booster._again(ask)
+    assert read == [10, 70], "after ten seconds, and then once a minute"
+
+
+def test_the_payouts_are_asked_for_often_also_with_the_live_connection():
+    """One that another admin sends is not told to this one (BoosterPaysTab.tsx)."""
+    assert {ask.every for ask in crowd.PAGES["payouts"]} == {10}
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_a_page_whose_connection_comes_back_reads_all_that_it_shows(booster, monkeypatch):
+    monkeypatch.setattr(crowd.random, "random", lambda: 0.1)
+    await booster.open("earnings")
+    booster.asked.clear()
+    booster.comes_back()
+    await asyncio.sleep(0.3)
+    assert booster.asked == [], "half a second, by chance: all of them come back at the same moment"
+    await _settles(booster)
+    assert {"GET /orders/my-earnings", "GET /orders/queue", "GET /booster-payments/my-payments", "GET /notifications/unread-count"} <= {*booster.asked}
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -322,7 +487,7 @@ async def test_the_page_that_shows_a_list_repeats_it_and_the_menu_does_not(boost
     assert {every()[route] for route in lists} == {0} and every()["GET /booster/raids"] == 30
     booster.asked.clear()
     await booster.open("queue")
-    assert (every()["GET /orders/rolling/active"], every()["GET /orders/queue"], every()["GET /orders/assigned"]) == (10, 15, 0)
+    assert (every()["GET /orders/rolling/active"], every()["GET /orders/queue"], every()["GET /orders/assigned"]) == (60, 60, 0)
     assert "GET /orders/queue" in booster.asked, "a page that opens reads what it shows, also what the menu has"
     await booster.open("earnings")
     assert {every()[route] for route in lists} == {0} and "GET /orders/recommended" not in every()
@@ -374,6 +539,131 @@ async def test_a_page_that_did_not_answer_is_asked_again():
     assert await crowd._surely(reads, every=0) == []
     answers[:] = [None] * 5
     assert await crowd._surely(reads, every=0) is None and len(answers) == 1
+
+
+# ------------------------------------------------------------------------- what cannot begin, and a part that falls
+
+
+@pytest_asyncio.fixture(loop_scope="session")
+async def some(monkeypatch):
+    """Who rolls, who buys and who confirms, with a server that answers nothing good."""
+    everybody = crowd.Crowd([{"kind": kind, "id": kind, "discord_id": "1", "token": "one", "group": "at once"} for kind in ("booster", "customer", "admin")])
+
+    async def come(people):
+        pass
+
+    async def answers(method, url, **_):
+        return httpx.Response(502), 0.01
+    real = asyncio.sleep
+
+    async def sleep(seconds):
+        await real(0)
+    monkeypatch.setattr(crowd, "_come", come)
+    monkeypatch.setattr(crowd.asyncio, "sleep", sleep)
+    for one in everybody.people:
+        monkeypatch.setattr(one, "_answer", answers)
+    yield everybody, {one.kind: [one] for one in everybody.people}
+    for one in everybody.people:
+        await one.leave()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_a_roll_without_an_order_and_a_run_without_its_form_were_not_seen(some):
+    everybody, people = some
+    roll, run = await crowd.a_roll(everybody, people, 1), await crowd.a_run(everybody, people, 2)
+    assert "could not order" in roll["not seen"] and "502" in roll["not seen"] and "wrong" not in roll
+    assert "502" in run["not seen"] and "wrong" not in run
+    assert len([route for route, _, status in everybody.answers["at once"] if route == "GET /admin/raids/form" and status == 502]) == 4, "it is asked again"
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_an_error_of_this_program_in_a_roll_is_of_this_program(monkeypatch):
+    async def breaks(*_):
+        raise KeyError("order")
+    monkeypatch.setattr(crowd, "a_roll", breaks)
+    monkeypatch.setattr(crowd.Notices, "LATE", -0.5)
+    found = await crowd.crowd_of({"people": [], "seconds": 0, "at once": ["roll", 1]})
+    assert "not seen" in found["at once"] and "wrong" not in found["at once"]
+    (error, times), = found["broken"].items()
+    assert "KeyError: 'order'" in error and times == 1
+
+
+class Docker:
+    """The server of local/server_check.py, which writes down what it is asked for."""
+
+    def __init__(self, files):
+        self.files, self.env, self.asked = files, {}, []
+        (files / "Caddyfile").write_text("{\n\tservers {\n\t}\n}\n")
+
+    def compose(self, *command, **_):
+        self.asked.append(" ".join(command))
+        return json.dumps({"asked": 3}) if "crowd" in command else ""
+
+
+@pytest.mark.parametrize("parts, falls", [
+    (_part("backend") | _part("proxy", died=True, **{"out of memory": True}) | _part("bot", died=True), ["proxy", "bot"]),
+    (_part("db", **{"out of memory": True}), ["db"]), (_part("backend"), []),
+])
+def test_a_part_that_falls_is_raised_before_what_comes_next(tmp_path, monkeypatch, capsys, parts, falls):
+    """If not, all that comes after is of a server without it. It starts with swap again, where this program is who forbids it."""
+    server, said = Docker(tmp_path), []
+    monkeypatch.setattr(crowd.os, "cpu_count", lambda: 8)
+    monkeypatch.setitem(sys.modules, "server_check", types.SimpleNamespace(say=print))
+    measured = crowd.Measured(server)
+    monkeypatch.setattr(crowd, "Watch", lambda _: types.SimpleNamespace(
+        start=lambda: None, over=asyncio.Event(), join=lambda _: None, summary=lambda: {"parts": parts}))
+    monkeypatch.setattr(measured, "python", lambda *_: [])
+    monkeypatch.setattr(measured, "ask", lambda *_: "")
+    monkeypatch.setattr(measured, "is_without_swap", lambda: said.append("swap") or True)
+    monkeypatch.setattr(measured, "slowest", lambda _: said.append("questions") or [])
+    found = measured.send({"visitor": 2}, 1)
+    assert found["asked"] == 3 and found["parts"] == parts
+    raised = [one for one in server.asked if not one.startswith("run")]
+    assert raised == ([f"restart {' '.join(falls)}", "up -d --wait --no-recreate"] if falls else []), raised
+    assert said == [*["swap"] * bool(falls), "questions"], "the database can be the one that fell"
+    told = capsys.readouterr().out
+    assert all(one in told for one in falls)
+
+
+def test_how_a_part_fell_is_known_also_when_it_does_not_start_again(tmp_path, monkeypatch):
+    """It was down before this step and it is down after it: the next one tries again."""
+    server, parts = Docker(tmp_path), {"a": "db", "b": "bot", "c": "proxy"}
+    states = {"a": ("one", True), "b": ("one", True), "c": ("one", False)}
+    server.run = lambda *_: json.dumps([{"Id": one, "RestartCount": 0, "State": dict(zip(("StartedAt", "Running"), states[one]))} for one in parts])
+    monkeypatch.setattr(crowd.os, "cpu_count", lambda: 8)
+    measured = crowd.Measured(server)
+    measured.limits = {name: {"id": one, "of": 1, "of_memory": 64} for one, name in parts.items()}
+    watch = crowd.Watch(measured)
+    states["b"] = ("another", True)
+    found = watch.summary()
+    assert {name: part["died"] for name, part in found["parts"].items()} == {"db": False, "bot": True, "proxy": True}
+
+    def does_not(_):
+        raise SystemExit("unhealthy")
+    monkeypatch.setattr(crowd, "Watch", lambda _: types.SimpleNamespace(start=lambda: None, over=asyncio.Event(), join=lambda _: None, summary=lambda: found))
+    monkeypatch.setattr(measured, "python", lambda *_: [])
+    monkeypatch.setattr(measured, "ask", lambda *_: "")
+    monkeypatch.setattr(measured, "raise_again", does_not)
+    step = measured.send({"visitor": 2}, 1)
+    assert step["parts"] == found["parts"] and step["questions"] == []
+
+
+def test_who_stops_it_stops_it_also_between_two_steps(tmp_path, monkeypatch):
+    """What did not start again is said, and it goes on. Ctrl+C at that moment ends with the same exception."""
+    monkeypatch.setattr(crowd.os, "cpu_count", lambda: 8)
+    handlers, measured = {}, crowd.Measured(Docker(tmp_path))
+    monkeypatch.setattr(crowd.signal, "signal", handlers.__setitem__)
+    monkeypatch.setattr(sys, "argv", ["crowd_check.py", "--file", str(tmp_path / "found.json")])
+    monkeypatch.setattr(crowd, "Watch", lambda _: types.SimpleNamespace(
+        start=lambda: None, over=asyncio.Event(), join=lambda _: None, summary=lambda: {"parts": _part("backend")}))
+    monkeypatch.setattr(measured, "python", lambda *_: [])
+    monkeypatch.setattr(measured, "ask", lambda *_: "")
+    monkeypatch.setattr(measured, "slowest", lambda _: handlers[signal.SIGINT]())
+    went_on = []
+    monkeypatch.setattr(crowd, "measure", lambda *_: went_on.append(measured.send({"visitor": 2}, 1)))
+    with pytest.raises(SystemExit, match="Stopped"):
+        crowd.main()
+    assert went_on == []
 
 
 PLAN = {"Plan": {"Node Type": "Nested Loop", "Plans": [

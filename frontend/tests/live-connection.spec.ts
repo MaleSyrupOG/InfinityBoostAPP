@@ -203,7 +203,7 @@ test.describe('A page that the server does not take', () => {
     server.takes = true;
     await asksAgainAfter(page, server, 8);
     await expect.poll(() => server.socket !== undefined).toBe(true);
-    await page.clock.runFor(1000);
+    await page.clock.runFor(5000);  // as late as it can be: all the pages come back at the same moment
     await expect.poll(() => server.reads).toBe(1);
     for (const _ of [1, 2, 3]) await page.clock.fastForward(60_000);  // live again: it only reads what a message says
     await page.clock.runFor(200);

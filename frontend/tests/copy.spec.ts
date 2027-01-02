@@ -49,7 +49,7 @@ test('payout instructions point the advertiser to where they can confirm', async
     if (!isApiRequest(route)) { await route.fallback(); return; }
     await json(route, MOCK_ADMIN);
   });
-  await page.route('**/admin/advertiser-earnings', (route) => json(route, { advertisers: [MOCK_ADVERTISER] }));
+  await page.route('**/admin/advertiser-earnings*', (route) => json(route, { advertisers: [MOCK_ADVERTISER] }));
   await page.route(/\/advertiser-payments(\?.*)?$/, (route) => json(route, { payments: [] }));
   await page.route('**/advertiser-payments/open', (route) => json(route, { total: 1, payments: [{
     id: 'pay-1', advertiser_id: MOCK_ADVERTISER.id, advertiser_name: 'Seller', admin_id: 'admin-1', admin_name: 'Boss', amount: 5000, status: 'pending', created_at: '2026-12-26T10:00:00', sent_at: null, confirmed_at: null,

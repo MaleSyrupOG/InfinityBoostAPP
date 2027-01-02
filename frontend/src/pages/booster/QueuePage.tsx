@@ -3,6 +3,7 @@ import { FailedQuery } from '../../components/ui/QueryError'
 import { counted, formatDuration, formatPercent, payoutEach, timeAgo } from '../../utils/format'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../context/AuthContext'
+import { useAskEvery } from '../../context/WebSocketContext'
 import { hasRole } from '../../services/api/auth'
 import { ordersApi, QueueOrder, RecommendedOrder, RollingOrder } from '../../services/api'
 import { characterInRow } from './shared/boosterHelpers'
@@ -33,13 +34,13 @@ export default function QueuePage() {
     queryKey: ['rolling-orders'],
     queryFn: () => ordersApi.getActiveRolls(),
     enabled,
-    refetchInterval: 10000,
+    refetchInterval: useAskEvery(10000),
   })
   const queue = useQuery({
     queryKey: ['orders', 'queue'],
     queryFn: () => ordersApi.getQueue(),
     enabled,
-    refetchInterval: 15000,
+    refetchInterval: useAskEvery(15000),
   })
   const { data: suits } = useQuery({
     queryKey: ['booster-recommended'],

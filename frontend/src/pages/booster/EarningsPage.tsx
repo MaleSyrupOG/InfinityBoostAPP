@@ -3,6 +3,7 @@ import { dayBegins, dayEnds, formatGold, goldColor } from '../../utils/format'
 import { useState, useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../context/AuthContext'
+import { useAskEvery } from '../../context/WebSocketContext'
 import { hasRole } from '../../services/api/auth'
 import { boosterPaymentsApi, ordersApi } from '../../services/api'
 import EmptyState from '../../components/EmptyState'
@@ -32,6 +33,7 @@ export default function EarningsPage() {
   const [historyToDate, setHistoryToDate] = useState('')
 
   const enabled = isAuthenticated && (hasRole(user, 'booster') || hasRole(user, 'admin'))
+  const everySoOften = useAskEvery(10000)
 
   // Debounce search input (300ms)
   useEffect(() => {
@@ -46,7 +48,7 @@ export default function EarningsPage() {
     queryKey: ['booster-earnings'],
     queryFn: () => ordersApi.getMyEarnings(),
     enabled,
-    refetchInterval: 10000,
+    refetchInterval: everySoOften,
   })
 
   // The payouts that wait: for the gold, for its code or for another code
@@ -54,7 +56,7 @@ export default function EarningsPage() {
     queryKey: ['my-payments'],
     queryFn: () => boosterPaymentsApi.getMyPayments(),
     enabled,
-    refetchInterval: 10000,
+    refetchInterval: everySoOften,
   })
 
   // Fetch paginated payment history
@@ -68,7 +70,7 @@ export default function EarningsPage() {
       to_date: historyToDate ? dayEnds(historyToDate) : undefined,
     }),
     enabled,
-    refetchInterval: 10000,
+    refetchInterval: everySoOften,
     placeholderData: (before) => before,
   })
 

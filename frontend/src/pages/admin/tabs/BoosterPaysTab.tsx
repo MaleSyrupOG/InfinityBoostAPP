@@ -4,6 +4,7 @@ import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { refreshPayouts } from '../../../utils/payouts'
 import { useAuth } from '../../../context/AuthContext'
+import { useAskEvery } from '../../../context/WebSocketContext'
 import { useAsked } from '../../../hooks/useAsked'
 import { hasRole } from '../../../services/api/auth'
 import { adminApi, boosterPaymentsApi } from '../../../services/api'
@@ -11,7 +12,7 @@ import type { AdminPayout as PaymentRow } from '../../../services/api/payments'
 import OrderLink, { PaidOrders } from '../../../components/admin/OrderLink'
 import PageHead from '../../../components/admin/PageHead'
 import { ALL_TIME, DataTable, type Column, OnlySome, DateRangePicker, Tabs, tabPanel, useToast } from '../../../components/admin/shared'
-import QueryError from '../../../components/ui/QueryError'
+import QueryError, { FailedQuery } from '../../../components/ui/QueryError'
 import StatusBadge from '../../../components/ui/StatusBadge'
 import ActivePayouts from './ActivePayouts'
 import { ConfirmedTheirs, paymentStatusBadge, paymentStatusName, payoutBadges, payoutDay } from './BoosterPaysHelpers'
@@ -62,11 +63,6 @@ interface BoosterTotal {
   unpaid_order_ids: string[]
 }
 
-interface EarningsResponse {
-  orders: EarningEntry[]
-  booster_totals: BoosterTotal[]
-}
-
 /** What there is to look at, under what has to be paid. */
 const TABS = [{ id: 'boosters', name: 'By Booster' }, { id: 'orders', name: 'By Order' }, { id: 'history', name: 'History' }] as const
 
@@ -97,11 +93,21 @@ export default function BoosterPaysTab() {
   // Queries
   // -------------------------------------------------------------------------
 
+  // A payout that another admin starts, sends or cancels is told to them and to its booster, and not here. Until this page asks again it says that
+  // the gold waits, so it asks often, also with the live messages
   const earningsQuery = useQuery({
     queryKey: ['admin-booster-earnings'],
-    queryFn: () => adminApi.getBoosterEarnings(),
+    queryFn: () => adminApi.getBoosterEarnings('totals'),
     enabled: isAuthenticated && hasRole(user, 'admin'),
     refetchInterval: 10000,
+    refetchOnWindowFocus: 'always',
+  })
+  // All the orders of the year: only while somebody looks at them, and not so often. Nobody is paid from there
+  const ordersQuery = useQuery({
+    queryKey: ['admin-booster-earnings', 'orders'],
+    queryFn: () => adminApi.getBoosterEarnings(),
+    enabled: isAuthenticated && hasRole(user, 'admin') && tab === 'orders',
+    refetchInterval: useAskEvery(10000),
     refetchOnWindowFocus: 'always',
   })
 
@@ -124,9 +130,10 @@ export default function BoosterPaysTab() {
 
   const queue = queueQuery.data?.data?.queue ?? []
   const activePayments: PaymentRow[] = queueQuery.data?.data?.active_payments ?? []
-  const earningsData: EarningsResponse | undefined = earningsQuery.data?.data
+  const totals: BoosterTotal[] | undefined = earningsQuery.data?.data?.booster_totals
   // Also of one that was read before: what it says can have been paid since
   const failed = [queueQuery, earningsQuery].find(({ isError }) => isError)
+  const earnings: EarningEntry[] | undefined = ordersQuery.isError ? undefined : ordersQuery.data?.data?.orders
 
   // -------------------------------------------------------------------------
   // Mutations
@@ -160,8 +167,7 @@ export default function BoosterPaysTab() {
   // -------------------------------------------------------------------------
 
   const earningRows: EarningRow[] = useMemo(() => {
-    const orders = earningsData?.orders ?? []
-    return orders
+    return (earnings ?? [])
       .map((e) => ({
         ...e,
         id: e.order_booster_id ?? `${e.order_id}-${e.booster_id}`,
@@ -178,7 +184,7 @@ export default function BoosterPaysTab() {
         }
         return 0
       })
-  }, [earningsData, earningsDateRange])
+  }, [earnings, earningsDateRange])
 
   const paymentRows: PaymentRow[] = useMemo(() => {
     const payments = (boosterPaymentsData?.data?.payments ?? []) as PaymentRow[]
@@ -191,7 +197,6 @@ export default function BoosterPaysTab() {
   }, [boosterPaymentsData, paymentsDateRange])
 
   // Summaries are global. The two tables have independent date filters.
-  const totals = earningsData?.booster_totals
   const totalUnpaid = totals?.reduce((sum, b) => sum + b.total_unpaid + (b.pending_payout ?? 0), 0)
   const totalPaid = totals?.reduce((sum, b) => sum + b.total_paid, 0)
   const selectedEarning = earningRows.find(row => row.id === selectedEarningId) ?? null
@@ -358,13 +363,13 @@ export default function BoosterPaysTab() {
           </div>
           <div {...tabPanel('payouts', tab)}>
             {tab === 'boosters' && <BoosterEarningsSummary boosterTotals={totals} earningsLoading={earningsQuery.isLoading} />}
-            {tab === 'orders' && (
+            {tab === 'orders' && (ordersQuery.isError ? <FailedQuery query={ordersQuery} what="the booster earnings" /> : (
               <>
                 <DateRangePicker value={earningsDateRange} onChange={setEarningsDateRange} className="mb-4" />
                 <DataTable<EarningRow>
                   columns={earningsColumns}
                   data={earningRows}
-                  isLoading={earningsQuery.isLoading}
+                  isLoading={ordersQuery.isLoading}
                   searchPlaceholder="Search by order, service, or booster..."
                   searchKeys={['order_number', 'service_name', 'booster_name']}
                   onRowClick={row => setSelectedEarningId(row.id)}
@@ -374,7 +379,7 @@ export default function BoosterPaysTab() {
                   exportFilename="booster-earnings"
                 />
               </>
-            )}
+            ))}
             {tab === 'history' && (
               <>
                 <p className="text-sm text-gray-400 mb-4">

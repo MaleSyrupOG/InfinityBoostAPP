@@ -229,6 +229,34 @@ test('what is earned, paid and unpaid has one name in the two pages, without a c
   await expect(main(page).getByText(/Total Earned|Already Paid|Unpaid Balance|Booster Cut/)).toHaveCount(0);
 });
 
+test('when the orders of the boosters cannot be read, their table says it, and who waits for gold can still be paid', async ({ page }) => {
+  let fails = true;
+  const all = { orders: [earning(1)], booster_totals: [total('Ana', 15000)] };
+  const { tells } = await go(page, '/admin/payments/booster?tab=orders', {
+    '/admin/booster-earnings': (_: unknown, asked: URLSearchParams) => (asked.get('only') === 'totals' ? { json: { ...all, orders: [] } } : fails ? failed() : { json: all }),
+  });
+  const tab = page.getByRole('tabpanel');
+
+  await expect(tab.getByText("We couldn't load the booster earnings")).toBeVisible({ timeout: 15_000 });
+  await expect(tab.getByText('No booster earnings yet')).toHaveCount(0);
+  await expect(figure(main(page), 'Total Unpaid')).toHaveText('15,000g');
+  await expect(queue(page).getByRole('button', { name: 'Start Payout' }).first()).toBeEnabled();
+  const row = tab.getByRole('row').filter({ hasText: 'WOW-0001' });
+  fails = false;
+  await tab.getByRole('button', { name: 'Try again' }).click();
+  await expect(row).toContainText('65,000g');
+
+  // Also one that was read before: what it says is not paid can have been paid since
+  fails = true;
+  await tells('payout_update', {});
+  await expect(tab.getByText("We couldn't load the booster earnings")).toBeVisible({ timeout: 15_000 });
+  await expect(row).toHaveCount(0);
+  await expect(figure(main(page), 'Total Unpaid')).toHaveText('15,000g');
+  fails = false;
+  await tab.getByRole('button', { name: 'Try again' }).click();
+  await expect(row).toContainText('65,000g');
+});
+
 test('a payment that nobody can say any more is a missing payment, and it says when it is used', async ({ page }) => {
   await go(page, '/admin/payments/advertiser');
   await region(page, 'Gold With Advertisers').getByRole('button', { name: 'Add a Missing Payment' }).click();

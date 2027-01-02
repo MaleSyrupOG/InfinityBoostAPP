@@ -2,6 +2,7 @@ import { formatDate, formatGold, payoutEach } from '../../utils/format'
 import { useEffect, useState } from 'react'
 import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../context/AuthContext'
+import { useAskEvery } from '../../context/WebSocketContext'
 import { hasRole } from '../../services/api/auth'
 import { ordersApi, AssignedOrder, CompletedJob, Order } from '../../services/api'
 import { toast } from 'sonner'
@@ -32,24 +33,25 @@ interface Listed { order_number: string; waiting?: AssignedOrder; order?: Order;
 export default function MyOrdersPage() {
   const { user, isAuthenticated } = useAuth()
   const enabled = isAuthenticated && (hasRole(user, 'booster') || hasRole(user, 'admin'))
+  const everySoOften = useAskEvery(30000)
 
   const waiting = useQuery({
     queryKey: ['orders', 'assigned'],
     queryFn: () => ordersApi.getAssigned(),
     enabled,
-    refetchInterval: 10000,
+    refetchInterval: useAskEvery(10000),
   })
   const confirmed = useQuery({
     queryKey: ['booster-orders', 'confirmed'],
     queryFn: () => ordersApi.list({ status: 'confirmed', booster_orders: true, page_size: 100 }),
     enabled,
-    refetchInterval: 30000,
+    refetchInterval: everySoOften,
   })
   const inProgress = useQuery({
     queryKey: ['booster-orders', 'in_progress'],
     queryFn: () => ordersApi.list({ status: 'in_progress', booster_orders: true, page_size: 100 }),
     enabled,
-    refetchInterval: 30000,
+    refetchInterval: everySoOften,
   })
   const [shown, setShown] = useState(COMPLETED_AT_ONCE)
   // The ones that are there are one request, and not one for each time that somebody asked for more: every live message reads them again
@@ -58,7 +60,7 @@ export default function MyOrdersPage() {
     queryFn: () => ordersApi.getMyCompleted({ page: 1, page_size: shown }),
     placeholderData: keepPreviousData,
     enabled,
-    refetchInterval: 30000,
+    refetchInterval: everySoOften,
   })
 
   const waitingOrders: AssignedOrder[] = waiting.data?.data ?? []
