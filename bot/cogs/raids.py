@@ -13,7 +13,7 @@ from config import Config
 from raid_embed import channel_embed, channel_view, run_embed, run_summary, run_view
 from service_prices import TIER_DISCOUNT
 from talk import NO_ANSWER
-from ticket_access import is_of, take_out
+from ticket_access import GUEST, MANAGES, is_of, take_out
 from validation import as_text
 
 logger = logging.getLogger(__name__)
@@ -173,16 +173,15 @@ class RaidsCog(BaseCog):
         number, refused_at = run["number"], self._refused_at.get(run["number"])
         if refused_at and discord.utils.utcnow() - refused_at < TRY_AGAIN:
             return None
-        reads = {"read_messages": True, "send_messages": True}
         overwrites = {
             guild.default_role: discord.PermissionOverwrite(read_messages=False),
-            guild.me: discord.PermissionOverwrite(**reads, manage_channels=True),
+            guild.me: discord.PermissionOverwrite(**MANAGES),
         }
         if admins := guild.get_role(Config.ADMIN_ROLE_ID) if Config.ADMIN_ROLE_ID else None:
-            overwrites[admins] = discord.PermissionOverwrite(**reads, manage_channels=True)
+            overwrites[admins] = discord.PermissionOverwrite(**MANAGES)
         for discord_id in run["channel"]["inside"]:
             if member := await self._member(guild, number, discord_id):
-                overwrites[member] = discord.PermissionOverwrite(**reads, attach_files=True)
+                overwrites[member] = discord.PermissionOverwrite(**GUEST)
         try:
             room = await guild.create_text_channel(
                 name=f"raid-{number}", category=beside.category, overwrites=overwrites, reason=f"Who goes in {run['name']}",
@@ -242,7 +241,7 @@ class RaidsCog(BaseCog):
         for discord_id in run["channel"]["inside"]:
             if room.overwrites_for(discord.Object(int(discord_id))).read_messages is None:
                 if member := await self._member(guild, run["number"], discord_id):
-                    await room.set_permissions(member, read_messages=True, send_messages=True, attach_files=True)
+                    await room.set_permissions(member, **GUEST)
 
     @app_commands.command(name="raids", description="See the raid runs that come, with their dates and the seats that are left")
     @app_commands.checks.cooldown(2, 15.0)

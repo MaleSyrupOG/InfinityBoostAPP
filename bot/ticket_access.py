@@ -5,6 +5,13 @@ import discord
 
 from config import Config
 
+# What somebody can do in a ticket, the admins and the bot in all of them, and the boosters in one of support. Each ticket says it, because one with
+# permissions of its own takes none of its category. In a server where @everyone cannot read what was written before, whoever can only see the
+# channel finds it empty: what the bot said when it opened it was before.
+READS = {"read_messages": True, "send_messages": True, "read_message_history": True}
+GUEST = {**READS, "attach_files": True}
+MANAGES = {**READS, "manage_channels": True}
+
 
 def kind_of_ticket(channel: discord.TextChannel, order_number: str) -> str | None:
     """"payment": where the customer of an order pays it. "order": the one of whoever does it. By its name, or by its

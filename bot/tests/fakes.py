@@ -363,6 +363,8 @@ class FakeGuild:
             category_id=getattr(kwargs.get("category"), "id", None),
         )
         channel.overwrites = dict(kwargs.get("overwrites") or {})
+        # The bot writes in it as soon as it is open, and there are servers where @everyone cannot read what was written before
+        assert all(can.read_message_history for can in channel.overwrites.values() if can.read_messages), "They would find it empty"
         self.add_channel(channel)
         self.created.append({**kwargs, "channel": channel})
         return channel

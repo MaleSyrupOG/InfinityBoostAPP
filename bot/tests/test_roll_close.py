@@ -11,6 +11,7 @@ from cogs.tickets import build_pending_dm_embed
 from config import Config
 from roll_embed import build_roll_embed, countdown, empty_roll_state
 from tests.fakes import FakeMember, embed_fields
+from ticket_access import GUEST
 from webhook_server import create_webhook_app
 
 NUMBER = "WOW-0001"
@@ -223,7 +224,7 @@ async def test_two_notices_at_the_same_time_open_one_ticket(booster_cog, fake_ap
 async def test_a_notice_repeated_after_a_restart_opens_no_second_ticket(
     linked, booster_cog, fake_api, fake_guild, orders_channel, accepted, booster_member, customer_member,
 ):
-    can_read = discord.PermissionOverwrite(read_messages=True)
+    can_read = discord.PermissionOverwrite(**GUEST)
     ticket = await fake_guild.create_text_channel(
         name="order-wow-0001", overwrites={booster_member: can_read, customer_member: can_read},
     )

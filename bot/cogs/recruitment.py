@@ -24,7 +24,7 @@ from gold import ask_if_sure
 from pages import add_page, link
 from roll_embed import ROLE_LABELS, countdown, order_price, seconds_left
 from talk import NO_ANSWER, STARTING
-from ticket_access import is_of, named_channels, take_out
+from ticket_access import GUEST, is_of, named_channels, take_out
 from validation import as_text
 from wording import lasts, payout_each, region_and_faction
 
@@ -896,7 +896,7 @@ class RecruitmentCog(BaseCog):
                 member = await self._find_member(guild, place["discord_id"])
                 if member:
                     memory.outside.discard(place["id"])
-                    await channel.set_permissions(member, read_messages=True, send_messages=True, attach_files=True)
+                    await channel.set_permissions(member, **GUEST)
                 else:
                     memory.outside.add(place["id"])
 
@@ -914,7 +914,7 @@ class RecruitmentCog(BaseCog):
                 if dispute.overwrites_for(discord.Object(int(place["discord_id"]))).read_messages is None:
                     member = await self._find_member(guild, place["discord_id"])
                     if member:
-                        await dispute.set_permissions(member, read_messages=True, send_messages=True, attach_files=True)
+                        await dispute.set_permissions(member, **GUEST)
             except discord.HTTPException as e:
                 logger.warning("[Recruitment] Could not let %s in %s: %s", place["discord_id"], dispute.name, e)
                 done = done and isinstance(e, discord.Forbidden)  # that one would fail on every pass

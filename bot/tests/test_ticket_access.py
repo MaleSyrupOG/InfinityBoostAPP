@@ -1,4 +1,5 @@
-"""Taking somebody out of a ticket works by their id: whoever left the server would read it again on the way back."""
+"""Who reads a ticket, and what of it. Taking somebody out works by their id: whoever left the server would read it again on the way back."""
+from pathlib import Path
 from types import SimpleNamespace
 
 import discord
@@ -6,11 +7,21 @@ import pytest
 
 import webhook_handlers
 from config import Config
-from ticket_access import take_out
+from ticket_access import GUEST, MANAGES, READS as OPENS, take_out
 from tests.fakes import FakeChannel, FakeMember, forbidden, not_found
 
 NUMBER = "WOW-0001"
 READS = str(discord.Permissions(read_messages=True).value)
+
+
+def test_whoever_reads_a_ticket_reads_what_was_said_before_too():
+    """The bot writes how to pay as it opens it, and some come in later. A server can keep what was written before from @everyone, and a channel with
+    permissions of its own takes none of its category. FakeGuild looks at each ticket that is opened, and this at who is let in afterwards."""
+    for gives in (OPENS, GUEST, MANAGES):
+        assert discord.PermissionOverwrite(**gives).read_message_history and discord.PermissionOverwrite(**gives).read_messages
+    bot = Path(webhook_handlers.__file__).parent
+    by_hand = [path.name for path in (*bot.glob("*.py"), *bot.glob("cogs/*.py")) if "read_messages=True" in path.read_text(encoding="utf-8")]
+    assert by_hand == [], "ticket_access.py says what each one can do"
 
 
 # ------------------------------------------------------------- with the channel and the user of discord.py

@@ -22,6 +22,7 @@ from service_prices import (
     REGIONS, add_team, add_total, balance_used, loyalty_notice, menu_price, nothing_sold, options_notice, raid_notice, with_team,
 )
 from talk import NO_ANSWER
+from ticket_access import GUEST, MANAGES
 from validation import as_text, validate_order_number
 from views import AlreadyPaidButton, PaymentSentButton, PaymentSentView
 from wording import counted, percent, region_and_faction
@@ -325,27 +326,15 @@ class OrdersCog(BaseCog):
         # Create channel permissions - only customer and admin
         overwrites = {
             guild.default_role: discord.PermissionOverwrite(read_messages=False),
-            customer: discord.PermissionOverwrite(
-                read_messages=True,
-                send_messages=True,
-                attach_files=True
-            ),
-            guild.me: discord.PermissionOverwrite(
-                read_messages=True,
-                send_messages=True,
-                manage_channels=True
-            )
+            customer: discord.PermissionOverwrite(**GUEST),
+            guild.me: discord.PermissionOverwrite(**MANAGES),
         }
 
         # Add admin role permissions
         if Config.ADMIN_ROLE_ID:
             admin_role = guild.get_role(Config.ADMIN_ROLE_ID)
             if admin_role:
-                overwrites[admin_role] = discord.PermissionOverwrite(
-                    read_messages=True,
-                    send_messages=True,
-                    manage_channels=True
-                )
+                overwrites[admin_role] = discord.PermissionOverwrite(**MANAGES)
 
         channel_name = f"payment-{order_number.lower()}"
 

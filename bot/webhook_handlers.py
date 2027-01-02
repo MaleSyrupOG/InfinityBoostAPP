@@ -13,7 +13,7 @@ from cogs.notices import call_admins, call_admins_in_their_channel, notice_messa
 from cogs.orders import how_its_payment_is
 from config import Config
 from pages import add_page
-from ticket_access import kind_of_ticket, order_ticket, saved_channel, take_out
+from ticket_access import GUEST, MANAGES, kind_of_ticket, order_ticket, saved_channel, take_out
 from validation import as_text
 from views import FeedbackView, PayoutShowView, payout_embed, receipt_embed
 from wording import counted, lasted
@@ -696,36 +696,20 @@ async def handle_dispute_created(request):
         # Set up channel permissions
         overwrites = {
             guild.default_role: discord.PermissionOverwrite(read_messages=False),
-            guild.me: discord.PermissionOverwrite(
-                read_messages=True,
-                send_messages=True,
-                manage_channels=True
-            )
+            guild.me: discord.PermissionOverwrite(**MANAGES),
         }
 
         if customer:
-            overwrites[customer] = discord.PermissionOverwrite(
-                read_messages=True,
-                send_messages=True,
-                attach_files=True
-            )
+            overwrites[customer] = discord.PermissionOverwrite(**GUEST)
 
         for booster in boosters:
-            overwrites[booster] = discord.PermissionOverwrite(
-                read_messages=True,
-                send_messages=True,
-                attach_files=True
-            )
+            overwrites[booster] = discord.PermissionOverwrite(**GUEST)
 
         # Add admin role permissions
         if Config.ADMIN_ROLE_ID:
             admin_role = guild.get_role(Config.ADMIN_ROLE_ID)
             if admin_role:
-                overwrites[admin_role] = discord.PermissionOverwrite(
-                    read_messages=True,
-                    send_messages=True,
-                    manage_channels=True
-                )
+                overwrites[admin_role] = discord.PermissionOverwrite(**MANAGES)
 
         # Create channel name
         channel_name = f"dispute-{order_number.lower()}"[:100]

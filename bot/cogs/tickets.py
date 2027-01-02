@@ -21,7 +21,7 @@ from config import Config
 from gold import ask_if_sure
 from pages import add_page, link
 from paid_to_advertiser import IT_WAS_PAID, add_already_paid, collector, comes_back, named, who_has_it
-from ticket_access import is_of, kind_of_ticket, named_channels, order_ticket, saved_channel, take_out
+from ticket_access import GUEST, MANAGES, READS, is_of, kind_of_ticket, named_channels, order_ticket, saved_channel, take_out
 from roll_embed import (
     ROLE_LABELS, build_order_assigned_embed, build_released_embed, build_roll_closed_embed, build_roll_embed,
     countdown, empty_roll_state, offered_in, order_price, seconds_left, winner_in, with_role, won_title,
@@ -259,36 +259,21 @@ class TicketsCog(BaseCog):
         # Create ticket channel
         overwrites = {
             interaction.guild.default_role: discord.PermissionOverwrite(read_messages=False),
-            interaction.user: discord.PermissionOverwrite(
-                read_messages=True,
-                send_messages=True,
-                attach_files=True
-            ),
-            interaction.guild.me: discord.PermissionOverwrite(
-                read_messages=True,
-                send_messages=True,
-                manage_channels=True
-            )
+            interaction.user: discord.PermissionOverwrite(**GUEST),
+            interaction.guild.me: discord.PermissionOverwrite(**MANAGES),
         }
 
         # Add admin role permissions
         if Config.ADMIN_ROLE_ID:
             admin_role = interaction.guild.get_role(Config.ADMIN_ROLE_ID)
             if admin_role:
-                overwrites[admin_role] = discord.PermissionOverwrite(
-                    read_messages=True,
-                    send_messages=True,
-                    manage_channels=True
-                )
+                overwrites[admin_role] = discord.PermissionOverwrite(**MANAGES)
 
         # Add booster role permissions
         if Config.BOOSTER_ROLE_ID:
             booster_role = interaction.guild.get_role(Config.BOOSTER_ROLE_ID)
             if booster_role:
-                overwrites[booster_role] = discord.PermissionOverwrite(
-                    read_messages=True,
-                    send_messages=True
-                )
+                overwrites[booster_role] = discord.PermissionOverwrite(**READS)
 
         channel_name = f"ticket-{interaction.user.name}"[:100]
 
@@ -818,7 +803,7 @@ class AddUserModal(discord.ui.Modal, title="Add User to Ticket"):
         try:
             # The list of members of the bot can be without them after a restart
             member = interaction.guild.get_member(int(written[1])) or await interaction.guild.fetch_member(int(written[1]))
-            await self.channel.set_permissions(member, read_messages=True, send_messages=True, attach_files=True)
+            await self.channel.set_permissions(member, **GUEST)
             await self.channel.send(f"Added {member.mention} to this ticket.")
             answer = "They can read this ticket and write in it now."
         except discord.HTTPException as e:
@@ -1623,33 +1608,17 @@ class BoosterCog(BaseCog):
 
         overwrites = {
             guild.default_role: discord.PermissionOverwrite(read_messages=False),
-            guild.me: discord.PermissionOverwrite(
-                read_messages=True,
-                send_messages=True,
-                manage_channels=True
-            ),
-            booster: discord.PermissionOverwrite(
-                read_messages=True,
-                send_messages=True,
-                attach_files=True
-            )
+            guild.me: discord.PermissionOverwrite(**MANAGES),
+            booster: discord.PermissionOverwrite(**GUEST),
         }
 
         if customer:
-            overwrites[customer] = discord.PermissionOverwrite(
-                read_messages=True,
-                send_messages=True,
-                attach_files=True
-            )
+            overwrites[customer] = discord.PermissionOverwrite(**GUEST)
 
         if Config.ADMIN_ROLE_ID:
             admin_role = guild.get_role(Config.ADMIN_ROLE_ID)
             if admin_role:
-                overwrites[admin_role] = discord.PermissionOverwrite(
-                    read_messages=True,
-                    send_messages=True,
-                    manage_channels=True
-                )
+                overwrites[admin_role] = discord.PermissionOverwrite(**MANAGES)
 
         channel_name = f"order-{number.lower()}"
 
@@ -1889,7 +1858,7 @@ class BoosterCog(BaseCog):
         ]
         for who in outside:
             await channel.set_permissions(
-                who, read_messages=True, send_messages=True, attach_files=True, reason=f"Order {number} is theirs now",
+                who, **GUEST, reason=f"Order {number} is theirs now",
             )
         if outside and saved_id == str(channel.id):
             if booster in outside:
