@@ -1,31 +1,20 @@
+import StatusBadge from '../../ui/StatusBadge'
+import { formatPercent } from '../../../utils/format'
+
 interface SLABadgeProps {
   status: 'ok' | 'warning' | 'critical' | 'breached' | 'no_sla'
+  /** How much of its time has passed. */
   percentage?: number
 }
 
-const slaStatusConfig: Record<string, { label: string; color: string; bg: string; pulse?: boolean }> = {
-  warning: { label: 'SLA', color: 'text-amber-400', bg: 'bg-amber-400/20' },
-  critical: { label: 'SLA', color: 'text-red-500', bg: 'bg-red-500/20', pulse: true },
-  breached: { label: 'BREACHED', color: 'text-red-500', bg: 'bg-red-500/30' },
-}
-
+/** How an order goes with its time limit, once it is late or about to be, under its status. The percentage is always under the badge, and in the card
+ *  of a phone both are at the right, as every value of it. */
 export function SLABadge({ status, percentage }: SLABadgeProps) {
   if (status === 'ok' || status === 'no_sla') return null
-
-  const cfg = slaStatusConfig[status]
-  if (!cfg) return null
-
-  const displayText = status === 'breached'
-    ? cfg.label
-    : `${cfg.label} ${percentage != null ? `${Math.round(percentage)}%` : ''}`
-
   return (
-    <span
-      role="status"
-      aria-label={`SLA ${status}${percentage != null ? ` at ${Math.round(percentage)}%` : ''}`}
-      className={`px-1.5 py-0.5 rounded text-[10px] font-semibold inline-block ${cfg.bg} ${cfg.color} ${cfg.pulse ? 'animate-pulse' : ''}`}
-    >
-      {displayText}
+    <span className="inline-flex flex-col items-end md:items-start gap-0.5">
+      <StatusBadge kind="sla" status={status} />
+      {percentage != null && <span className="text-xs text-gray-400 whitespace-nowrap">{formatPercent(Math.round(percentage))} of its time</span>}
     </span>
   )
 }

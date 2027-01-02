@@ -7,7 +7,7 @@ Handles push subscription management and VAPID public key retrieval.
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, delete
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from uuid import UUID
 
 from app.config import get_settings
@@ -15,8 +15,22 @@ from app.database import get_db
 from app.models.user import User
 from app.models.notification import PushSubscription
 from app.services.auth import get_current_user
+from app.services.push_service import is_push_service
 
 router = APIRouter(prefix="/push", tags=["Push Notifications"])
+
+# Of each person. A notice goes to all of them, one after another, and with a new one the oldest goes.
+MOST_BROWSERS = 10
+
+
+async def _forget_old_browsers(db: AsyncSession, user: User, this_one: PushSubscription) -> None:
+    """With the subscription of now, which stays however old it is. Whoever it is of is locked: two at once count each other."""
+    await db.flush()
+    await db.execute(select(User.id).where(User.id == user.id).with_for_update(key_share=True))
+    others = select(PushSubscription.id).where(PushSubscription.user_id == user.id, PushSubscription.id != this_one.id)
+    await db.execute(delete(PushSubscription).where(PushSubscription.id.in_(
+        others.order_by(PushSubscription.created_at.desc(), PushSubscription.id).offset(MOST_BROWSERS - 1)
+    )))
 
 
 class PushSubscriptionCreate(BaseModel):
@@ -24,10 +38,17 @@ class PushSubscriptionCreate(BaseModel):
     model_config = ConfigDict(strict=True)
 
     endpoint: str = Field(..., max_length=2048)
-    p256dh_key: str = Field(..., max_length=500)
-    auth_key: str = Field(..., max_length=500)
+    p256dh_key: str = Field(..., max_length=200)
+    auth_key: str = Field(..., max_length=50)
     user_agent: str | None = Field(None, max_length=500)
     device_name: str | None = Field(None, max_length=100)
+
+    @field_validator('endpoint')
+    @classmethod
+    def validate_endpoint(cls, v):
+        if not is_push_service(v):
+            raise ValueError("This address is not of the push service of a browser")
+        return v
 
 
 class PushSubscriptionUpdate(BaseModel):
@@ -37,7 +58,7 @@ class PushSubscriptionUpdate(BaseModel):
     notify_orders: bool | None = None
     notify_messages: bool | None = None
     notify_promotions: bool | None = None
-    device_name: str | None = None
+    device_name: str | None = Field(None, max_length=100)
 
 
 class PushSubscriptionResponse(BaseModel):
@@ -57,13 +78,10 @@ class PushSubscriptionResponse(BaseModel):
 async def get_vapid_public_key():
     """
     Get the VAPID public key for push subscription.
-    This is needed by the frontend to subscribe to push notifications.
+    This is needed by the frontend to subscribe to push notifications. It is null in an installation that has none, and then the
+    website offers them to nobody: that is no failure, and an error would count for the alarms.
     """
-    public_key = get_settings().vapid_public_key
-    if not public_key:
-        raise HTTPException(status_code=503, detail="Push notifications not configured")
-
-    return {"publicKey": public_key}
+    return {"publicKey": get_settings().vapid_public_key or None}
 
 
 @router.post("/subscribe", response_model=PushSubscriptionResponse)
@@ -83,6 +101,9 @@ async def subscribe_to_push(
     existing = result.scalar_one_or_none()
 
     if existing:
+        # Two people can use one browser, and it sends the same keys for both. With others it is another browser
+        if existing.user_id != user.id and (existing.p256dh_key, existing.auth_key) != (subscription.p256dh_key, subscription.auth_key):
+            raise HTTPException(status_code=409, detail="The notices of this address are of somebody else")
         # Update existing subscription
         existing.p256dh_key = subscription.p256dh_key
         existing.auth_key = subscription.auth_key
@@ -92,6 +113,7 @@ async def subscribe_to_push(
         if subscription.device_name:
             existing.device_name = subscription.device_name
 
+        await _forget_old_browsers(db, user, existing)
         await db.commit()
         await db.refresh(existing)
 
@@ -115,6 +137,7 @@ async def subscribe_to_push(
         device_name=subscription.device_name
     )
     db.add(new_subscription)
+    await _forget_old_browsers(db, user, new_subscription)
     await db.commit()
     await db.refresh(new_subscription)
 
@@ -127,31 +150,6 @@ async def subscribe_to_push(
         notify_promotions=new_subscription.notify_promotions,
         created_at=new_subscription.created_at.isoformat()
     )
-
-
-@router.delete("/unsubscribe")
-async def unsubscribe_from_push(
-    endpoint: str,
-    user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db)
-):
-    """
-    Unsubscribe from push notifications.
-    Removes the subscription matching the given endpoint.
-    """
-    result = await db.execute(
-        delete(PushSubscription).where(
-            PushSubscription.endpoint == endpoint,
-            PushSubscription.user_id == user.id
-        )
-    )
-
-    if result.rowcount == 0:
-        raise HTTPException(status_code=404, detail="Subscription not found")
-
-    await db.commit()
-
-    return {"message": "Successfully unsubscribed from push notifications"}
 
 
 @router.get("/subscriptions", response_model=list[PushSubscriptionResponse])

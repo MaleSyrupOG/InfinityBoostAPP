@@ -10,13 +10,13 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import selectinload
 
 from app.models.notification import Notification, NotificationType
 from app.models.operations import Dispute, DisputeStatus, DisputeCategory, DisputeEvidence
 from app.models.order import Order, OrderStatus, Faction, Region
-from app.models.user import User
+from app.models.user import User, UserRole
 from app.services.operations_service import OperationsService
 from app.utils.code_generation import generate_payment_code
 
@@ -64,8 +64,9 @@ async def _create_order_in_db(
 VALID_PNG = (
     b"\x89PNG\r\n\x1a\n"
     b"\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02"
-    b"\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx"
-    b"\x9cc\xf8\x0f\x00\x00\x01\x01\x00\x05\x18\xd8N\x00\x00\x00\x00IEND\xaeB`\x82"
+    b"\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDAT"
+    b"x\x9cc\xf8\xcf\xc0\x00\x00\x03\x01\x01\x00\xc9\xfe\x92\xef"
+    b"\x00\x00\x00\x00IEND\xaeB`\x82"
 )
 
 
@@ -91,7 +92,6 @@ class TestDisputeCreation:
             "category": "service_quality",
             "subject": "Boost was incomplete",
             "description": "The booster only completed half the dungeon runs.",
-            "priority": 2,
         })
         assert resp.status_code == 200
         body = resp.json()
@@ -113,7 +113,6 @@ class TestDisputeCreation:
             "category": "timing",
             "subject": "Too slow",
             "description": "Took way too long.",
-            "priority": 1,
         })
         assert resp1.status_code == 200
 
@@ -123,10 +122,22 @@ class TestDisputeCreation:
             "category": "communication",
             "subject": "No response",
             "description": "Booster ghosted me.",
-            "priority": 1,
         })
         assert resp2.status_code == 409
-        assert "already exists" in resp2.json()["detail"].lower()
+        assert resp2.json()["detail"] == "You have a dispute open about this order already. Add to it in My Disputes."
+
+    async def test_an_admin_who_opens_another_one_reads_where_it_is(
+        self, admin_client, customer_client, db_session, customer_user, test_service
+    ):
+        """My Disputes is the page of the customer."""
+        order = await _create_order_in_db(db_session, customer_user.id, test_service.id)
+        await db_session.commit()
+        sent = {"order_id": str(order.id), "category": "timing", "subject": "Too slow", "description": "Took way too long."}
+        assert (await customer_client.post("/operations/disputes", json=sent)).status_code == 200
+
+        refused = await admin_client.post("/operations/disputes", json=sent)
+
+        assert (refused.status_code, refused.json()["detail"]) == (409, "This order has a dispute open already. Add to it in Disputes.")
 
     async def test_dispute_on_nonexistent_order_returns_404(
         self, customer_client,
@@ -137,7 +148,6 @@ class TestDisputeCreation:
             "category": "other",
             "subject": "Test",
             "description": "Test description.",
-            "priority": 1,
         })
         assert resp.status_code == 404
 
@@ -156,7 +166,6 @@ class TestDisputeCreation:
             "category": "other",
             "subject": "Test",
             "description": "Test.",
-            "priority": 1,
         })
         assert resp.status_code in (403, 422)
 
@@ -184,7 +193,6 @@ class TestEvidenceUpload:
             "category": "service_quality",
             "subject": "Evidence test",
             "description": "Testing evidence upload.",
-            "priority": 1,
         })
         assert resp.status_code == 200
         dispute_id = resp.json()["id"]
@@ -197,7 +205,7 @@ class TestEvidenceUpload:
         assert resp2.status_code == 200
         body = resp2.json()
         assert body["file_url"].startswith("/uploads/disputes/")
-        assert body["file_url"].endswith(".png")
+        assert body["file_url"].partition("?")[0].endswith(".png")
 
     async def test_upload_oversized_file_returns_413(
         self, customer_client, db_session, customer_user, test_service
@@ -213,7 +221,6 @@ class TestEvidenceUpload:
             "category": "other",
             "subject": "Large file test",
             "description": "Testing oversized file.",
-            "priority": 1,
         })
         dispute_id = resp.json()["id"]
 
@@ -239,7 +246,6 @@ class TestEvidenceUpload:
             "category": "other",
             "subject": "Invalid type test",
             "description": "Testing invalid file type.",
-            "priority": 1,
         })
         dispute_id = resp.json()["id"]
 
@@ -265,7 +271,6 @@ class TestEvidenceUpload:
             "category": "other",
             "subject": "Access test",
             "description": "Testing access control.",
-            "priority": 1,
         })
         dispute_id = resp.json()["id"]
 
@@ -304,7 +309,7 @@ class TestDuplicatePreventionService:
         )
         await db_session.flush()
 
-        with pytest.raises(ValueError, match="already exists"):
+        with pytest.raises(ValueError, match="dispute open"):
             await svc.create_dispute(
                 db_session,
                 order_id=order.id,
@@ -458,7 +463,6 @@ class TestDisputeResolution:
             "category": "service_quality",
             "subject": "Resolution test",
             "description": "Testing resolution workflow.",
-            "priority": 2,
         })
         assert resp.status_code == 200
         return resp.json()["id"], order
@@ -573,6 +577,100 @@ class TestDisputeResolution:
         assert "by_category" in body
         assert body["total"] >= 1
 
+    async def test_the_rate_of_the_solved_ones_is_none_without_any(self, admin_client):
+        """It said 0%, as if none had been solved."""
+        body = (await admin_client.get("/operations/disputes/stats")).json()
+
+        assert (body["total"], body["resolved"], body["resolution_rate"]) == (0, 0, None)
+
+    async def _one_of_each(self, db_session, customer_user, test_service) -> dict:
+        """A dispute in each state."""
+        made = {}
+        for status in ("open", "under_review", "awaiting_response", "escalated", "resolved", "closed"):
+            order = await _create_order_in_db(db_session, customer_user.id, test_service.id)
+            made[status] = Dispute(
+                id=uuid.uuid4(), order_id=order.id, customer_id=customer_user.id, category=DisputeCategory.TIMING, subject=status,
+                description="It takes too long", status=DisputeStatus(status),
+            )
+        db_session.add_all(made.values())
+        await db_session.commit()
+        return made
+
+    async def test_the_open_ones_are_all_but_the_settled_ones(self, admin_client, db_session, customer_user, test_service):
+        """The number of the menu. An escalated one, which needs an admin most, was in none of the numbers."""
+        before = (await admin_client.get("/operations/disputes/stats")).json()
+
+        await self._one_of_each(db_session, customer_user, test_service)
+
+        after = (await admin_client.get("/operations/disputes/stats")).json()
+        assert [after[one] - before[one] for one in ("total", "open", "resolved")] == [6, 4, 1]
+
+    async def test_the_list_starts_with_the_ones_to_settle(self, admin_client, db_session, customer_user, test_service):
+        """The list has a limit: one that waits is not left out of it by old ones that were more urgent."""
+        made = await self._one_of_each(db_session, customer_user, test_service)
+        ours = {str(one.id): name for name, one in made.items()}
+
+        listed = (await admin_client.get("/operations/disputes", params={"limit": 100})).json()["disputes"]
+
+        settled = [one["status"] in ("resolved", "closed") for one in listed]
+        assert settled == sorted(settled)
+        assert [ours[one["id"]] for one in listed if one["id"] in ours][-2:] in (["closed", "resolved"], ["resolved", "closed"])
+
+    @pytest.mark.parametrize("over", ["resolved", "closed"])
+    async def test_one_that_is_over_stays_as_it_is(self, over, admin_client, admin_user, db_session, customer_user, test_service):
+        """Also if it was closed without an answer. The reason is the one that whoever solves it reads."""
+        one = (await self._one_of_each(db_session, customer_user, test_service))[over]
+        path = f"/operations/disputes/{one.id}"
+        solved = await admin_client.post(f"{path}/resolve", json={"resolution_type": "no_action", "resolution_notes": "They talked about it"})
+
+        for status in DisputeStatus:
+            refused = await admin_client.patch(f"{path}/status", json={"status": status.value, "assigned_to": str(admin_user.id)})
+            assert (refused.status_code, refused.json()["detail"]) == (409, solved.json()["detail"]), status
+
+        assert solved.json()["detail"] == "Dispute is already resolved or closed"
+        await db_session.refresh(one)
+        assert (one.status.value, one.assigned_to, one.resolution_type) == (over, None, None)
+
+    @pytest.mark.parametrize("status", ["resolved", "closed"])
+    async def test_one_ends_only_with_an_answer(self, status, admin_client, admin_user, db_session, customer_user, test_service):
+        """Without one its customer would hear nothing, and nobody could solve it after that."""
+        one = (await self._one_of_each(db_session, customer_user, test_service))["under_review"]
+        path = f"/operations/disputes/{one.id}"
+
+        refused = await admin_client.patch(f"{path}/status", json={"status": status, "assigned_to": str(admin_user.id)})
+
+        assert (refused.status_code, refused.json()["detail"]) == (409, "A dispute ends with an answer: solve it, also if nothing has to be done")
+        await db_session.refresh(one)
+        assert (one.status, one.assigned_to) == (DisputeStatus.UNDER_REVIEW, None)
+        solved = await admin_client.post(f"{path}/resolve", json={"resolution_type": "no_action", "resolution_notes": "They talked about it"})
+        assert solved.status_code == 200
+
+    @pytest.mark.parametrize("status", [one.value for one in DisputeStatus])
+    async def test_each_state_can_be_asked_for(self, status, admin_client, db_session, customer_user, test_service):
+        made = await self._one_of_each(db_session, customer_user, test_service)
+
+        listed = (await admin_client.get("/operations/disputes", params={"status": status, "limit": 100})).json()["disputes"]
+
+        assert str(made[status].id) in [one["id"] for one in listed]
+        assert {one["status"] for one in listed} == {status}
+
+    async def test_the_page_of_one_says_all_that_their_list_does(self, admin_client, customer_client, db_session, customer_user, test_service):
+        """The list has the last ones only, and a notice can be about another one."""
+        one = (await self._one_of_each(db_session, customer_user, test_service))["open"]
+        one.discord_channel_id = "70"
+        await db_session.commit()
+        settled = {"resolution_type": "no_action", "resolution_notes": "They talked about it"}
+        assert (await admin_client.post(f"/operations/disputes/{one.id}/resolve", json=settled)).status_code == 200
+
+        listed, = [row for row in (await customer_client.get("/operations/disputes/my")).json()["disputes"] if row["id"] == str(one.id)]
+        page = (await customer_client.get(f"/operations/disputes/{one.id}")).json()
+
+        assert page["resolution"] == {
+            "type": listed.pop("resolution_type"), "notes": listed.pop("resolution_notes"),
+            "refund_amount": listed.pop("refund_amount"), "refund_balance": listed.pop("refund_balance"), "resolved_at": listed.pop("resolved_at"),
+        }
+        assert {key: page.get(key) for key in listed} == listed
+
 
 # ---------------------------------------------------------------------------
 # Dispute Resolution Notifications & Consequences (Story 8.7)
@@ -597,7 +695,6 @@ class TestResolutionNotifications:
             "category": "service_quality",
             "subject": "Notification test",
             "description": "Testing resolution notifications.",
-            "priority": 1,
         })
         assert resp.status_code == 200
         dispute_id = resp.json()["id"]
@@ -673,6 +770,33 @@ class TestResolutionNotifications:
         bq2 = await db_session.execute(select(User).where(User.id == booster_user.id))
         booster2 = bq2.scalar_one()
         assert booster2.warning_count == initial_count + 1
+
+    async def test_the_third_warning_reaches_the_admins_who_can_suspend_them(
+        self, admin_client, customer_client, db_session, customer_user, booster_user, admin_user, test_service
+    ):
+        """It went to every admin, also a suspended one or without the permission to do anything about it."""
+        admins = [
+            User(
+                discord_id=f"90000000000000088{number}", discord_username=name, role=UserRole.ADMIN, roles=["customer", "admin"],
+                is_guild_member=True, admin_permissions=permissions, is_banned=is_banned,
+            ) for number, (name, permissions, is_banned) in enumerate((
+                ("Users", ["MANAGE_USERS"], False), ("Orders", ["MANAGE_ORDERS"], False), ("None", [], False),
+                ("Suspended", ["MANAGE_USERS"], True),
+            ))
+        ]
+        db_session.add_all(admins)
+        await db_session.execute(update(User).where(User.id == booster_user.id).values(warning_count=2))
+        await db_session.commit()
+
+        await self._create_and_resolve(
+            admin_client, customer_client, db_session, customer_user, booster_user, test_service, "booster_warning",
+        )
+
+        told = await db_session.scalars(
+            select(User.discord_username).join(Notification, Notification.user_id == User.id)
+            .where(Notification.title.startswith("Booster Warning Threshold"))
+        )
+        assert sorted(told) == [admin_user.discord_username, "Users"]
 
     async def test_no_warning_increment_on_no_action(
         self, admin_client, customer_client, db_session, customer_user, booster_user, test_service

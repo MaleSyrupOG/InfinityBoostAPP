@@ -1,41 +1,29 @@
-import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { counted, formatDateTime, formatGold, goldColor } from '../../../utils/format'
+import { useState, type ReactNode } from 'react'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useAsked } from '../../../hooks/useAsked'
+import { everyPage } from '../../../utils/everyPage'
 import { useAuth } from '../../../context/AuthContext'
-import { adminApi } from '../../../services/api'
-import { DataTable, type Column, SlidePanel } from '../../../components/admin/shared'
-import { formatDate, formatGold } from '../../../utils/admin'
+import { hasRole } from '../../../services/api/auth'
+import { adminApi, type Transaction } from '../../../services/api'
+import { DataTable, type Column, DetailRow, SlidePanel } from '../../../components/admin/shared'
+import OrderLink from '../../../components/admin/OrderLink'
+import PageHead from '../../../components/admin/PageHead'
+import BlockTitle from '../../../components/ui/BlockTitle'
+import { FailedQuery } from '../../../components/ui/QueryError'
+import StatCard, { StatCards } from '../../../components/ui/StatCard'
+import ArrivedMail from '../../../components/addon/ArrivedMail'
+import HandOverDecision, { type Deciding } from '../../../components/admin/HandOverDecision'
+import { nameOfKey } from '../../../utils/wow-constants'
+import RefundsToSend from './RefundsToSend'
 
-interface Transaction {
-  id: string
-  order_id: string
-  type: string
-  gold_amount: number
-  paid_by_discord_id: string | null
-  paid_by_character: string | null
-  paid_by_realm: string | null
-  character_received: string
-  realm_received: string
-  payment_method: string | null
-  confirmed_by_discord_id: string | null
-  confirmed_by_discord_username: string | null
-  confirmed_at: string | null
-  notes: string | null
-  created_at: string
-  order_number: string | null
-  service_name: string | null
-}
-
-interface TopCharacter {
-  character: string
-  realm: string
-  total_gold: number
-  transaction_count: number
-}
-
-const typeStyles: Record<string, string> = {
+const typeStyles: Record<Transaction['type'], string> = {
   payment: 'bg-green-500/20 text-green-400',
   refund: 'bg-red-500/20 text-red-400',
   payout: 'bg-blue-500/20 text-blue-400',
+  advertiser_payout: 'bg-purple-500/20 text-purple-400',
+  commission_kept: 'bg-purple-500/20 text-purple-400',
+  paid_back: 'bg-orange-500/20 text-orange-400',
 }
 
 const columns: Column<Transaction>[] = [
@@ -44,7 +32,7 @@ const columns: Column<Transaction>[] = [
     header: 'Date',
     sortable: true,
     render: (row) => (
-      <span className="text-gray-400 whitespace-nowrap">{formatDate(row.created_at)}</span>
+      <span className="text-gray-400 whitespace-nowrap">{formatDateTime(row.created_at)}</span>
     ),
     csvValue: (row) => row.created_at,
   },
@@ -53,7 +41,7 @@ const columns: Column<Transaction>[] = [
     header: 'Order',
     sortable: true,
     render: (row) => (
-      <span className="font-mono">{row.order_number ?? '-'}</span>
+      row.order_number ? <OrderLink number={row.order_number} id={row.order_id} /> : <span>—</span>
     ),
   },
   {
@@ -61,128 +49,137 @@ const columns: Column<Transaction>[] = [
     header: 'Type',
     sortable: true,
     render: (row) => (
-      <span className={`px-2 py-1 rounded text-xs ${typeStyles[row.type] ?? 'bg-gray-500/20 text-gray-400'}`}>
-        {row.type}
+      <span className={`px-2 py-0.5 rounded text-xs font-medium whitespace-nowrap ${typeStyles[row.type]}`}>
+        {row.type_name}
       </span>
     ),
+    csvValue: (row) => row.type_name,
   },
   {
     key: 'gold_amount',
     header: 'Amount',
     sortable: true,
     render: (row) => (
-      <span className="text-wow-gold font-bold">{formatGold(row.gold_amount)}g</span>
+      <span className={`font-bold ${goldColor(row.gold_amount)}`}>{formatGold(row.gold_amount)}</span>
     ),
   },
   {
-    key: 'character_received',
+    key: 'received_by',
     header: 'Received By',
     render: (row) => (
-      <span>{row.character_received}-{row.realm_received}</span>
+      <span className="break-words">
+        {row.received_by}
+        {row.received_with && <span className="block text-xs text-gray-400">{row.received_with}</span>}
+      </span>
     ),
-    csvValue: (row) => `${row.character_received}-${row.realm_received}`,
+    csvValue: (row) => row.received_with ? `${row.received_by} (${row.received_with})` : row.received_by,
   },
   {
     key: 'payment_method',
     header: 'Method',
     render: (row) => (
-      <span className="text-gray-400">{row.payment_method ?? '-'}</span>
+      <span className="text-gray-400">{row.payment_method ? nameOfKey(row.payment_method) : '—'}</span>
     ),
+    csvValue: (row) => (row.payment_method ? nameOfKey(row.payment_method) : ''),
   },
   {
     key: 'confirmed_by_discord_username',
     header: 'Confirmed By',
     render: (row) => (
-      <span className="text-gray-400">{row.confirmed_by_discord_username ?? '-'}</span>
+      <span className="text-gray-400">{row.confirmed_by_discord_username ?? '—'}</span>
     ),
   },
 ]
 
-function StatsCardSkeleton() {
-  return (
-    <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
-      {Array.from({ length: 4 }).map((_, i) => (
-        <div key={i} className="card p-4 sm:p-6">
-          <div className="h-7 w-24 bg-wow-accent/50 animate-pulse rounded mb-2" />
-          <div className="h-4 w-32 bg-wow-accent/30 animate-pulse rounded" />
-        </div>
-      ))}
-    </div>
-  )
-}
-
 export default function TransactionsTab() {
   const { user, isAuthenticated } = useAuth()
   const [selectedTransaction, setSelectedTransaction] = useState<Transaction | null>(null)
+  const [deciding, setDeciding] = useState<Deciding | null>(null)
 
-  const { data: transactionsData, isLoading: transactionsLoading } = useQuery({
-    queryKey: ['admin-transactions'],
-    queryFn: () => adminApi.listTransactions({ page_size: 100 }),
-    enabled: isAuthenticated && user?.role === 'admin',
+  const { asked, forApi, ask } = useAsked()
+
+  const transactionsQuery = useQuery({
+    queryKey: ['admin-transactions', forApi],
+    queryFn: () => adminApi.listTransactions(forApi),
+    enabled: isAuthenticated && hasRole(user, 'admin'),
+    placeholderData: keepPreviousData,
   })
+  const { data: transactionsData, isPlaceholderData } = transactionsQuery
 
-  const { data: transactionStatsData, isLoading: statsLoading } = useQuery({
+  const statsQuery = useQuery({
     queryKey: ['admin-transaction-stats'],
     queryFn: () => adminApi.getTransactionStats(),
-    enabled: isAuthenticated && user?.role === 'admin',
+    enabled: isAuthenticated && hasRole(user, 'admin'),
   })
 
-  const statsCards = [
-    { label: 'Payments Received', value: transactionStatsData?.data?.total_payments_received ?? 0, color: 'text-green-400' },
-    { label: 'Refunds', value: transactionStatsData?.data?.total_refunds ?? 0, color: 'text-red-400' },
-    { label: 'Booster Payouts', value: transactionStatsData?.data?.total_payouts ?? 0, color: 'text-blue-400' },
-    { label: 'Net Gold', value: transactionStatsData?.data?.net_gold ?? 0, color: 'text-wow-gold' },
-  ]
+  const stats = statsQuery.data?.data
+  const gold = (amount?: number | null) => ({ value: stats && formatGold(amount ?? 0), color: goldColor(amount) })
+  const receivers = stats?.top_receiving_characters ?? []
 
   return (
     <div className="space-y-4 sm:space-y-6">
-      {/* Transaction Stats */}
-      {statsLoading ? (
-        <StatsCardSkeleton />
-      ) : transactionStatsData?.data ? (
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
-          {statsCards.map((card) => (
-            <div key={card.label} className="card p-4 sm:p-6">
-              <div className={`text-lg sm:text-2xl font-bold ${card.color}`}>
-                {card.value.toLocaleString()}g
-              </div>
-              <div className="text-gray-400 text-xs sm:text-sm">{card.label}</div>
-            </div>
-          ))}
-        </div>
-      ) : null}
+      <PageHead />
 
-      {/* Top Receiving Characters */}
-      {(transactionStatsData?.data?.top_receiving_characters?.length ?? 0) > 0 && (
+      {/* Each one is the sum of its rows in the table */}
+      {statsQuery.isLoadingError ? <FailedQuery query={statsQuery} what="the gold totals" /> : (
+        <div role="group" aria-label="The gold of the platform">
+          <StatCards className="xl:grid-cols-5 max-xl:[&>:last-child]:col-span-2">
+            <StatCard label="Payments Received" {...gold(stats?.total_payments_received)} />
+            <StatCard label="Refunds" {...gold(stats?.total_refunds)} />
+            <StatCard label="Booster Payouts" {...gold(stats?.total_payouts)} />
+            <StatCard label="Advertiser Payouts" {...gold(stats?.total_advertiser_payouts)} />
+            <StatCard
+              label="Net Gold" {...gold(stats?.net_gold)}
+              note={(
+                <>
+                  {!!stats?.pending_refunds && <span className="block text-amber-300">{formatGold(stats.pending_refunds)} of it goes back to customers</span>}
+                  Includes unfinished orders and gold still owed, which Platform Earnings leaves out.
+                </>
+              )}
+            />
+          </StatCards>
+        </div>
+      )}
+
+      <RefundsToSend isSettled={!statsQuery.isLoading} />
+
+      <div className="card p-4 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-x-3">
+          <BlockTitle>All Transactions</BlockTitle>
+          {/* What it opens needs the whole line */}
+          <div className="mb-4 has-[section]:w-full"><ArrivedMail /></div>
+        </div>
+        <DataTable
+          columns={columns}
+          data={transactionsData?.data?.transactions ?? []}
+          isLoading={transactionsQuery.isLoading}
+          from={{ query: transactionsQuery, what: 'the transactions' }}
+          searchPlaceholder="Search by order, person or type..."
+          searchKeys={['order_number', 'type_name', 'received_by', 'confirmed_by_discord_username']}
+          onRowClick={(row) => setSelectedTransaction(row)}
+          emptyMessage="No transactions yet"
+          exportFilename="transactions"
+          pages={{
+            asked, ask, total: transactionsData?.data?.total ?? 0, isOld: isPlaceholderData,
+            every: () => everyPage<Transaction>(100, (page) => adminApi.listTransactions({ ...forApi, page, page_size: 100 }).then(({ data }) => ({ rows: data.transactions, total: data.total }))),
+          }}
+        />
+      </div>
+
+      {receivers.length > 0 && (
         <div className="card p-4 sm:p-6">
-          <h3 className="text-base sm:text-lg font-bold mb-3">Top Receiving Characters</h3>
+          <BlockTitle>Top Receiving Characters</BlockTitle>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {transactionStatsData!.data.top_receiving_characters.map((char: TopCharacter, i: number) => (
-              <div key={i} className="bg-wow-accent rounded p-3">
-                <div className="font-bold">{char.character}-{char.realm}</div>
-                <div className="text-wow-gold">{char.total_gold.toLocaleString()}g</div>
-                <div className="text-xs text-gray-400">{char.transaction_count} transactions</div>
+            {receivers.map((char) => (
+              <div key={`${char.character}-${char.realm}`} className="bg-wow-accent rounded-lg p-3">
+                <div className="font-bold break-words">{char.character}-{char.realm}</div>
+                <div className={goldColor(char.total_gold)}>{formatGold(char.total_gold)}</div>
+                <div className="text-xs text-gray-400">{counted(char.transaction_count, 'transaction')}</div>
               </div>
             ))}
           </div>
         </div>
       )}
-
-      {/* Transactions DataTable */}
-      <div className="card p-4 sm:p-6">
-        <h2 className="text-lg sm:text-xl font-bold mb-4">Transaction History</h2>
-        <DataTable
-          columns={columns}
-          data={transactionsData?.data?.transactions ?? []}
-          isLoading={transactionsLoading}
-          searchPlaceholder="Search by order number..."
-          searchKeys={['order_number', 'type', 'confirmed_by_discord_username']}
-          onRowClick={(row) => setSelectedTransaction(row)}
-          emptyMessage="No transactions recorded yet"
-          emptyDescription="Transactions will appear here once orders are processed"
-          exportFilename="transactions"
-        />
-      </div>
 
       {/* Transaction Detail Panel */}
       <SlidePanel
@@ -191,49 +188,59 @@ export default function TransactionsTab() {
         title="Transaction Detail"
       >
         {selectedTransaction && (
-          <TransactionDetail transaction={selectedTransaction} />
+          <>
+            <TransactionDetail transaction={selectedTransaction} />
+            {selectedTransaction.can_undo && selectedTransaction.order_number && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDeciding({ what: 'undo', orderNumber: selectedTransaction.order_number!, customer: 'The customer', advertiser: 'its advertiser' })
+                  setSelectedTransaction(null)
+                }}
+                className="btn-danger mt-6 text-sm"
+              >
+                This Was a Mistake
+              </button>
+            )}
+            {selectedTransaction.another_undoes && <p className="mt-6 text-sm text-gray-400">{selectedTransaction.another_undoes}</p>}
+          </>
         )}
       </SlidePanel>
+      <HandOverDecision deciding={deciding} onClose={() => setDeciding(null)} />
     </div>
   )
 }
 
 function TransactionDetail({ transaction }: { transaction: Transaction }) {
-  const typeBadge = typeStyles[transaction.type] ?? 'bg-gray-500/20 text-gray-400'
-
-  const fields: Array<{ label: string; value: string | null }> = [
-    { label: 'Order Number', value: transaction.order_number },
-    { label: 'Date', value: formatDate(transaction.created_at) },
-    { label: 'Character', value: transaction.character_received },
-    { label: 'Realm', value: transaction.realm_received },
-    { label: 'Payment Method', value: transaction.payment_method },
-    { label: 'Confirmed By', value: transaction.confirmed_by_discord_username },
-    { label: 'Confirmed At', value: transaction.confirmed_at ? formatDate(transaction.confirmed_at) : null },
-    { label: 'Paid By (Character)', value: transaction.paid_by_character },
-    { label: 'Paid By (Realm)', value: transaction.paid_by_realm },
-    { label: 'Service', value: transaction.service_name },
-    { label: 'Notes', value: transaction.notes },
+  // What it does not have has no line
+  const fields: [name: string, value: ReactNode][] = [
+    ['Order', transaction.order_number && <OrderLink number={transaction.order_number} id={transaction.order_id} />],
+    ['Date', formatDateTime(transaction.created_at)],
+    ['Received By', transaction.received_by],
+    ['With the Character', transaction.received_with],
+    ['Method', transaction.payment_method && nameOfKey(transaction.payment_method)],
+    ['Confirmed By', transaction.confirmed_by_discord_username],
+    ['Confirmed', transaction.confirmed_at && formatDateTime(transaction.confirmed_at)],
+    ['Paid by the Character', transaction.paid_by_character && [transaction.paid_by_character, transaction.paid_by_realm].filter(Boolean).join('-')],
+    ['Service', transaction.service_name],
+    ['Notes', transaction.notes],
   ]
 
   return (
     <div className="space-y-4">
       {/* Type badge + amount header */}
       <div className="flex items-center justify-between">
-        <span className={`px-3 py-1 rounded text-sm font-medium ${typeBadge}`}>
-          {transaction.type}
+        <span className={`px-3 py-1 rounded text-sm font-medium ${typeStyles[transaction.type]}`}>
+          {transaction.type_name}
         </span>
-        <span className="text-wow-gold font-bold text-lg">
-          {formatGold(transaction.gold_amount)}g
+        <span className={`font-bold text-lg ${goldColor(transaction.gold_amount)}`}>
+          {formatGold(transaction.gold_amount)}
         </span>
       </div>
 
-      {/* Detail fields */}
       <div className="space-y-3">
-        {fields.map(({ label, value }) => (
-          <div key={label} className="flex justify-between items-start gap-4">
-            <span className="text-gray-400 text-sm shrink-0">{label}</span>
-            <span className="text-white text-sm text-right">{value ?? '-'}</span>
-          </div>
+        {fields.filter(([, value]) => value).map(([name, value]) => (
+          <DetailRow key={name} label={name}><span className="text-white text-sm text-right min-w-0 break-words">{value}</span></DetailRow>
         ))}
       </div>
     </div>

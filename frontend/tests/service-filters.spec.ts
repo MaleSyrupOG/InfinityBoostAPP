@@ -193,7 +193,7 @@ async function mockServicesApis(page: Page, services = MOCK_SERVICES) {
   // In dev: VITE_API_URL may point to api.infinityboost.me (production API)
   // or requests may go through the /api/ proxy on localhost.
   await page.route((url) => {
-    return url.hostname === 'api.infinityboost.me' || url.pathname.startsWith('/api/');
+    return url.origin === 'http://localhost:8000' || url.pathname.startsWith('/api/');
   }, handler);
 }
 
@@ -276,7 +276,7 @@ test.describe('Service filters (Story 1.3)', () => {
     await page.waitForTimeout(500);
     await page.waitForLoadState('networkidle');
 
-    await expect(page.getByText(/no results for/i)).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'No Services Match Your Filters' })).toBeVisible();
   });
 
   test('price range filter toggle shows inputs', async ({ page }) => {
@@ -303,10 +303,8 @@ test.describe('Service filters (Story 1.3)', () => {
 
     // Apply
     await page.getByRole('button', { name: /apply/i }).click();
-    await page.waitForTimeout(300);
-
-    const url = new URL(page.url());
-    expect(url.searchParams.get('price_max')).toBe('60000');
+    await expect.poll(() => new URL(page.url()).searchParams.get('price_max')).toBe('60000');
+    await expect(page.getByRole('button', { name: /price range.*active/i })).toBeVisible();
   });
 
   test('filter pills show for active search filter', async ({ page }) => {
@@ -415,5 +413,27 @@ test.describe('Service filters (Story 1.3)', () => {
     const url = new URL(page.url());
     expect(url.searchParams.has('search')).toBe(false);
     expect(url.searchParams.has('price_min')).toBe(false);
+  });
+
+  test('a guest starting a custom order is sent to the real login', async ({ page }) => {
+    await mockServicesApis(page);
+    await page.route('**/auth/oauth-state', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ state: 'nonce-1' }) }));
+    await page.route('https://discord.com/**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: 'discord' }));
+    await page.goto(`/services?game=${GAME_ID}&category=custom_order`);
+
+    const discord = page.waitForRequest(/discord\.com\/api\/oauth2\/authorize\?.*state=nonce-1/);
+    await page.getByRole('button', { name: 'Sign In to Order' }).click();
+    await discord;
+  });
+
+  test('service cards carry no invented popularity or scarcity', async ({ page }) => {
+    // These first characters used to produce "Trending", "Only 2 spots left!" and "Best Seller".
+    const services = MOCK_SERVICES.map((service, index) => ({ ...service, id: `${index + 4}${service.id.slice(1)}` }));
+    await mockServicesApis(page, services);
+    await goToServices(page);
+
+    await expect(page.getByText(services[0].name).first()).toBeVisible();
+    await expect(page.getByText(/Trending|spots left|Best Seller/)).toHaveCount(0);
   });
 });

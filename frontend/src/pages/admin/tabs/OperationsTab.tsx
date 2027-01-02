@@ -1,69 +1,82 @@
+import PageTitle from '../../../components/PageTitle'
 import { useState } from 'react'
+import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { Navigate, useSearchParams } from 'react-router'
 import { useAuth } from '../../../context/AuthContext'
-import { operationsApi, SLAConfig, SLABreach, Dispute, BoosterShift } from '../../../services/api'
-import { DataTable, type Column, SlidePanel, ConfirmAction, useToast } from '../../../components/admin/shared'
+import { hasRole } from '../../../services/api/auth'
+import { ROUTES } from '../../../constants/routes'
+import { categoryName, categoryOptions, operationsApi, SLABreach, SLAConfig } from '../../../services/api'
+import BoosterRanking from './BoosterRanking'
+import { DataTable, type Column, OnlySome, SlidePanel, ConfirmAction, useToast } from '../../../components/admin/shared'
+import BlockTitle from '../../../components/ui/BlockTitle'
+import Field from '../../../components/ui/Field'
+import { FailedQuery } from '../../../components/ui/QueryError'
+import StatCard, { StatCards } from '../../../components/ui/StatCard'
+import OrderLink from '../../../components/admin/OrderLink'
+import StatusBadge from '../../../components/ui/StatusBadge'
+import { apiReason } from '../../../utils/apiError'
+import { stateOf } from '../../../utils/status'
+import { formatDateTime, formatDuration, formatPercent } from '../../../utils/format'
 
-const categoryOptions = [
-  { value: 'MYTHIC_PLUS', label: 'Mythic+' },
-  { value: 'RAID', label: 'Raids' },
-  { value: 'PVP', label: 'PvP' },
-  { value: 'LEVELING', label: 'Leveling' },
-  { value: 'ACHIEVEMENT', label: 'Achievements' },
-]
+/** The three waits of an order that can have a limit, with the names of the list. */
+const KINDS = [['assignment', 'Assignment'], ['start', 'Start'], ['completion', 'Completion']] as const
+const kindOf = (type: string) => KINDS.find(([kind]) => kind === type)?.[1] ?? type
+
+/** Without the "~" of an estimate: a limit is exactly what an admin wrote. */
+const exactly = (minutes: number) => formatDuration(minutes).replace('~', '')
+
+/** A button that is only its icon, with room for a finger. */
+const ICON = 'w-11 h-11 flex items-center justify-center rounded text-gray-400 hover:bg-wow-accent/50 transition-colors'
+
+/** What a time limit is of. The one of a service goes away with it. */
+const limitOf = (config: SLAConfig) => (config.is_global ? 'All Services' : config.category ? categoryName(config.category) : config.service_name!)
+
+/** The boxes of a time limit, for a new one and for one that is there. */
+function LimitTimes({ config }: { config?: SLAConfig }) {
+  return (
+    <>
+      <Field label="Assignment (minutes)" required hint="How long an order can wait for its booster.">
+        {(control) => <input {...control} type="number" name="max_assignment_time" defaultValue={config?.max_assignment_time ?? 60} min={5} className="input w-full" required />}
+      </Field>
+      <Field label="Start (minutes)" required hint="How long its booster can wait to start it.">
+        {(control) => <input {...control} type="number" name="max_start_time" defaultValue={config?.max_start_time ?? 120} min={5} className="input w-full" required />}
+      </Field>
+      <Field label="Completion (minutes)" optional hint="Empty: the expected duration of the service.">
+        {(control) => <input {...control} type="number" name="max_completion_time" defaultValue={config?.max_completion_time ?? ''} min={30} className="input w-full" />}
+      </Field>
+    </>
+  )
+}
 
 export default function OperationsTab() {
   const { user, isAuthenticated } = useAuth()
   const queryClient = useQueryClient()
   const { addToast } = useToast()
+  const [searchParams] = useSearchParams()
   const [slaDays, setSLADays] = useState(30)
-  const [disputeStatusFilter, setDisputeStatusFilter] = useState<string>('')
-  const [selectedDispute, setSelectedDispute] = useState<Dispute | null>(null)
   const [slaPanel, setSlaPanel] = useState<'create' | 'edit' | null>(null)
   const [editingSLAConfig, setEditingSLAConfig] = useState<SLAConfig | null>(null)
-  const [deleteSLATarget, setDeleteSLATarget] = useState<string | null>(null)
-
+  const [deleteSLATarget, setDeleteSLATarget] = useState<SLAConfig | null>(null)
   // Operations queries
-  const { data: slaStatsData, isLoading: slaStatsLoading } = useQuery({
+  const slaStatsQuery = useQuery({
     queryKey: ['sla-stats', slaDays],
     queryFn: () => operationsApi.getSLAStats(slaDays),
-    enabled: isAuthenticated && user?.role === 'admin',
+    enabled: isAuthenticated && hasRole(user, 'admin'),
   })
+  const stats = slaStatsQuery.data?.data
 
-  const { data: slaConfigsData } = useQuery({
+  const slaConfigsQuery = useQuery({
     queryKey: ['sla-configs'],
     queryFn: () => operationsApi.getSLAConfigs(),
-    enabled: isAuthenticated && user?.role === 'admin',
+    enabled: isAuthenticated && hasRole(user, 'admin'),
   })
+  const slaConfigsData = slaConfigsQuery.data
 
-  const { data: slaBreachesData, isLoading: slaBreachesLoading } = useQuery({
+  const slaBreachesQuery = useQuery({
     queryKey: ['sla-breaches'],
     queryFn: () => operationsApi.getSLABreaches({ limit: 50 }),
-    enabled: isAuthenticated && user?.role === 'admin',
-  })
-
-  const { data: disputesData, isLoading: disputesLoading } = useQuery({
-    queryKey: ['disputes', disputeStatusFilter],
-    queryFn: () => operationsApi.getDisputes({ status: disputeStatusFilter || undefined, limit: 50 }),
-    enabled: isAuthenticated && user?.role === 'admin',
-  })
-
-  const { data: disputeStatsData } = useQuery({
-    queryKey: ['dispute-stats'],
-    queryFn: () => operationsApi.getDisputeStats(),
-    enabled: isAuthenticated && user?.role === 'admin',
-  })
-
-  const { data: shiftsData, isLoading: shiftsLoading } = useQuery({
-    queryKey: ['shifts'],
-    queryFn: () => operationsApi.getShifts(),
-    enabled: isAuthenticated && user?.role === 'admin',
-  })
-
-  const { data: autoAssignData } = useQuery({
-    queryKey: ['auto-assign-config'],
-    queryFn: () => operationsApi.getAutoAssignConfig(),
-    enabled: isAuthenticated && user?.role === 'admin',
+    enabled: isAuthenticated && hasRole(user, 'admin'),
   })
 
   // Mutations
@@ -73,24 +86,24 @@ export default function OperationsTab() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['sla-configs'] })
       setSlaPanel(null)
-      addToast({ type: 'success', title: 'SLA rule created' })
+      addToast({ type: 'success', title: 'Time limit created' })
     },
     onError: (err: any) => {
-      addToast({ type: 'error', title: 'Failed to create SLA rule', message: err.response?.data?.detail || err.message })
+      addToast({ type: 'error', title: 'Failed to create the time limit', message: apiReason(err, err.message) })
     },
   })
 
   const updateSLAConfigMutation = useMutation({
-    mutationFn: ({ configId, data }: { configId: string; data: { max_assignment_time?: number; max_start_time?: number; max_completion_time?: number; warning_threshold?: number; critical_threshold?: number } }) =>
+    mutationFn: ({ configId, data }: { configId: string; data: { max_assignment_time?: number; max_start_time?: number; max_completion_time?: number | null; warning_threshold?: number; critical_threshold?: number } }) =>
       operationsApi.updateSLAConfig(configId, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['sla-configs'] })
       setSlaPanel(null)
       setEditingSLAConfig(null)
-      addToast({ type: 'success', title: 'SLA rule updated' })
+      addToast({ type: 'success', title: 'Time limit saved' })
     },
     onError: (err: any) => {
-      addToast({ type: 'error', title: 'Failed to update SLA rule', message: err.response?.data?.detail || err.message })
+      addToast({ type: 'error', title: 'Failed to save the time limit', message: apiReason(err, err.message) })
     },
   })
 
@@ -99,37 +112,10 @@ export default function OperationsTab() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['sla-configs'] })
       setDeleteSLATarget(null)
-      addToast({ type: 'success', title: 'SLA rule deleted' })
+      addToast({ type: 'success', title: 'Time limit deleted' })
     },
     onError: (err: any) => {
-      addToast({ type: 'error', title: 'Failed to delete SLA rule', message: err.response?.data?.detail || err.message })
-    },
-  })
-
-  const updateDisputeStatusMutation = useMutation({
-    mutationFn: ({ disputeId, data }: { disputeId: string; data: { status: string; assigned_to?: string } }) =>
-      operationsApi.updateDisputeStatus(disputeId, data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['disputes'] })
-      queryClient.invalidateQueries({ queryKey: ['dispute-stats'] })
-      addToast({ type: 'success', title: 'Dispute status updated' })
-    },
-    onError: (err: any) => {
-      addToast({ type: 'error', title: 'Failed to update dispute', message: err.response?.data?.detail || err.message })
-    },
-  })
-
-  const resolveDisputeMutation = useMutation({
-    mutationFn: ({ disputeId, data }: { disputeId: string; data: { resolution_type: string; resolution_notes: string; refund_amount?: number } }) =>
-      operationsApi.resolveDispute(disputeId, data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['disputes'] })
-      queryClient.invalidateQueries({ queryKey: ['dispute-stats'] })
-      setSelectedDispute(null)
-      addToast({ type: 'success', title: 'Dispute resolved' })
-    },
-    onError: (err: any) => {
-      addToast({ type: 'error', title: 'Failed to resolve dispute', message: err.response?.data?.detail || err.message })
+      addToast({ type: 'error', title: 'Failed to delete the time limit', message: apiReason(err, err.message) })
     },
   })
 
@@ -140,27 +126,21 @@ export default function OperationsTab() {
       header: 'Order',
       sortable: true,
       render: (breach) => (
-        <span className="font-medium">{breach.order_number || breach.order_id.slice(0, 8)}</span>
+        <OrderLink number={breach.order_number || breach.order_id.slice(0, 8)} id={breach.order_id} />
       ),
     },
     {
       key: 'breach_type',
       header: 'Type',
       sortable: true,
-      render: (breach) => <span className="capitalize">{breach.breach_type}</span>,
+      render: (breach) => <span>{kindOf(breach.breach_type)}</span>,
     },
     {
       key: 'status',
       header: 'Status',
       sortable: true,
       render: (breach) => (
-        <span className={`px-2 py-1 rounded text-xs ${
-          breach.status === 'breached' ? 'bg-red-500/20 text-red-400' :
-          breach.status === 'warning' ? 'bg-yellow-500/20 text-yellow-400' :
-          'bg-green-500/20 text-green-400'
-        }`}>
-          {breach.status}
-        </span>
+        <StatusBadge kind="sla" status={breach.status} />
       ),
     },
     {
@@ -168,7 +148,7 @@ export default function OperationsTab() {
       header: 'Expected By',
       sortable: true,
       render: (breach) => (
-        <span className="text-gray-400">{new Date(breach.expected_by).toLocaleString()}</span>
+        <span className="text-gray-400">{formatDateTime(breach.expected_by)}</span>
       ),
     },
     {
@@ -177,359 +157,132 @@ export default function OperationsTab() {
       sortable: true,
       render: (breach) => (
         <span className="text-red-400">
-          {breach.time_over_minutes ? `+${breach.time_over_minutes}min` : '-'}
+          {breach.time_over_minutes ? formatDuration(breach.time_over_minutes) : '—'}
         </span>
       ),
     },
   ]
 
-  const disputeColumns: Column<Dispute>[] = [
-    {
-      key: 'order_number',
-      header: 'Order',
-      sortable: true,
-      render: (dispute) => <span className="font-medium">{dispute.order_number || '-'}</span>,
-    },
-    {
-      key: 'customer_name',
-      header: 'Customer',
-      sortable: true,
-      render: (dispute) => <span>{dispute.customer_name || 'Unknown'}</span>,
-    },
-    {
-      key: 'category',
-      header: 'Category',
-      sortable: true,
-      render: (dispute) => <span className="capitalize">{dispute.category.replace('_', ' ')}</span>,
-    },
-    {
-      key: 'subject',
-      header: 'Subject',
-      render: (dispute) => (
-        <span className="max-w-[200px] truncate block">{dispute.subject}</span>
-      ),
-    },
-    {
-      key: 'priority',
-      header: 'Priority',
-      sortable: true,
-      render: (dispute) => (
-        <span className={`px-2 py-1 rounded text-xs ${
-          dispute.priority === 3 ? 'bg-red-500/20 text-red-400' :
-          dispute.priority === 2 ? 'bg-yellow-500/20 text-yellow-400' :
-          'bg-gray-500/20 text-gray-400'
-        }`}>
-          {dispute.priority === 3 ? 'High' : dispute.priority === 2 ? 'Medium' : 'Low'}
-        </span>
-      ),
-    },
-    {
-      key: 'status',
-      header: 'Status',
-      sortable: true,
-      render: (dispute) => (
-        <span className={`px-2 py-1 rounded text-xs ${
-          dispute.status === 'resolved' ? 'bg-green-500/20 text-green-400' :
-          dispute.status === 'open' ? 'bg-yellow-500/20 text-yellow-400' :
-          dispute.status === 'escalated' ? 'bg-red-500/20 text-red-400' :
-          'bg-blue-500/20 text-blue-400'
-        }`}>
-          {dispute.status.replace('_', ' ')}
-        </span>
-      ),
-    },
-  ]
+  const breaches: SLABreach[] = slaBreachesQuery.data?.data?.breaches || []
 
-  const shiftColumns: Column<BoosterShift>[] = [
-    {
-      key: 'booster_name',
-      header: 'Booster',
-      sortable: true,
-      render: (shift) => <span className="font-medium">{shift.booster_name || 'Unknown'}</span>,
-    },
-    {
-      key: 'start_time',
-      header: 'Start',
-      sortable: true,
-      render: (shift) => <span>{new Date(shift.start_time).toLocaleString()}</span>,
-    },
-    {
-      key: 'end_time',
-      header: 'End',
-      sortable: true,
-      render: (shift) => <span>{new Date(shift.end_time).toLocaleString()}</span>,
-    },
-    {
-      key: 'specialties',
-      header: 'Specialties',
-      render: (shift) => (
-        <span>{shift.specialties.length > 0 ? shift.specialties.join(', ') : 'Any'}</span>
-      ),
-    },
-    {
-      key: 'orders_taken',
-      header: 'Orders',
-      sortable: true,
-      render: (shift) => <span>{shift.orders_taken}/{shift.max_orders}</span>,
-    },
-    {
-      key: 'status',
-      header: 'Status',
-      sortable: true,
-      render: (shift) => (
-        <span className={`px-2 py-1 rounded text-xs ${
-          shift.status === 'available' ? 'bg-green-500/20 text-green-400' :
-          shift.status === 'booked' ? 'bg-blue-500/20 text-blue-400' :
-          shift.status === 'completed' ? 'bg-gray-500/20 text-gray-400' :
-          'bg-red-500/20 text-red-400'
-        }`}>
-          {shift.status}
-        </span>
-      ),
-    },
-  ]
-
-  const breaches: SLABreach[] = slaBreachesData?.data?.breaches || []
-  const disputes: Dispute[] = disputesData?.data?.disputes || []
-  const shifts: BoosterShift[] = shiftsData?.data?.shifts || []
+  // The disputes were in this page: a link to one opens it where they are now
+  const dispute = searchParams.get('dispute')
+  if (dispute) return <Navigate to={ROUTES.adminDispute(dispute)} replace />
 
   return (
     <>
       <div className="space-y-6">
-        {/* SLA Overview */}
-        <div className="card p-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-            <h3 className="text-lg font-bold">SLA Monitoring</h3>
-            <div className="flex items-center gap-4">
-              <select
-                value={slaDays}
-                onChange={(e) => setSLADays(parseInt(e.target.value))}
-                className="select text-sm"
-              >
-                <option value={7}>Last 7 days</option>
-                <option value={30}>Last 30 days</option>
-                <option value={90}>Last 90 days</option>
-              </select>
-              <button
-                onClick={() => {
-                  setEditingSLAConfig(null)
-                  setSlaPanel('create')
-                }}
-                className="btn-primary text-sm"
-              >
-                + Add SLA Rule
-              </button>
-            </div>
+        <PageTitle />
+
+        <section className="card p-4 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-x-3">
+            <BlockTitle>Late Orders</BlockTitle>
+            <select value={slaDays} onChange={(e) => setSLADays(parseInt(e.target.value))} className="select text-sm w-auto mb-4" aria-label="Period">
+              <option value={7}>Last 7 days</option>
+              <option value={30}>Last 30 days</option>
+              <option value={90}>Last 90 days</option>
+            </select>
           </div>
+          {slaStatsQuery.isLoadingError ? <FailedQuery query={slaStatsQuery} what="the figures of the late orders" /> : (
+            <StatCards className="lg:grid-cols-3 max-lg:[&>:last-child]:col-span-2">
+              <StatCard label="Orders" value={stats?.total_orders} help="The ones that were created in these days." />
+              <StatCard
+                label="Late Rate" value={stats?.total_orders ? formatPercent(stats.breach_rate) : undefined}
+                color={!stats?.total_orders ? undefined : stats.breach_rate > 10 ? 'text-red-400' : stats.breach_rate > 5 ? 'text-yellow-400' : 'text-green-400'}
+                help="The late ones for each 100 orders of these days. One that was late to start and to end counts twice."
+              />
+              <StatCard
+                label="Late Orders" value={stats?.total_breaches} color={stats?.total_breaches ? 'text-red-400' : undefined}
+                note={stats && KINDS.map(([kind, name]) => `${name} ${stats.by_type?.[kind] ?? 0}`).join(' · ')}
+              />
+            </StatCards>
+          )}
+        </section>
 
-          {/* SLA Stats */}
-          {slaStatsLoading ? (
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-              {[...Array(4)].map((_, i) => (
-                <div key={i} className="bg-midnight-deep rounded-lg p-4 animate-pulse text-center">
-                  <div className="h-7 w-16 bg-wow-accent/40 rounded mx-auto mb-2" />
-                  <div className="h-3 w-20 bg-wow-accent/30 rounded mx-auto" />
-                </div>
-              ))}
+        <section className="card p-4 sm:p-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-x-3">
+            <BlockTitle id="time-limits">Time Limits</BlockTitle>
+            <button
+              type="button"
+              onClick={() => {
+                setEditingSLAConfig(null)
+                setSlaPanel('create')
+              }}
+              className="btn-primary text-sm whitespace-nowrap inline-flex items-center justify-center gap-1.5 mb-4"
+            >
+              <Plus size={14} />
+              Create Time Limit
+            </button>
+          </div>
+          <p className="text-sm text-gray-400 mb-3">
+            Each order is watched with the expected duration of its service. A time limit changes it, and also says how long an order can wait to be assigned and to start.
+          </p>
+          {slaConfigsQuery.isLoading ? (
+            <div className="space-y-2" aria-hidden="true">
+              {[...Array(2)].map((_, i) => <div key={i} className="h-20 bg-wow-accent/50 rounded-lg animate-pulse" />)}
             </div>
-          ) : slaStatsData?.data ? (
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-              <div className="bg-midnight-deep rounded-lg p-4 text-center">
-                <div className="text-2xl font-bold text-blue-400">{slaStatsData.data.total_orders}</div>
-                <div className="text-xs text-gray-400">Total Orders</div>
-              </div>
-              <div className="bg-midnight-deep rounded-lg p-4 text-center">
-                <div className="text-2xl font-bold text-red-400">{slaStatsData.data.total_breaches}</div>
-                <div className="text-xs text-gray-400">SLA Breaches</div>
-              </div>
-              <div className="bg-midnight-deep rounded-lg p-4 text-center">
-                <div className={`text-2xl font-bold ${slaStatsData.data.breach_rate > 10 ? 'text-red-400' : slaStatsData.data.breach_rate > 5 ? 'text-yellow-400' : 'text-green-400'}`}>
-                  {slaStatsData.data.breach_rate}%
-                </div>
-                <div className="text-xs text-gray-400">Breach Rate</div>
-              </div>
-              <div className="bg-midnight-deep rounded-lg p-4 text-center">
-                <div className="text-lg font-bold text-purple-400">
-                  A:{slaStatsData.data.by_type?.assignment || 0} S:{slaStatsData.data.by_type?.start || 0} C:{slaStatsData.data.by_type?.completion || 0}
-                </div>
-                <div className="text-xs text-gray-400">By Type (Assign/Start/Complete)</div>
-              </div>
-            </div>
-          ) : null}
-
-          {/* SLA Configs */}
-          <h4 className="text-sm font-bold text-gray-400 mb-3">Active SLA Rules</h4>
-          {slaConfigsData?.data?.configs && slaConfigsData.data.configs.length > 0 ? (
-            <div className="space-y-2 mb-6">
+          ) : slaConfigsQuery.isLoadingError ? (
+            <FailedQuery query={slaConfigsQuery} what="the time limits" />
+          ) : slaConfigsData?.data?.configs?.length ? (
+            <ul aria-labelledby="time-limits" className="space-y-2">
               {slaConfigsData.data.configs.map((config: SLAConfig) => (
-                <div key={config.id} className="bg-midnight-deep rounded-lg p-3 flex items-center justify-between">
-                  <div className="flex-1">
-                    <span className="font-medium">
-                      {config.is_global ? 'Global Default' : config.category ? `Category: ${config.category}` : `Service: ${config.service_id?.slice(0, 8)}...`}
-                    </span>
+                <li key={config.id} className="bg-midnight-deep rounded-lg p-3 flex items-center justify-between gap-2">
+                  <div className="min-w-0 break-words">
+                    <div className="font-medium">{limitOf(config)}</div>
                     <div className="text-xs text-gray-400 mt-1">
-                      Assign: {config.max_assignment_time}min | Start: {config.max_start_time}min | Complete: {config.max_completion_time || 'N/A'}min
+                      {[
+                        `Assignment: ${exactly(config.max_assignment_time)}`, `Start: ${exactly(config.max_start_time)}`,
+                        `Completion: ${config.max_completion_time ? exactly(config.max_completion_time) : 'expected duration of the service'}`,
+                      ].join(' · ')}
                     </div>
-                    <div className="text-xs text-gray-500 mt-0.5">
-                      Warn: {config.warning_threshold}% | Critical: {config.critical_threshold}%
+                    <div className="text-xs text-gray-400 mt-0.5">
+                      {stateOf('sla', 'warning').label} from {formatPercent(config.warning_threshold)} · {stateOf('sla', 'critical').label} from {formatPercent(config.critical_threshold)}
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center shrink-0">
                     <button
+                      type="button" aria-label={`Edit ${limitOf(config)}`} className={`${ICON} hover:text-white`}
                       onClick={() => {
                         setEditingSLAConfig(config)
                         setSlaPanel('edit')
                       }}
-                      className="p-1.5 text-gray-400 hover:text-blue-400 hover:bg-blue-500/10 rounded transition-colors"
-                      title="Edit"
                     >
-                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-                      </svg>
+                      <Pencil size={16} />
                     </button>
-                    <button
-                      onClick={() => setDeleteSLATarget(config.id)}
-                      className="p-1.5 text-gray-400 hover:text-red-400 hover:bg-red-500/10 rounded transition-colors"
-                      title="Delete"
-                    >
-                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                      </svg>
+                    <button type="button" aria-label={`Delete ${limitOf(config)}`} className={`${ICON} hover:text-red-400`} onClick={() => setDeleteSLATarget(config)}>
+                      <Trash2 size={16} />
                     </button>
                   </div>
-                </div>
+                </li>
               ))}
-            </div>
+            </ul>
           ) : (
-            <p className="text-gray-500 text-sm mb-6">No SLA rules configured. Add one to start monitoring.</p>
+            <p className="text-gray-400 text-sm">No time limits yet</p>
           )}
+        </section>
 
-          {/* Recent Breaches */}
-          <h4 className="text-sm font-bold text-gray-400 mb-3">Recent SLA Breaches</h4>
+        {/* It does not follow the period of the figures */}
+        <section className="card p-4 sm:p-6">
+          <BlockTitle>The Last 50 Late Orders</BlockTitle>
           <DataTable
             columns={breachColumns}
             data={breaches}
-            isLoading={slaBreachesLoading}
-            searchPlaceholder="Search breaches..."
+            isLoading={slaBreachesQuery.isLoading}
+            from={{ query: slaBreachesQuery, what: 'the late orders' }}
+            searchPlaceholder="Order"
             searchKeys={['order_number' as keyof SLABreach]}
-            emptyMessage="No SLA breaches"
-            emptyDescription="No SLA breaches recorded."
+            emptyMessage="No late orders"
           />
-        </div>
+          <OnlySome shown={breaches.length} total={slaBreachesQuery.data?.data?.total} />
+        </section>
 
-        {/* Booster Recommendation Algorithm */}
-        <div className="card p-6">
-          <h3 className="text-lg font-bold mb-2">Booster Recommendation Algorithm</h3>
-          <p className="text-sm text-gray-400 mb-4">
-            When assigning orders, boosters are ranked using these weighted factors. Click &ldquo;Assign&rdquo; on any order to see recommendations.
-          </p>
-          {autoAssignData?.data && (
-            <div>
-              <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-4">
-                <div className="bg-midnight-deep rounded-lg p-3 text-center">
-                  <div className="text-xl font-bold text-blue-400">{autoAssignData.data.weights.specialty}%</div>
-                  <div className="text-xs text-gray-400">Specialty</div>
-                </div>
-                <div className="bg-midnight-deep rounded-lg p-3 text-center">
-                  <div className="text-xl font-bold text-yellow-400">{autoAssignData.data.weights.rating}%</div>
-                  <div className="text-xs text-gray-400">Rating</div>
-                </div>
-                <div className="bg-midnight-deep rounded-lg p-3 text-center">
-                  <div className="text-xl font-bold text-green-400">{autoAssignData.data.weights.workload}%</div>
-                  <div className="text-xs text-gray-400">Workload</div>
-                </div>
-                <div className="bg-midnight-deep rounded-lg p-3 text-center">
-                  <div className="text-xl font-bold text-purple-400">{autoAssignData.data.weights.availability}%</div>
-                  <div className="text-xs text-gray-400">Availability</div>
-                </div>
-                <div className="bg-midnight-deep rounded-lg p-3 text-center">
-                  <div className="text-xl font-bold text-orange-400">{autoAssignData.data.weights.response_time}%</div>
-                  <div className="text-xs text-gray-400">Response</div>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-4 text-sm text-gray-400">
-                <span>Min Rating: {autoAssignData.data.min_rating}</span>
-                <span>Max Orders: {autoAssignData.data.max_concurrent_orders}</span>
-                <span>Fallback to Roll: {autoAssignData.data.fallback_to_roll ? 'Yes' : 'No'}</span>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Disputes Section */}
-        <div className="card p-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-            <h3 className="text-lg font-bold">Disputes</h3>
-            <select
-              value={disputeStatusFilter}
-              onChange={(e) => setDisputeStatusFilter(e.target.value)}
-              className="select text-sm"
-            >
-              <option value="">All Statuses</option>
-              <option value="open">Open</option>
-              <option value="under_review">Under Review</option>
-              <option value="awaiting_response">Awaiting Response</option>
-              <option value="resolved">Resolved</option>
-              <option value="escalated">Escalated</option>
-            </select>
-          </div>
-
-          {/* Dispute Stats */}
-          {disputeStatsData?.data && (
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-              <div className="bg-midnight-deep rounded-lg p-4 text-center">
-                <div className="text-2xl font-bold text-blue-400">{disputeStatsData.data.total}</div>
-                <div className="text-xs text-gray-400">Total Disputes</div>
-              </div>
-              <div className="bg-midnight-deep rounded-lg p-4 text-center">
-                <div className="text-2xl font-bold text-yellow-400">{disputeStatsData.data.open}</div>
-                <div className="text-xs text-gray-400">Open</div>
-              </div>
-              <div className="bg-midnight-deep rounded-lg p-4 text-center">
-                <div className="text-2xl font-bold text-green-400">{disputeStatsData.data.resolved}</div>
-                <div className="text-xs text-gray-400">Resolved</div>
-              </div>
-              <div className="bg-midnight-deep rounded-lg p-4 text-center">
-                <div className="text-2xl font-bold text-wow-gold">{disputeStatsData.data.resolution_rate}%</div>
-                <div className="text-xs text-gray-400">Resolution Rate</div>
-              </div>
-            </div>
-          )}
-
-          {/* Disputes Table */}
-          <DataTable
-            columns={disputeColumns}
-            data={disputes}
-            isLoading={disputesLoading}
-            searchPlaceholder="Search disputes..."
-            searchKeys={['order_number' as keyof Dispute, 'customer_name' as keyof Dispute, 'subject' as keyof Dispute]}
-            onRowClick={(dispute) => setSelectedDispute(dispute)}
-            emptyMessage="No disputes found"
-            emptyDescription="No disputes match the current filter."
-          />
-        </div>
-
-        {/* Booster Shifts */}
-        <div className="card p-6">
-          <h3 className="text-lg font-bold mb-4">Booster Shifts</h3>
-          <DataTable
-            columns={shiftColumns}
-            data={shifts}
-            isLoading={shiftsLoading}
-            searchPlaceholder="Search shifts..."
-            searchKeys={['booster_name' as keyof BoosterShift]}
-            emptyMessage="No shifts scheduled"
-            emptyDescription="Boosters can create shifts from their dashboard."
-          />
-        </div>
+        <BoosterRanking />
       </div>
 
-      {/* SLA Create/Edit SlidePanel */}
       <SlidePanel
         isOpen={slaPanel === 'create'}
         onClose={() => setSlaPanel(null)}
-        title="Create SLA Rule"
+        title="Create Time Limit"
         width="md"
       >
         <form onSubmit={(e) => {
@@ -537,38 +290,26 @@ export default function OperationsTab() {
           const formData = new FormData(e.currentTarget)
           createSLAConfigMutation.mutate({
             category: formData.get('category') as string || undefined,
-            max_assignment_time: parseInt(formData.get('max_assignment_time') as string) || 60,
-            max_start_time: parseInt(formData.get('max_start_time') as string) || 120,
+            max_assignment_time: parseInt(formData.get('max_assignment_time') as string),
+            max_start_time: parseInt(formData.get('max_start_time') as string),
             max_completion_time: parseInt(formData.get('max_completion_time') as string) || undefined,
           })
         }} className="space-y-4">
-          <div>
-            <label className="block text-sm text-gray-400 mb-1">Category (leave empty for global)</label>
-            <select name="category" className="select w-full">
-              <option value="">Global (All Services)</option>
-              {categoryOptions.map(cat => (
-                <option key={cat.value} value={cat.value}>{cat.label}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-sm text-gray-400 mb-1">Max Assignment Time (minutes)</label>
-            <input type="number" name="max_assignment_time" defaultValue={60} min={5} className="input w-full" />
-          </div>
-          <div>
-            <label className="block text-sm text-gray-400 mb-1">Max Start Time (minutes)</label>
-            <input type="number" name="max_start_time" defaultValue={120} min={5} className="input w-full" />
-          </div>
-          <div>
-            <label className="block text-sm text-gray-400 mb-1">Max Completion Time (minutes, optional)</label>
-            <input type="number" name="max_completion_time" placeholder="Leave empty for no limit" min={30} className="input w-full" />
-          </div>
-          <div className="flex justify-end gap-3 pt-2">
-            <button type="button" onClick={() => setSlaPanel(null)} className="btn-secondary">
-              Cancel
-            </button>
-            <button type="submit" className="btn-primary" disabled={createSLAConfigMutation.isPending}>
-              {createSLAConfigMutation.isPending ? 'Creating...' : 'Create Rule'}
+          <Field label="Services" required>
+            {(control) => (
+              <select {...control} name="category" className="select w-full">
+                <option value="">All Services</option>
+                {categoryOptions().map(cat => (
+                  <option key={cat.value} value={cat.value}>{cat.label}</option>
+                ))}
+              </select>
+            )}
+          </Field>
+          <LimitTimes />
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setSlaPanel(null)} className="btn-secondary text-sm">Cancel</button>
+            <button type="submit" className="btn-primary text-sm" disabled={createSLAConfigMutation.isPending}>
+              {createSLAConfigMutation.isPending ? 'Creating...' : 'Create Time Limit'}
             </button>
           </div>
         </form>
@@ -577,14 +318,12 @@ export default function OperationsTab() {
       <SlidePanel
         isOpen={slaPanel === 'edit' && !!editingSLAConfig}
         onClose={() => { setSlaPanel(null); setEditingSLAConfig(null) }}
-        title="Edit SLA Rule"
+        title="Edit Time Limit"
         width="md"
       >
         {editingSLAConfig && (
           <>
-            <p className="text-sm text-gray-400 mb-4">
-              {editingSLAConfig.is_global ? 'Global Default' : editingSLAConfig.category ? `Category: ${editingSLAConfig.category}` : `Service: ${editingSLAConfig.service_id?.slice(0, 8)}...`}
-            </p>
+            <p className="text-sm text-gray-300 mb-4 break-words">{limitOf(editingSLAConfig)}</p>
             <form onSubmit={(e) => {
               e.preventDefault()
               const formData = new FormData(e.currentTarget)
@@ -592,7 +331,7 @@ export default function OperationsTab() {
               const critical = parseInt(formData.get('critical_threshold') as string)
               if (warning >= critical) {
                 const el = e.currentTarget.querySelector('[name="warning_threshold"]') as HTMLInputElement
-                el?.setCustomValidity('Warning threshold must be less than critical threshold')
+                el?.setCustomValidity('At Risk has to begin before Almost Late')
                 el?.reportValidity()
                 return
               }
@@ -601,39 +340,31 @@ export default function OperationsTab() {
                 data: {
                   max_assignment_time: parseInt(formData.get('max_assignment_time') as string),
                   max_start_time: parseInt(formData.get('max_start_time') as string),
-                  max_completion_time: parseInt(formData.get('max_completion_time') as string) || undefined,
+                  max_completion_time: parseInt(formData.get('max_completion_time') as string) || null,
                   warning_threshold: warning,
                   critical_threshold: critical,
                 },
               })
             }} className="space-y-4">
-              <div>
-                <label className="block text-sm text-gray-400 mb-1">Max Assignment Time (minutes)</label>
-                <input type="number" name="max_assignment_time" defaultValue={editingSLAConfig.max_assignment_time} min={5} className="input w-full" required />
-              </div>
-              <div>
-                <label className="block text-sm text-gray-400 mb-1">Max Start Time (minutes)</label>
-                <input type="number" name="max_start_time" defaultValue={editingSLAConfig.max_start_time} min={5} className="input w-full" required />
-              </div>
-              <div>
-                <label className="block text-sm text-gray-400 mb-1">Max Completion Time (minutes, optional)</label>
-                <input type="number" name="max_completion_time" defaultValue={editingSLAConfig.max_completion_time || ''} placeholder="Leave empty for no limit" min={30} className="input w-full" />
-              </div>
+              <LimitTimes config={editingSLAConfig} />
               <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm text-gray-400 mb-1">Warning Threshold (%)</label>
-                  <input type="number" name="warning_threshold" defaultValue={editingSLAConfig.warning_threshold} min={50} max={99} className="input w-full" required onChange={(e) => e.currentTarget.setCustomValidity('')} />
-                </div>
-                <div>
-                  <label className="block text-sm text-gray-400 mb-1">Critical Threshold (%)</label>
-                  <input type="number" name="critical_threshold" defaultValue={editingSLAConfig.critical_threshold} min={50} max={99} className="input w-full" required />
-                </div>
+                <Field label={`${stateOf('sla', 'warning').label} From (%)`} required>
+                  {(control) => (
+                    <input
+                      {...control} type="number" name="warning_threshold" defaultValue={editingSLAConfig.warning_threshold} min={50} max={99} className="input w-full" required
+                      onChange={(e) => e.currentTarget.setCustomValidity('')}
+                    />
+                  )}
+                </Field>
+                <Field label={`${stateOf('sla', 'critical').label} From (%)`} required>
+                  {(control) => (
+                    <input {...control} type="number" name="critical_threshold" defaultValue={editingSLAConfig.critical_threshold} min={50} max={99} className="input w-full" required />
+                  )}
+                </Field>
               </div>
-              <div className="flex justify-end gap-3 pt-2">
-                <button type="button" onClick={() => { setSlaPanel(null); setEditingSLAConfig(null) }} className="btn-secondary">
-                  Cancel
-                </button>
-                <button type="submit" className="btn-primary" disabled={updateSLAConfigMutation.isPending}>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => { setSlaPanel(null); setEditingSLAConfig(null) }} className="btn-secondary text-sm">Cancel</button>
+                <button type="submit" className="btn-primary text-sm" disabled={updateSLAConfigMutation.isPending}>
                   {updateSLAConfigMutation.isPending ? 'Saving...' : 'Save Changes'}
                 </button>
               </div>
@@ -642,133 +373,14 @@ export default function OperationsTab() {
         )}
       </SlidePanel>
 
-      {/* Dispute Detail SlidePanel */}
-      <SlidePanel
-        isOpen={!!selectedDispute}
-        onClose={() => setSelectedDispute(null)}
-        title={selectedDispute?.subject || 'Dispute Detail'}
-        width="lg"
-      >
-        {selectedDispute && (
-          <div className="space-y-4">
-            <p className="text-sm text-gray-400">Order: {selectedDispute.order_number || selectedDispute.order_id}</p>
-
-            <div className="grid grid-cols-2 gap-4 text-sm">
-              <div>
-                <span className="text-gray-400">Customer:</span>
-                <span className="ml-2">{selectedDispute.customer_name || 'Unknown'}</span>
-              </div>
-              <div>
-                <span className="text-gray-400">Booster:</span>
-                <span className="ml-2">{selectedDispute.booster_name || 'N/A'}</span>
-              </div>
-              <div>
-                <span className="text-gray-400">Category:</span>
-                <span className="ml-2 capitalize">{selectedDispute.category.replace('_', ' ')}</span>
-              </div>
-              <div>
-                <span className="text-gray-400">Priority:</span>
-                <span className={`ml-2 ${selectedDispute.priority === 3 ? 'text-red-400' : selectedDispute.priority === 2 ? 'text-yellow-400' : 'text-gray-400'}`}>
-                  {selectedDispute.priority === 3 ? 'High' : selectedDispute.priority === 2 ? 'Medium' : 'Low'}
-                </span>
-              </div>
-              <div>
-                <span className="text-gray-400">Status:</span>
-                <span className="ml-2 capitalize">{selectedDispute.status.replace('_', ' ')}</span>
-              </div>
-              <div>
-                <span className="text-gray-400">Created:</span>
-                <span className="ml-2">{new Date(selectedDispute.created_at).toLocaleString()}</span>
-              </div>
-            </div>
-
-            {selectedDispute.status !== 'resolved' && (
-              <div className="border-t border-gray-700 pt-4 mt-4">
-                <h4 className="font-bold mb-3">Quick Actions</h4>
-                <div className="flex flex-wrap gap-2 mb-4">
-                  <button
-                    onClick={() => updateDisputeStatusMutation.mutate({ disputeId: selectedDispute.id, data: { status: 'under_review' } })}
-                    className="px-3 py-1 bg-blue-500/20 text-blue-400 rounded text-sm hover:bg-blue-500/30"
-                  >
-                    Mark Under Review
-                  </button>
-                  <button
-                    onClick={() => updateDisputeStatusMutation.mutate({ disputeId: selectedDispute.id, data: { status: 'escalated' } })}
-                    className="px-3 py-1 bg-red-500/20 text-red-400 rounded text-sm hover:bg-red-500/30"
-                  >
-                    Escalate
-                  </button>
-                </div>
-
-                <h4 className="font-bold mb-3">Resolve Dispute</h4>
-                <form onSubmit={(e) => {
-                  e.preventDefault()
-                  const formData = new FormData(e.currentTarget)
-                  resolveDisputeMutation.mutate({
-                    disputeId: selectedDispute.id,
-                    data: {
-                      resolution_type: formData.get('resolution_type') as string,
-                      resolution_notes: formData.get('resolution_notes') as string,
-                      refund_amount: formData.get('refund_amount') ? parseInt(formData.get('refund_amount') as string) : undefined,
-                    }
-                  })
-                }}>
-                  <div className="space-y-3">
-                    <div>
-                      <label className="block text-sm text-gray-400 mb-1">Resolution Type</label>
-                      <select name="resolution_type" required className="select w-full">
-                        <option value="">Select resolution...</option>
-                        <option value="full_refund">Full Refund</option>
-                        <option value="partial_refund">Partial Refund</option>
-                        <option value="redo_service">Redo Service</option>
-                        <option value="booster_warning">Booster Warning</option>
-                        <option value="booster_suspended">Booster Suspended</option>
-                        <option value="no_action">No Action Needed</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-sm text-gray-400 mb-1">Refund Amount (if applicable)</label>
-                      <input type="number" name="refund_amount" placeholder="Gold amount" min={0} className="input w-full" />
-                    </div>
-                    <div>
-                      <label className="block text-sm text-gray-400 mb-1">Resolution Notes (min 10 characters)</label>
-                      <textarea name="resolution_notes" required minLength={10} rows={3} className="input w-full" placeholder="Describe the resolution in detail..." />
-                    </div>
-                  </div>
-                  <div className="flex justify-end gap-3 mt-4">
-                    <button type="button" onClick={() => setSelectedDispute(null)} className="btn-secondary">
-                      Close
-                    </button>
-                    <button type="submit" className="btn-primary" disabled={resolveDisputeMutation.isPending}>
-                      {resolveDisputeMutation.isPending ? 'Resolving...' : 'Resolve Dispute'}
-                    </button>
-                  </div>
-                </form>
-              </div>
-            )}
-
-            {selectedDispute.status === 'resolved' && selectedDispute.resolution_type && (
-              <div className="border-t border-gray-700 pt-4 mt-4">
-                <h4 className="font-bold mb-2 text-green-400">Resolved</h4>
-                <p className="text-sm"><span className="text-gray-400">Type:</span> {selectedDispute.resolution_type.replace('_', ' ')}</p>
-                {selectedDispute.resolved_at && (
-                  <p className="text-sm"><span className="text-gray-400">Resolved:</span> {new Date(selectedDispute.resolved_at).toLocaleString()}</p>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-      </SlidePanel>
-
-      {/* Delete SLA Confirmation */}
       <ConfirmAction
         isOpen={!!deleteSLATarget}
         onCancel={() => setDeleteSLATarget(null)}
         onConfirm={() => {
-          if (deleteSLATarget) deleteSLAConfigMutation.mutate(deleteSLATarget)
+          if (deleteSLATarget) deleteSLAConfigMutation.mutate(deleteSLATarget.id)
         }}
-        title="Delete SLA Rule"
-        message="Are you sure you want to delete this SLA rule? This action cannot be undone."
+        title="Delete Time Limit"
+        message={deleteSLATarget ? `This deletes the time limit of ${limitOf(deleteSLATarget)} for good. Its orders will follow another one that covers them or, without it, the expected duration of their service.` : ''}
         confirmLabel="Delete"
         variant="danger"
         isPending={deleteSLAConfigMutation.isPending}

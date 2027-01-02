@@ -76,9 +76,9 @@ class TestStatusTransitionWebSocketNotification:
         )
         await db_session.commit()
 
-        with patch("app.routers.admin.manager") as mock_manager:
+        with patch("app.routers.admin.orders.manager") as mock_manager:
             mock_manager.notify_order_update = AsyncMock()
-            resp = await admin_client.post(f"/admin/orders/{order.id}/confirm-payment")
+            resp = await admin_client.post(f"/admin/orders/{order.id}/confirm-payment", json={"without_code": True, "left": order.total_gold})
 
         assert resp.status_code == 200
         mock_manager.notify_order_update.assert_awaited_once()
@@ -108,7 +108,7 @@ class TestStepUpdateWebSocketNotification:
         with patch("app.routers.customer_experience.manager") as mock_manager:
             mock_manager.notify_step_update = AsyncMock()
             resp = await booster_client.patch(
-                f"/customer-experience/orders/{order.id}/tracking",
+                f"/orders/{order.id}/tracking",
                 json={"step": "preparing"},
             )
 
@@ -137,11 +137,11 @@ class TestWebSocketFailureDoesNotFailRequest:
         )
         await db_session.commit()
 
-        with patch("app.routers.admin.manager") as mock_manager:
+        with patch("app.routers.admin.orders.manager") as mock_manager:
             mock_manager.notify_order_update = AsyncMock(
                 side_effect=RuntimeError("WebSocket connection dead")
             )
-            resp = await admin_client.post(f"/admin/orders/{order.id}/confirm-payment")
+            resp = await admin_client.post(f"/admin/orders/{order.id}/confirm-payment", json={"without_code": True, "left": order.total_gold})
 
         assert resp.status_code == 200
         mock_manager.notify_order_update.assert_awaited_once()
@@ -162,7 +162,7 @@ class TestOverrideStatusWebSocketNotification:
         )
         await db_session.commit()
 
-        with patch("app.routers.admin.manager") as mock_manager:
+        with patch("app.routers.admin.orders.manager") as mock_manager:
             mock_manager.notify_order_update = AsyncMock()
             resp = await admin_client.post(
                 f"/admin/orders/{order.id}/override-status",
@@ -191,7 +191,7 @@ class TestAssignBoosterWebSocketNotification:
         )
         await db_session.commit()
 
-        with patch("app.routers.admin.manager") as mock_manager:
+        with patch("app.routers.admin.orders.manager") as mock_manager:
             mock_manager.notify_order_update = AsyncMock()
             resp = await admin_client.post(
                 f"/admin/orders/{order.id}/assign?booster_id={booster_user.id}",
@@ -221,7 +221,7 @@ class TestUpdateOrderWebSocketNotification:
         )
         await db_session.commit()
 
-        with patch("app.routers.orders.manager") as mock_manager:
+        with patch("app.routers.orders.crud.manager") as mock_manager:
             mock_manager.notify_order_update = AsyncMock()
             resp = await admin_client.patch(
                 f"/orders/{order.id}",
@@ -251,10 +251,11 @@ class TestCompleteOrderWebSocketNotification:
             total_gold=50000,
             gold_paid=50000,
             started_at=_utc_now_naive(),
+            current_step=BoostStep.WAITING_COMPLETION,
         )
         await db_session.commit()
 
-        with patch("app.routers.orders.manager") as mock_manager:
+        with patch("app.routers.orders.completion.manager") as mock_manager:
             mock_manager.notify_order_update = AsyncMock()
             mock_manager.broadcast = AsyncMock()
             resp = await booster_client.post(f"/orders/{order.id}/complete")
@@ -294,7 +295,7 @@ class TestBotStepUpdateWebSocketNotification:
                 mock_manager.notify_step_update = AsyncMock()
                 resp = await bot_client.patch(
                     f"/bot/orders/{order.order_number}/tracking",
-                    json={"step": "preparing"},
+                    json={"step": "preparing", "discord_id": booster_user.discord_id},
                     headers={"X-Bot-Key": bot_key},
                 )
 

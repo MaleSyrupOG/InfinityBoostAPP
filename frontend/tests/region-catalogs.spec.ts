@@ -26,6 +26,9 @@ const MOCK_ADMIN_USER = {
   discord_id: '999999999',
   discord_username: 'TestAdmin',
   role: 'admin',
+  roles: ['customer', 'admin'],
+  is_owner: true,
+  has_seen_walkthrough: true,
   is_guild_member: true,
   avatar_url: null,
   created_at: '2026-01-01T00:00:00',
@@ -153,7 +156,7 @@ async function mockApis(page: Page) {
   }
 
   await page.route(
-    (url) => url.hostname === 'api.infinityboost.me' || url.pathname.startsWith('/api/'),
+    (url) => url.origin === 'http://localhost:8000' || url.pathname.startsWith('/api/'),
     handler,
   )
 }
@@ -186,12 +189,12 @@ test.describe('Region-Specific Service Catalogs', () => {
     await page.goto('/services?game=wow')
     await page.waitForLoadState('networkidle')
 
-    // Default is EU — Raid Carry should show 80K
-    await expect(page.getByText('80K')).toBeVisible()
+    // Default is EU — Raid Carry should show 80,000g
+    await expect(page.getByText('80,000g')).toBeVisible()
 
-    // Switch to US — Raid Carry should show 72K
+    // Switch to US — Raid Carry should show 72,000g
     await page.getByRole('button', { name: 'US' }).click()
-    await expect(page.getByText('72K')).toBeVisible()
+    await expect(page.getByText('72,000g')).toBeVisible()
   })
 
   test('region persists via URL param', async ({ page }) => {
@@ -277,7 +280,7 @@ test('admin service cards show multi-region prices', async ({ page }) => {
   }
 
   await page.route(
-    (url) => url.hostname === 'api.infinityboost.me' || url.pathname.startsWith('/api/'),
+    (url) => url.origin === 'http://localhost:8000' || url.pathname.startsWith('/api/'),
     handler,
   )
 
@@ -286,6 +289,6 @@ test('admin service cards show multi-region prices', async ({ page }) => {
 
   // Service with EU + US prices should show both
   await expect(page.getByText('Mythic+10 Carry')).toBeVisible({ timeout: 10000 })
-  await expect(page.getByText(/EU: 50,000g/)).toBeVisible()
-  await expect(page.getByText(/US: 45,000g/)).toBeVisible()
+  await expect(page.getByText(/EU 50,000g/)).toBeVisible()
+  await expect(page.getByText(/US 45,000g/)).toBeVisible()
 })

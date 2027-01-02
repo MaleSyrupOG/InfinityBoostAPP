@@ -35,7 +35,7 @@ const MOCK_SERVICE = {
   price_kr: 40000,
   price_tw: 40000,
   is_active: true,
-  image_url: null,
+  image_url: null as string | null,
   sort_order: 1,
   default_boosters_required: 1,
   game_id: null,
@@ -48,6 +48,7 @@ const MOCK_SERVICE = {
 /** Intercept the service detail API and return mock data. */
 async function mockServiceApi(page: Page, serviceData = MOCK_SERVICE) {
   await page.route('**/services/**', async (route) => {
+    if (!['fetch', 'xhr'].includes(route.request().resourceType())) return route.fallback();
     const url = route.request().url();
     if (url.includes('/services/categories')) {
       await route.fallback();
@@ -61,6 +62,19 @@ async function mockServiceApi(page: Page, serviceData = MOCK_SERVICE) {
   });
 }
 
+for (const [what, raid] of [['a service', {}], ['a raid', { raid_max_players: 30, raid_prices: [] }]] as const) {
+  test(`the search engines read what ${what} is, and no price: the gold of the game is no currency`, async ({ page }) => {
+    await mockServiceApi(page, { ...MOCK_SERVICE, ...raid, image_url: '/uploads/services/one.png' });
+    await page.goto(`/service/${MOCK_SERVICE.id}`);
+    await expect(page.getByText(/50,000g/).first()).toBeVisible();  // the page says it, in gold
+
+    const read = (await page.locator('script[type="application/ld+json"]').allTextContents()).map((text) => JSON.parse(text)).find((one) => one['@type'] === 'Product');
+    expect(read).toMatchObject({ name: MOCK_SERVICE.name, image: 'http://localhost:8000/uploads/services/one.png' });
+    expect(read.description).toBeTruthy();
+    expect(JSON.stringify(read)).not.toMatch(/offers|price|currency|XAU|50000/i);
+  });
+}
+
 test.describe('Service detail page (Story 1.2)', () => {
 
   test('service detail route loads without rendering errors', async ({ page }) => {
@@ -70,18 +84,20 @@ test.describe('Service detail page (Story 1.2)', () => {
     expect(errors).toEqual([]);
   });
 
-  test('detail page shows not-found state when service fetch fails', async ({ page }) => {
+  test('detail page shows not-found state when there is no such service', async ({ page }) => {
+    await page.route('http://localhost:8000/services/**', (route) => route.fulfill({ status: 404, json: { detail: 'Service not found' } }));
     await page.goto('/service/00000000-0000-0000-0000-000000000001');
     await page.waitForLoadState('networkidle');
     await expect(page.getByRole('heading', { name: /service not found/i })).toBeVisible();
-    const backLink = page.getByRole('link', { name: /view all services/i });
+    const backLink = page.getByRole('link', { name: 'Browse Services' });
     await expect(backLink).toBeVisible();
   });
 
   test('back link preserves URL params in href', async ({ page }) => {
+    await page.route('http://localhost:8000/services/**', (route) => route.fulfill({ status: 404, json: { detail: 'Service not found' } }));
     await page.goto('/service/00000000-0000-0000-0000-000000000001?game=test-game&category=RAID');
     await page.waitForLoadState('networkidle');
-    const backLink = page.getByRole('link', { name: /view all services/i });
+    const backLink = page.getByRole('link', { name: 'Browse Services' });
     await expect(backLink).toBeVisible();
     const href = await backLink.getAttribute('href');
     expect(href).toContain('game=test-game');
@@ -127,11 +143,11 @@ test.describe('Service detail page (Story 1.2)', () => {
     // Verify core service details render
     await expect(page.getByRole('heading', { name: 'Mythic+10 Carry' })).toBeVisible();
     await expect(page.getByText('Fast M+10 carry service')).toBeVisible();
-    await expect(page.getByText('Mythic+')).toBeVisible();
+    await expect(page.getByText('Mythic+', { exact: true }).first()).toBeVisible();
     await expect(page.getByText('~2h')).toBeVisible();
 
     // Verify breadcrumb back link
-    const backLink = page.getByRole('link', { name: /back to services/i });
+    const backLink = page.getByRole('link', { name: '← Services' });
     await expect(backLink).toBeVisible();
   });
 
@@ -142,11 +158,12 @@ test.describe('Service detail page (Story 1.2)', () => {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify([
-          { name: 'MYTHIC_PLUS', slug: 'mythic-plus', icon: 'sword', service_count: 1 },
+          { name: 'MYTHIC_PLUS', slug: MOCK_SERVICE.category, icon: 'sword', service_count: 1 },
         ]),
       });
     });
     await page.route('**/services?**', async (route) => {
+      if (!['fetch', 'xhr'].includes(route.request().resourceType())) return route.fallback();
       await route.fulfill({
         status: 200,
         contentType: 'application/json',

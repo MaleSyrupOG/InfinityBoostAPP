@@ -1,59 +1,57 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ordersApi, adminApi } from '../../services/api'
+import { ordersApi, adminApi, customerExperienceApi } from '../../services/api'
+import type { OrderPayment, PaymentConfirmed } from '../../services/api'
 import type { Toast } from '../../components/admin/shared'
+import { GAVE_IT_BACK } from '../../components/admin/NoSeatLeft'
+import type { Team } from '../../utils/team'
+import type { OrderForm } from './OrderActionButtons'
+import { apiReason, cameNoAnswer, goldReason } from '../../utils/apiError'
+import { BOOST_STEPS } from '../../utils/boostSteps'
+import { orderStatus } from '../../utils/status'
+import { QUERY_KEYS } from '../../constants/queryKeys'
 
 interface UseOrderDetailMutationsParams {
   orderId: string | undefined
   addToast: (toast: Omit<Toast, 'id'>) => void
-  setShowPaymentForm: (v: boolean) => void
   setCancelTarget: (v: any) => void
+  setCompleteTarget: (v: any) => void
   setConfirmPaymentTarget: (v: any) => void
-  setShowRejectForm: (v: boolean) => void
-  setRejectReason: (v: string) => void
-  setShowOverrideForm: (v: boolean) => void
-  setOverrideStatus: (v: string) => void
-  setOverrideReason: (v: string) => void
   setOverrideConfirmPending: (v: boolean) => void
-  setShowAssignForm: (v: boolean) => void
-  setShowReassignForm: (v: boolean) => void
-  setReassignBoosterId: (v: string) => void
-  setReassignReason: (v: string) => void
-  setRemoveBoosterTarget: (v: { id: string; name: string } | null) => void
-  setShowPartialApproveConfirm: (v: boolean) => void
-  setShowPartialReview: (v: boolean) => void
-  setPartialDecision: (v: 'complete' | 'reassign' | 'continue') => void
-  setPartialReason: (v: string) => void
+  /** This form did what it was for. */
+  formIsDone: (form: OrderForm) => void
+  /** A review that ends in another booster: their form, with the reason that was written. */
+  reassignInstead: (reason: string) => void
 }
 
 export function useOrderDetailMutations({
   orderId,
   addToast,
-  setShowPaymentForm,
   setCancelTarget,
+  setCompleteTarget,
   setConfirmPaymentTarget,
-  setShowRejectForm,
-  setRejectReason,
-  setShowOverrideForm,
-  setOverrideStatus,
-  setOverrideReason,
   setOverrideConfirmPending,
-  setShowAssignForm,
-  setShowReassignForm,
-  setReassignBoosterId,
-  setReassignReason,
-  setRemoveBoosterTarget,
-  setShowPartialApproveConfirm,
-  setShowPartialReview,
-  setPartialDecision,
-  setPartialReason,
+  formIsDone,
+  reassignInstead,
 }: UseOrderDetailMutationsParams) {
   const queryClient = useQueryClient()
 
   function invalidateAll() {
+    queryClient.invalidateQueries({ queryKey: ['order', orderId] })
     queryClient.invalidateQueries({ queryKey: ['admin-orders'] })
     queryClient.invalidateQueries({ queryKey: ['admin-stats'] })
     queryClient.invalidateQueries({ queryKey: ['admin-booster-earnings'] })
+    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.owed })
     queryClient.invalidateQueries({ queryKey: ['order-history', orderId] })
+  }
+
+  /** The reason of the API. Only a change that crossed with the one of somebody else has words of its own. */
+  function refused(title: string, error: any) {
+    const reason = apiReason(error, error.message)
+    const isCrossed = error.response?.status === 409 && String(reason).includes('modified concurrently')
+    addToast(isCrossed
+      ? { type: 'error', title: 'Another admin changed this order', message: 'Look at how it is now before you go on.' }
+      : { type: 'error', title, message: reason })
+    if (error.response?.status === 409) invalidateAll()
   }
 
   const completeOrderMutation = useMutation({
@@ -63,20 +61,53 @@ export function useOrderDetailMutations({
       addToast({ type: 'success', title: 'Order completed' })
     },
     onError: (error: Error) => {
-      addToast({ type: 'error', title: 'Complete failed', message: error.message })
+      addToast({ type: 'error', title: 'Failed to complete the order', message: apiReason(error, error.message) })
+    },
+    onSettled: () => setCompleteTarget(null),
+  })
+
+  const advanceStageMutation = useMutation({
+    mutationFn: ({ orderId, step }: { orderId: string; step: string }) => customerExperienceApi.updateTracking(orderId, step),
+    onSuccess: (_answer, { step }) => {
+      invalidateAll()
+      addToast({ type: 'success', title: `Stage changed to ${BOOST_STEPS.find(({ value }) => value === step)?.label ?? step}` })
+    },
+    onError: (error: any) => {
+      invalidateAll()  // its leader may have moved it meanwhile
+      addToast({ type: 'error', title: 'Failed to change the stage', message: apiReason(error, error.message) })
     },
   })
 
+  const endRollMutation = useMutation({
+    mutationFn: (oid: string) => ordersApi.endRoll(oid),
+    onSuccess: ({ data }) => addToast({ type: 'success', title: data.winner_username ? `Team leader: ${data.winner_username}` : 'Nobody rolled, so the roll opens again' }),
+    onError: (error: Error) => addToast({ type: 'error', title: 'Failed to end the roll', message: apiReason(error, 'Look at how the order is now, and try again.') }),
+    onSettled: () => invalidateAll(),
+  })
+
   const recordPaymentMutation = useMutation({
-    mutationFn: (data: { order_id: string; gold_amount: number; character_received: string; realm_received: string; total_gold?: number }) =>
-      adminApi.recordTransaction({ ...data, type: 'payment' }),
+    mutationFn: (data: OrderPayment) => adminApi.recordPayment(data),
+    onSuccess: (_answer, { give_back }) => {
+      invalidateAll()
+      formIsDone('payment')
+      addToast(give_back ? GAVE_IT_BACK : { type: 'success', title: 'Payment recorded' })
+    },
+    onError: (error: any) => {
+      invalidateAll()  // the team goes first and can be saved already
+      addToast({ type: 'error', title: cameNoAnswer(error) ? 'It may be saved already' : 'Failed to record the payment', message: goldReason(error, error.message) })
+    },
+  })
+
+  const changeTeamMutation = useMutation({
+    mutationFn: ({ orderId, team }: { orderId: string; team: Team }) => adminApi.setOrderTeam(orderId, team),
     onSuccess: () => {
       invalidateAll()
-      setShowPaymentForm(false)
-      addToast({ type: 'success', title: 'Payment recorded' })
+      formIsDone('team')
+      addToast({ type: 'success', title: 'Boosters needed updated' })
     },
-    onError: (error: Error) => {
-      addToast({ type: 'error', title: 'Payment failed', message: error.message })
+    onError: (error: any) => {
+      invalidateAll()  // the order may have gone on meanwhile
+      addToast({ type: 'error', title: 'Failed to change the boosters needed', message: apiReason(error, error.message) })
     },
   })
 
@@ -85,46 +116,36 @@ export function useOrderDetailMutations({
       adminApi.assignBooster(orderId, boosterId, version),
     onSuccess: () => {
       invalidateAll()
-      setShowAssignForm(false)
+      formIsDone('assign')
       addToast({ type: 'success', title: 'Booster assigned' })
     },
     onError: (error: any) => {
-      if (error.response?.status === 409) {
-        addToast({ type: 'error', title: 'Conflict', message: 'This order was modified by another admin. Refreshing data.' })
-        invalidateAll()
-      } else {
-        addToast({ type: 'error', title: 'Assign failed', message: error.response?.data?.detail || error.message })
-      }
+      refused('Failed to assign the booster', error)
     },
   })
 
   const cancelOrderMutation = useMutation({
-    mutationFn: (oid: string) =>
-      ordersApi.cancel(oid),
+    mutationFn: ({ orderId, reason }: { orderId: string; reason?: string }) =>
+      ordersApi.update(orderId, { status: 'cancelled', reason }),
     onSuccess: () => {
       invalidateAll()
       setCancelTarget(null)
       addToast({ type: 'success', title: 'Order cancelled' })
     },
     onError: (error: any) => {
-      if (error.response?.status === 409) {
-        addToast({ type: 'error', title: 'Conflict', message: 'This order was modified by another admin. Refreshing data.' })
-        invalidateAll()
-      } else {
-        addToast({ type: 'error', title: 'Cancel failed', message: error.response?.data?.detail || error.message })
-      }
+      refused('Failed to cancel the order', error)
     },
   })
 
   const confirmPaymentMutation = useMutation({
-    mutationFn: (oid: string) => adminApi.confirmPayment(oid),
-    onSuccess: () => {
+    mutationFn: ({ orderId, came }: { orderId: string; came?: PaymentConfirmed }) => adminApi.confirmPayment(orderId, came),
+    onSuccess: (_answer, { came }) => {
       invalidateAll()
       setConfirmPaymentTarget(null)
-      addToast({ type: 'success', title: 'Payment confirmed', message: 'Order advanced to CONFIRMED' })
+      addToast(came?.give_back ? GAVE_IT_BACK : { type: 'success', title: 'Payment confirmed' })
     },
-    onError: (error: Error) => {
-      addToast({ type: 'error', title: 'Confirm payment failed', message: error.message })
+    onError: (error: any) => {
+      refused('Failed to confirm the payment', error)  // a seat can be taken meanwhile: the window offers to give the gold back
     },
   })
 
@@ -133,34 +154,26 @@ export function useOrderDetailMutations({
       adminApi.rejectPayment(orderId, reason),
     onSuccess: () => {
       invalidateAll()
-      setShowRejectForm(false)
-      setRejectReason('')
-      addToast({ type: 'success', title: 'Payment rejected', message: 'Customer will be notified' })
+      formIsDone('reject')
+      addToast({ type: 'success', title: 'Payment rejected, and the customer is told' })
     },
     onError: (error: Error) => {
-      addToast({ type: 'error', title: 'Reject payment failed', message: error.message })
+      addToast({ type: 'error', title: 'Failed to reject the payment', message: apiReason(error, error.message) })
     },
   })
 
   const overrideStatusMutation = useMutation({
     mutationFn: ({ orderId, status, reason, version }: { orderId: string; status: string; reason: string; version: number }) =>
       adminApi.overrideOrderStatus(orderId, status, reason, version),
-    onSuccess: () => {
+    onSuccess: (_answer, { status }) => {
       invalidateAll()
-      setShowOverrideForm(false)
-      setOverrideStatus('')
-      setOverrideReason('')
+      formIsDone('override')
       setOverrideConfirmPending(false)
-      addToast({ type: 'success', title: 'Status overridden', message: 'Order status has been updated' })
+      addToast({ type: 'success', title: `Status changed to ${orderStatus(status).label}` })
     },
     onError: (error: any) => {
-      if (error.response?.status === 409) {
-        addToast({ type: 'error', title: 'Conflict', message: 'This order was modified by another admin. Refreshing data.' })
-        invalidateAll()
-        setOverrideConfirmPending(false)
-      } else {
-        addToast({ type: 'error', title: 'Override failed', message: error.response?.data?.detail || error.message })
-      }
+      refused('Failed to change the status', error)
+      if (error.response?.status === 409) setOverrideConfirmPending(false)
     },
   })
 
@@ -169,57 +182,11 @@ export function useOrderDetailMutations({
       adminApi.reassignBooster(orderId, boosterId, reason, version),
     onSuccess: () => {
       invalidateAll()
-      setShowReassignForm(false)
-      setReassignBoosterId('')
-      setReassignReason('')
-      addToast({ type: 'success', title: 'Booster reassigned', message: 'Order has been reassigned to a new booster' })
+      formIsDone('reassign')
+      addToast({ type: 'success', title: 'Booster reassigned' })
     },
     onError: (error: any) => {
-      if (error.response?.status === 409) {
-        addToast({ type: 'error', title: 'Conflict', message: 'This order was modified by another admin. Refreshing data.' })
-        invalidateAll()
-      } else {
-        addToast({ type: 'error', title: 'Reassign failed', message: error.response?.data?.detail || error.message })
-      }
-    },
-  })
-
-  const removeBoosterMutation = useMutation({
-    mutationFn: ({ orderId, boosterId }: { orderId: string; boosterId: string }) =>
-      adminApi.removeBooster(orderId, boosterId),
-    onSuccess: () => {
-      invalidateAll()
-      setRemoveBoosterTarget(null)
-      addToast({ type: 'success', title: 'Booster removed', message: 'The booster has been removed from the group' })
-    },
-    onError: (error: any) => {
-      addToast({ type: 'error', title: 'Remove failed', message: error.response?.data?.detail || error.message })
-    },
-  })
-
-  const extendTimeoutMutation = useMutation({
-    mutationFn: ({ orderId, minutes }: { orderId: string; minutes: number }) =>
-      adminApi.extendAssemblyTimeout(orderId, minutes),
-    onSuccess: () => {
-      invalidateAll()
-      addToast({ type: 'success', title: 'Timeout extended', message: 'Assembly timeout has been extended' })
-    },
-    onError: (error: any) => {
-      addToast({ type: 'error', title: 'Extend failed', message: error.response?.data?.detail || error.message })
-    },
-  })
-
-  const partialApproveMutation = useMutation({
-    mutationFn: (oid: string) =>
-      adminApi.partialApproveAssembly(oid),
-    onSuccess: () => {
-      invalidateAll()
-      setShowPartialApproveConfirm(false)
-      addToast({ type: 'success', title: 'Partial approve', message: 'Assembly approved with current team' })
-    },
-    onError: (error: any) => {
-      setShowPartialApproveConfirm(false)
-      addToast({ type: 'error', title: 'Approve failed', message: error.response?.data?.detail || error.message })
+      refused('Failed to reassign the booster', error)
     },
   })
 
@@ -228,40 +195,32 @@ export function useOrderDetailMutations({
       adminApi.reviewPartialCompletion(orderId, decision, reason, version),
     onSuccess: (_data, variables) => {
       invalidateAll()
-      setShowPartialReview(false)
       if (variables.decision === 'reassign') {
-        setReassignReason(variables.reason)
-        setShowReassignForm(true)
-        addToast({ type: 'success', title: 'Review recorded', message: 'Now select a new booster to reassign.' })
+        reassignInstead(variables.reason)
+        addToast({ type: 'success', title: 'Now choose the new booster' })
       } else {
-        addToast({ type: 'success', title: 'Review recorded', message: 'Partial completion review has been recorded' })
+        formIsDone('partial')
+        addToast({ type: 'success', title: variables.decision === 'complete' ? 'Order completed' : 'The order goes on' })
       }
-      setPartialDecision('continue')
-      setPartialReason('')
     },
     onError: (error: any) => {
-      if (error.response?.status === 409) {
-        addToast({ type: 'error', title: 'Conflict', message: 'This order was modified by another admin. Refreshing data.' })
-        invalidateAll()
-      } else {
-        addToast({ type: 'error', title: 'Review failed', message: error.response?.data?.detail || error.message })
-      }
+      refused('Failed to save it', error)
     },
   })
 
   return {
     invalidateAll,
     completeOrderMutation,
+    advanceStageMutation,
+    endRollMutation,
     recordPaymentMutation,
+    changeTeamMutation,
     assignBoosterMutation,
     cancelOrderMutation,
     confirmPaymentMutation,
     rejectPaymentMutation,
     overrideStatusMutation,
     reassignBoosterMutation,
-    removeBoosterMutation,
-    extendTimeoutMutation,
-    partialApproveMutation,
     partialCompletionMutation,
   }
 }

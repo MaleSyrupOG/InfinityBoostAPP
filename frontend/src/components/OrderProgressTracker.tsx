@@ -1,4 +1,7 @@
+import { BOOST_STEPS } from '../utils/boostSteps'
+import { customerStatus, orderStatus, type StatusAudience } from '../utils/status'
 import type { Order, OrderTransitionHistory } from '../services/api'
+import { formatLocalTime } from '../utils/orderTime'
 
 interface ProgressStage {
   key: string
@@ -8,55 +11,56 @@ interface ProgressStage {
   timestamp: string | null
 }
 
-const STAGES: { key: string; label: string; matchStatus?: string; matchStep?: string }[] = [
-  { key: 'pending', label: 'Pending Payment', matchStatus: 'pending' },
-  { key: 'confirmed', label: 'Payment Confirmed', matchStatus: 'confirmed' },
-  { key: 'rolling', label: 'Finding Booster', matchStatus: 'rolling' },
-  { key: 'assigned', label: 'Booster Assigned', matchStep: 'waiting' },
-  { key: 'preparing', label: 'Preparing', matchStep: 'preparing' },
-  { key: 'active', label: 'In Progress', matchStep: 'in_progress' },
-  { key: 'final', label: 'Final Stage', matchStep: 'final_stage' },
-  { key: 'wrapping', label: 'Wrapping Up', matchStep: 'wrapping_up' },
-  { key: 'waiting_completion', label: 'Awaiting Completion', matchStep: 'waiting_completion' },
-  { key: 'completed', label: 'Completed', matchStatus: 'completed' },
+type Stage = { key: string; label: string; matchStatus?: string; matchStep?: string }
+
+/** The staff reads the names of the queue, and the first stage as they read it next to the number of the order (CurrentStage). */
+const stagesFor = (audience: StatusAudience): Stage[] => [
+  ...['pending', 'confirmed', 'rolling'].map((key) => ({ key, label: orderStatus(key, audience).label, matchStatus: key })),
+  { key: 'assigned', label: audience === 'staff' ? BOOST_STEPS[0].label : 'Booster Assigned', matchStep: 'waiting' },
+  ...BOOST_STEPS.slice(1, -1).map(({ value, label }) => ({ key: value, label, matchStep: value })),
+  { key: 'completed', label: orderStatus('completed', audience).label, matchStatus: 'completed' },
 ]
 
+/** A seat of a raid run is paid, and then it starts and ends with its run: nobody is assigned to it nor moves it from one stage to another. */
+const seatStagesFor = (audience: StatusAudience): Stage[] => ['pending', 'confirmed', 'in_progress', 'completed'].map((key) => ({
+  key, label: (audience === 'staff' ? orderStatus(key) : customerStatus({ status: key, total_gold: 1, seat: true })).label, matchStatus: key,
+}))
+
+// The API saves it for a change made in Discord when nobody wrote why, and an admin gets it as it is.
+const FROM_DISCORD = 'Bot order update'
+
+// Why an order was confirmed, if its gold did not say whose it was (payment_confirmation.py). Only the admins get it.
+const WITHOUT_CODE = 'The gold came without the payment code'
+
+/** Why it was cancelled, if somebody said it. */
+function whyCancelled(history: OrderTransitionHistory[]): string | null {
+  const why = history.find((change) => change.transition_type === 'status' && change.to_value === 'cancelled')?.reason
+  return why && why !== FROM_DISCORD ? why : null
+}
+
+/** A roll that ends, and a team that is built again, leave the order in confirmed too, and nobody pays it then (when_paid of the API). */
+const isOnlyConfirmedAgain = ({ to_value, from_value }: OrderTransitionHistory) => to_value === 'confirmed' && !!from_value && from_value !== 'pending'
+
+/** When it got there. An order that went back got there again: that one is its hour. The history goes from the oldest to the last. */
 function getTimestamp(
-  stage: typeof STAGES[number],
+  stage: Stage,
   history: OrderTransitionHistory[],
 ): string | null {
-  for (const record of history) {
-    if (stage.matchStatus && record.transition_type === 'status' && record.to_value === stage.matchStatus) {
-      return record.created_at
-    }
-    if (stage.matchStep && record.transition_type === 'step' && record.to_value === stage.matchStep) {
-      return record.created_at
-    }
-  }
-  return null
+  return history.reduce<string | null>((at, record) => (
+    record.to_value === (record.transition_type === 'status' ? stage.matchStatus : stage.matchStep) && !isOnlyConfirmedAgain(record) ? record.created_at : at
+  ), null)
 }
 
-function formatTimestamp(iso: string): string {
-  const date = new Date(iso)
-  return date.toLocaleString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-}
-
-function buildStages(order: Order, history: OrderTransitionHistory[]): ProgressStage[] {
+function buildStages(order: Order, history: OrderTransitionHistory[], audience: StatusAudience): ProgressStage[] {
   const hasRolling = history.some(
     (h) => h.transition_type === 'status' && h.to_value === 'rolling',
   )
 
-  const filteredStages = STAGES.filter((s) => {
+  const filteredStages = order.seat ? seatStagesFor(audience) : stagesFor(audience).filter((s) => {
     if (s.key === 'rolling' && !hasRolling) return false
     return true
   })
 
-  const isCancelled = order.status === 'cancelled'
   const isCompleted = order.status === 'completed'
 
   // Determine the current stage index
@@ -83,129 +87,53 @@ function buildStages(order: Order, history: OrderTransitionHistory[]): ProgressS
   const completedIndex = filteredStages.findIndex((s) => s.key === 'completed')
 
   return filteredStages.map((stage, i) => {
-    const timestamp = getTimestamp(stage, history)
+    // The oldest orders have no history
+    const timestamp = getTimestamp(stage, history) ?? (stage.key === 'completed' ? order.completed_at : null)
     return {
       key: stage.key,
-      label: stage.label,
-      isCompleted: isCancelled
-        ? false
-        : isCompleted
-          ? i <= completedIndex
-          : i < currentIndex,
-      isCurrent: !isCancelled && !isCompleted && i === currentIndex,
+      // Also once it goes on: nobody had to pay it
+      label: stage.key === 'pending' && audience === 'customer' ? customerStatus({ status: 'pending', total_gold: order.total_gold }).label : stage.label,
+      isCompleted: isCompleted ? i <= completedIndex : i < currentIndex,
+      isCurrent: !isCompleted && i === currentIndex,
       timestamp,
     }
   })
 }
 
+/** When an order was cancelled, and why. `isUnderBadge`: its badge is right over it, and says that it is. The oldest orders have no history. */
+export function WhenCancelled({ history, isUnderBadge = false }: { history: OrderTransitionHistory[]; isUnderBadge?: boolean }) {
+  const at = history.find((change) => change.transition_type === 'status' && change.to_value === 'cancelled')?.created_at, why = whyCancelled(history)
+  if (!at) return isUnderBadge ? null : <p className="text-sm text-gray-300">Cancelled</p>
+  return (
+    <p className={`text-sm text-gray-300 break-words ${isUnderBadge ? '-mt-2 mb-4 sm:mb-6' : ''}`}>
+      {isUnderBadge ? 'On' : 'Cancelled on'} <time dateTime={at + 'Z'}>{formatLocalTime(at)}</time>.{why && ` Reason: ${why}`}
+    </p>
+  )
+}
+
 interface OrderProgressTrackerProps {
   order: Order
   history: OrderTransitionHistory[]
-  compact?: boolean
+  /** Who reads it: the staff have their own names for the same moments. */
+  audience?: StatusAudience
 }
 
-export default function OrderProgressTracker({ order, history, compact }: OrderProgressTrackerProps) {
-  const stages = buildStages(order, history)
-  const isCancelled = order.status === 'cancelled'
-
-  if (isCancelled) {
-    return (
-      <div className="rounded-lg bg-red-900/20 border border-red-500/30 p-4 text-center">
-        <span className="text-red-400 font-semibold">Order Cancelled</span>
-      </div>
-    )
-  }
-
-  if (compact) {
-    return (
-      <div role="list" className="space-y-2">
-        {stages.map((stage) => (
-          <div
-            key={stage.key}
-            role="listitem"
-            aria-current={stage.isCurrent ? 'step' : undefined}
-            className="flex items-center gap-3"
-          >
-            <div
-              className={`w-3 h-3 rounded-full flex-shrink-0 ${
-                stage.isCompleted
-                  ? 'bg-wow-gold'
-                  : stage.isCurrent
-                    ? 'bg-wow-gold animate-pulse'
-                    : 'bg-gray-600'
-              }`}
-            />
-            <div className="flex-1 min-w-0">
-              <span
-                className={`text-sm ${
-                  stage.isCompleted || stage.isCurrent ? 'text-white' : 'text-gray-500'
-                }`}
-              >
-                {stage.label}
-              </span>
-            </div>
-            {stage.timestamp && (
-              <time dateTime={stage.timestamp} className="text-xs text-gray-500 flex-shrink-0">
-                {formatTimestamp(stage.timestamp)}
-              </time>
-            )}
-          </div>
-        ))}
-      </div>
-    )
-  }
+/** How far an order is, one stage in each line with its hour. */
+export default function OrderProgressTracker({ order, history, audience = 'customer' }: OrderProgressTrackerProps) {
+  if (order.status === 'cancelled') return <WhenCancelled history={history} />
+  const hadNoCode = history.some((change) => change.to_value === 'confirmed' && change.reason === WITHOUT_CODE)
 
   return (
-    <div role="list" className="flex flex-col md:flex-row items-start gap-1 md:gap-0 w-full">
-      {stages.map((stage, i) => (
-        <div
-          key={stage.key}
-          role="listitem"
-          aria-current={stage.isCurrent ? 'step' : undefined}
-          className="flex items-center gap-1 md:flex-1 md:flex-col md:gap-2"
-        >
-          <div className="flex items-center md:w-full">
-            {/* Connector line (before) */}
-            {i > 0 && (
-              <div
-                className={`hidden md:block flex-1 h-0.5 ${
-                  stage.isCompleted || stage.isCurrent ? 'bg-wow-gold' : 'bg-gray-700'
-                }`}
-              />
-            )}
-            {/* Stage dot */}
-            <div
-              className={`w-4 h-4 rounded-full flex-shrink-0 border-2 ${
-                stage.isCompleted
-                  ? 'bg-wow-gold border-wow-gold'
-                  : stage.isCurrent
-                    ? 'bg-transparent border-wow-gold animate-pulse'
-                    : 'bg-transparent border-gray-600'
-              }`}
-            />
-            {/* Connector line (after) */}
-            {i < stages.length - 1 && (
-              <div
-                className={`hidden md:block flex-1 h-0.5 ${
-                  stage.isCompleted ? 'bg-wow-gold' : 'bg-gray-700'
-                }`}
-              />
-            )}
+    <div role="list" className="space-y-2">
+      {buildStages(order, history, audience).map((stage) => (
+        <div key={stage.key} role="listitem" aria-current={stage.isCurrent ? 'step' : undefined} className="flex items-center gap-3">
+          <div className={`w-3 h-3 rounded-full shrink-0 ${stage.isCompleted ? 'bg-wow-gold' : stage.isCurrent ? 'bg-wow-gold animate-pulse' : 'bg-gray-600'}`} />
+          <div className="flex-1 min-w-0">
+            {stage.isCompleted && <span className="sr-only">Done: </span>}
+            <span className={`text-sm ${stage.isCompleted || stage.isCurrent ? 'text-white' : 'text-gray-400'}`}>{stage.label}</span>
+            {stage.key === 'confirmed' && hadNoCode && <p className="text-xs text-yellow-400">{WITHOUT_CODE}</p>}
           </div>
-          <div className="md:text-center md:w-full">
-            <div
-              className={`text-xs font-medium leading-tight ${
-                stage.isCompleted || stage.isCurrent ? 'text-white' : 'text-gray-500'
-              }`}
-            >
-              {stage.label}
-            </div>
-            {stage.timestamp && (
-              <time dateTime={stage.timestamp} className="text-[10px] text-gray-500 block">
-                {formatTimestamp(stage.timestamp)}
-              </time>
-            )}
-          </div>
+          {stage.timestamp && <time dateTime={stage.timestamp + 'Z'} className="text-xs text-gray-400 shrink-0">{formatLocalTime(stage.timestamp)}</time>}
         </div>
       ))}
     </div>

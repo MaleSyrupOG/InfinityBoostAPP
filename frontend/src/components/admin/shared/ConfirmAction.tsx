@@ -1,7 +1,7 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { AlertTriangle, Loader2 } from 'lucide-react'
-import { lockScroll, unlockScroll } from './scrollLock'
+import { Behind, useWindow } from '../../ui/Modal'
 
 interface ConfirmActionProps {
   isOpen: boolean
@@ -14,6 +14,12 @@ interface ConfirmActionProps {
   variant?: 'danger' | 'warning'
   requireConfirmText?: string
   isPending?: boolean
+  /** What it asks for in `children` is complete. */
+  isReady?: boolean
+  /** There is nothing to confirm: only the button that closes it. */
+  isNotice?: boolean
+  /** What else it asks for, between the message and the text to confirm. */
+  children?: ReactNode
 }
 
 export function ConfirmAction({
@@ -27,37 +33,21 @@ export function ConfirmAction({
   variant = 'danger',
   requireConfirmText,
   isPending = false,
+  isReady = true,
+  isNotice = false,
+  children,
 }: ConfirmActionProps) {
   const [confirmInput, setConfirmInput] = useState('')
+  // It begins on the answer that changes nothing
+  const cancelButton = useRef<HTMLButtonElement>(null)
+  // While its answer is on its way it goes on, and a question that closes would say that it does not
+  const leave = isPending ? () => {} : onCancel
+  const box = useWindow(isOpen, leave, cancelButton)
 
   // Reset input when modal opens/closes
   useEffect(() => {
     if (!isOpen) {
       setConfirmInput('')
-    }
-  }, [isOpen])
-
-  // Escape key handler
-  useEffect(() => {
-    if (!isOpen) return
-
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') {
-        onCancel()
-      }
-    }
-
-    document.addEventListener('keydown', handleKeyDown)
-    return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [isOpen, onCancel])
-
-  // Body scroll lock (shared counter)
-  useEffect(() => {
-    if (!isOpen) return
-
-    lockScroll()
-    return () => {
-      unlockScroll()
     }
   }, [isOpen])
 
@@ -68,78 +58,73 @@ export function ConfirmAction({
 
   const confirmDisabled =
     isPending ||
+    !isReady ||
     (requireConfirmText !== undefined && confirmInput !== requireConfirmText)
 
-  const confirmButtonClass = isDanger
-    ? 'px-4 py-2 rounded text-sm border-2 border-red-500 text-red-400 hover:bg-red-500/20 transition-colors disabled:opacity-40 disabled:cursor-not-allowed'
-    : 'px-4 py-2 rounded text-sm border-2 border-yellow-500 text-yellow-400 hover:bg-yellow-500/20 transition-colors disabled:opacity-40 disabled:cursor-not-allowed'
-
   return createPortal(
-    <>
-      {/* Backdrop */}
+    <div className="fixed inset-0 z-[90] flex items-center justify-center p-4">
+      <Behind onClick={leave} />
       <div
-        className="fixed inset-0 z-[90] bg-black/60 animate-fade-in"
-        onClick={onCancel}
-        aria-hidden="true"
-      />
+        ref={box}
+        className="relative bg-wow-card rounded-xl shadow-xl border border-gray-700 max-w-md w-full max-h-full overflow-y-auto p-6 animate-fade-in"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="confirm-action-title"
+        aria-describedby="confirm-action-message"
+      >
+        <div className="flex justify-center">
+          <AlertTriangle size={40} className={iconColor} />
+        </div>
 
-      {/* Modal */}
-      <div className="fixed inset-0 z-[91] flex items-center justify-center p-4">
-        <div
-          className="bg-wow-card rounded-lg shadow-xl border border-gray-700 max-w-md w-full p-6 animate-fade-in"
-          role="alertdialog"
-          aria-modal="true"
-          aria-labelledby="confirm-action-title"
-          aria-describedby="confirm-action-message"
+        <h2
+          id="confirm-action-title"
+          className="text-lg font-bold text-white text-center mt-3"
         >
-          <div className="flex justify-center">
-            <AlertTriangle size={40} className={iconColor} />
+          {title}
+        </h2>
+
+        <p
+          id="confirm-action-message"
+          className="text-sm text-gray-400 text-center mt-2 break-words"
+        >
+          {message}
+        </p>
+
+        {children}
+
+        {requireConfirmText !== undefined && (
+          <div className="mt-4">
+            <p className="text-xs text-gray-500 text-center">
+              Type <span className="font-bold text-gray-300">{requireConfirmText}</span> to confirm
+            </p>
+            <input
+              type="text"
+              aria-label={`Type ${requireConfirmText} to confirm`}
+              value={confirmInput}
+              onChange={(e) => setConfirmInput(e.target.value)}
+              className="input text-center mt-2"
+              autoComplete="off"
+              spellCheck={false}
+            />
           </div>
+        )}
 
-          <h2
-            id="confirm-action-title"
-            className="text-lg font-semibold text-white text-center mt-3"
+        <div className="flex items-center justify-center gap-3 mt-6">
+          <button
+            ref={cancelButton}
+            type="button"
+            onClick={onCancel}
+            className="btn-secondary text-sm"
+            disabled={isPending}
           >
-            {title}
-          </h2>
-
-          <p
-            id="confirm-action-message"
-            className="text-sm text-gray-400 text-center mt-2"
-          >
-            {message}
-          </p>
-
-          {requireConfirmText !== undefined && (
-            <div className="mt-4">
-              <p className="text-xs text-gray-500 text-center">
-                Type <span className="font-bold text-gray-300">{requireConfirmText}</span> to confirm
-              </p>
-              <input
-                type="text"
-                value={confirmInput}
-                onChange={(e) => setConfirmInput(e.target.value)}
-                className="input text-center mt-2"
-                autoComplete="off"
-                spellCheck={false}
-              />
-            </div>
-          )}
-
-          <div className="flex items-center justify-center gap-3 mt-6">
-            <button
-              type="button"
-              onClick={onCancel}
-              className="px-4 py-2 rounded text-sm text-gray-400 hover:text-white hover:bg-gray-700 transition-colors"
-              disabled={isPending}
-            >
-              {cancelLabel}
-            </button>
+            {cancelLabel}
+          </button>
+          {!isNotice && (
             <button
               type="button"
               onClick={onConfirm}
               disabled={confirmDisabled}
-              className={confirmButtonClass}
+              className={`${isDanger ? 'btn-danger' : 'btn-primary'} text-sm`}
             >
               {isPending ? (
                 <Loader2 size={16} className="animate-spin mx-auto" />
@@ -147,10 +132,10 @@ export function ConfirmAction({
                 confirmLabel
               )}
             </button>
-          </div>
+          )}
         </div>
       </div>
-    </>,
+    </div>,
     document.body,
   )
 }

@@ -48,12 +48,19 @@ class Transaction(Base):
     )
     screenshot_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
 
+    # Whom a payout pays. None: one by hand of an order that names its booster (services/booster_payouts.py)
+    booster_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+
     # Admin who confirmed the payment
     confirmed_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id"), nullable=True
     )
     confirmed_by_discord_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    # Of what the addon of an admin saw in their mailbox: the same mail is not written down twice (services/arrived_mail.py)
+    mail_sender: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    mail_arrived_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
@@ -63,8 +70,9 @@ class Transaction(Base):
     # Relationships
     order: Mapped["Order"] = relationship("Order", back_populates="transactions")
     confirmed_by_user: Mapped["User | None"] = relationship(
-        "User", back_populates="confirmed_transactions"
+        "User", back_populates="confirmed_transactions", foreign_keys=[confirmed_by]
     )
+    booster: Mapped["User | None"] = relationship("User", foreign_keys=[booster_id])
 
     def __repr__(self):
         return f"<Transaction {self.type.value} {self.gold_amount}g for order {self.order_id}>"

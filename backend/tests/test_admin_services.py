@@ -6,19 +6,29 @@ Covers:
 - Authorization: non-admin users rejected with 403
 - is_active filtering: disabled services hidden from active-only list
 - is_active single: disabled services still accessible by ID
-- Delete blocked when active orders exist
+- A service that was sold, or that a bundle includes, is disabled and not deleted, and the panel can say it before
+- What a disabled service leaves as it was: its orders, its favourites, its SLA rule
+- A game that does not exist is refused
 - Audit log entries for create, update, disable, delete
 """
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
+from app.database import get_db
 from app.models.audit import AuditLog, AuditAction
-from app.models.service import ServiceCategory
+from app.models.customer_experience import OrderFavorite
+from app.models.marketing import Bundle, BundleItem
+from app.models.operations import SLAConfig
+from app.models.order import Order, OrderStatus
+from app.models.service import Service, ServiceCategory
+from tests.test_order_price import CHARACTER
+from tests.test_roll_expiry import _new_order
 
 
 # ---------------------------------------------------------------------------
@@ -145,7 +155,7 @@ class TestListServices:
         assert inactive_id not in ids
 
     async def test_list_all_includes_inactive(self, admin_client, db_session):
-        """Services with is_active=false ARE included when active_only=false."""
+        """The panel reads the services with is_active=false too, in a list of its own."""
         # Create an inactive service
         payload = _service_payload(name="All Listing Test", is_active=False)
         create_resp = await admin_client.post("/services", json=payload)
@@ -153,10 +163,22 @@ class TestListServices:
         inactive_id = create_resp.json()["id"]
 
         # All list should contain the inactive service
-        resp = await admin_client.get("/services", params={"active_only": False})
+        resp = await admin_client.get("/services/all")
         assert resp.status_code == 200
         ids = [s["id"] for s in resp.json()]
         assert inactive_id in ids
+
+    async def test_what_is_off_is_only_for_who_manages_the_catalogue(self, admin_client, client, customer_client, booster_client):
+        """Whatever is asked for, and also after an admin has read all of them: a list is kept for some time."""
+        off = (await admin_client.post("/services", json=_service_payload(name="Next season", is_active=False))).json()["id"]
+
+        for _ in range(2):
+            for who in (client, customer_client, booster_client, admin_client):
+                for asked in ({}, {"active_only": False}, {"active_only": False, "category": "MYTHIC_PLUS"}, {"search": "Next season", "active_only": "false"}):
+                    listed = await who.get("/services", params=asked)
+                    assert listed.status_code == 200 and off not in {one["id"] for one in listed.json()}
+            assert off in {one["id"] for one in (await admin_client.get("/services/all")).json()}
+        assert [(await who.get("/services/all")).status_code for who in (client, customer_client, booster_client)] == [401, 403, 403]
 
     async def test_get_service_by_id_returns_inactive(self, admin_client):
         """GET /services/{id} returns a service even when is_active=false."""
@@ -266,6 +288,164 @@ class TestDeleteService:
         """Non-admin user gets 403 on service deletion."""
         resp = await customer_client.delete(f"/services/{test_service.id}")
         assert resp.status_code == 403
+
+
+SOLD = "This service was sold, and its orders take their name from it. Turn it off instead"
+
+
+@pytest.fixture
+def new_service(db_session):
+    async def make(**changes) -> Service:
+        service = Service(**{
+            "id": uuid.uuid4(), "name": f"Kept {uuid.uuid4().hex[:6]}", "category": ServiceCategory.RAID,
+            "description": "A raid", "price_eu": 1000, "is_active": True, **changes,
+        })
+        db_session.add(service)
+        await db_session.commit()
+        return service
+    return make
+
+
+@pytest.fixture
+def new_bundle(db_session):
+    async def make(*services: Service, name="Two raids") -> Bundle:
+        bundle = Bundle(
+            id=uuid.uuid4(), name=name, description="Both", discount_type="percentage", discount_value=10,
+            price_eu=1500, is_active=True, times_purchased=0,
+            items=[BundleItem(service_id=service.id, quantity=1, sort_order=n) for n, service in enumerate(services)],
+        )
+        db_session.add(bundle)
+        await db_session.commit()
+        return bundle
+    return make
+
+
+async def _refusals(admin_client, service) -> tuple[str | None, int, str | None]:
+    """What the panel reads before it asks, and what the API answers to who asks anyway."""
+    before = await admin_client.get(f"/services/{service.id}/delete-check")
+    assert before.status_code == 200, before.text
+    answer = await admin_client.delete(f"/services/{service.id}")
+    return before.json()["refusal"], answer.status_code, answer.json().get("detail")
+
+
+class TestASoldServiceStays:
+    """The orders of a service, and the bundles that include it, have nothing else that says what they are."""
+
+    @pytest.mark.parametrize("status", OrderStatus)
+    async def test_with_any_order(self, admin_client, db_session, customer_user, new_service, status):
+        service = await new_service()
+        order = _new_order(customer_user.id, service.id, ends_in_seconds=None)
+        order.status = status
+        db_session.add(order)
+        await db_session.commit()
+
+        assert await _refusals(admin_client, service) == (SOLD, 409, SOLD)
+
+        await db_session.refresh(order)
+        assert order.service_id == service.id
+
+    async def test_sold_inside_a_bundle(self, admin_client, db_session, customer_user, new_service, new_bundle):
+        """The order of a bundle only keeps the first of its services."""
+        first, second = await new_service(), await new_service()
+        bundle = await new_bundle(first, second)
+        order = _new_order(customer_user.id, first.id, ends_in_seconds=None)
+        order.bundle_id, order.status = bundle.id, OrderStatus.COMPLETED
+        db_session.add(order)
+        await db_session.commit()
+
+        assert await _refusals(admin_client, second) == (SOLD, 409, SOLD)
+
+    async def test_in_a_bundle_that_nobody_bought(self, admin_client, db_session, new_service, new_bundle):
+        """The bundle would go on sale with less inside, at the same price."""
+        kept, service = await new_service(), await new_service()
+        bundle = await new_bundle(kept, service, name="Raid night")
+        why = "These bundles include this service: Raid night. Take it out of them first, or turn it off instead"
+
+        assert await _refusals(admin_client, service) == (why, 409, why)
+
+        taken_out = await admin_client.put(f"/marketing/bundles/{bundle.id}", json={
+            "service_items": [{"service_id": str(kept.id)}],
+        })
+        assert taken_out.status_code == 200, taken_out.text
+        assert await _refusals(admin_client, service) == (None, 200, None)
+
+    async def test_nobody_bought_it(self, admin_client, db_session, customer_user, new_service):
+        """What a customer or an admin saved for it goes with it."""
+        service = await new_service()
+        db_session.add_all([
+            OrderFavorite(user_id=customer_user.id, service_id=service.id, name="Mine", **CHARACTER),
+            SLAConfig(service_id=service.id, max_assignment_time=5),
+        ])
+        await db_session.commit()
+
+        assert await _refusals(admin_client, service) == (None, 200, None)
+
+        for saved in (Service.id, OrderFavorite.service_id, SLAConfig.service_id):
+            assert await db_session.scalar(select(saved).where(saved == service.id)) is None
+
+    async def test_only_the_admins_ask(self, customer_client, admin_client, test_service):
+        assert (await customer_client.get(f"/services/{test_service.id}/delete-check")).status_code == 403
+        assert (await admin_client.get(f"/services/{uuid.uuid4()}/delete-check")).status_code == 404
+
+    async def test_an_order_that_is_being_created_counts(self, admin_client, test_app, session_factory, customer_user):
+        """Without waiting for it, the order would be left without its service."""
+        async def own_session():
+            async with session_factory() as session:
+                yield session
+
+        test_app.dependency_overrides[get_db] = own_session
+        service = Service(id=uuid.uuid4(), name="Raced", category=ServiceCategory.RAID, description="A raid", price_eu=1000)
+        order = _new_order(customer_user.id, service.id, ends_in_seconds=None)
+        async with session_factory() as buying:
+            buying.add(service)
+            await buying.commit()
+            buying.add(order)
+            await buying.flush()
+            deleting = asyncio.create_task(admin_client.delete(f"/services/{service.id}"))
+            await asyncio.sleep(0.5)
+            await buying.commit()
+            refused = await asyncio.wait_for(deleting, timeout=10)
+            left = await buying.scalar(select(Order.service_id).where(Order.id == order.id))
+            await buying.execute(delete(Order).where(Order.id == order.id))
+            await buying.execute(delete(Service).where(Service.id == service.id))
+            await buying.commit()
+
+        assert (refused.status_code, left) == (409, service.id)
+
+
+async def test_a_disabled_service_leaves_the_rest_as_it_was(
+    admin_client, customer_client, db_session, customer_user, new_service,
+):
+    """Its orders keep their name, its SLA rule still counts for them, and a favourite is still in the list."""
+    service = await new_service(name="Old raid")
+    order = _new_order(customer_user.id, service.id, ends_in_seconds=None)
+    favourite = OrderFavorite(user_id=customer_user.id, service_id=service.id, name="Mine", **CHARACTER)
+    db_session.add_all([order, favourite, SLAConfig(service_id=service.id, max_assignment_time=5)])
+    await db_session.commit()
+
+    assert (await admin_client.put(f"/services/{service.id}", json={"is_active": False})).status_code == 200
+
+    assert (await customer_client.get(f"/orders/{order.id}")).json()["service_name"] == "Old raid"
+    mine = [row["service_name"] for row in (await customer_client.get("/customer/favorites")).json() if row["name"] == "Mine"]
+    assert mine == ["Old raid"]
+    rules = (await admin_client.get("/operations/sla/config")).json()["configs"]
+    assert str(service.id) in {rule["service_id"] for rule in rules}
+
+
+@pytest.mark.parametrize("how", ["new", "edited"])
+async def test_a_game_that_does_not_exist_is_refused(admin_client, how):
+    """Somebody can delete it while the form is open."""
+    service = (await admin_client.post("/services", json=_service_payload())).json()
+    gone = {"game_id": str(uuid.uuid4())}
+
+    refused = await (
+        admin_client.post("/services", json=_service_payload(**gone)) if how == "new"
+        else admin_client.put(f"/services/{service['id']}", json=gone)
+    )
+
+    assert (refused.status_code, refused.json()["detail"]) == (
+        400, "The game of this service no longer exists. Load the page again to see the ones that do",
+    )
 
 
 # ---------------------------------------------------------------------------

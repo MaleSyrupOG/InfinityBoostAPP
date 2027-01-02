@@ -2,7 +2,7 @@
 import uuid
 import enum
 from datetime import datetime, timezone
-from sqlalchemy import String, Integer, DateTime, ForeignKey, Text, Boolean
+from sqlalchemy import String, Integer, DateTime, ForeignKey, Boolean, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from app.database import Base
@@ -65,6 +65,13 @@ class OrderScreenshot(Base):
     image_url: Mapped[str] = mapped_column(String(500))
     caption: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
+    # Discord: whether the bot still has to show it, and where its message is
+    discord_due: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    discord_channel_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    discord_message_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    # Deleted on the web. The row stays until the bot has deleted its message
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None)
     )
@@ -85,50 +92,15 @@ class BoostStep(str, enum.Enum):
     COMPLETED = "completed"          # Done
 
 
-# Step display names and descriptions
-BOOST_STEP_INFO = {
-    BoostStep.WAITING: {
-        "name": "Waiting to Start",
-        "description": "Your booster will begin shortly",
-        "icon": "clock",
-        "order": 1
-    },
-    BoostStep.PREPARING: {
-        "name": "Preparing",
-        "description": "Booster is getting ready",
-        "icon": "settings",
-        "order": 2
-    },
-    BoostStep.IN_PROGRESS: {
-        "name": "In Progress",
-        "description": "Your boost is underway",
-        "icon": "play",
-        "order": 3
-    },
-    BoostStep.FINAL_STAGE: {
-        "name": "Final Stage",
-        "description": "Almost there!",
-        "icon": "flag",
-        "order": 4
-    },
-    BoostStep.WRAPPING_UP: {
-        "name": "Wrapping Up",
-        "description": "Finishing final details",
-        "icon": "check-circle",
-        "order": 5
-    },
-    BoostStep.WAITING_COMPLETION: {
-        "name": "Waiting for Completion",
-        "description": "Ready for admin to mark complete",
-        "icon": "clipboard-check",
-        "order": 6
-    },
-    BoostStep.COMPLETED: {
-        "name": "Completed",
-        "description": "Your boost is complete!",
-        "icon": "trophy",
-        "order": 7
-    }
+# What each stage is called and what it means, wherever it is read: the texts of frontend/src/utils/boostSteps.ts
+STEP_INFO = {
+    "waiting": {"name": "Waiting to Start", "description": "Order received, preparing to begin", "order": 1},
+    "preparing": {"name": "Preparing", "description": "Getting character/account ready", "order": 2},
+    "in_progress": {"name": "Boosting", "description": "Actively working on the boost", "order": 3},
+    "final_stage": {"name": "Final Stage", "description": "Almost done, finishing up objectives", "order": 4},
+    "wrapping_up": {"name": "Wrapping Up", "description": "Final checks and cleanup", "order": 5},
+    "waiting_completion": {"name": "Waiting for Completion", "description": "Ready to be marked complete", "order": 6},
+    "completed": {"name": "Completed", "description": "Boost finished successfully", "order": 7},
 }
 
 

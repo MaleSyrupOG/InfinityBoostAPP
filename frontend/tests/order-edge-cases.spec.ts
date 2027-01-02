@@ -1,5 +1,9 @@
 import { test, expect, type ConsoleMessage, type Page } from '@playwright/test';
 
+test.beforeEach(async ({ page }) => {
+  await page.routeWebSocket('**/ws/orders', () => {});
+});
+
 function isNetworkError(text: string): boolean {
   const networkPatterns = [
     'Failed to fetch', 'NetworkError', 'ERR_CONNECTION_REFUSED',
@@ -12,9 +16,10 @@ function isNetworkError(text: string): boolean {
   return networkPatterns.some((p) => lower.includes(p.toLowerCase()));
 }
 
-function collectErrors(page: Page) {
+function collectErrors(page: Page, expectConflict = false) {
   const errors: string[] = [];
   page.on('console', (msg: ConsoleMessage) => {
+    if (expectConflict && msg.text().includes('status of 409 (Conflict)')) return;
     if (msg.type() === 'error' && !isNetworkError(msg.text())) {
       errors.push(msg.text());
     }
@@ -28,6 +33,9 @@ const MOCK_ADMIN = {
   discord_username: 'TestAdmin',
   discord_avatar: null,
   role: 'admin',
+  roles: ['customer', 'admin'],
+  is_owner: true,
+  has_seen_walkthrough: true,
   is_guild_member: true,
 };
 
@@ -167,7 +175,12 @@ async function mockAdminApis(page: Page, orderOverrides: Record<string, unknown>
     });
   });
 
-  await page.route('**/orders?*', async (route) => {
+  await page.route(`**/orders/${ORDER_ID}`, async (route) => {
+    if (!isApiRequest(route)) return route.fallback();
+    await route.fulfill({ json: order });
+  });
+
+  await page.route('**/orders/?*', async (route) => {
     if (!isApiRequest(route)) { await route.fallback(); return; }
     await route.fulfill({
       status: 200,
@@ -213,7 +226,7 @@ async function mockAdminApis(page: Page, orderOverrides: Record<string, unknown>
 test.describe('Optimistic Concurrency — 409 Conflict Handling', () => {
 
   test('override status with stale version shows conflict toast and refreshes', async ({ page }) => {
-    const errors = collectErrors(page);
+    const errors = collectErrors(page, true);
     await setupAdminAuth(page);
     const order = await mockAdminApis(page, { status: 'in_progress', version: 5 });
 
@@ -247,31 +260,27 @@ test.describe('Optimistic Concurrency — 409 Conflict Handling', () => {
     await page.waitForLoadState('networkidle');
 
     // Open override form
-    await page.getByRole('button', { name: /override status/i }).click();
+    await page.getByRole('button', { name: /change status/i }).click();
 
     // Select a status and fill reason
-    const statusSelect = page.locator('#override-status');
+    const statusSelect = page.getByLabel('New Status');
     await statusSelect.selectOption('completed');
-    await page.locator('#override-reason').fill('Completing manually');
+    await page.getByLabel('Reason').fill('Completing manually');
 
-    // Submit the override (triggers the 409)
-    await page.getByRole('button', { name: /confirm override/i }).click();
-
-    // Verify conflict toast appears
-    await expect(page.getByText(/conflict/i)).toBeVisible({ timeout: 5000 });
-    await expect(page.getByText(/modified by another admin/i)).toBeVisible({ timeout: 5000 });
-
-    // Verify data refresh was triggered (invalidateAll causes a re-fetch)
-    const refetchPromise = page.waitForRequest((req) =>
-      req.url().includes('/orders') && req.method() === 'GET',
+    await page.locator('form').getByRole('button', { name: /change status/i }).click();
+    const refetchPromise = page.waitForRequest(req =>
+      req.url().endsWith('/orders/' + ORDER_ID) && req.method() === 'GET'
     );
+    await page.getByRole('alertdialog').getByRole('button', { name: /change status/i }).click();
+    await expect(page.getByText('Another admin changed this order')).toBeVisible();
+    await expect(page.getByText('Look at how it is now before you go on.')).toBeVisible();
     await refetchPromise;
 
     expect(errors).toEqual([]);
   });
 
   test('reassign with stale version shows conflict toast', async ({ page }) => {
-    const errors = collectErrors(page);
+    const errors = collectErrors(page, true);
     await setupAdminAuth(page);
     const order = await mockAdminApis(page, { status: 'confirmed', booster_id: BOOSTER_ID, version: 2 });
 
@@ -292,15 +301,15 @@ test.describe('Optimistic Concurrency — 409 Conflict Handling', () => {
     await page.getByRole('button', { name: /reassign booster/i }).click();
 
     // Select booster and fill reason
-    const boosterSelect = page.locator('#reassign-booster');
+    const boosterSelect = page.getByLabel('New Booster');
     await boosterSelect.selectOption(NEW_BOOSTER_ID);
-    await page.locator('#reassign-reason').fill('Booster unavailable');
+    await page.getByLabel('Reason').fill('Booster unavailable');
 
     // Submit (triggers 409)
-    await page.getByRole('button', { name: /confirm reassignment/i }).click();
+    await page.locator('form').getByRole('button', { name: /reassign booster/i }).click();
 
     // Verify conflict toast
-    await expect(page.getByText(/conflict/i)).toBeVisible({ timeout: 5000 });
+    await expect(page.getByText('Another admin changed this order')).toBeVisible({ timeout: 5000 });
 
     expect(errors).toEqual([]);
   });
@@ -308,7 +317,7 @@ test.describe('Optimistic Concurrency — 409 Conflict Handling', () => {
 
 test.describe('Partial Completion Review UI', () => {
 
-  test('review partial button visible only on in_progress orders', async ({ page }) => {
+  test('the button Partly Done is there only on in_progress orders', async ({ page }) => {
     const errors = collectErrors(page);
     await setupAdminAuth(page);
     await mockAdminApis(page, { status: 'in_progress', version: 3 });
@@ -317,12 +326,12 @@ test.describe('Partial Completion Review UI', () => {
     await page.waitForLoadState('networkidle');
 
     // Button should be visible for in_progress
-    await expect(page.getByRole('button', { name: /review partial/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /partly done/i })).toBeVisible();
 
     expect(errors).toEqual([]);
   });
 
-  test('review partial button NOT visible on confirmed orders', async ({ page }) => {
+  test('the button Partly Done is not there on confirmed orders', async ({ page }) => {
     const errors = collectErrors(page);
     await setupAdminAuth(page);
     await mockAdminApis(page, { status: 'confirmed', version: 2 });
@@ -331,7 +340,7 @@ test.describe('Partial Completion Review UI', () => {
     await page.waitForLoadState('networkidle');
 
     // Button should NOT be visible for confirmed
-    await expect(page.getByRole('button', { name: /review partial/i })).not.toBeVisible();
+    await expect(page.getByRole('button', { name: /partly done/i })).not.toBeVisible();
 
     expect(errors).toEqual([]);
   });
@@ -345,21 +354,21 @@ test.describe('Partial Completion Review UI', () => {
     await page.waitForLoadState('networkidle');
 
     // Open partial review form
-    await page.getByRole('button', { name: /review partial/i }).click();
+    await page.getByRole('button', { name: /partly done/i }).click();
 
     // Verify heading
-    await expect(page.getByText('Review Partial Completion')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Partly Done' })).toBeVisible();
 
     // Verify three radio options
     await expect(page.getByText('Mark as Complete')).toBeVisible();
     await expect(page.getByText('Reassign to Another Booster')).toBeVisible();
-    await expect(page.getByText('Approve Continuation')).toBeVisible();
+    await expect(page.getByText('Let It Go On')).toBeVisible();
 
     // Verify reason textarea
-    await expect(page.locator('#partial-reason')).toBeVisible();
+    await expect(page.getByLabel('Reason')).toBeVisible();
 
     // Verify submit button is disabled without reason
-    await expect(page.getByRole('button', { name: /submit review/i })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
 
     expect(errors).toEqual([]);
   });
@@ -383,19 +392,20 @@ test.describe('Partial Completion Review UI', () => {
     await page.waitForLoadState('networkidle');
 
     // Open partial review form
-    await page.getByRole('button', { name: /review partial/i }).click();
+    await page.getByRole('button', { name: /partly done/i }).click();
 
     // Select "Mark as Complete"
     await page.getByText('Mark as Complete').click();
 
     // Fill reason
-    await page.locator('#partial-reason').fill('Customer confirmed service delivered');
+    await page.getByLabel('Reason').fill('Customer confirmed service delivered');
 
     // Submit
-    await page.getByRole('button', { name: /submit review/i }).click();
+    await page.getByRole('button', { name: 'Save' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Complete Order' }).click();
 
     // Verify success toast
-    await expect(page.getByText(/review recorded/i)).toBeVisible({ timeout: 5000 });
+    await expect(page.getByText('Order completed')).toBeVisible({ timeout: 5000 });
 
     expect(errors).toEqual([]);
   });
@@ -431,7 +441,7 @@ test.describe('Version Field in Order Data', () => {
 
     // The version field should be part of the order data (used for mutations)
     // Verify by checking the override mutation sends the version
-    expect(orderPayloadVersion).toBe(7);
+    await expect.poll(() => orderPayloadVersion).toBe(7);
 
     // The page loads without errors, confirming the version field is accepted
     expect(errors).toEqual([]);

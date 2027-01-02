@@ -12,6 +12,7 @@ Create Date: 2026-03-10
 import uuid
 from alembic import op
 import sqlalchemy as sa
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.dialects.postgresql import UUID
 
 revision = "028_customer_loyalty"
@@ -66,7 +67,7 @@ def upgrade() -> None:
         op.create_table(
             "customer_loyalty_tier_configs",
             sa.Column("id", UUID(as_uuid=True), primary_key=True, default=uuid.uuid4),
-            sa.Column("tier_level", sa.Enum("bronze", "silver", "gold", "platinum", "diamond", name="customerloyaltytier", create_type=False), unique=True, nullable=False),
+            sa.Column("tier_level", postgresql.ENUM("bronze", "silver", "gold", "platinum", "diamond", name="customerloyaltytier", create_type=False), unique=True, nullable=False),
             sa.Column("display_name", sa.String(50), nullable=False),
             sa.Column("min_completed_orders", sa.Integer, nullable=False),
             sa.Column("discount_percentage", sa.Integer, nullable=False),
@@ -83,9 +84,9 @@ def upgrade() -> None:
             "customer_tier_histories",
             sa.Column("id", UUID(as_uuid=True), primary_key=True, default=uuid.uuid4),
             sa.Column("user_id", UUID(as_uuid=True), sa.ForeignKey("users.id"), nullable=False, index=True),
-            sa.Column("old_tier", sa.Enum("bronze", "silver", "gold", "platinum", "diamond", name="customerloyaltytier", create_type=False), nullable=False),
-            sa.Column("new_tier", sa.Enum("bronze", "silver", "gold", "platinum", "diamond", name="customerloyaltytier", create_type=False), nullable=False),
-            sa.Column("trigger", sa.Enum("order_completion", "scheduled_evaluation", "admin_override", "system_migration", name="tierchangetrigger", create_type=False), nullable=False),
+            sa.Column("old_tier", postgresql.ENUM("bronze", "silver", "gold", "platinum", "diamond", name="customerloyaltytier", create_type=False), nullable=False),
+            sa.Column("new_tier", postgresql.ENUM("bronze", "silver", "gold", "platinum", "diamond", name="customerloyaltytier", create_type=False), nullable=False),
+            sa.Column("trigger", postgresql.ENUM("order_completion", "scheduled_evaluation", "admin_override", "system_migration", name="tierchangetrigger", create_type=False), nullable=False),
             sa.Column("triggered_by_id", UUID(as_uuid=True), sa.ForeignKey("users.id"), nullable=True, index=True),
             sa.Column("reason", sa.Text, nullable=True),
             sa.Column("created_at", sa.DateTime(timezone=False)),
@@ -97,7 +98,7 @@ def upgrade() -> None:
             "users",
             sa.Column(
                 "customer_loyalty_tier",
-                sa.Enum("bronze", "silver", "gold", "platinum", "diamond", name="customerloyaltytier", create_type=False),
+                postgresql.ENUM("bronze", "silver", "gold", "platinum", "diamond", name="customerloyaltytier", create_type=False),
                 server_default="bronze",
                 nullable=False,
             ),
@@ -116,7 +117,7 @@ def upgrade() -> None:
                 sa.text(
                     "INSERT INTO customer_loyalty_tier_configs "
                     "(id, tier_level, display_name, min_completed_orders, discount_percentage, color, sort_order, is_active, created_at, updated_at) "
-                    "VALUES (:id, :tier_level::customerloyaltytier, "
+                    "VALUES (:id, CAST(:tier_level AS customerloyaltytier), "
                     ":display_name, :min_completed_orders, :discount_percentage, "
                     ":color, :sort_order, true, now(), now())"
                 ),

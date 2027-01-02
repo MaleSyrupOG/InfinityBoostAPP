@@ -15,24 +15,61 @@ from app.models.order import Order, OrderStatus
 from app.models.user import User
 from app.models.audit import AuditAction
 from app.services.audit_service import log_audit_event
+from app.validation import refuse_out_of_order
+from app.wording import counted, percent
+
+
+# What an order has to cost to count for a tier, of a customer or of an advertiser, and for a milestone
+SMALLEST_THAT_COUNTS = 10_000
+WHAT_COUNTS = f"Orders of {SMALLEST_THAT_COUNTS:,}g or more count"
+
+
+def costs_enough():
+    """Condition on Order: it counts, once it is completed. What it costs is its gold and the balance that paid a part of it
+    (Order.booster_pay_base). Whatever counts orders for a tier or a milestone asks here."""
+    return Order.total_gold + Order.affiliate_balance_used + Order.loyalty_balance_used >= SMALLEST_THAT_COUNTS
 
 
 def _utc_now_naive() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
-async def get_active_configs(db: AsyncSession) -> list[TierConfig]:
-    """Load all active tier configs ordered by sort_order."""
-    result = await db.execute(
-        select(TierConfig)
-        .where(TierConfig.is_active.is_(True))
-        .order_by(TierConfig.sort_order)
-    )
-    return list(result.scalars().all())
+async def get_active_configs(db: AsyncSession, *, lock: bool = False) -> list[TierConfig]:
+    """Load all active tier configs ordered by sort_order. lock: for who is going to change one."""
+    query = select(TierConfig).where(TierConfig.is_active.is_(True)).order_by(TierConfig.sort_order)
+    if lock:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    return list(await db.scalars(query))
+
+
+async def get_tier_config(db: AsyncSession, tier: AdvertiserTier | str) -> TierConfig:
+    """The settings of the tier of an advertiser: how it is called and what it earns."""
+    return (await db.scalars(select(TierConfig).where(TierConfig.tier_level == AdvertiserTier(tier)))).one()
+
+
+def how_to_reach(config: TierConfig) -> str:
+    """How an advertiser gets to a tier, as every page and message says it. evaluate_advertiser is what decides it."""
+    if config.tier_level == AdvertiserTier.BRONZE:
+        return "From the start"
+    if config.min_orders_30d is None:
+        return "Given by an admin"
+    orders = f"{counted(config.min_orders_30d, 'completed order')} in 30 days"
+    return orders + (f", with a completion rate of {percent(config.min_completion_rate * 100)}" if config.min_completion_rate else "")
+
+
+def next_by_orders(configs: list[TierConfig], current: TierConfig) -> TierConfig | None:
+    """The next tier that the orders of an advertiser lead to. None if only an admin gives the ones above."""
+    above = (c for c in configs if c.sort_order > current.sort_order and c.min_orders_30d is not None)
+    return min(above, key=lambda c: c.sort_order, default=None)
+
+
+def is_a_change():
+    """Condition on TierHistory: a tier changed. Before, a warning that nothing followed left marks there with the same tier."""
+    return TierHistory.old_tier != TierHistory.new_tier
 
 
 async def get_advertiser_metrics(db: AsyncSession, user_id: UUID) -> dict:
-    """Return 30-day order metrics for an advertiser.
+    """Return 30-day order metrics for an advertiser, of the orders that count (costs_enough).
 
     Returns dict with completed_orders_30d, total_orders_30d, completion_rate.
     Reuses the same query logic as evaluate_advertiser() but returns raw metrics.
@@ -42,14 +79,14 @@ async def get_advertiser_metrics(db: AsyncSession, user_id: UUID) -> dict:
 
     total_result = await db.execute(
         select(func.count(Order.id))
-        .where(Order.advertiser_id == user_id)
+        .where(Order.advertiser_id == user_id, costs_enough())
         .where(Order.created_at >= thirty_days_ago)
     )
     total_orders_30d = total_result.scalar() or 0
 
     completed_result = await db.execute(
         select(func.count(Order.id))
-        .where(Order.advertiser_id == user_id)
+        .where(Order.advertiser_id == user_id, costs_enough())
         .where(Order.status == OrderStatus.COMPLETED)
         .where(Order.created_at >= thirty_days_ago)
     )
@@ -68,8 +105,8 @@ async def evaluate_advertiser(db: AsyncSession, user_id: UUID) -> AdvertiserTier
     """Evaluate which tier an advertiser qualifies for based on 30-day metrics.
 
     Criteria:
-    - completed_orders: count of COMPLETED orders in 30-day window
-    - completion_rate: completed / total orders in 30-day window
+    - completed_orders: count of COMPLETED orders in 30-day window, of the ones that count (costs_enough)
+    - completion_rate: completed / total of those orders in 30-day window
     - Highest qualifying tier is returned (iterate from highest sort_order down)
     """
     metrics = await get_advertiser_metrics(db, user_id)
@@ -81,7 +118,8 @@ async def evaluate_advertiser(db: AsyncSession, user_id: UUID) -> AdvertiserTier
     configs_desc = sorted(configs, key=lambda c: c.sort_order, reverse=True)
 
     for config in configs_desc:
-        if (completed_orders >= config.min_orders_30d
+        if (config.min_orders_30d is not None  # an admin gives the others
+                and completed_orders >= config.min_orders_30d
                 and completion_rate >= config.min_completion_rate):
             return config.tier_level
 
@@ -168,87 +206,22 @@ async def assign_tier(
     return history
 
 
-async def get_grace_period_entry(db: AsyncSession, user_id: UUID) -> TierHistory | None:
-    """Return the most recent grace-period marker for this advertiser, if any.
-
-    A grace marker is a TierHistory entry where old_tier == new_tier
-    AND trigger == SCHEDULED_EVALUATION AND created_at within last 7 days.
-    """
-    seven_days_ago = _utc_now_naive() - timedelta(days=7)
-    result = await db.execute(
-        select(TierHistory)
-        .where(
-            TierHistory.user_id == user_id,
-            TierHistory.trigger == TierChangeTrigger.SCHEDULED_EVALUATION,
-            TierHistory.old_tier == TierHistory.new_tier,
-            TierHistory.created_at >= seven_days_ago,
-        )
-        .order_by(TierHistory.created_at.desc())
-        .limit(1)
-    )
-    return result.scalar_one_or_none()
-
-
-async def is_in_grace_period(db: AsyncSession, user_id: UUID) -> bool:
-    """Return True if the advertiser has an active grace period marker."""
-    entry = await get_grace_period_entry(db, user_id)
-    return entry is not None
-
-
-async def create_grace_marker(
-    db: AsyncSession,
-    user_id: UUID,
-    current_tier: AdvertiserTier,
-    reason: str,
-) -> TierHistory:
-    """Create a grace-period marker in TierHistory.
-
-    Uses old_tier == new_tier (same tier) with trigger=SCHEDULED_EVALUATION
-    to signal grace period started. Uses db.flush() only.
-    """
-    marker = TierHistory(
-        user_id=user_id,
-        old_tier=current_tier,
-        new_tier=current_tier,
-        trigger=TierChangeTrigger.SCHEDULED_EVALUATION,
-        reason=reason,
-    )
-    db.add(marker)
-    await db.flush()
-    return marker
-
-
 def validate_configs(configs: list[dict]) -> None:
-    """Validate tier configs for monotonicity.
+    """Each tier asks for more completed orders than the one before, and never for a lower completion rate.
 
-    Checks:
-    - min_orders_30d must be strictly increasing by sort_order
-    - min_completion_rate must be non-decreasing by sort_order
+    A tier that only an admin gives (no min_orders_30d) asks for nothing.
 
     Args:
-        configs: list of dicts with 'sort_order', 'min_orders_30d',
-                 and optionally 'min_completion_rate' keys.
+        configs: list of dicts with 'name', 'sort_order', 'min_orders_30d' and 'min_completion_rate'.
 
     Raises:
-        ValueError: if constraints are violated.
+        ValueError: with the reason, for the admin who changes them.
     """
-    sorted_configs = sorted(configs, key=lambda c: c["sort_order"])
-    for i in range(1, len(sorted_configs)):
-        if sorted_configs[i]["min_orders_30d"] <= sorted_configs[i - 1]["min_orders_30d"]:
+    reached = sorted((c for c in configs if c["min_orders_30d"] is not None), key=lambda c: c["sort_order"])
+    refuse_out_of_order([(c["name"], c["min_orders_30d"]) for c in reached])
+    for lower, tier in zip(reached, reached[1:]):
+        if tier["min_completion_rate"] < lower["min_completion_rate"]:
             raise ValueError(
-                f"min_orders_30d must be strictly increasing across tiers. "
-                f"sort_order {sorted_configs[i]['sort_order']} "
-                f"({sorted_configs[i]['min_orders_30d']}) must be greater than "
-                f"sort_order {sorted_configs[i-1]['sort_order']} "
-                f"({sorted_configs[i-1]['min_orders_30d']})"
-            )
-        prev_rate = sorted_configs[i - 1].get("min_completion_rate")
-        curr_rate = sorted_configs[i].get("min_completion_rate")
-        if prev_rate is not None and curr_rate is not None and curr_rate < prev_rate:
-            raise ValueError(
-                f"min_completion_rate must be non-decreasing across tiers. "
-                f"sort_order {sorted_configs[i]['sort_order']} "
-                f"({curr_rate}) must be >= "
-                f"sort_order {sorted_configs[i-1]['sort_order']} "
-                f"({prev_rate})"
+                f"{tier['name']} cannot ask for a lower completion rate than {lower['name']}: "
+                f"{percent(tier['min_completion_rate'] * 100)} is less than {percent(lower['min_completion_rate'] * 100)}"
             )

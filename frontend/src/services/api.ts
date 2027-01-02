@@ -13,16 +13,25 @@ export { gamesApi } from './api/games'
 export type { Game, CreateGameData } from './api/games'
 
 // Services & Categories
-export { servicesApi, categoriesApi, CATEGORY_DISPLAY } from './api/services'
-export type { Service, ServiceOption, ChoiceItem, GameBrief, Category, CreateServiceData } from './api/services'
+export {
+  servicesApi, categoriesApi, categoryName, categoryOptions, WORK_CATEGORIES, SPECIALTIES, ABOUT_SPECIALTIES, NO_SPECIALTIES,
+} from './api/services'
+export type { Service, ServiceOption, ChoiceItem, ServicePrice, GameBrief, Category, CreateServiceData } from './api/services'
+
+// Raid runs
+export { crewApi, raidsApi, seatsApi } from './api/raids'
+export type {
+  AdminRun, ClosingSeat, CrewMember, LeaderData, LinkedCharacter, MySignup, RaidPrice, RaidPriceData, RaidPriceKind, RaidRun, RunClosing, RunCrew, RunCustomer, RunData,
+  RunForBooster, RunFormData, SeatChoice, SeatData, SeatForAdmins, SeatOfOrder, SeatPage, SeatPrice, SeatReturns, SignupData, TableRow,
+} from './api/raids'
 
 // Orders
 export { ordersApi } from './api/orders'
-export type { Order, OrderBooster, OrderRoll, RollResult, QueueOrder, AssignedOrder, CreateOrderData, UpdateOrderData, TransitionType, ActorType, OrderTransitionHistory, EarningsEntry, BoosterEarnings, BoosterPerformance, RecentCompletion, PerformanceTrendPoint, PeriodComparison, PerformanceTrendsResponse, BoosterPercentiles, RecommendedOrder } from './api/orders'
+export type { Order, PayTo, CollectedBy, HandOver, HandOverState, HandOverSummary, OrderBooster, OrderRoll, RollResult, QueueOrder, AssignedOrder, CreateOrderData, UpdateOrderData, TransitionType, ActorType, OrderTransitionHistory, CompletedJob, BoosterEarnings, BoosterPerformance, PerformanceTrendPoint, PeriodComparison, PerformanceTrendsResponse, BoosterPlace, BoosterPlaces, RecommendedOrder, RollingOrder, TeamNeeded } from './api/orders'
 
 // Admin
 export { adminApi } from './api/admin'
-export type { CreateTransactionData, AdminReview, AdminReviewStats, AdminCreateOrderData, AdminOrderResponse, MilestoneConfig, MilestoneConfigUpdate } from './api/admin'
+export type { AuditLogEntry, CameWith, PaymentConfirmed, CreateTransactionData, OrderPayment, AdminReview, AdminReviewStats, AdminCreateOrderData, AdminOrderResponse, AdvertiserTier, BoosterToChoose, LoyaltyTier, MilestoneConfig, MilestoneConfigUpdate, ReferralReward, GoldReceiver, GoldReceivers, HandOverDecision, HandOverRow, RefundRow, Transaction } from './api/admin'
 
 // Customer
 export { customerApi } from './api/customer'
@@ -38,7 +47,6 @@ export type {
   BoosterBadge,
   BoosterProfile,
   BoosterReviewsResponse,
-  CustomerStats,
   CustomerTierProgress,
   CustomerTierBenefit,
   CustomerTierHistoryItem,
@@ -52,21 +60,25 @@ export type {
 export { notificationsApi } from './api/notifications'
 export type { Notification } from './api/notifications'
 
+// The addon of the game
+export { addonApi } from './api/addon'
+export type { Arrived, ArrivedAnswer, ArrivedMail, Giver, GoldList, SentAnswer, TickedMail } from './api/addon'
+
 // Payments
 export { boosterPaymentsApi, advertiserPaymentsApi } from './api/payments'
-export type { AdvertiserPayment, PayoutQueueItem, BulkInitiateResult, AdvertiserBulkInitiateResult } from './api/payments'
+export type { AdvertiserPayment, MyPayout, PayoutQueueItem, BulkInitiateResult, AdvertiserBulkInitiateResult } from './api/payments'
 
 // Applications
-export { boosterApplicationsApi, advertiserApplicationsApi } from './api/applications'
+export { applicationsApi, boosterApplicationsApi, advertiserApplicationsApi } from './api/applications'
 export type {
+  ApplicationForm,
+  ApplicationState,
+  ApplicationStates,
+  SentApplications,
   BoosterApplication,
-  CreateBoosterApplication,
-  BoosterApplicationStatusCheck,
   BoosterApplicationReview,
   BoosterApplicationStats,
   AdvertiserApplication,
-  CreateAdvertiserApplication,
-  AdvertiserApplicationStatusCheck,
   AdvertiserApplicationReview,
   AdvertiserApplicationStats,
 } from './api/applications'
@@ -81,35 +93,29 @@ export type {
   AffiliateProfile,
   AffiliateEarning,
   AffiliateReferral,
-  EventSpecialService,
-  EventReward,
-  SeasonalEvent,
 } from './api/marketing'
 
 // Analytics
 export { analyticsApi } from './api/analytics'
 export type {
-  AnalyticsSummary,
   OrderVolumeAnalytics,
   RevenueAnalytics,
   ServicePopularity,
   PeakHoursAnalysis,
-  CustomerRetention,
+  Customers,
 } from './api/analytics'
 
 // Operations
 export { operationsApi } from './api/operations'
 export type {
-  BoosterShift,
   Dispute,
+  DisputeEvidenceFile,
   DisputeStats,
-  ServiceCapacity,
   SLAConfig,
   SLABreach,
   SLAStats,
   SLAActiveOrder,
   SLAActiveResponse,
-  AutoAssignConfig,
   BoosterRecommendation,
   BoosterRecommendationsResponse,
 } from './api/operations'
@@ -130,9 +136,7 @@ export type {
   AdvertiserOrder,
   AdvertiserEarnings,
   CreateAdvertiserOrderData,
-  CommissionEntry,
-  PipelineSection,
-  CommissionPipelineResponse,
+  CommissionState,
   TierBenefitInfo,
   TierProgressResponse,
   TierHistoryItem,

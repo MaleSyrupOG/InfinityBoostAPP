@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react'
+
 interface InfinityLoaderProps {
   size?: 'sm' | 'md' | 'lg' | 'xl'
   color?: 'gold' | 'purple' | 'silver'
@@ -17,6 +19,9 @@ const colorMap = {
   silver: { stroke: '#a5b4fc', glow: 'rgba(165, 180, 252, 0.4)' },
 }
 
+/** The infinity of the brand, in a box of 100 by 50: two sides that are the same and cross in the middle. */
+export const INFINITY = 'M 50 25 C 58 13, 80 7, 80 25 C 80 43, 58 37, 50 25 C 42 13, 20 7, 20 25 C 20 43, 42 37, 50 25 Z'
+
 export default function InfinityLoader({
   size = 'md',
   color = 'gold',
@@ -24,20 +29,6 @@ export default function InfinityLoader({
 }: InfinityLoaderProps) {
   const { width, height, strokeWidth } = sizeMap[size]
   const { stroke, glow } = colorMap[color]
-
-  // SVG lemniscate (figure-8 / infinity) path centered in viewBox
-  // The path traces a smooth infinity symbol
-  const cx = 50
-  const cy = 25
-  const rx = 18
-  const ry = 10
-
-  const path = [
-    `M ${cx} ${cy}`,
-    `C ${cx + rx * 0.5} ${cy - ry * 1.5}, ${cx + rx * 1.5} ${cy - ry * 1.5}, ${cx + rx} ${cy}`,
-    `C ${cx + rx * 0.5} ${cy + ry * 1.5}, ${cx - rx * 0.5} ${cy + ry * 1.5}, ${cx - rx} ${cy}`,
-    `C ${cx - rx * 1.5} ${cy - ry * 1.5}, ${cx - rx * 0.5} ${cy - ry * 1.5}, ${cx} ${cy}`,
-  ].join(' ')
 
   return (
     <svg
@@ -51,7 +42,7 @@ export default function InfinityLoader({
     >
       {/* Glow layer */}
       <path
-        d={path}
+        d={INFINITY}
         stroke={glow}
         strokeWidth={strokeWidth + 4}
         strokeLinecap="round"
@@ -60,12 +51,13 @@ export default function InfinityLoader({
       />
       {/* Main animated stroke */}
       <path
-        d={path}
+        d={INFINITY}
         stroke={stroke}
         strokeWidth={strokeWidth}
         strokeLinecap="round"
         fill="none"
         className="infinity-draw-path"
+        pathLength={150}
         style={{
           filter: `drop-shadow(0 0 6px ${glow})`,
         }}
@@ -73,3 +65,11 @@ export default function InfinityLoader({
     </svg>
   )
 }
+
+/** A page, or a list that is most of one, while it waits: the sign with what is on its way under it. */
+export const Loading = ({ children }: { children: ReactNode }) => (
+  <div className="flex flex-col items-center gap-4 py-8 text-center">
+    <InfinityLoader size="lg" color="gold" />
+    <p className="text-gray-400">{children}</p>
+  </div>
+)

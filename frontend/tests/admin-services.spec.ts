@@ -1,5 +1,9 @@
 import { test, expect, type Page, type ConsoleMessage, type Route } from '@playwright/test';
 
+test.beforeEach(async ({ page }) => {
+  await page.routeWebSocket('**/ws/orders', () => {});
+});
+
 /**
  * Network errors are expected when running without a backend.
  */
@@ -29,6 +33,9 @@ const MOCK_ADMIN_USER = {
   discord_id: '999999999',
   discord_username: 'TestAdmin',
   role: 'admin',
+  roles: ['customer', 'admin'],
+  is_owner: true,
+  has_seen_walkthrough: true,
   is_guild_member: true,
   avatar_url: null,
   created_at: '2026-01-01T00:00:00',
@@ -115,7 +122,7 @@ async function mockAdminApis(page: Page, services = ALL_SERVICES) {
     }
 
     // Single service by ID (PUT/DELETE/GET)
-    if (/\/services\/[0-9a-f-]+/.test(url) && !url.includes('/image')) {
+    if (/\/services\/[0-9a-f-]{36}/.test(url) && !url.includes('/image')) {
       if (method === 'PUT') {
         const body = route.request().postDataJSON();
         await route.fulfill({
@@ -170,7 +177,7 @@ async function mockAdminApis(page: Page, services = ALL_SERVICES) {
   };
 
   await page.route((url) => {
-    return url.hostname === 'api.infinityboost.me' || url.pathname.startsWith('/api/');
+    return url.origin === 'http://localhost:8000' || url.pathname.startsWith('/api/');
   }, handler);
 }
 
@@ -183,6 +190,72 @@ async function setupAdminAuth(page: Page) {
   });
 }
 
+
+/** The panel, with what the API says about deleting its first service. Returns what the page asks to change. */
+async function openToDelete(page: Page, refusal: string | null, service: object = {}) {
+  const asked: string[] = [];
+  await setupAdminAuth(page);
+  await mockAdminApis(page, [{ ...MOCK_ACTIVE_SERVICE, ...service }]);
+  await page.route((url) => url.pathname.endsWith('/delete-check'), (route) => route.fulfill({ json: { refusal } }));
+  page.on('request', (request) => {
+    if (['PUT', 'DELETE'].includes(request.method())) asked.push(`${request.method()} ${request.postData() ?? ''}`.trim());
+  });
+  await page.goto('/admin/catalog/services');
+  await page.getByRole('button', { name: 'Delete' }).click();
+  return asked;
+}
+
+test.describe('Deleting a service', () => {
+  const SOLD = 'This service was sold, and its orders take their name from it. Turn it off instead';
+
+  test('that was sold offers to turn it off before anybody confirms', async ({ page }) => {
+    const asked = await openToDelete(page, SOLD);
+    const question = page.getByRole('alertdialog', { name: 'This Service Cannot Be Deleted' });
+    await expect(question).toContainText(SOLD);
+    await expect(question.getByText('to confirm')).toHaveCount(0);  // it is easy to undo: nothing to type
+
+    await question.getByRole('button', { name: 'Turn Off' }).click();
+
+    await expect(question).toHaveCount(0);
+    expect(asked).toEqual(['PUT {"is_active":false}']);
+  });
+
+  test('that was sold and is off only says it', async ({ page }) => {
+    const asked = await openToDelete(page, SOLD, { is_active: false });
+    const question = page.getByRole('alertdialog', { name: 'This Service Cannot Be Deleted' });
+    await expect(question).toContainText('It is off already');
+
+    await expect(question.getByRole('button')).toHaveText(['Close']);
+    await question.getByRole('button', { name: 'Close' }).click();
+
+    await expect(question).toHaveCount(0);
+    expect(asked).toEqual([]);
+  });
+
+  test('that nobody bought deletes it', async ({ page }) => {
+    const asked = await openToDelete(page, null);
+    const question = page.getByRole('alertdialog', { name: 'Delete Service' });
+    await question.getByRole('textbox').fill('DELETE');
+
+    await question.getByRole('button', { name: 'Delete' }).click();
+
+    await expect(question).toHaveCount(0);
+    expect(asked).toEqual(['DELETE']);
+  });
+
+  test('that is sold while they decide says why it stays', async ({ page }) => {
+    await openToDelete(page, null);
+    await page.route((url) => /\/services\/[0-9a-f-]+$/.test(url.pathname), (route) => (
+      route.request().method() === 'DELETE' ? route.fulfill({ status: 409, json: { detail: SOLD } }) : route.fallback()
+    ));
+    const question = page.getByRole('alertdialog', { name: 'Delete Service' });
+    await question.getByRole('textbox').fill('DELETE');
+
+    await question.getByRole('button', { name: 'Delete' }).click();
+
+    await expect(page.getByText(SOLD)).toBeVisible();
+  });
+});
 
 test.describe('Admin Services Tab (Story 1.5)', () => {
 
@@ -199,15 +272,15 @@ test.describe('Admin Services Tab (Story 1.5)', () => {
     expect(errors).toEqual([]);
   });
 
-  test('inactive service shows disabled indicator in admin view', async ({ page }) => {
+  test('a service that is off says so in the list of the admins', async ({ page }) => {
     await setupAdminAuth(page);
     await mockAdminApis(page);
 
     await page.goto('/admin/catalog/services');
     await page.waitForLoadState('networkidle');
 
-    // Should see "Inactive" badge for disabled service
-    await expect(page.getByText('Inactive').first()).toBeVisible({ timeout: 10000 });
+    // Should see the "Off" badge
+    await expect(page.getByRole('main').getByText('Off', { exact: true })).toBeVisible({ timeout: 10000 });
   });
 
   test('create form opens and has required fields', async ({ page }) => {
@@ -218,7 +291,7 @@ test.describe('Admin Services Tab (Story 1.5)', () => {
     await page.waitForLoadState('networkidle');
 
     // Click create service button
-    const createBtn = page.getByRole('button', { name: /add service/i });
+    const createBtn = page.getByRole('button', { name: /create service/i });
     await expect(createBtn).toBeVisible({ timeout: 10000 });
     await createBtn.click();
 
@@ -240,7 +313,7 @@ test.describe('Admin Services Tab (Story 1.5)', () => {
     await page.waitForLoadState('networkidle');
 
     // Open create form
-    const createBtn = page.getByRole('button', { name: /add service/i });
+    const createBtn = page.getByRole('button', { name: /create service/i });
     await expect(createBtn).toBeVisible({ timeout: 10000 });
     await createBtn.click();
 
@@ -249,33 +322,33 @@ test.describe('Admin Services Tab (Story 1.5)', () => {
     await page.locator('textarea[name="description"]').fill('Test description');
 
     // Submit the form
-    const submitBtn = page.getByRole('button', { name: /^create$/i });
+    const submitBtn = page.getByRole('dialog').getByRole('button', { name: /^create service$/i });
     await submitBtn.click();
 
     // Should show price validation toast
     await expect(page.getByText(/at least one regional price/i)).toBeVisible({ timeout: 5000 });
   });
 
-  test('disable button is visible for active services', async ({ page }) => {
+  test('a service that is on can be turned off', async ({ page }) => {
     await setupAdminAuth(page);
     await mockAdminApis(page);
 
     await page.goto('/admin/catalog/services');
     await page.waitForLoadState('networkidle');
 
-    // Should have a Disable button for the active service
-    await expect(page.getByRole('button', { name: /^disable$/i }).first()).toBeVisible({ timeout: 10000 });
+    // Should have a Turn Off button for the one that is on
+    await expect(page.getByRole('button', { name: /^turn off$/i }).first()).toBeVisible({ timeout: 10000 });
   });
 
-  test('enable button is visible for inactive services', async ({ page }) => {
+  test('a service that is off can be turned on', async ({ page }) => {
     await setupAdminAuth(page);
     await mockAdminApis(page);
 
     await page.goto('/admin/catalog/services');
     await page.waitForLoadState('networkidle');
 
-    // Should have an Enable button for the inactive service
-    await expect(page.getByRole('button', { name: /^enable$/i }).first()).toBeVisible({ timeout: 10000 });
+    // Should have a Turn On button for the one that is off
+    await expect(page.getByRole('button', { name: /^turn on$/i }).first()).toBeVisible({ timeout: 10000 });
   });
 });
 
@@ -287,7 +360,7 @@ test.describe('Disabled service at direct URL (Story 1.5 AC#4)', () => {
 
     // Mock the service endpoint to return an inactive service
     await page.route((url) => {
-      return url.hostname === 'api.infinityboost.me' || url.pathname.startsWith('/api/');
+      return url.origin === 'http://localhost:8000' || url.pathname.startsWith('/api/');
     }, async (route) => {
       const url = route.request().url();
 
@@ -313,7 +386,7 @@ test.describe('Disabled service at direct URL (Story 1.5 AC#4)', () => {
 
     // Should show unavailable message
     await expect(page.getByText(/Service Unavailable/i)).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText(/currently unavailable/i)).toBeVisible();
+    await expect(page.getByText(/is not sold any more/i)).toBeVisible();
 
     // Should NOT show order button
     await expect(page.getByRole('button', { name: /order/i })).not.toBeVisible();
@@ -325,7 +398,7 @@ test.describe('Disabled service at direct URL (Story 1.5 AC#4)', () => {
     const errors = collectErrors(page);
 
     await page.route((url) => {
-      return url.hostname === 'api.infinityboost.me' || url.pathname.startsWith('/api/');
+      return url.origin === 'http://localhost:8000' || url.pathname.startsWith('/api/');
     }, async (route) => {
       const url = route.request().url();
 

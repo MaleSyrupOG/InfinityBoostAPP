@@ -41,6 +41,7 @@ from app.services.recommendation_service import (
     SLOW_RESPONSE_MINUTES,
     WEIGHT_SPECIALTY,
     WEIGHT_ROLE_MATCH,
+    WEIGHT_WORKLOAD,
 )
 from app.utils.code_generation import generate_payment_code
 
@@ -322,8 +323,8 @@ class TestTopReasons:
         }
         reasons = _top_reasons(scores, "MYTHIC_PLUS")
         assert len(reasons) == 2
-        assert reasons[0] == "Available Now"
-        assert reasons[1] == "Mythic Plus Specialist"
+        assert reasons[0] == "Available"
+        assert reasons[1] == "Specialist in Mythic+"
 
     def test_skips_zero_scores(self):
         scores = {
@@ -335,7 +336,7 @@ class TestTopReasons:
         }
         reasons = _top_reasons(scores, "RAID")
         assert len(reasons) == 1
-        assert "Raid Specialist" in reasons[0]
+        assert reasons == ["Specialist in Raids"]
 
     def test_role_match_reason(self):
         scores = {
@@ -405,40 +406,25 @@ class TestComputeFilledRoles:
         assert _compute_filled_roles([]) == {}
 
     def test_counts_accepted_and_active(self):
-        class MockOB:
-            def __init__(self, status, role):
-                self.status = status
-                self.role = role
-
         obs = [
-            MockOB(OrderBoosterStatus.ACCEPTED, BoosterRole.TANK),
-            MockOB(OrderBoosterStatus.ACTIVE, BoosterRole.HEALER),
-            MockOB(OrderBoosterStatus.DECLINED, BoosterRole.MDPS),
-            MockOB(OrderBoosterStatus.INVITED, BoosterRole.RDPS),
+            OrderBooster(status=OrderBoosterStatus.ACCEPTED, role=BoosterRole.TANK),
+            OrderBooster(status=OrderBoosterStatus.ACTIVE, role=BoosterRole.HEALER),
+            OrderBooster(status=OrderBoosterStatus.DECLINED, role=BoosterRole.MDPS),
+            OrderBooster(status=OrderBoosterStatus.INVITED, role=BoosterRole.RDPS),
         ]
         result = _compute_filled_roles(obs)
         assert result == {"tank": 1, "healer": 1}
 
     def test_multiple_same_role(self):
-        class MockOB:
-            def __init__(self, status, role):
-                self.status = status
-                self.role = role
-
         obs = [
-            MockOB(OrderBoosterStatus.ACCEPTED, BoosterRole.MDPS),
-            MockOB(OrderBoosterStatus.ACTIVE, BoosterRole.MDPS),
+            OrderBooster(status=OrderBoosterStatus.ACCEPTED, role=BoosterRole.MDPS),
+            OrderBooster(status=OrderBoosterStatus.ACTIVE, role=BoosterRole.MDPS),
         ]
         result = _compute_filled_roles(obs)
         assert result == {"mdps": 2}
 
-    def test_no_role_skipped(self):
-        class MockOB:
-            def __init__(self, status, role):
-                self.status = status
-                self.role = role
-
-        obs = [MockOB(OrderBoosterStatus.ACCEPTED, None)]
+    def test_a_leader_without_a_role_is_skipped(self):
+        obs = [OrderBooster(status=OrderBoosterStatus.ACTIVE, role=BoosterRole.LEAD)]
         result = _compute_filled_roles(obs)
         assert result == {}
 
@@ -494,6 +480,9 @@ class TestRecommendedEndpoint:
 
         data = resp.json()
         assert len(data) >= 2
+        # All that the queue says of each one, and why it suits them
+        queue = {row["id"]: row for row in (await client.get("/orders/queue")).json()}
+        assert [{name: said for name, said in rec.items() if name not in ("match_score", "reasons")} for rec in data] == [queue[rec["id"]] for rec in data]
 
         # Verify each recommendation has required fields
         for rec in data:
@@ -571,6 +560,39 @@ class TestRecommendedEndpoint:
 
         await client.aclose()
 
+    @pytest.mark.parametrize("status, busy", [
+        (OrderStatus.IN_PROGRESS, True), (OrderStatus.CONFIRMED, True), (OrderStatus.CANCELLED, False),
+        (OrderStatus.COMPLETED, False),
+    ])
+    @pytest.mark.parametrize("leads", [True, False], ids=["their own orders", "the team of somebody else"])
+    async def test_only_the_orders_that_go_on_are_work(
+        self, status, busy, leads, test_app, db_session, customer_user, _seed_data,
+    ):
+        """A cancelled order leaves the places as they were. They took "Low Workload" from the booster for ever."""
+        svc = await _make_service(db_session, category=ServiceCategory.PVP)
+        booster = await _make_booster(db_session, total_completed=5, average_rating=4.0)
+        leader = booster if leads else await _make_booster(db_session)
+        await _create_queue_order(db_session, customer_user.id, svc.id)
+
+        async def scores() -> dict[str, int]:
+            await db_session.commit()
+            client = await _make_client(test_app, booster)
+            try:
+                return {row["id"]: row["match_score"] for row in (await client.get("/orders/recommended?limit=20")).json()}
+            finally:
+                await client.aclose()
+
+        free = await scores()
+        for _ in range(HIGH_WORKLOAD_THRESHOLD):
+            order = await _create_queue_order(db_session, customer_user.id, svc.id)
+            order.status, order.booster_id = status, leader.id
+            await _create_active_ob(db_session, order.id, booster.id)
+        after = await scores()
+
+        assert free and after.keys() == free.keys()
+        lost = {free[one] - after[one] for one in free}
+        assert lost == ({round(WEIGHT_WORKLOAD * 100)} if busy else {0})
+
     async def test_unauthenticated_returns_401(self, test_app, _seed_data):
         """5.6: Unauthenticated request returns 401."""
         transport = httpx.ASGITransport(app=test_app)
@@ -625,12 +647,13 @@ class TestRecommendedEndpoint:
     async def test_required_roles_in_queue_response(
         self, test_app, db_session, customer_user, _seed_data,
     ):
-        """Queue response includes required_roles and filled_roles for group orders."""
+        """Queue response includes required_roles and free_roles for group orders."""
         svc = await _make_service(db_session, category=ServiceCategory.MYTHIC_PLUS)
-        svc.role_template = {"tank": 1, "healer": 1, "dps": 3}
         booster = await _make_booster(db_session, total_completed=5, is_available=True)
 
         queue_order = await _create_queue_order(db_session, customer_user.id, svc.id)
+        queue_order.required_boosters = 5
+        queue_order.role_template_override = {"tank": 1, "healer": 1, "mdps": 3}
         await db_session.commit()
 
         client = await _make_client(test_app, booster)
@@ -641,14 +664,14 @@ class TestRecommendedEndpoint:
         matching = [o for o in data if o["id"] == str(queue_order.id)]
         assert len(matching) == 1
         order_data = matching[0]
-        assert order_data["required_roles"] == {"tank": 1, "healer": 1, "dps": 3}
-        assert order_data["filled_roles"] == {}
+        assert order_data["required_roles"] == {"tank": 1, "healer": 1, "mdps": 3}
+        assert order_data["free_roles"] == {"tank": 1, "healer": 1, "mdps": 3}
         await client.aclose()
 
     async def test_non_group_order_roles_null(
         self, test_app, db_session, customer_user, _seed_data,
     ):
-        """Non-group orders have null required_roles/filled_roles.
+        """Non-group orders have null required_roles/free_roles.
 
         Also implicitly validates AC1/AC4: non-group orders receive
         role_match=1.0 (neutral) — covered by unit test
@@ -668,7 +691,7 @@ class TestRecommendedEndpoint:
         # At least one order should have null roles
         non_group = [o for o in data if o["required_roles"] is None]
         assert len(non_group) >= 1
-        assert non_group[0]["filled_roles"] is None
+        assert non_group[0]["free_roles"] is None
         await client.aclose()
 
 

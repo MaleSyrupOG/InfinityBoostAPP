@@ -1,0 +1,99 @@
+"""A customer can pay with gold the platform owes them. Discord says the pay the API gives, never its own sum."""
+from types import SimpleNamespace
+
+import pytest
+
+from cogs.admin import AdminCog
+from cogs.recruitment import _build_invite_embed
+from cogs.utilities import UtilitiesCog
+from config import Config
+from roll_embed import build_roll_embed, empty_roll_state, order_price
+
+
+def _field(embed, name):
+    return next(field.value for field in embed.fields if field.name == name)
+
+
+@pytest.mark.parametrize("total", [60000, 0])
+async def test_the_booster_named_before_the_payment_is_told_the_whole_pay(
+    total, booster_cog, booster_member, fake_api, make_order,
+):
+    order = make_order(
+        status="confirmed", booster_id="b-1", booster_discord_id="111", total_gold=total, gold_paid=total,
+    )
+    fake_api.responses["list_orders"] = lambda **query: [order] if query.get("status") == "confirmed" else []
+    fake_api.responses["get_order"] = {**order, "status": "in_progress"}
+    await booster_cog.check_orders_task.coro(booster_cog)
+    ready = next(m["embed"] for m in booster_member.dms if m["embed"].title.endswith("Order Ready to Start"))
+    assert _field(ready, "Your Payout") == "65,000g"
+
+
+PRICES = pytest.mark.parametrize("order, text", [
+    ({"total_gold": 0, "needs_price": True, "paid_with_balance": False}, "Price TBD"),
+    ({"total_gold": 0, "needs_price": False, "paid_with_balance": True}, "Paid with balance"),
+    ({"total_gold": 0, "needs_price": False, "paid_with_balance": False}, "0g"),  # a sale took it all off
+    ({"total_gold": 60000, "needs_price": False, "paid_with_balance": False}, "60,000g"),
+], ids=["no price", "balance", "free", "a price"])
+
+
+@PRICES
+def test_a_price_of_zero_says_why(order, text):
+    assert order_price(order) == text
+
+
+@PRICES
+async def test_the_ticket_of_the_job_says_the_price(order, text, fake_guild, booster_cog, booster_member, make_order):
+    channel = await booster_cog.create_order_ticket(fake_guild, make_order(**order), booster_member, 222)
+    assert _field(channel.sent[0].embed, "Total") == text
+
+
+@PRICES
+async def test_the_list_of_the_staff_says_the_price(order, text, fake_bot, fake_api, make_order):
+    said = []
+
+    async def answer(**kwargs):
+        said.append(kwargs.get("embed"))
+
+    fake_api.responses["staff_orders"] = {"orders": [make_order(customer_name="Ana", **order)], "total": 1}
+    await AdminCog.view_orders.callback(AdminCog(fake_bot), SimpleNamespace(
+        user=SimpleNamespace(id=888), response=SimpleNamespace(defer=answer), followup=SimpleNamespace(send=answer),
+    ))
+    assert f"Total: {text}\n" in said[-1].fields[0].value
+
+
+@PRICES
+@pytest.mark.parametrize("status", ["pending", "confirmed"])
+async def test_the_status_board_says_the_price(
+    status, order, text, fake_bot, fake_api, orders_channel, make_order, monkeypatch,
+):
+    monkeypatch.setattr("discord.ext.tasks.Loop.start", lambda self: None)
+    monkeypatch.setattr(Config, "ORDER_STATUS_CHANNEL_ID", orders_channel.id)
+    fake_api.responses["newest_orders"] = [make_order(status=status, **order)], 1
+    board = []
+
+    async def edit(embed):
+        board.append(embed)
+
+    async def fetch_message(message_id):
+        return SimpleNamespace(edit=edit)
+
+    monkeypatch.setattr(orders_channel, "fetch_message", fetch_message, raising=False)
+    cog = UtilitiesCog(fake_bot)
+    cog.order_status_message_id = 1
+    await cog.update_order_status_channel.coro(cog)
+    assert f"({text})" in board[0].fields[0 if status == "pending" else 1].value
+
+
+@PRICES
+def test_the_invitation_to_a_team_says_the_price(order, text):
+    team = {"order_number": "WOW-0001", "order": {**order, "payout_per_booster": 16250, "region": "eu", "faction": "horde", "required_boosters": 4}}
+    embed = _build_invite_embed(team, {"plays": "healer", "invitation_expires_at": None})
+    assert _field(embed, "Total") == text and _field(embed, "Your Payout") == "16,250g each"
+
+
+def test_the_roll_message_of_an_order_paid_with_balance(make_order):
+    order = make_order(total_gold=0, gold_paid=0, needs_price=False, paid_with_balance=True)
+    state = empty_roll_state(order)
+    assert _field(build_roll_embed(order, state), "Your Payout") == "65,000g"
+    state["rolls"] = [{"discord_id": "111", "username": "Ana", "role": "tank", "roll_value": 90}]
+    assert _field(build_roll_embed(order, state), "Total") == "Paid with balance"

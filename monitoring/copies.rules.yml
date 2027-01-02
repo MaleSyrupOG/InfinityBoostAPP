@@ -1,0 +1,14 @@
+# Apart from alert.rules.yml, because the local demo has no copies to watch
+groups:
+  - name: infinity_boost_copies
+    interval: 1m
+    rules:
+      - alert: NoGoodCopy
+        # scripts/backup.sh says when, once it has read what it wrote. It runs every night
+        expr: time() - last_copy_timestamp_seconds > 26 * 3600
+        for: 1h
+        labels:
+          severity: critical
+          says: "There is no good copy of the data of the last day"
+        annotations:
+          description: "Run `sudo sh scripts/backup.sh`: it says what fails. No older copy is deleted until there is a good one."

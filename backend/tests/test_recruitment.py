@@ -1,14 +1,12 @@
 """Recruitment API endpoint integration tests.
 
-Tests cover the 8 multi-booster recruitment endpoints in bot.py:
+Tests cover 6 multi-booster recruitment endpoints in bot.py. The rest are in test_team_invitations.py:
 - POST /bot/orders/{order_number}/invite (batch invite boosters)
 - POST /bot/assembly/accept/{order_booster_id} (accept invitation)
 - POST /bot/assembly/decline/{order_booster_id} (decline invitation)
 - POST /bot/assembly/leave/{order_booster_id} (leave group)
 - POST /bot/orders/{order_number}/start (start order as lead)
 - GET  /bot/orders/{order_number}/group (group composition)
-- GET  /bot/assembly/expired (list expired invitations)
-- POST /bot/assembly/expire/{order_booster_id} (expire stale invitation)
 
 All tests run against the real PostgreSQL test database via SSH tunnel.
 """
@@ -147,7 +145,7 @@ class TestInviteEndpoint:
 
         resp = await bot_client.post(
             f"/bot/orders/{order.order_number}/invite",
-            json={"booster_discord_ids": [extra.discord_id]},
+            json={"booster_discord_ids": [extra.discord_id], "invited_by_discord_id": booster_user.discord_id},
         )
         assert resp.status_code == 200, resp.text
         body = resp.json()
@@ -171,7 +169,7 @@ class TestInviteEndpoint:
 
         resp = await bot_client.post(
             f"/bot/orders/{order.order_number}/invite",
-            json={"booster_discord_ids": [b1.discord_id, b2.discord_id]},
+            json={"booster_discord_ids": [b1.discord_id, b2.discord_id], "invited_by_discord_id": booster_user.discord_id},
         )
         assert resp.status_code == 200, resp.text
         body = resp.json()
@@ -189,7 +187,7 @@ class TestInviteEndpoint:
 
         resp = await bot_client.post(
             f"/bot/orders/{order.order_number}/invite",
-            json={"booster_discord_ids": ["nonexistent_discord_999"]},
+            json={"booster_discord_ids": ["nonexistent_discord_999"], "invited_by_discord_id": booster_user.discord_id},
         )
         assert resp.status_code == 200, resp.text
         body = resp.json()
@@ -209,7 +207,7 @@ class TestInviteEndpoint:
 
         resp = await bot_client.post(
             f"/bot/orders/{order.order_number}/invite",
-            json={"booster_discord_ids": [customer_user.discord_id]},
+            json={"booster_discord_ids": [customer_user.discord_id], "invited_by_discord_id": booster_user.discord_id},
         )
         assert resp.status_code == 200, resp.text
         body = resp.json()
@@ -232,7 +230,7 @@ class TestInviteEndpoint:
         # First invite
         resp1 = await bot_client.post(
             f"/bot/orders/{order.order_number}/invite",
-            json={"booster_discord_ids": [extra.discord_id]},
+            json={"booster_discord_ids": [extra.discord_id], "invited_by_discord_id": booster_user.discord_id},
         )
         assert resp1.status_code == 200
         assert len(resp1.json()["invited"]) == 1
@@ -240,7 +238,7 @@ class TestInviteEndpoint:
         # Second invite (duplicate)
         resp2 = await bot_client.post(
             f"/bot/orders/{order.order_number}/invite",
-            json={"booster_discord_ids": [extra.discord_id]},
+            json={"booster_discord_ids": [extra.discord_id], "invited_by_discord_id": booster_user.discord_id},
         )
         assert resp2.status_code == 200
         body = resp2.json()
@@ -265,7 +263,7 @@ class TestInviteEndpoint:
         # First invite uses the remaining slot
         resp1 = await bot_client.post(
             f"/bot/orders/{order.order_number}/invite",
-            json={"booster_discord_ids": [b1.discord_id]},
+            json={"booster_discord_ids": [b1.discord_id], "invited_by_discord_id": booster_user.discord_id},
         )
         assert resp1.status_code == 200
         assert len(resp1.json()["invited"]) == 1
@@ -273,7 +271,7 @@ class TestInviteEndpoint:
         # Second invite exceeds capacity
         resp2 = await bot_client.post(
             f"/bot/orders/{order.order_number}/invite",
-            json={"booster_discord_ids": [b2.discord_id]},
+            json={"booster_discord_ids": [b2.discord_id], "invited_by_discord_id": booster_user.discord_id},
         )
         assert resp2.status_code == 200
         body = resp2.json()
@@ -313,10 +311,10 @@ class TestInviteEndpoint:
 
         resp = await bot_client.post(
             f"/bot/orders/{order.order_number}/invite",
-            json={"booster_discord_ids": [extra.discord_id]},
+            json={"booster_discord_ids": [extra.discord_id], "invited_by_discord_id": "900000000000100003"},
         )
         assert resp.status_code == 400
-        assert "not assembling" in resp.json()["detail"].lower()
+        assert resp.json()["detail"] == "This team is not accepting invitations"
 
 
 # ---------------------------------------------------------------------------
@@ -342,7 +340,7 @@ class TestAcceptDeclineEndpoint:
         # Invite
         inv_resp = await bot_client.post(
             f"/bot/orders/{order.order_number}/invite",
-            json={"booster_discord_ids": [extra.discord_id]},
+            json={"booster_discord_ids": [extra.discord_id], "invited_by_discord_id": booster_user.discord_id},
         )
         ob_id = inv_resp.json()["invited"][0]["order_booster_id"]
 
@@ -370,7 +368,7 @@ class TestAcceptDeclineEndpoint:
         # Invite
         inv_resp = await bot_client.post(
             f"/bot/orders/{order.order_number}/invite",
-            json={"booster_discord_ids": [extra.discord_id]},
+            json={"booster_discord_ids": [extra.discord_id], "invited_by_discord_id": booster_user.discord_id},
         )
         ob_id = inv_resp.json()["invited"][0]["order_booster_id"]
 
@@ -396,7 +394,7 @@ class TestAcceptDeclineEndpoint:
         # Invite
         inv_resp = await bot_client.post(
             f"/bot/orders/{order.order_number}/invite",
-            json={"booster_discord_ids": [extra.discord_id]},
+            json={"booster_discord_ids": [extra.discord_id], "invited_by_discord_id": booster_user.discord_id},
         )
         ob_id = inv_resp.json()["invited"][0]["order_booster_id"]
 
@@ -433,12 +431,12 @@ class TestAcceptDeclineEndpoint:
 
         resp = await bot_client.post(f"/bot/assembly/accept/{ob.id}")
         assert resp.status_code == 400
-        assert "expired" in resp.json()["detail"].lower()
+        assert "expired" in resp.json()["detail"]["message"].lower()
 
     async def test_accept_already_accepted(
         self, bot_client, db_session, customer_user, booster_user, test_service
     ):
-        """Accepting an already-accepted invitation returns 400."""
+        """Accepting an already-accepted invitation returns 409."""
         order = await _create_assembling_order(
             db_session, customer_user, booster_user, test_service
         )
@@ -450,7 +448,7 @@ class TestAcceptDeclineEndpoint:
         # Invite
         inv_resp = await bot_client.post(
             f"/bot/orders/{order.order_number}/invite",
-            json={"booster_discord_ids": [extra.discord_id]},
+            json={"booster_discord_ids": [extra.discord_id], "invited_by_discord_id": booster_user.discord_id},
         )
         ob_id = inv_resp.json()["invited"][0]["order_booster_id"]
 
@@ -460,8 +458,8 @@ class TestAcceptDeclineEndpoint:
 
         # Accept again
         resp2 = await bot_client.post(f"/bot/assembly/accept/{ob_id}")
-        assert resp2.status_code == 400
-        assert "cannot accept" in resp2.json()["detail"].lower()
+        assert resp2.status_code == 409
+        assert "already accepted" in resp2.json()["detail"]["message"]
 
 
 # ---------------------------------------------------------------------------
@@ -487,7 +485,7 @@ class TestLeaveEndpoint:
         # Invite and accept
         inv_resp = await bot_client.post(
             f"/bot/orders/{order.order_number}/invite",
-            json={"booster_discord_ids": [extra.discord_id]},
+            json={"booster_discord_ids": [extra.discord_id], "invited_by_discord_id": booster_user.discord_id},
         )
         ob_id = inv_resp.json()["invited"][0]["order_booster_id"]
         await bot_client.post(f"/bot/assembly/accept/{ob_id}")
@@ -498,11 +496,11 @@ class TestLeaveEndpoint:
         body = resp.json()
         assert body["order_number"] == order.order_number
 
-        # Verify booster was removed from DB
+        # Their place is free, and Discord can still read who loses the ticket
         result = await db_session.execute(
             select(OrderBooster).where(OrderBooster.id == uuid.UUID(ob_id))
         )
-        assert result.scalar_one_or_none() is None
+        assert result.scalar_one().status == OrderBoosterStatus.REASSIGNED
 
     async def test_leave_lead_rejected(
         self, bot_client, db_session, customer_user, booster_user, test_service
@@ -543,7 +541,7 @@ class TestLeaveEndpoint:
         # Invite, accept, start
         inv_resp = await bot_client.post(
             f"/bot/orders/{order.order_number}/invite",
-            json={"booster_discord_ids": [extra.discord_id]},
+            json={"booster_discord_ids": [extra.discord_id], "invited_by_discord_id": booster_user.discord_id},
         )
         ob_id = inv_resp.json()["invited"][0]["order_booster_id"]
         await bot_client.post(f"/bot/assembly/accept/{ob_id}")
@@ -584,7 +582,7 @@ class TestStartEndpoint:
         # Invite and accept to reach READY
         inv_resp = await bot_client.post(
             f"/bot/orders/{order.order_number}/invite",
-            json={"booster_discord_ids": [extra.discord_id]},
+            json={"booster_discord_ids": [extra.discord_id], "invited_by_discord_id": booster_user.discord_id},
         )
         ob_id = inv_resp.json()["invited"][0]["order_booster_id"]
         accept_resp = await bot_client.post(f"/bot/assembly/accept/{ob_id}")
@@ -624,7 +622,7 @@ class TestStartEndpoint:
         # Invite and accept
         inv_resp = await bot_client.post(
             f"/bot/orders/{order.order_number}/invite",
-            json={"booster_discord_ids": [extra.discord_id]},
+            json={"booster_discord_ids": [extra.discord_id], "invited_by_discord_id": booster_user.discord_id},
         )
         ob_id = inv_resp.json()["invited"][0]["order_booster_id"]
         await bot_client.post(f"/bot/assembly/accept/{ob_id}")
@@ -634,8 +632,8 @@ class TestStartEndpoint:
             f"/bot/orders/{order.order_number}/start",
             json={"lead_discord_id": extra.discord_id},
         )
-        assert resp.status_code == 400
-        assert "lead" in resp.json()["detail"].lower()
+        assert resp.status_code == 403  # as on the web
+        assert resp.json()["detail"] == "Only the team leader can do this"
 
     async def test_start_not_ready_rejected(
         self, bot_client, db_session, customer_user, booster_user, test_service
@@ -657,12 +655,12 @@ class TestStartEndpoint:
 
 
 # ---------------------------------------------------------------------------
-# Class 5: TestGroupAndExpiryEndpoints
+# Class 5: TestGroupEndpoint
 # ---------------------------------------------------------------------------
 
 
-class TestGroupAndExpiryEndpoints:
-    """Tests for group composition query and invitation expiry endpoints."""
+class TestGroupEndpoint:
+    """Tests for the group composition query."""
 
     async def test_get_group_composition(
         self, bot_client, db_session, customer_user, booster_user, test_service
@@ -680,9 +678,10 @@ class TestGroupAndExpiryEndpoints:
         # Invite one booster
         await bot_client.post(
             f"/bot/orders/{order.order_number}/invite",
-            json={"booster_discord_ids": [extra.discord_id]},
+            json={"booster_discord_ids": [extra.discord_id], "invited_by_discord_id": booster_user.discord_id},
         )
 
+        db_session.expire(order, ["order_boosters"])  # a real request has its own session
         resp = await bot_client.get(f"/bot/orders/{order.order_number}/group")
         assert resp.status_code == 200, resp.text
         body = resp.json()
@@ -702,50 +701,3 @@ class TestGroupAndExpiryEndpoints:
             assert "discord_id" in b
             assert "role" in b
             assert "status" in b
-
-    async def test_expire_invitation(
-        self, bot_client, db_session, customer_user, booster_user, test_service
-    ):
-        """Create a past-expiry invitation, query expired list, expire it."""
-        order = await _create_assembling_order(
-            db_session, customer_user, booster_user, test_service
-        )
-        extra = await _create_booster_user(
-            db_session, f"exp_{uuid.uuid4().hex[:8]}", "ExpireBooster"
-        )
-        # Create invitation with past expiry directly
-        past = _utc_now_naive() - timedelta(hours=1)
-        ob = OrderBooster(
-            id=uuid.uuid4(),
-            order_id=order.id,
-            booster_id=extra.id,
-            role=BoosterRole.MDPS,
-            status=OrderBoosterStatus.INVITED,
-            invited_at=past - timedelta(hours=1),
-            invitation_expires_at=past,
-        )
-        db_session.add(ob)
-        await db_session.commit()
-
-        # Query expired invitations
-        expired_resp = await bot_client.get("/bot/assembly/expired")
-        assert expired_resp.status_code == 200
-        expired_list = expired_resp.json()["expired"]
-        expired_ids = [e["order_booster_id"] for e in expired_list]
-        assert str(ob.id) in expired_ids
-
-        # Expire the invitation
-        expire_resp = await bot_client.post(f"/bot/assembly/expire/{ob.id}")
-        assert expire_resp.status_code == 200
-        body = expire_resp.json()
-        assert body["status"] == "declined"
-        assert body["order_number"] == order.order_number
-
-        # Verify it's now declined in DB
-        ob_id = ob.id  # Save before expire_all to avoid sync lazy-load
-        db_session.expire_all()
-        result = await db_session.execute(
-            select(OrderBooster).where(OrderBooster.id == ob_id)
-        )
-        fetched = result.scalar_one()
-        assert fetched.status == OrderBoosterStatus.DECLINED

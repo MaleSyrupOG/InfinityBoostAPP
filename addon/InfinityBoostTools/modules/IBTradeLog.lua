@@ -1,4 +1,4 @@
--- IBTradeLog - Trade transaction logging (Story 6.1)
+-- IBTradeLog - Trade transaction logging
 -- Automatically logs all completed trades with gold/item details.
 -- Captures trade data on TRADE_ACCEPT_UPDATE (both accepted) and confirms
 -- commit on UI_INFO_MESSAGE with ERR_TRADE_COMPLETE.
@@ -6,7 +6,7 @@ local IBTools = LibStub("AceAddon-3.0"):GetAddon("InfinityBoostTools")
 local Module = IBTools:NewModule("IBTradeLog", "AceEvent-3.0", "AceHook-3.0")
 
 ------------------------------------------------------------------------
--- Retention enforcement (Task 4, AC 6)
+-- Retention enforcement
 ------------------------------------------------------------------------
 
 local function EnforceRetention(log)
@@ -24,7 +24,7 @@ local function EnforceRetention(log)
 end
 
 ------------------------------------------------------------------------
--- Module Lifecycle (Task 1, AC 1, 7, 8)
+-- Module Lifecycle
 ------------------------------------------------------------------------
 
 function Module:OnInitialize()
@@ -67,16 +67,16 @@ function Module:Toggle()
 end
 
 ------------------------------------------------------------------------
--- Trade Data Capture (Task 2, AC 1, 4)
+-- Trade Data Capture
 ------------------------------------------------------------------------
 
--- Task 2.1 / 2.3: TRADE_SHOW — trade window opens
+-- TRADE_SHOW — trade window opens
 function Module:OnTradeShow()
     self.tradeOpen = true
     self.pendingTrade = nil
 end
 
--- Task 2.2: TRADE_ACCEPT_UPDATE — capture data when both players accept
+-- TRADE_ACCEPT_UPDATE — capture data when both players accept
 function Module:OnTradeAcceptUpdate(_event, playerAccepted, targetAccepted)
     if not self.tradeOpen then return end
     if playerAccepted ~= 1 or targetAccepted ~= 1 then return end
@@ -121,22 +121,22 @@ function Module:OnTradeAcceptUpdate(_event, playerAccepted, targetAccepted)
 end
 
 ------------------------------------------------------------------------
--- Trade Completion Confirmation (Task 3, AC 2, 3)
+-- Trade Completion Confirmation
 ------------------------------------------------------------------------
 
 function Module:OnUIInfoMessage(_event, _errorType, message)
-    -- Task 3.5: Trade cancelled — clear pending state
+    -- Trade cancelled — clear pending state
     if message == ERR_TRADE_CANCELLED then
         self.pendingTrade = nil
         self.tradeOpen = false
         return
     end
 
-    -- Task 3.1 / 3.2: Trade complete — commit pending trade to log
+    -- Trade complete — commit pending trade to log
     if message == ERR_TRADE_COMPLETE and self.pendingTrade then
         local log = IBTools.db.char.tradeLog
 
-        -- Task 3.3: Build log entry
+        -- Build log entry
         local pending = self.pendingTrade
         log[#log + 1] = {
             timestamp = time(),
@@ -149,10 +149,10 @@ function Module:OnUIInfoMessage(_event, _errorType, message)
             realm = GetRealmName(),
         }
 
-        -- Task 4.2: Enforce retention after every log write
+        -- Enforce retention after every log write
         EnforceRetention(log)
 
-        -- Track trade stats (Story 8.3)
+        -- Track trade stats
         local stats = IBTools.db.char.stats
         stats.tradesCompletedToday = (stats.tradesCompletedToday or 0) + 1
         stats.tradesCompletedTotal = (stats.tradesCompletedTotal or 0) + 1
@@ -161,11 +161,16 @@ function Module:OnUIInfoMessage(_event, _errorType, message)
             stats.goldReceivedToday = (stats.goldReceivedToday or 0) + received
             stats.goldReceivedTotal = (stats.goldReceivedTotal or 0) + received
         end
+        if pending.myGold and pending.myGold > 0 then
+            local sent = math.floor(pending.myGold / 10000) -- copper to gold
+            stats.goldSentToday = (stats.goldSentToday or 0) + sent
+            stats.goldSentTotal = (stats.goldSentTotal or 0) + sent
+        end
 
         local cs = IBTools.colorString
         print(cs .. " Trade logged: " .. pending.targetName)
 
-        -- Task 3.4: Clear pending state after commit
+        -- Clear pending state after commit
         self.pendingTrade = nil
         self.tradeOpen = false
     end
@@ -180,7 +185,7 @@ function Module:OnTradeClosed()
 end
 
 ------------------------------------------------------------------------
--- Confirmation Dialogs (Story 6.2, AC 8)
+-- Confirmation Dialogs
 ------------------------------------------------------------------------
 
 StaticPopupDialogs["IB_CONFIRM_CLEAR_TRADELOG"] = {
@@ -216,7 +221,7 @@ StaticPopupDialogs["IB_CONFIRM_CLEAR_ALL_TRADELOGS"] = {
 }
 
 ------------------------------------------------------------------------
--- UI: Trade Log Window (Story 6.2, Tasks 1–5)
+-- UI: Trade Log Window
 ------------------------------------------------------------------------
 
 function Module:DrawTradeLogWindow()
@@ -306,7 +311,7 @@ function Module:DrawTradeLogWindow()
 end
 
 ------------------------------------------------------------------------
--- Data Building and Filtering (Story 6.2, Task 3)
+-- Data Building and Filtering
 ------------------------------------------------------------------------
 
 local function ProcessEntry(entry, charPrefix, searchText)
@@ -321,7 +326,7 @@ local function ProcessEntry(entry, charPrefix, searchText)
     local character = entry.character or "Unknown"
     local realm = entry.realm or ""
 
-    -- Search filter (AC 3) — match playerName and item names
+    -- Search filter — match playerName and item names
     if searchText ~= "" then
         local found = false
         if pName:lower():find(searchText, 1, true) then
@@ -389,7 +394,7 @@ function Module:BuildTradeLogData()
 end
 
 ------------------------------------------------------------------------
--- Summary Bar Update (Story 6.2, Task 4)
+-- Summary Bar Update
 ------------------------------------------------------------------------
 
 function Module:UpdateSummaryBar(data)
@@ -420,7 +425,7 @@ function Module:UpdateSummaryBar(data)
 end
 
 ------------------------------------------------------------------------
--- Refresh Integration (Story 6.2, Task 5)
+-- Refresh Integration
 ------------------------------------------------------------------------
 
 function Module:RefreshLogTable()

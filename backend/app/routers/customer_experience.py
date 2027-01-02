@@ -1,54 +1,60 @@
 """Customer Experience API endpoints: Favorites, Live Tracking, Screenshots, Surveys."""
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 from sqlalchemy import select, func
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from uuid import UUID
 from datetime import datetime, timedelta, timezone
-import os
-import uuid as uuid_mod
-import aiofiles
-import httpx
 
 logger = logging.getLogger(__name__)
 
-from app.config import get_settings
 from app.middleware import rate_limit_uploads
 from app.database import get_db
-from app.upload_validation import validate_image_upload
-from app.models.user import User, UserRole
-from app.models.order import Order, OrderStatus, BoostStep, ActorType
+from app.models.user import User
+from app.models.order import Order, OrderStatus, BoostStep, ActorType, Faction, Region
 from app.models.service import Service
-from app.models.customer_experience import OrderFavorite, OrderScreenshot
-from app.services.auth import get_current_user, has_role
-from app.services.state_machine import execute_step_transition, record_transition
-from app.models.order import TransitionType
-from app.services.notification_service import notify_admins_order_ready_for_completion
+from app.models.customer_experience import STEP_INFO, OrderFavorite, OrderScreenshot
+from app.permissions import MANAGE_ORDERS, has_permission
+from app.services.assignment_service import refuse_unless_doing, refuse_unless_follows
+from app.services.auth import get_current_user
+from app.services.order_notices import announce_ready, announce_stage
+from app.services.order_service import team_for
+from app.services.raid_prices import refuse_raids
+from app.services.state_machine import execute_step_transition
+from app.services.private_files import signed
+from app.services.screenshots import (
+    CAPTION_LENGTH, add_screenshot, announce_screenshots, delete_screenshot, may_delete, refuse_unless_deletes, refuse_unless_sees,
+)
+from app.validation import (
+    CharacterName, ClassName, RealmName, only_what_was_chosen, validate_dict_size,
+)
 from app.websocket import manager
 
-_settings = get_settings()
-BOT_WEBHOOK_URL = _settings.bot_webhook_url
-
 router = APIRouter(tags=["Customer Experience"])
-
-UPLOAD_DIR = "/app/uploads/screenshots"
 
 
 # ==================== SCHEMAS ====================
 
 class OrderFavoriteCreate(BaseModel):
-    model_config = ConfigDict(strict=True)
+    """What an order takes: a favorite cannot be edited, and it fills in the order window as it is."""
+    model_config = ConfigDict()  # strict=True removed: same reason as OrderCreate
 
     name: str = Field(..., max_length=100)
     service_id: UUID
-    character_name: str = Field(..., max_length=50)
-    character_realm: str = Field(..., max_length=100)
-    character_class: str | None = Field(None, max_length=50)
-    faction: str = Field(..., max_length=10)
-    region: str = Field(..., max_length=10)
+    character_name: CharacterName
+    character_realm: RealmName
+    character_class: ClassName | None = None
+    faction: Faction
+    region: Region
     selected_options: dict | None = None
+
+    @field_validator('selected_options')
+    @classmethod
+    def validate_selected_options(cls, v):
+        return only_what_was_chosen(validate_dict_size(v, max_bytes=10240))
 
 
 class OrderFavoriteResponse(BaseModel):
@@ -67,6 +73,7 @@ class OrderFavoriteResponse(BaseModel):
     times_used: int
     last_used_at: datetime | None
     created_at: datetime
+    required_boosters: int  # those of the next order: the price is for all of them
 
 
 class ReorderFromFavoriteRequest(BaseModel):
@@ -115,6 +122,7 @@ class OrderScreenshotResponse(BaseModel):
     caption: str | None
     booster_name: str
     created_at: datetime
+    can_delete: bool = False  # by whoever reads it
 
 
 class ETAResponse(BaseModel):
@@ -125,19 +133,6 @@ class ETAResponse(BaseModel):
     elapsed_minutes: int | None
     remaining_minutes: int | None
     progress_percent: int | None
-
-
-# Step information
-STEP_INFO = {
-    "waiting": {"name": "Waiting to Start", "description": "Your booster will begin shortly", "order": 1},
-    "preparing": {"name": "Preparing", "description": "Booster is getting ready", "order": 2},
-    "in_progress": {"name": "In Progress", "description": "Your boost is underway", "order": 3},
-    "final_stage": {"name": "Final Stage", "description": "Almost there!", "order": 4},
-    "wrapping_up": {"name": "Wrapping Up", "description": "Finishing final details", "order": 5},
-    "waiting_completion": {"name": "Waiting for Completion", "description": "Ready for admin to mark complete", "order": 6},
-    "completed": {"name": "Completed", "description": "Your boost is complete!", "order": 7},
-}
-TOTAL_STEPS = len(STEP_INFO)
 
 
 # ==================== ORDER FAVORITES ====================
@@ -180,7 +175,8 @@ async def list_favorites(
             selected_options=fav.selected_options,
             times_used=fav.times_used,
             last_used_at=fav.last_used_at,
-            created_at=fav.created_at
+            created_at=fav.created_at,
+            required_boosters=team_for(service).boosters,
         ))
 
     return response
@@ -201,11 +197,20 @@ async def create_favorite(
     if count >= 20:
         raise HTTPException(status_code=400, detail="Maximum 20 favorites allowed")
 
+    from app.services.order_service import check_options
+
     # Verify service exists
-    service_result = await db.execute(select(Service).where(Service.id == data.service_id))
+    service_result = await db.execute(
+        select(Service).options(selectinload(Service.options)).where(Service.id == data.service_id)
+    )
     service = service_result.scalar_one_or_none()
     if not service:
         raise HTTPException(status_code=404, detail="Service not found")
+    refuse_raids(service)
+    try:
+        check_options(service, data.selected_options)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
     favorite = OrderFavorite(
         user_id=user.id,
@@ -214,8 +219,8 @@ async def create_favorite(
         character_name=data.character_name,
         character_realm=data.character_realm,
         character_class=data.character_class,
-        faction=data.faction.lower(),
-        region=data.region.lower(),
+        faction=data.faction.value,
+        region=data.region.value,
         selected_options=data.selected_options
     )
     db.add(favorite)
@@ -235,7 +240,8 @@ async def create_favorite(
         selected_options=favorite.selected_options,
         times_used=favorite.times_used,
         last_used_at=favorite.last_used_at,
-        created_at=favorite.created_at
+        created_at=favorite.created_at,
+        required_boosters=team_for(service).boosters,
     )
 
 
@@ -263,95 +269,6 @@ async def delete_favorite(
     return {"success": True}
 
 
-@router.post("/customer/favorites/{favorite_id}/reorder")
-async def reorder_from_favorite(
-    favorite_id: UUID,
-    notes: str | None = None,
-    user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db)
-):
-    """Create a new order from a saved favorite."""
-    from app.models.order import Order, Faction, Region
-    from app.services.order_service import generate_order_number
-    from app.utils.code_generation import generate_payment_code
-
-    result = await db.execute(
-        select(OrderFavorite).where(
-            OrderFavorite.id == favorite_id,
-            OrderFavorite.user_id == user.id
-        )
-    )
-    favorite = result.scalar_one_or_none()
-
-    if not favorite:
-        raise HTTPException(status_code=404, detail="Favorite not found")
-
-    # Get service to calculate price
-    service_result = await db.execute(select(Service).where(Service.id == favorite.service_id))
-    service = service_result.scalar_one_or_none()
-
-    if not service or not service.is_active:
-        raise HTTPException(status_code=400, detail="Service is no longer available")
-
-    # Calculate price
-    total_gold = service.get_price(favorite.region)
-
-    # Generate order number (atomic via PG sequence) and verification code
-    order_number = await generate_order_number(db)
-    verification_code = generate_payment_code()
-    for _attempt in range(100):
-        existing = await db.execute(
-            select(Order).where(Order.verification_code == verification_code)
-        )
-        if not existing.scalar_one_or_none():
-            break
-        verification_code = generate_payment_code()
-    else:
-        raise HTTPException(status_code=500, detail="Failed to generate unique verification code")
-
-    # Create order
-    order = Order(
-        order_number=order_number,
-        verification_code=verification_code,
-        customer_id=user.id,
-        service_id=favorite.service_id,
-        total_gold=total_gold,
-        character_name=favorite.character_name,
-        character_realm=favorite.character_realm,
-        character_class=favorite.character_class,
-        faction=Faction(favorite.faction),
-        region=Region(favorite.region),
-        selected_options=favorite.selected_options,
-        notes=notes
-    )
-    db.add(order)
-    await db.flush()  # Assign order.id before recording transition
-
-    await record_transition(
-        db=db,
-        order_id=order.id,
-        transition_type=TransitionType.STATUS,
-        from_value=None,
-        to_value=OrderStatus.PENDING.value,
-        actor_type=ActorType.CUSTOMER,
-        actor_id=user.id,
-    )
-
-    # Update favorite usage stats
-    favorite.times_used += 1
-    favorite.last_used_at = datetime.now(timezone.utc).replace(tzinfo=None)
-
-    await db.commit()
-    await db.refresh(order)
-
-    return {
-        "success": True,
-        "order_id": str(order.id),
-        "order_number": order.order_number,
-        "total_gold": order.total_gold
-    }
-
-
 # ==================== LIVE BOOSTER TRACKING ====================
 
 @router.get("/orders/{order_id}/tracking", response_model=LiveTrackingResponse)
@@ -367,17 +284,11 @@ async def get_order_tracking(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    # Allow customer, booster, or admin
-    if order.customer_id != user.id and order.booster_id != user.id and not has_role(user, "admin"):
-        raise HTTPException(status_code=403, detail="Access denied")
+    await refuse_unless_follows(db, order, user)
 
     # Get service name
-    service_name = "[Deleted Service]"
-    if order.service_id:
-        service_result = await db.execute(select(Service).where(Service.id == order.service_id))
-        service = service_result.scalar_one_or_none()
-        if service:
-            service_name = service.name
+    service = await db.get(Service, order.service_id) if order.service_id else None
+    service_name = order.sold_as(service)
 
     # Get step info
     current_step = order.current_step.value if order.current_step else "waiting"
@@ -398,7 +309,7 @@ async def get_order_tracking(
         step_name=step_info["name"],
         step_description=step_info["description"],
         step_order=step_info["order"],
-        total_steps=TOTAL_STEPS,
+        total_steps=len(STEP_INFO),
         step_updated_at=order.step_updated_at,
         started_at=order.started_at,
         estimated_completion=estimated_completion,
@@ -410,40 +321,18 @@ async def get_order_tracking(
 async def update_order_tracking(
     order_id: UUID,
     data: LiveTrackingUpdate,
+    background_tasks: BackgroundTasks,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
     """Update the current step of an order (booster/admin only)."""
-    from app.models.order import OrderBooster, OrderBoosterStatus
-
-    result = await db.execute(select(Order).where(Order.id == order_id))
+    result = await db.execute(select(Order).where(Order.id == order_id).with_for_update())
     order = result.scalar_one_or_none()
 
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    # Booster authorization: admin always allowed, otherwise check assignment
-    if not has_role(user, "admin"):
-        is_assigned = False
-        if order.booster_id == user.id:
-            # Single-booster order: direct match
-            is_assigned = True
-        else:
-            # Multi-booster order: check OrderBooster table for ACTIVE membership
-            ob_result = await db.execute(
-                select(OrderBooster).where(
-                    OrderBooster.order_id == order_id,
-                    OrderBooster.booster_id == user.id,
-                    OrderBooster.status == OrderBoosterStatus.ACTIVE,
-                )
-            )
-            is_assigned = ob_result.scalar_one_or_none() is not None
-
-        if not is_assigned:
-            raise HTTPException(
-                status_code=409,
-                detail="This order has been reassigned to another booster. Your update cannot be applied.",
-            )
+    await refuse_unless_doing(db, order, user)
 
     if order.status != OrderStatus.IN_PROGRESS:
         raise HTTPException(
@@ -463,7 +352,7 @@ async def update_order_tracking(
         )
 
     # Update step via state machine (validates + records history + timestamps)
-    actor_type = ActorType.ADMIN if has_role(user, "admin") else ActorType.BOOSTER
+    actor_type = ActorType.ADMIN if has_permission(user, MANAGE_ORDERS) else ActorType.BOOSTER
     await execute_step_transition(
         db=db,
         order=order,
@@ -495,53 +384,10 @@ async def update_order_tracking(
     except Exception:
         logger.warning("WebSocket step notification failed for order %s", ws_order_id, exc_info=True)
 
-    # Send webhook to notify customer of tracking update
-    try:
-        # Get customer info
-        customer_result = await db.execute(select(User).where(User.id == order.customer_id))
-        customer = customer_result.scalar_one_or_none()
+    await announce_stage(db, order, user, background_tasks)
 
-        # Get service name
-        service_name = "Unknown"
-        if order.service_id:
-            service_result = await db.execute(select(Service).where(Service.id == order.service_id))
-            service = service_result.scalar_one_or_none()
-            if service:
-                service_name = service.name
-
-        step_info = STEP_INFO.get(data.step, STEP_INFO["waiting"])
-
-        if customer and customer.discord_id:
-            async with httpx.AsyncClient() as client:
-                await client.post(
-                    f"{BOT_WEBHOOK_URL}/webhook/tracking-update",
-                    json={
-                        "customer_discord_id": customer.discord_id,
-                        "order_number": order.order_number,
-                        "service_name": service_name,
-                        "step_name": step_info["name"],
-                        "step_description": step_info["description"],
-                        "step_order": step_info["order"],
-                        "total_steps": TOTAL_STEPS,
-                        "booster_name": user.discord_username,
-                    },
-                    headers={"X-Bot-Key": get_settings().bot_api_key},
-                    timeout=10.0
-                )
-    except httpx.HTTPError as e:
-        logger.warning("Failed to send tracking webhook: %s", e)
-
-    # If step is "waiting_completion", notify all admins
     if data.step == "waiting_completion":
-        try:
-            await notify_admins_order_ready_for_completion(
-                db=db,
-                order=order,
-                booster_name=user.discord_username or "Unknown",
-                service_name=service_name
-            )
-        except Exception as e:  # Intentionally broad: notification failures must not block tracking update
-            logger.warning("Failed to notify admins of order ready for completion: %s", e)
+        await announce_ready(db, order, background_tasks)
 
     return {"success": True, "current_step": data.step}
 
@@ -561,9 +407,7 @@ async def get_order_eta(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    # Allow customer, booster, or admin
-    if order.customer_id != user.id and order.booster_id != user.id and not has_role(user, "admin"):
-        raise HTTPException(status_code=403, detail="Access denied")
+    await refuse_unless_follows(db, order, user)
 
     estimated_minutes = None
     estimated_completion = None
@@ -597,204 +441,81 @@ async def get_order_eta(
 
 # ==================== ORDER SCREENSHOTS ====================
 
+def _shown(screenshot: OrderScreenshot, booster_name: str, user: User) -> OrderScreenshotResponse:
+    return OrderScreenshotResponse(
+        id=screenshot.id,
+        order_id=screenshot.order_id,
+        image_url=signed(screenshot.image_url),
+        caption=screenshot.caption,
+        booster_name=booster_name,
+        created_at=screenshot.created_at,
+        can_delete=may_delete(screenshot, user),
+    )
+
+
+async def _order_or_404(db: AsyncSession, order_id: UUID) -> Order:
+    order = await db.get(Order, order_id)
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+    return order
+
+
 @router.get("/orders/{order_id}/screenshots", response_model=list[OrderScreenshotResponse])
 async def list_order_screenshots(
     order_id: UUID,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """Get screenshots for an order."""
-    result = await db.execute(select(Order).where(Order.id == order_id))
-    order = result.scalar_one_or_none()
-
-    if not order:
-        raise HTTPException(status_code=404, detail="Order not found")
-
-    # Allow customer, booster, or admin
-    if order.customer_id != user.id and order.booster_id != user.id and not has_role(user, "admin"):
-        raise HTTPException(status_code=403, detail="Access denied")
-
-    result = await db.execute(
+    """The screenshots of an order. The links of the pictures end: read them again to get new ones."""
+    await refuse_unless_sees(db, await _order_or_404(db, order_id), user)
+    found = await db.scalars(
         select(OrderScreenshot)
-        .where(OrderScreenshot.order_id == order_id)
+        .options(selectinload(OrderScreenshot.booster))
+        .where(OrderScreenshot.order_id == order_id, OrderScreenshot.deleted_at.is_(None))
         .order_by(OrderScreenshot.created_at.asc())
     )
-    screenshots = result.scalars().all()
-
-    # Batch-load all referenced boosters in one query (avoids N+1)
-    booster_ids = {ss.booster_id for ss in screenshots if ss.booster_id}
-    booster_map: dict = {}
-    if booster_ids:
-        booster_result = await db.execute(select(User).where(User.id.in_(booster_ids)))
-        booster_map = {u.id: u for u in booster_result.scalars().all()}
-
-    response = []
-    for ss in screenshots:
-        booster = booster_map.get(ss.booster_id)
-        booster_name = booster.discord_username if booster else "Unknown"
-        response.append(OrderScreenshotResponse(
-            id=ss.id,
-            order_id=ss.order_id,
-            image_url=ss.image_url,
-            caption=ss.caption,
-            booster_name=booster_name,
-            created_at=ss.created_at
-        ))
-
-    return response
+    return [_shown(one, one.booster.discord_username, user) for one in found]
 
 
 @router.post("/orders/{order_id}/screenshots", response_model=OrderScreenshotResponse,
               dependencies=[Depends(rate_limit_uploads)])
 async def upload_order_screenshot(
     order_id: UUID,
+    background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
-    caption: str | None = Query(None, max_length=500),
+    caption: str | None = Form(None, max_length=CAPTION_LENGTH),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """Upload a screenshot for an order (booster/admin only)."""
-    result = await db.execute(select(Order).where(Order.id == order_id))
-    order = result.scalar_one_or_none()
-
-    if not order:
-        raise HTTPException(status_code=404, detail="Order not found")
-
-    # Only booster or admin can upload
-    if order.booster_id != user.id and not has_role(user, "admin"):
-        raise HTTPException(status_code=403, detail="Only assigned booster or admin can upload screenshots")
-
-    # Read file content in chunks with a 10 MB hard limit (screenshots)
-    max_size = 10 * 1024 * 1024  # 10 MB
-    chunk_size = 1024 * 1024     # 1 MB
-    chunks: list[bytes] = []
-    total_read = 0
-    while True:
-        chunk = await file.read(chunk_size)
-        if not chunk:
-            break
-        total_read += len(chunk)
-        if total_read > max_size:
-            raise HTTPException(
-                status_code=413,
-                detail=f"Image exceeds maximum allowed size of {max_size // (1024 * 1024)} MB",
-            )
-        chunks.append(chunk)
-    content = b"".join(chunks)
-
-    # Validate file content via magic bytes
-    try:
-        ext = validate_image_upload(content)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid image format")
-
-    # Check screenshot limit per order (max 20)
-    count_result = await db.execute(
-        select(func.count()).where(OrderScreenshot.order_id == order_id)
-    )
-    count = count_result.scalar()
-    if count >= 20:
-        raise HTTPException(status_code=400, detail="Maximum 20 screenshots per order")
-
-    # Save file
-    os.makedirs(UPLOAD_DIR, exist_ok=True)
-    filename = f"{uuid_mod.uuid4()}.{ext}"
-    filepath = os.path.join(UPLOAD_DIR, filename)
-
-    async with aiofiles.open(filepath, "wb") as f:
-        await f.write(content)
-
-    image_url = f"/uploads/screenshots/{filename}"
-
-    screenshot = OrderScreenshot(
-        order_id=order_id,
-        booster_id=user.id,
-        image_url=image_url,
-        caption=caption
-    )
-    db.add(screenshot)
+    """Upload a screenshot for an order: its booster, anybody of its team, or an admin."""
+    order = await _order_or_404(db, order_id)
+    screenshot = await add_screenshot(db, order, user, file, caption)
     await db.commit()
-    await db.refresh(screenshot)
-
-    # Send webhook to notify customer of screenshot upload
-    try:
-        # Get customer info
-        customer_result = await db.execute(select(User).where(User.id == order.customer_id))
-        customer = customer_result.scalar_one_or_none()
-
-        # Get service name
-        service_name = "Unknown"
-        if order.service_id:
-            service_result = await db.execute(select(Service).where(Service.id == order.service_id))
-            service = service_result.scalar_one_or_none()
-            if service:
-                service_name = service.name
-
-        # Get screenshot count
-        screenshot_count = count + 1
-
-        if customer and customer.discord_id:
-            async with httpx.AsyncClient() as client:
-                await client.post(
-                    f"{BOT_WEBHOOK_URL}/webhook/screenshot-uploaded",
-                    json={
-                        "customer_discord_id": customer.discord_id,
-                        "order_number": order.order_number,
-                        "service_name": service_name,
-                        "booster_name": user.discord_username,
-                        "caption": caption,
-                        "screenshot_count": screenshot_count,
-                        "image_url": image_url,
-                        "image_filename": filename,
-                    },
-                    headers={"X-Bot-Key": get_settings().bot_api_key},
-                    timeout=10.0
-                )
-    except httpx.HTTPError as e:
-        logger.warning("Failed to send screenshot webhook: %s", e)
-
-    return OrderScreenshotResponse(
-        id=screenshot.id,
-        order_id=screenshot.order_id,
-        image_url=screenshot.image_url,
-        caption=screenshot.caption,
-        booster_name=user.discord_username,
-        created_at=screenshot.created_at
-    )
+    await announce_screenshots(db, order, background_tasks, tell_discord="screenshot-uploaded")
+    return _shown(screenshot, user.discord_username, user)
 
 
 @router.delete("/orders/{order_id}/screenshots/{screenshot_id}")
 async def delete_order_screenshot(
     order_id: UUID,
     screenshot_id: UUID,
+    background_tasks: BackgroundTasks,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
     """Delete a screenshot (uploader or admin only)."""
-    result = await db.execute(
+    screenshot = await db.scalar(
         select(OrderScreenshot).where(
-            OrderScreenshot.id == screenshot_id,
-            OrderScreenshot.order_id == order_id
-        )
+            OrderScreenshot.id == screenshot_id, OrderScreenshot.order_id == order_id, OrderScreenshot.deleted_at.is_(None),
+        ).with_for_update()  # the bot may be saying where it has just sent it
     )
-    screenshot = result.scalar_one_or_none()
-
     if not screenshot:
         raise HTTPException(status_code=404, detail="Screenshot not found")
+    refuse_unless_deletes(screenshot, user)
 
-    # Only uploader or admin can delete
-    if screenshot.booster_id != user.id and not has_role(user, "admin"):
-        raise HTTPException(status_code=403, detail="Only uploader or admin can delete screenshot")
-
-    # Delete file - validate path stays within upload directory to prevent traversal
-    from pathlib import Path
-    safe_base = Path(UPLOAD_DIR).resolve()
-    filename_only = Path(screenshot.image_url).name
-    filepath = (safe_base / filename_only).resolve()
-    if str(filepath).startswith(str(safe_base)) and filepath.exists():
-        filepath.unlink()
-
-    await db.delete(screenshot)
-    await db.commit()
-
+    in_discord = await delete_screenshot(db, screenshot)
+    await announce_screenshots(
+        db, await _order_or_404(db, order_id), background_tasks,
+        tell_discord="screenshot-deleted" if in_discord else None,
+    )
     return {"success": True}

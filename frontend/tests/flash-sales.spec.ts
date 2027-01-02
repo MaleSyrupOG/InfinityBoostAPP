@@ -1,5 +1,9 @@
 import { test, expect, type Page, type ConsoleMessage, type Route } from '@playwright/test';
 
+test.beforeEach(async ({ page }) => {
+  await page.routeWebSocket('**/ws/orders', () => {});
+});
+
 /**
  * Network errors are expected when running without a backend.
  */
@@ -29,6 +33,9 @@ const MOCK_ADMIN_USER = {
   discord_id: '999999999',
   discord_username: 'TestAdmin',
   role: 'admin',
+  roles: ['customer', 'admin'],
+  is_owner: true,
+  has_seen_walkthrough: true,
   is_guild_member: true,
   avatar_url: null,
   created_at: '2026-01-01T00:00:00',
@@ -135,10 +142,9 @@ const MOCK_EXPIRED_FLASH_SALE = {
 const ALL_FLASH_SALES = [MOCK_ACTIVE_FLASH_SALE, MOCK_UPCOMING_FLASH_SALE, MOCK_EXPIRED_FLASH_SALE];
 
 async function setupAdminAuth(page: Page) {
-  await page.evaluate((user) => {
-    localStorage.setItem('auth_token', 'mock-admin-token');
-    localStorage.setItem('auth_user', JSON.stringify(user));
-  }, MOCK_ADMIN_USER);
+  await page.addInitScript(() => {
+    localStorage.setItem('token', 'mock-admin-token');
+  });
 }
 
 async function mockFlashSaleApis(page: Page, flashSales = ALL_FLASH_SALES) {
@@ -153,6 +159,15 @@ async function mockFlashSaleApis(page: Page, flashSales = ALL_FLASH_SALES) {
         contentType: 'application/json',
         body: JSON.stringify(MOCK_ADMIN_USER),
       });
+      return;
+    }
+
+    if (url.includes('/admin/stats')) {
+      await route.fulfill({ json: { total_orders: 0, total_gold_earned: 0, orders_today: 0, orders_by_status: {} } });
+      return;
+    }
+    if (url.includes('/reviews')) {
+      await route.fulfill({ json: [] });
       return;
     }
 
@@ -257,7 +272,7 @@ async function mockFlashSaleApis(page: Page, flashSales = ALL_FLASH_SALES) {
     }
 
     // Admin services
-    if (url.includes('/services') && !url.includes('/service/')) {
+    if (new URL(url).pathname === '/services/all') {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -277,12 +292,7 @@ async function mockFlashSaleApis(page: Page, flashSales = ALL_FLASH_SALES) {
       return;
     }
 
-    // Let other requests through or fulfill generically
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({}),
-    });
+    await route.abort();
   };
 
   await page.route(
@@ -303,60 +313,44 @@ test.describe('Admin Flash Sales Management', () => {
     await mockFlashSaleApis(page);
   });
 
-  test('flash sales section renders in admin ServicesTab', async ({ page }) => {
+  test('flash sales section renders in Bundles & Sales', async ({ page }) => {
     const errors = collectErrors(page);
-    await page.goto('/admin');
+    await page.goto('/admin/catalog/bundles');
     await page.waitForLoadState('networkidle');
 
-    // Navigate to Services tab
-    const servicesTab = page.getByRole('tab', { name: /services/i }).or(page.locator('text=Services').first());
-    if (await servicesTab.isVisible()) {
-      await servicesTab.click();
-    }
-
     await expect(page.getByText('Flash Sales')).toBeVisible();
-    await expect(page.getByText('+ Add Flash Sale')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Create Flash Sale' })).toBeVisible();
     expect(errors).toEqual([]);
   });
 
   test('flash sale cards display discount and time status', async ({ page }) => {
-    await page.goto('/admin');
+    await page.goto('/admin/catalog/bundles');
     await page.waitForLoadState('networkidle');
-
-    const servicesTab = page.getByRole('tab', { name: /services/i }).or(page.locator('text=Services').first());
-    if (await servicesTab.isVisible()) {
-      await servicesTab.click();
-    }
 
     // Active sale card
     await expect(page.getByText('Weekend M+ Sale')).toBeVisible();
-    await expect(page.getByText('20% off')).toBeVisible();
-    await expect(page.getByText('Active')).toBeVisible();
+    await expect(page.getByText('20% off', { exact: true })).toBeVisible();
+    await expect(page.getByRole('article', { name: 'Weekend M+ Sale' }).getByText('On', { exact: true })).toBeVisible();
 
     // Upcoming sale card
     await expect(page.getByText('Holiday Raid Sale')).toBeVisible();
-    await expect(page.getByText('Upcoming')).toBeVisible();
+    await expect(page.getByText('Upcoming', { exact: true })).toBeVisible();
 
-    // Expired sale card
+    // One that is over
     await expect(page.getByText('Old Flash Sale')).toBeVisible();
-    await expect(page.getByText('Expired')).toBeVisible();
+    await expect(page.getByText('Over', { exact: true })).toBeVisible();
   });
 
   test('create form opens with required fields', async ({ page }) => {
     const errors = collectErrors(page);
-    await page.goto('/admin');
+    await page.goto('/admin/catalog/bundles');
     await page.waitForLoadState('networkidle');
 
-    const servicesTab = page.getByRole('tab', { name: /services/i }).or(page.locator('text=Services').first());
-    if (await servicesTab.isVisible()) {
-      await servicesTab.click();
-    }
-
     // Click add button
-    await page.getByText('+ Add Flash Sale').click();
+    await page.getByRole('button', { name: 'Create Flash Sale' }).click();
 
     // Verify the form fields are visible
-    await expect(page.getByText('Create Flash Sale')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Create Flash Sale' })).toBeVisible();
     await expect(page.getByLabel('Sale Name')).toBeVisible();
     await expect(page.getByLabel('Discount Type')).toBeVisible();
     await expect(page.getByLabel('Discount Value')).toBeVisible();
@@ -380,7 +374,7 @@ test.describe('Service Detail Flash Sale Display', () => {
     await page.waitForLoadState('networkidle');
 
     // Should show the discount badge
-    await expect(page.getByText('20% OFF')).toBeVisible();
+    await expect(page.getByText('20% off')).toBeVisible();
 
     // Should show original price crossed out (50K for EU)
     const priceSection = page.locator('.line-through');
@@ -398,13 +392,8 @@ test.describe('Countdown Timer', () => {
     await page.goto('/');
     await setupAdminAuth(page);
     await mockFlashSaleApis(page);
-    await page.goto('/admin');
+    await page.goto('/admin/catalog/bundles');
     await page.waitForLoadState('networkidle');
-
-    const servicesTab = page.getByRole('tab', { name: /services/i }).or(page.locator('text=Services').first());
-    if (await servicesTab.isVisible()) {
-      await servicesTab.click();
-    }
 
     // Active sale should show countdown with "Ends in:" label
     await expect(page.getByText('Ends in:')).toBeVisible();

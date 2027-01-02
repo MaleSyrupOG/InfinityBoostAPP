@@ -16,10 +16,10 @@ Commands:
   list                             List all tenants and status
 
 Examples:
-  $(basename "$0") create oblivion
-  $(basename "$0") update oblivion --migrate
+  $(basename "$0") create larkspire
+  $(basename "$0") update larkspire --migrate
   $(basename "$0") update-all
-  $(basename "$0") destroy oblivion --drop-db
+  $(basename "$0") destroy larkspire --drop-db
   $(basename "$0") list
 EOF
   exit 1

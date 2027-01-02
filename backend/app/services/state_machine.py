@@ -3,11 +3,14 @@
 import uuid
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import selectinload
 
+from app.models.customer import Referral
+from app.models.marketing import Affiliate, AffiliateReferral
 from app.models.order import (
     Order,
+    OrderBooster,
     OrderStatus,
     BoostStep,
     ActorType,
@@ -15,7 +18,14 @@ from app.models.order import (
     OrderTransitionHistory,
     _utc_now_naive,
 )
+from app.models.user import User
+from app.services.assembly_service import assembly_service
+from app.services.booster_stats import refresh_completed_counts
+from app.services.payment_deadline import UNPAID_REASON, refuse_without_price
 
+
+# The reason of a change of the bot when nobody wrote one. It says where the change comes from, not why.
+FROM_DISCORD = "Bot order update"
 
 ALLOWED_STATUS_TRANSITIONS: dict[OrderStatus, list[OrderStatus]] = {
     OrderStatus.PENDING: [OrderStatus.CONFIRMED, OrderStatus.CANCELLED],
@@ -134,6 +144,29 @@ async def record_transition(
     return record
 
 
+async def _lock_accounts(db: AsyncSession, order: Order) -> None:
+    """An order is about to be completed: keep the accounts that it counts for or pays, until the commit.
+
+    Whoever plays one order can have brought, or be, the customer of another one that ends at the same time. Locked all
+    together and always in the same order, the second one waits for the first, and never each for the other. The affiliate
+    goes first, as when an order takes the balances of its customer. key_share: see settle_cancellation.
+    """
+    await db.flush()
+    await db.execute(
+        select(Affiliate.id).where(Affiliate.id.in_(
+            select(AffiliateReferral.affiliate_id).where(AffiliateReferral.referred_user_id == order.customer_id)
+        )).with_for_update(key_share=True)
+    )
+    await db.execute(select(Referral.id).where(Referral.referred_id == order.customer_id).with_for_update())
+    await db.execute(
+        select(User.id).where(or_(
+            User.id.in_([one for one in (order.customer_id, order.booster_id, order.advertiser_id) if one]),
+            User.id.in_(select(OrderBooster.booster_id).where(OrderBooster.order_id == order.id)),
+            User.id.in_(select(Referral.referrer_id).where(Referral.referred_id == order.customer_id)),
+        )).order_by(User.id).with_for_update(key_share=True)
+    )
+
+
 async def execute_status_transition(
     db: AsyncSession,
     order: Order,
@@ -143,6 +176,7 @@ async def execute_status_transition(
     reason: str | None = None,
     is_override: bool = False,
     expected_version: int | None = None,
+    by_its_run: bool = False,
 ) -> Order:
     """Validate status transition, record history, update order.
 
@@ -151,10 +185,23 @@ async def execute_status_transition(
 
     When expected_version is provided, uses atomic UPDATE with version check
     for optimistic concurrency control. Raises HTTP 409 on version mismatch.
+
+    ``by_its_run``: the raid run starts or closes the order, which is a seat of it. Nobody else does.
     """
     old_status = order.status
 
+    if order.raid_run_id:  # before the general rules: they allow what a seat of a run never does
+        from app.services.raid_seats import allow_change  # it imports this module
+
+        if old_status not in (OrderStatus.COMPLETED, OrderStatus.CANCELLED):
+            await allow_change(db, order, new_status, by_its_run)
     validate_status_transition(old_status, new_status, is_override=is_override)
+    if old_status == OrderStatus.PENDING and new_status == OrderStatus.CONFIRMED:
+        refuse_without_price(order)
+        if order.advertiser_collects and (order.gold_paid or 0) < order.total_gold:
+            raise HTTPException(
+                409, "The gold of this order is with its advertiser. It is confirmed when an admin with Manage Payments records it.",
+            )
 
     await record_transition(
         db=db,
@@ -236,6 +283,12 @@ async def execute_status_transition(
             elif new_status == OrderStatus.IN_PROGRESS:
                 order.completed_at = None
 
+    # COMPLETED is terminal, so entering it is the only moment the boosters' count changes.
+    if new_status == OrderStatus.COMPLETED:
+        await _lock_accounts(db, order)
+        await refresh_completed_counts(db, order)
+    await assembly_service.follow_order(db, order, old_status)
+
     return order
 
 
@@ -278,6 +331,70 @@ async def execute_step_transition(
         order.started_at = now
 
     return order
+
+
+def why_cancelled(change: OrderTransitionHistory) -> str | None:
+    """The reason that is for everybody in the order. An admin writes the others for the admins: one can name who
+    left a team, and say why."""
+    if change.transition_type != TransitionType.STATUS or change.to_value != OrderStatus.CANCELLED.value:
+        return None
+    return None if change.reason == FROM_DISCORD else change.reason
+
+
+def cancel_reason():
+    """The same for the bot, which tells everybody that an order was cancelled. Column for a query on Order.
+
+    None after the deadline of the payment, which the bot says in its own words (payment_expired).
+    """
+    return (
+        select(OrderTransitionHistory.reason)
+        .where(
+            OrderTransitionHistory.order_id == Order.id,
+            OrderTransitionHistory.transition_type == TransitionType.STATUS,
+            OrderTransitionHistory.to_value == OrderStatus.CANCELLED.value,
+            OrderTransitionHistory.reason.notin_((FROM_DISCORD, UNPAID_REASON)),
+        )
+        .order_by(OrderTransitionHistory.created_at.desc()).limit(1)
+        .correlate(Order)
+        .scalar_subquery()
+    )
+
+
+def sent_back():
+    """Column for a query on Order that is confirmed: an admin took it back from in progress.
+
+    It waits for its booster to start it again. The bot starts by itself what has just been paid, and not this.
+    """
+    return func.coalesce(
+        select(OrderTransitionHistory.from_value == OrderStatus.IN_PROGRESS.value)
+        .where(
+            OrderTransitionHistory.order_id == Order.id,
+            OrderTransitionHistory.transition_type == TransitionType.STATUS,
+        )
+        .order_by(OrderTransitionHistory.created_at.desc()).limit(1)
+        .correlate(Order)
+        .scalar_subquery(),
+        False,
+    ).label("sent_back")
+
+
+def first_started_at():
+    """Column for a query on Order: when it started the first time, which is when its ticket opened.
+
+    `started_at` begins again each time that an admin takes it back or gives it to somebody else, and its ticket is the same.
+    An order without its history has only that.
+    """
+    return func.coalesce(
+        select(func.min(OrderTransitionHistory.created_at))
+        .where(
+            OrderTransitionHistory.order_id == Order.id,
+            OrderTransitionHistory.transition_type == TransitionType.STATUS,
+            OrderTransitionHistory.to_value == OrderStatus.IN_PROGRESS.value,
+        )
+        .correlate(Order)
+        .scalar_subquery(),
+        Order.started_at,
+    ).label("first_started_at")
 
 
 async def get_transition_history(

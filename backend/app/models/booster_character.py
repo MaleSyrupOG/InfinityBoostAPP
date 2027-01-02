@@ -14,6 +14,8 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
+from app.models.order import Faction, Region
+from app.validation import is_in_the_game
 
 
 def _utc_now_naive() -> datetime:
@@ -50,7 +52,7 @@ class BoosterCharacter(Base):
     linked_by: Mapped[str] = mapped_column(
         String(10), default=LinkedBy.SELF.value
     )
-    # Optional payment alt — if set, payouts go here instead of main character
+    # Optional payment alt — if set, payouts go here instead of main character. It is in the same region
     payment_character_name: Mapped[str | None] = mapped_column(
         String(50), nullable=True
     )
@@ -65,6 +67,13 @@ class BoosterCharacter(Base):
     )
 
     @property
+    def known_faction(self) -> Faction | None:
+        """The one that they said, or the game for them. Not the one that an admin linked: it was Horde whenever the admin left it out, and
+        those cannot be told apart."""
+        said = self.faction.lower() if self.faction and self.linked_by != LinkedBy.ADMIN.value else None
+        return next((one for one in Faction if one.value == said), None)
+
+    @property
     def payout_name(self) -> str:
         """Character name for payouts: payment alt if set, otherwise main."""
         return self.payment_character_name or self.character_name
@@ -73,6 +82,26 @@ class BoosterCharacter(Base):
     def payout_realm(self) -> str:
         """Character realm for payouts: payment alt if set, otherwise main."""
         return self.payment_character_realm or self.character_realm
+
+    @property
+    def in_the_game(self) -> bool:
+        """Can the addon invite it? One from before can have a name that no character has."""
+        return is_in_the_game(self.character_name, self.character_realm)
+
+    @property
+    def gets_gold(self) -> bool:
+        """The same, of the one that gets the payouts."""
+        return is_in_the_game(self.payout_name, self.payout_realm)
+
+    def is_in(self, region: Region) -> bool:
+        """Is it there? In another region its name is of somebody else, and no gold gets from one to another."""
+        return self.region.lower() == region.value
+
+    @property
+    def names(self) -> list[str]:
+        """The characters that are theirs, as the game writes them."""
+        alt = [f"{self.payment_character_name}-{self.payment_character_realm}"] if self.payment_character_name else []
+        return [f"{self.character_name}-{self.character_realm}", *alt]
 
     @property
     def has_payment_alt(self) -> bool:

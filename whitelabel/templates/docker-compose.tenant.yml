@@ -38,14 +38,12 @@ services:
       dockerfile: __GENERATED_DIR__/Dockerfile.bot
     container_name: __TENANT_ID___bot
     restart: unless-stopped
-    env_file: __GENERATED_DIR__/.env
+    env_file: __GENERATED_DIR__/bot.env
     networks:
       - whitelabel_net
     depends_on:
       backend:
         condition: service_healthy
-    volumes:
-      - __TENANT_ID___uploads:/app/uploads
     command: python main.py
     deploy:
       resources:
@@ -69,6 +67,7 @@ services:
         - VITE_DISCORD_REDIRECT_URI=https://__FRONTEND_DOMAIN__/auth/callback
         - VITE_VAPID_PUBLIC_KEY=__VAPID_PUBLIC_KEY__
         - VITE_ADVERTISER_ROLE_ID=__ADVERTISER_ROLE_ID__
+        - VITE_DISCORD_INVITE_URL=__DISCORD_INVITE__
     container_name: __TENANT_ID___frontend
     restart: unless-stopped
     ports:
@@ -97,6 +96,8 @@ services:
 
 volumes:
   __TENANT_ID___uploads:
+    name: generated___TENANT_ID___uploads  # tenant_uploads in lib/common.sh
+    external: true
 
 networks:
   whitelabel_net:

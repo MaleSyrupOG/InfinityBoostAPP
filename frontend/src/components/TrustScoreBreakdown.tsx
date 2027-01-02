@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
 import type { TrustBreakdown } from '../services/api/customer'
+import { formatPercent } from '../utils/format'
 
 interface TrustScoreBreakdownProps {
   score: number
@@ -66,7 +67,7 @@ export default function TrustScoreBreakdown({ score, breakdown }: TrustScoreBrea
               <div key={factor.label}>
                 <div className="flex justify-between text-xs mb-1">
                   <span className="text-gray-400">{factor.label}</span>
-                  <span className="text-white font-mono">{factor.score}/100 <span className="text-gray-500">({factor.weight}%)</span></span>
+                  <span className="text-white font-mono">{factor.score}/100 <span className="text-gray-500">({formatPercent(factor.weight)})</span></span>
                 </div>
                 <div className="w-full bg-gray-700 rounded-full h-1.5">
                   <div

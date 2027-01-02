@@ -6,6 +6,7 @@ const MOCK_USER = {
   discord_username: 'TestUser',
   discord_avatar: null,
   role: 'customer',
+  roles: ['customer'],
   is_guild_member: true,
 };
 
@@ -52,7 +53,7 @@ function isApiRequest(route: { request: () => { resourceType: () => string } }):
   return type === 'fetch' || type === 'xhr';
 }
 
-async function setupOrderLookup(page: Page, orderData = MOCK_PENDING_ORDER) {
+async function setupOrderLookup(page: Page, orderData: Record<string, unknown> = MOCK_PENDING_ORDER) {
   await setupAuth(page);
 
   await page.route('**/auth/me', async (route) => {
@@ -93,14 +94,70 @@ async function setupOrderLookup(page: Page, orderData = MOCK_PENDING_ORDER) {
 }
 
 async function lookupOrder(page: Page) {
-  await page.goto('/lookup');
-  await page.waitForLoadState('networkidle');
-  await page.getByPlaceholder(/enter.*order/i).fill('WOW-CX01');
-  await page.getByRole('button', { name: /look.*up|search|find/i }).click();
-  await expect(page.getByText('WOW-CX01')).toBeVisible();
+  await page.goto('/lookup?order=WOW-CX01');
+  await expect(page.getByRole('heading', { name: 'WOW-CX01' })).toBeVisible();
+}
+
+test('order lookup shows confirmed team places without booster payouts', async ({ page }) => {
+  const order = { ...MOCK_PENDING_ORDER, status: 'confirmed', required_boosters: 4, filled_slots: 2,
+    assembly_status: 'assembling', gold_paid: MOCK_PENDING_ORDER.total_gold };
+  await setupOrderLookup(page, order);
+  await lookupOrder(page);
+  const team = page.getByRole('region', { name: 'Team', exact: true });
+  await expect(team).toContainText('2/4 boosters');
+  await expect(team).toContainText('The leader is recruiting the team.');
+  await expect(team).not.toContainText('Payout');
+});
+
+for (const [name, reason, shown] of [
+  ['says why', 'The raid is closed this week', 'Reason: The raid is closed this week'],
+  ['says nothing else if nobody wrote it', null, null],
+  ['does not give what the bot writes by itself as the reason', 'Bot order update', null],
+] as const) {
+  test(`an order that was cancelled ${name}`, async ({ page }) => {
+    await setupOrderLookup(page, { ...MOCK_PENDING_ORDER, status: 'cancelled' });
+    const change = { order_id: MOCK_PENDING_ORDER.id, transition_type: 'status', created_at: '2026-03-01T01:00:00' };
+    await page.route('**/orders/*/history', (route) => route.fulfill({ json: [
+      { ...change, id: 'h1', from_value: null, to_value: 'pending', actor_type: 'customer', reason: null },
+      { ...change, id: 'h2', from_value: 'pending', to_value: 'cancelled', actor_type: 'admin', reason },
+    ] }));
+
+    await lookupOrder(page);
+
+    await expect(page.getByText('Cancelled', { exact: true })).toBeVisible();
+    if (shown) await expect(page.getByText(shown)).toBeVisible();
+    else await expect(page.getByText('Reason:')).toHaveCount(0);
+  });
 }
 
 test.describe('Cancel order (Story 2.8)', () => {
+  test('customer confirms a refund only after acknowledging receipt', async ({ page }) => {
+    const refund = { status: 'awaiting_confirmation', amount: 50000 };
+    const order = { ...MOCK_PENDING_ORDER, status: 'cancelled', gold_paid: 50000, refund };
+    await setupOrderLookup(page, order);
+    await page.route('**/orders/*/refund/confirm', async route => {
+      if (route.request().postDataJSON().code !== 'REF-000000000001') {
+        return route.fulfill({ status: 400, json: { detail: 'Invalid refund code.' } });
+      }
+      order.gold_paid = 0;
+      refund.status = 'refunded';
+      await route.fulfill({ json: refund });
+    });
+    await lookupOrder(page);
+    const confirm = page.getByRole('button', { name: 'Confirm Refund' });
+    await expect(confirm).toBeDisabled();
+    const code = page.getByLabel(/^Refund Code/);
+    await code.fill('REF-INVALID');
+    await expect(confirm).toBeDisabled();
+    await page.getByRole('checkbox', { name: /I received/ }).check();
+    await confirm.click();
+    await expect(page.getByText('Invalid refund code.')).toBeVisible();
+    await code.fill('REF-000000000001');
+    await confirm.click();
+    await expect(page.getByText('You got 50,000g back.')).toBeVisible();
+    await expect(confirm).toHaveCount(0);
+    await expect(code).toHaveCount(0);
+  });
 
   test('cancel button visible on PENDING order', async ({ page }) => {
     await setupOrderLookup(page);
@@ -151,15 +208,15 @@ test.describe('Cancel order (Story 2.8)', () => {
     await page.getByRole('button', { name: /cancel.*order/i }).click();
 
     // Confirmation dialog should appear
-    await expect(page.getByText(/are you sure.*cancel/i)).toBeVisible();
+    await expect(page.getByText('This order ends, and it cannot be opened again.')).toBeVisible();
     await expect(page.getByRole('button', { name: /yes, cancel order/i })).toBeVisible();
-    await expect(page.getByRole('button', { name: /keep order/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Keep It' })).toBeVisible();
 
     // Confirm cancellation
     cancelled = true;
     await page.getByRole('button', { name: /yes, cancel order/i }).click();
 
     // Should show cancelled status
-    await expect(page.getByText(/cancelled/i)).toBeVisible();
+    await expect(page.getByText('Cancelled', { exact: true })).toBeVisible();
   });
 });

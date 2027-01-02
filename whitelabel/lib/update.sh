@@ -14,24 +14,14 @@ update_tenant() {
   validate_tenant_id "$tenant_id"
   validate_tenant_dir "$tenant_id"
 
+  # First, because it can stop here: then the old version goes on running, with everything as it was
+  limit_database_user "$tenant_id"
+
   # Regenerate configs (picks up any tenant.yaml changes + new code)
   generate_configs "$tenant_id"
 
   local gen_dir="$TENANTS_DIR/$tenant_id/.generated"
   local yaml="$TENANTS_DIR/$tenant_id/tenant.yaml"
-
-  # Run migrations if requested
-  if [[ "$run_migrations" == "true" ]]; then
-    log_info "Running migrations..."
-    local db_name="${tenant_id}_db"
-    docker run --rm --network whitelabel_net \
-      -e DATABASE_URL="postgresql+asyncpg://postgres:${DB_PASSWORD}@wow_pos_db:5432/${db_name}" \
-      -v "${REPO_ROOT}/backend:/app" \
-      -w /app \
-      python:3.12-slim \
-      bash -c "pip install -q alembic asyncpg sqlalchemy && alembic upgrade head"
-    log_ok "Migrations complete"
-  fi
 
   # Inject assets into build contexts
   local inject_dir="$REPO_ROOT/frontend/.tenant-inject"
@@ -43,15 +33,23 @@ update_tenant() {
 
   # Rebuild and restart
   ensure_network
+  ensure_uploads "$tenant_id"
   log_info "Rebuilding Docker images..."
-  docker compose -f "$gen_dir/docker-compose.yml" build --no-cache
+  tenant_compose "$tenant_id" build --no-cache
 
   # Clean up injected files
   rm -rf "$inject_dir"
   rm -f "$REPO_ROOT/bot/brand_config.py"
 
+  if [[ "$run_migrations" == "true" ]]; then
+    # Again, because the build takes minutes and the migrations go over what there is now
+    limit_database_user "$tenant_id"
+    migrate_tenant "$tenant_id"
+  fi
+
   log_info "Restarting containers..."
-  docker compose -f "$gen_dir/docker-compose.yml" up -d
+  remove_containers_of_before "$tenant_id"
+  tenant_compose "$tenant_id" up -d
 
   # Health check
   local backend_port
@@ -82,6 +80,7 @@ update_all() {
     local tid
     tid="$(basename "$dir")"
     [[ -f "$dir/tenant.yaml" ]] || continue
+    [[ "$tid" == "example" ]] && continue  # the one to copy: it has no assets, and the update would stop there
     update_tenant "$tid" "${1:-false}"
     count=$((count + 1))
   done

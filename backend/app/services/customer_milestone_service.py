@@ -1,7 +1,7 @@
 """Customer milestone evaluation and reward service.
 
 All functions use db.flush() only — the caller owns the commit.
-Milestones are based on lifetime completed order count thresholds.
+Milestones are based on how many completed orders count, since the first one (customer_tier_service.orders_that_count).
 Each milestone can only be achieved once per customer.
 """
 
@@ -18,7 +18,6 @@ from app.models.marketing import (
     CustomerMilestone,
     CustomerMilestoneConfig,
     CustomerMilestoneAchievement,
-    normalize_milestone,
     _utc_now_naive,
 )
 from app.models.user import User
@@ -85,12 +84,14 @@ async def check_and_award_milestones(
             reward_applied=False,
             achieved_at=_utc_now_naive(),
         )
-        db.add(achievement)
         try:
-            await db.flush()
-        except IntegrityError:
-            # Concurrent request already awarded this milestone (uq_user_milestone)
-            await db.rollback()
+            async with db.begin_nested():
+                db.add(achievement)
+                await db.flush()
+        except IntegrityError as exc:
+            if "uq_user_milestone" not in str(exc.orig):
+                raise
+            # The savepoint preserves the order and all previous awards.
             logger.info("Milestone %s already awarded to user %s (concurrent)", milestone.value, user_id)
             continue
 
@@ -99,6 +100,7 @@ async def check_and_award_milestones(
             action=AuditAction.MILESTONE_ACHIEVED,
             resource_type="user",
             resource_id=str(user_id),
+            resource_name=await db.scalar(select(User.discord_username).where(User.id == user_id)),
             details={
                 "milestone": milestone.value,
                 "threshold": config.order_threshold,
@@ -124,28 +126,14 @@ async def apply_milestone_reward(
         return
 
     if achievement.reward_type == "bonus_gold" and achievement.reward_value:
-        result = await db.execute(
-            select(User).where(User.id == achievement.user_id)
+        # Their orders take gold from this row: read it again and keep it until the reward is saved, because the
+        # session can hold it from before one of them. key_share: see settle_cancellation.
+        user = await db.scalar(
+            select(User).where(User.id == achievement.user_id).with_for_update(key_share=True)
+            .execution_options(populate_existing=True)
         )
-        user = result.scalar_one_or_none()
         if user:
             user.loyalty_balance = (user.loyalty_balance or 0) + achievement.reward_value
 
     achievement.reward_applied = True
     await db.flush()
-
-
-def validate_milestone_configs(configs: list[dict]) -> None:
-    """Validate milestone configs for monotonically increasing order_threshold.
-
-    Raises ValueError if order_threshold is not strictly increasing
-    when sorted by threshold.
-    """
-    sorted_configs = sorted(configs, key=lambda c: c["order_threshold"])
-    for i in range(1, len(sorted_configs)):
-        if sorted_configs[i]["order_threshold"] <= sorted_configs[i - 1]["order_threshold"]:
-            raise ValueError(
-                f"order_threshold must be strictly increasing across milestones. "
-                f"Milestone at threshold {sorted_configs[i]['order_threshold']} "
-                f"must be greater than {sorted_configs[i - 1]['order_threshold']}"
-            )

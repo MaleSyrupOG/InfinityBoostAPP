@@ -1,4 +1,4 @@
-"""Business & Marketing models for bundles, flash sales, affiliates, and seasonal events."""
+"""Business & Marketing models for bundles, flash sales and affiliates."""
 import uuid
 import enum
 import secrets
@@ -6,8 +6,9 @@ from datetime import datetime, timezone
 import sqlalchemy as sa
 from sqlalchemy import String, Enum, DateTime, Text, Integer, BigInteger, Float, ForeignKey, Boolean
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from sqlalchemy.dialects.postgresql import UUID, JSONB, ARRAY
+from sqlalchemy.dialects.postgresql import UUID, JSONB
 from app.database import Base
+from app.wording import percent
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -22,7 +23,7 @@ def _utc_now_naive() -> datetime:
 # ==================== ADVERTISER TIERS ====================
 
 class AdvertiserTier(str, enum.Enum):
-    """Advertiser commission tiers based on total gold generated."""
+    """Advertiser commission tiers. What each one earns, and how it is reached, is in TierConfig."""
     BRONZE = "bronze"
     SILVER = "silver"
     GOLD = "gold"
@@ -38,39 +39,6 @@ class TierChangeTrigger(str, enum.Enum):
     SYSTEM_MIGRATION = "system_migration"
 
 
-ADVERTISER_TIERS = {
-    AdvertiserTier.BRONZE: {
-        "rate": 0.25,
-        "threshold": 0,
-        "label": "Bronze",
-        "color": "#CD7F32",
-    },
-    AdvertiserTier.SILVER: {
-        "rate": 0.30,
-        "threshold": 500_000,
-        "label": "Silver",
-        "color": "#C0C0C0",
-    },
-    AdvertiserTier.GOLD: {
-        "rate": 0.35,
-        "threshold": 2_000_000,
-        "label": "Gold",
-        "color": "#FFD700",
-    },
-    AdvertiserTier.PLATINUM: {
-        "rate": 0.38,
-        "threshold": 5_000_000,
-        "label": "Platinum",
-        "color": "#E5E4E2",
-    },
-    AdvertiserTier.DIAMOND: {
-        "rate": 0.40,
-        "threshold": 15_000_000,
-        "label": "Diamond",
-        "color": "#B9F2FF",
-    },
-}
-
 # Canonical tier ordering (lowest to highest) — use this instead of inline lists
 TIER_ORDER = [
     AdvertiserTier.BRONZE,
@@ -79,32 +47,6 @@ TIER_ORDER = [
     AdvertiserTier.PLATINUM,
     AdvertiserTier.DIAMOND,
 ]
-
-# Ordered list for threshold lookups (highest first)
-_TIER_ORDER_DESC = list(reversed(TIER_ORDER))
-
-
-def get_tier_for_gold(total_gold: int) -> AdvertiserTier:
-    """Return the appropriate tier for the given total advertised gold."""
-    for tier in _TIER_ORDER_DESC:
-        if total_gold >= ADVERTISER_TIERS[tier]["threshold"]:
-            return tier
-    return AdvertiserTier.BRONZE
-
-
-def get_advertiser_rate(tier: AdvertiserTier) -> float:
-    """Return the commission rate for a given tier."""
-    return ADVERTISER_TIERS[tier]["rate"]
-
-
-def get_next_tier(current_tier: AdvertiserTier) -> AdvertiserTier | None:
-    """Return the next tier above the current one, or None if at max."""
-    order = list(reversed(_TIER_ORDER_DESC))  # BRONZE -> DIAMOND
-    idx = order.index(current_tier)
-    if idx + 1 < len(order):
-        return order[idx + 1]
-    return None
-
 
 # ==================== CUSTOMER LOYALTY TIERS ====================
 
@@ -116,39 +58,6 @@ class CustomerLoyaltyTier(str, enum.Enum):
     PLATINUM = "platinum"
     DIAMOND = "diamond"
 
-
-CUSTOMER_LOYALTY_TIERS = {
-    CustomerLoyaltyTier.BRONZE: {
-        "label": "Bronze",
-        "min_completed_orders": 0,
-        "discount_percentage": 0,
-        "color": "#CD7F32",
-    },
-    CustomerLoyaltyTier.SILVER: {
-        "label": "Silver",
-        "min_completed_orders": 5,
-        "discount_percentage": 3,
-        "color": "#C0C0C0",
-    },
-    CustomerLoyaltyTier.GOLD: {
-        "label": "Gold",
-        "min_completed_orders": 15,
-        "discount_percentage": 5,
-        "color": "#FFD700",
-    },
-    CustomerLoyaltyTier.PLATINUM: {
-        "label": "Platinum",
-        "min_completed_orders": 30,
-        "discount_percentage": 8,
-        "color": "#E5E4E2",
-    },
-    CustomerLoyaltyTier.DIAMOND: {
-        "label": "Diamond",
-        "min_completed_orders": 50,
-        "discount_percentage": 12,
-        "color": "#B9F2FF",
-    },
-}
 
 CUSTOMER_TIER_ORDER = [
     CustomerLoyaltyTier.BRONZE,
@@ -187,7 +96,7 @@ class TierConfig(Base):
         nullable=False,
     )
     display_name: Mapped[str] = mapped_column(String(50), nullable=False)
-    min_orders_30d: Mapped[int] = mapped_column(Integer, nullable=False)
+    min_orders_30d: Mapped[int | None] = mapped_column(Integer, nullable=True)  # none: only an admin gives this tier
     min_completion_rate: Mapped[float] = mapped_column(Float, nullable=False)
     commission_rate_bp: Mapped[int] = mapped_column(Integer, nullable=False)
     color: Mapped[str] = mapped_column(String(10), nullable=False)
@@ -199,7 +108,7 @@ class TierConfig(Base):
     @property
     def commission_rate_display(self) -> str:
         """Format basis points as percentage string."""
-        return f"{self.commission_rate_bp / 100:.2f}%"
+        return percent(self.commission_rate_bp / 100)
 
 
 class TierHistory(Base):
@@ -337,58 +246,6 @@ class CustomerMilestone(str, enum.Enum):
     HUNDREDTH_ORDER = "hundredth_order"
 
 
-CUSTOMER_MILESTONES = {
-    CustomerMilestone.FIRST_ORDER: {
-        "label": "First Order!",
-        "order_threshold": 1,
-        "reward_type": "recognition",
-        "reward_value": 0,
-        "description": "Welcome to Infinity Boost!",
-        "icon": "\U0001f389",
-    },
-    CustomerMilestone.FIFTH_ORDER: {
-        "label": "Regular!",
-        "order_threshold": 5,
-        "reward_type": "bonus_gold",
-        "reward_value": 25000,
-        "description": "You've completed 5 orders! 25,000 gold bonus credited to your account.",
-        "icon": "\u2b50",
-    },
-    CustomerMilestone.TENTH_ORDER: {
-        "label": "Dedicated!",
-        "order_threshold": 10,
-        "reward_type": "bonus_gold",
-        "reward_value": 75000,
-        "description": "You've completed 10 orders! 75,000 gold bonus credited to your account.",
-        "icon": "\U0001f31f",
-    },
-    CustomerMilestone.TWENTY_FIFTH_ORDER: {
-        "label": "Loyal!",
-        "order_threshold": 25,
-        "reward_type": "bonus_gold",
-        "reward_value": 200000,
-        "description": "You've completed 25 orders! 200,000 gold bonus credited to your account.",
-        "icon": "\U0001f48e",
-    },
-    CustomerMilestone.FIFTIETH_ORDER: {
-        "label": "Champion!",
-        "order_threshold": 50,
-        "reward_type": "bonus_gold",
-        "reward_value": 500000,
-        "description": "You've completed 50 orders! 500,000 gold bonus credited to your account.",
-        "icon": "\U0001f3c6",
-    },
-    CustomerMilestone.HUNDREDTH_ORDER: {
-        "label": "Legend!",
-        "order_threshold": 100,
-        "reward_type": "bonus_gold",
-        "reward_value": 1500000,
-        "description": "You've completed 100 orders! 1,500,000 gold bonus credited to your account.",
-        "icon": "\U0001f451",
-    },
-}
-
-
 def normalize_milestone(raw: object) -> str:
     """Normalize a milestone enum or string value to its string representation."""
     if isinstance(raw, CustomerMilestone):
@@ -509,21 +366,15 @@ class Bundle(Base):
     )
     game: Mapped["Game | None"] = relationship("Game")
 
-    def get_price(self, region: str) -> int:
-        prices = {"eu": self.price_eu, "us": self.price_us, "kr": self.price_kr, "tw": self.price_tw}
-        return prices.get(region.lower(), self.price_eu)
+    @property
+    def sorted_items(self) -> list["BundleItem"]:
+        """As whoever made the bundle wrote them: the database gives them in no order."""
+        return sorted(self.items, key=lambda item: item.sort_order)
 
-    def is_available(self) -> bool:
-        now = datetime.now(timezone.utc)
-        if not self.is_active:
-            return False
-        if self.starts_at and now < self.starts_at:
-            return False
-        if self.ends_at and now > self.ends_at:
-            return False
-        if self.max_purchases and self.times_purchased >= self.max_purchases:
-            return False
-        return True
+    def get_price(self, region: str) -> int:
+        """0 is that it is not sold there. Whether it is for sale is in MarketingService."""
+        prices = {"eu": self.price_eu, "us": self.price_us, "kr": self.price_kr, "tw": self.price_tw}
+        return prices.get(region.lower(), 0)
 
 
 class BundleItem(Base):
@@ -628,7 +479,6 @@ AFFILIATE_TIERS = {
         "min_total_gold": 0,
         "commission_rate": 5,  # 5%
         "color": "#CD7F32",
-        "perks": ["Basic tracking dashboard", "Monthly payouts"],
     },
     AffiliateTier.SILVER: {
         "name": "Silver",
@@ -636,7 +486,6 @@ AFFILIATE_TIERS = {
         "min_total_gold": 500000,
         "commission_rate": 7,  # 7%
         "color": "#C0C0C0",
-        "perks": ["Priority support", "Weekly payouts", "Custom referral code"],
     },
     AffiliateTier.GOLD: {
         "name": "Gold",
@@ -644,7 +493,6 @@ AFFILIATE_TIERS = {
         "min_total_gold": 2000000,
         "commission_rate": 10,  # 10%
         "color": "#FFD700",
-        "perks": ["Dedicated account manager", "Custom landing page", "Bonus promotions"],
     },
     AffiliateTier.PLATINUM: {
         "name": "Platinum",
@@ -652,7 +500,6 @@ AFFILIATE_TIERS = {
         "min_total_gold": 5000000,
         "commission_rate": 12,  # 12%
         "color": "#E5E4E2",
-        "perks": ["Featured affiliate", "Early access to sales", "Exclusive discounts for referrals"],
     },
     AffiliateTier.DIAMOND: {
         "name": "Diamond",
@@ -660,7 +507,6 @@ AFFILIATE_TIERS = {
         "min_total_gold": 15000000,
         "commission_rate": 15,  # 15%
         "color": "#B9F2FF",
-        "perks": ["VIP status", "Revenue share bonuses", "Direct partnership opportunities"],
     },
 }
 
@@ -693,6 +539,8 @@ class Affiliate(Base):
 
     # Current balance (BigInteger to prevent overflow at ~2.1B)
     available_balance: Mapped[int] = mapped_column(BigInteger, default=0)  # Pending payout
+    # Of the commissions that were taken back after they had spent them. They have a balance or they owe, never both
+    owes: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
     lifetime_payouts: Mapped[int] = mapped_column(BigInteger, default=0)
 
     # Additional info
@@ -719,6 +567,19 @@ class Affiliate(Base):
 
     def get_commission_rate(self) -> int:
         return AFFILIATE_TIERS[self.tier]["commission_rate"]
+
+    def credit(self, gold: int) -> int:
+        """Gold for their balance. It pays what they owe first. Returns how much of it did. Whoever changes the balance locks the row."""
+        paid = min(self.owes or 0, gold)
+        self.owes = (self.owes or 0) - paid
+        self.available_balance += gold - paid
+        return paid
+
+    def take_back(self, gold: int) -> None:
+        """What they have spent of it already is what they owe."""
+        had = min(self.available_balance, gold)
+        self.available_balance -= had
+        self.owes = (self.owes or 0) + gold - had
 
 
 class AffiliateReferral(Base):
@@ -769,9 +630,9 @@ class AffiliateEarning(Base):
     )
 
     # Earning details
-    order_gold: Mapped[int] = mapped_column(Integer)  # Order value
+    order_gold: Mapped[int] = mapped_column(BigInteger)  # Order value
     commission_rate: Mapped[int] = mapped_column(Integer)  # Rate at time of purchase
-    commission_gold: Mapped[int] = mapped_column(Integer)  # Actual commission earned
+    commission_gold: Mapped[int] = mapped_column(BigInteger)  # Actual commission earned
 
     # Status
     status: Mapped[str] = mapped_column(String(20), default="pending")  # pending, approved, paid, cancelled
@@ -795,7 +656,7 @@ class AffiliatePayout(Base):
     )
 
     # Payout details
-    amount: Mapped[int] = mapped_column(Integer)
+    amount: Mapped[int] = mapped_column(BigInteger)
     payout_method: Mapped[str] = mapped_column(String(50))  # "gold", "paypal", "bank", etc.
     payout_details: Mapped[dict | None] = mapped_column(JSONB, nullable=True)  # Method-specific details
 
@@ -807,137 +668,3 @@ class AffiliatePayout(Base):
     completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
-
-
-# ==================== SEASONAL EVENTS ====================
-
-class SeasonalEvent(Base):
-    """Seasonal promotional events."""
-    __tablename__ = "seasonal_events"
-
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
-
-    # Event details
-    name: Mapped[str] = mapped_column(String(100))
-    description: Mapped[str] = mapped_column(Text)
-    theme: Mapped[str] = mapped_column(String(50))  # "winter", "halloween", "anniversary", "patch", etc.
-
-    # Visual customization
-    banner_image_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
-    theme_colors: Mapped[dict | None] = mapped_column(JSONB, nullable=True)  # {primary, secondary, accent}
-
-    # Timing
-    starts_at: Mapped[datetime] = mapped_column(DateTime)
-    ends_at: Mapped[datetime] = mapped_column(DateTime)
-
-    # Global discount during event
-    global_discount_type: Mapped[str | None] = mapped_column(String(20), nullable=True)
-    global_discount_value: Mapped[int | None] = mapped_column(Integer, nullable=True)
-
-    # Status
-    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
-
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
-    created_by: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("users.id"), nullable=True
-    )
-
-    # Relationships
-    special_services: Mapped[list["EventSpecialService"]] = relationship(
-        "EventSpecialService", back_populates="event", cascade="all, delete-orphan"
-    )
-    rewards: Mapped[list["EventReward"]] = relationship(
-        "EventReward", back_populates="event", cascade="all, delete-orphan"
-    )
-
-    def is_running(self) -> bool:
-        now = datetime.now(timezone.utc)
-        return self.is_active and self.starts_at <= now <= self.ends_at
-
-    def time_remaining_seconds(self) -> int:
-        now = datetime.now(timezone.utc)
-        if now >= self.ends_at:
-            return 0
-        return int((self.ends_at - now).total_seconds())
-
-
-class EventSpecialService(Base):
-    """Special services only available during an event."""
-    __tablename__ = "event_special_services"
-
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
-    event_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("seasonal_events.id", ondelete="CASCADE"), index=True
-    )
-    service_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("services.id", ondelete="CASCADE"), index=True
-    )
-
-    # Special pricing for this event
-    special_discount: Mapped[int | None] = mapped_column(Integer, nullable=True)  # Additional discount %
-
-    # Display order
-    sort_order: Mapped[int] = mapped_column(Integer, default=0)
-
-    event: Mapped["SeasonalEvent"] = relationship("SeasonalEvent", back_populates="special_services")
-    service: Mapped["Service"] = relationship("Service")
-
-
-class EventReward(Base):
-    """Special rewards during seasonal events."""
-    __tablename__ = "event_rewards"
-
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
-    event_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("seasonal_events.id", ondelete="CASCADE"), index=True
-    )
-
-    # Reward details
-    name: Mapped[str] = mapped_column(String(100))
-    description: Mapped[str] = mapped_column(Text)
-    icon: Mapped[str | None] = mapped_column(String(10), nullable=True)  # Emoji
-
-    # Trigger condition
-    trigger_type: Mapped[str] = mapped_column(String(50))  # "order_complete", "spend_threshold", "login", etc.
-    trigger_value: Mapped[int | None] = mapped_column(Integer, nullable=True)  # e.g., spend X gold
-
-    # Reward type
-    reward_type: Mapped[str] = mapped_column(String(50))  # "discount", "gold_credit", "badge", "spin_token"
-    reward_value: Mapped[int] = mapped_column(Integer)  # Amount or percentage
-
-    # Limits
-    max_claims: Mapped[int | None] = mapped_column(Integer, nullable=True)  # Per user
-    total_max_claims: Mapped[int | None] = mapped_column(Integer, nullable=True)  # Global
-    times_claimed: Mapped[int] = mapped_column(Integer, default=0)
-
-    sort_order: Mapped[int] = mapped_column(Integer, default=0)
-
-    event: Mapped["SeasonalEvent"] = relationship("SeasonalEvent", back_populates="rewards")
-
-
-class EventRewardClaim(Base):
-    """Tracks claimed event rewards."""
-    __tablename__ = "event_reward_claims"
-
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
-    event_reward_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("event_rewards.id", ondelete="CASCADE"), index=True
-    )
-    user_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("users.id"), index=True
-    )
-
-    # Related order if applicable
-    order_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("orders.id"), nullable=True
-    )
-
-    claimed_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))

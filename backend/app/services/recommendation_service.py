@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.order import (
@@ -20,6 +20,9 @@ from app.models.order import (
 )
 from app.models.service import Service
 from app.models.user import User
+from app.services.booster_stats import jobs, minutes_to_answer
+from app.services.operations_service import current_orders_of
+from app.wording import category_name
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -40,10 +43,10 @@ WEIGHT_ROLE_MATCH: float = 0.10
 
 # Reason display labels
 REASON_LABELS: dict[str, str] = {
-    "specialty": "{category} Specialist",
+    "specialty": "Specialist in {category}",
     "rating": "Top Rated",
     "workload": "Low Workload",
-    "availability": "Available Now",
+    "availability": "Available",
     "response_time": "Fast Responder",
     "role_match": "Role Match",
 }
@@ -165,9 +168,8 @@ def _compute_filled_roles(order_boosters: list) -> dict[str, int]:
     filled: dict[str, int] = {}
     for ob in order_boosters:
         if ob.status in (OrderBoosterStatus.ACCEPTED, OrderBoosterStatus.ACTIVE):
-            role_val = ob.role.value if ob.role else None
-            if role_val:
-                filled[role_val] = filled.get(role_val, 0) + 1
+            if ob.plays:
+                filled[ob.plays] = filled.get(ob.plays, 0) + 1
     return filled
 
 
@@ -205,7 +207,7 @@ def _top_reasons(
             continue
         label = REASON_LABELS[factor]
         if factor == "specialty" and order_category:
-            label = label.format(category=order_category.replace("_", " ").title())
+            label = label.format(category=category_name(order_category))
         reasons.append(label)
     return reasons
 
@@ -216,7 +218,7 @@ async def _get_booster_profile(
     db: AsyncSession,
     booster_id,
 ) -> tuple[dict[str, int], int, int, float | None]:
-    """Fetch aggregated booster data in two SQL queries.
+    """Fetch aggregated booster data in three SQL queries.
 
     Returns:
         (category_counts, total_completions, active_count, avg_response_minutes)
@@ -225,7 +227,7 @@ async def _get_booster_profile(
     cat_stmt = (
         select(
             Service.category,
-            func.count().label("cnt"),
+            jobs().label("cnt"),
         )
         .select_from(OrderBooster)
         .join(Order, Order.id == OrderBooster.order_id)
@@ -244,39 +246,13 @@ async def _get_booster_profile(
         category_counts[cat_value] = row.cnt
         total_completions += row.cnt
 
-    # 2. Active count + avg response time in a single query
-    active_count_stmt = (
-        select(func.count())
-        .select_from(OrderBooster)
-        .where(
-            OrderBooster.booster_id == booster_id,
-            OrderBooster.status.in_([
-                OrderBoosterStatus.ACCEPTED,
-                OrderBoosterStatus.ACTIVE,
-            ]),
-        )
-    )
-    active_result = await db.execute(active_count_stmt)
-    active_count = active_result.scalar() or 0
+    # 2. How busy they are. Not their places alone: the ones of a cancelled order stay as they were
+    active_count = await current_orders_of(db, booster_id)
 
-    # 3. Average response time (minutes between invited_at and accepted_at)
-    resp_stmt = (
-        select(
-            func.avg(
-                func.extract("epoch", OrderBooster.accepted_at)
-                - func.extract("epoch", OrderBooster.invited_at)
-            ).label("avg_seconds")
-        )
-        .where(
-            OrderBooster.booster_id == booster_id,
-            OrderBooster.accepted_at.isnot(None),
-        )
-    )
-    resp_result = await db.execute(resp_stmt)
-    avg_seconds = resp_result.scalar()
-    avg_response_minutes = float(avg_seconds) / 60.0 if avg_seconds is not None else None
+    # 3. Average response time
+    minutes = await db.scalar(select(minutes_to_answer()).where(OrderBooster.booster_id == booster_id))
 
-    return category_counts, total_completions, active_count, avg_response_minutes
+    return category_counts, total_completions, active_count, float(minutes) if minutes is not None else None
 
 
 # ── Main orchestrator ───────────────────────────────────────────────────
@@ -326,13 +302,10 @@ async def get_recommended_orders(
 
         specialty = _specialty_score(category_counts, total_completions, order_category)
 
-        # Compute effective role template and filled roles for this order
-        effective_template = order.role_template_override or (
-            svc.role_template if svc else None
-        )
+        # The roles of the order, not the ones that its service has today: whoever invites only looks at the order
         obs = order.order_boosters or []
         filled_roles = _compute_filled_roles(obs)
-        role_match = _role_match_score(booster_wow_roles, effective_template, filled_roles)
+        role_match = _role_match_score(booster_wow_roles, order.role_template_override, filled_roles)
 
         factor_scores = {
             "specialty": specialty,

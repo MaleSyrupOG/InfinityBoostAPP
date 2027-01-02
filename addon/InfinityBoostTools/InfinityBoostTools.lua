@@ -6,7 +6,6 @@ _G["InfinityBoostTools"] = IBTools
 
 -- Constants (NOT in AceDB — these are runtime values)
 IBTools.colorString = "|cff00d4ffIB|r"
-IBTools.FRAME_LEVEL = 0
 
 -- WoW API compatibility (renamed in modern WoW)
 local GetAddonMetadata = C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
@@ -25,9 +24,6 @@ local defaults = {
         minimapIcon = {
             hide = false,
         },
-        config = {
-            reset_on_send = false,
-        },
         macro = {},
         macroSettings = {
             defaultCooldown = 60,
@@ -35,7 +31,6 @@ local defaults = {
             rotationEnabled = false,
             rotationMode = "sequential",
             rotationIndex = 1,
-            lastRotationMacroId = "",
         },
         syncPassword = "IBSYNC",
         syncInterval = 2.0,
@@ -43,17 +38,17 @@ local defaults = {
         payoutSettings = {
             boosterRate = 0.65,
         },
+        -- Of all the characters of the account: what one of them sent, the others do not send again
+        goldMail = { rows = {}, lists = {} },
+        arrivedMail = {},
     },
     char = {
         windowPositions = {},
-        macroWindowPosition = nil,
-        editMacroPosition = nil,
         stats = {
             macrosSentToday = 0,
             macrosSentTotal = 0,
             lastSendTimestamp = 0,
             lastResetDate = "",
-            lastSentDate = nil,
             goldSentToday = 0,
             goldSentTotal = 0,
             goldReceivedToday = 0,
@@ -67,7 +62,6 @@ local defaults = {
             sendHistory = {},
             dailyHistory = {},
         },
-        goldHistory = {},
         mailLog = {},
         mailLogMaxEntries = 1000,
         tradeLog = {},
@@ -75,7 +69,6 @@ local defaults = {
         whisperLog = {},
         -- Addon verification (character linking)
         verified = false,
-        verifyToken = nil,
         verifiedCharacter = nil,
         -- Live orders (companion app)
         liveOrders = {},
@@ -97,20 +90,40 @@ local defaults = {
 -- Utility Functions
 ------------------------------------------------------------------------
 
-function IBTools:GetNextFrameLevel()
-    self.FRAME_LEVEL = self.FRAME_LEVEL + 1
-    return self.FRAME_LEVEL
+-- Until version 1.4.0 these three wrote their size, and the first versions their place too, with another name than their place of now
+local OLD_NAMES = { groupinviter = "inviter", buyerwhisperer = "whisper", mailsender = "mailSender" }
+
+--- The first versions wrote "UIParent" after the point. The next ones wrote the size in the same places as now, over the last number of it:
+--- nobody knows where that window was, so it goes to the middle.
+local function AsItIsWrittenNow(place)
+    if not place or place[2] ~= "UIParent" then return place end
+    if place[6] then return { "CENTER", "CENTER", 0, 0, place[5], place[6] } end
+    return { place[1], place[3], place[4], place[5] }
 end
 
---- Hook a window so it promotes to front on every Show and saves position+size on drag.
---- @param window Frame  The StdUi:Window frame
+--- What an older version saved: with the name of now, and as it is written now.
+local function TakeWhatIsOld(places, posKey)
+    local name = OLD_NAMES[posKey]
+    local pos, old = AsItIsWrittenNow(places[posKey]), name and AsItIsWrittenNow(places[name])
+    if pos and old and old[5] and old[6] then -- the size that somebody left was written there
+        pos[5], pos[6] = old[5], old[6]
+    end
+    places[posKey] = pos or old
+    if name then places[name] = nil end
+end
+
+--- Write down where somebody left a window, and its size.
+function IBTools:SaveWindow(window, posKey)
+    local point, _, relativePoint, xOfs, yOfs = window:GetPoint()
+    self.db.char.windowPositions[posKey] = {
+        point, relativePoint, xOfs, yOfs, math.floor(window:GetWidth()), math.floor(window:GetHeight()),
+    }
+end
+
+--- Put a window where it was left, as big as it was, and save its position+size on drag.
+--- @param window Frame  The window, of IBTools.UI
 --- @param posKey string|nil  Key in db.char.windowPositions (nil = skip position persistence)
 function IBTools:RegisterWindow(window, posKey)
-    -- Promote to top on every show (fixes z-order: first-opened no longer stuck behind later windows)
-    window:HookScript("OnShow", function(frame)
-        frame:SetFrameLevel(IBTools:GetNextFrameLevel())
-    end)
-
     if not posKey then
         -- No position key — ensure window has at least a default position
         if not window:GetPoint() then
@@ -120,6 +133,7 @@ function IBTools:RegisterWindow(window, posKey)
     end
 
     -- Restore saved position (and size if available)
+    TakeWhatIsOld(self.db.char.windowPositions, posKey)
     local pos = self.db.char.windowPositions[posKey]
     if pos and pos[1] then
         window:ClearAllPoints()
@@ -132,19 +146,45 @@ function IBTools:RegisterWindow(window, posKey)
         window:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
     end
 
-    -- Save position+size on drag stop (preserves any size set by MakeWindowResizable)
-    window:HookScript("OnDragStop", function(frame)
-        local point, _, relativePoint, xOfs, yOfs = frame:GetPoint()
-        local entry = IBTools.db.char.windowPositions[posKey] or {}
-        entry[1] = point
-        entry[2] = relativePoint
-        entry[3] = xOfs
-        entry[4] = yOfs
-        -- Preserve size if window has been resized
-        entry[5] = entry[5] or math.floor(frame:GetWidth())
-        entry[6] = entry[6] or math.floor(frame:GetHeight())
-        IBTools.db.char.windowPositions[posKey] = entry
-    end)
+    window:HookScript("OnDragStop", function(frame) IBTools:SaveWindow(frame, posKey) end)
+end
+
+--- The time of the game, which is the same in every computer.
+function IBTools:Now()
+    return GetServerTime and GetServerTime() or time()
+end
+
+--- A realm as the game writes it after a name: without its spaces and hyphens.
+local function RealmOfAName(realm)
+    return ((realm or ""):gsub("[%s%-]", ""))
+end
+IBTools.RealmOfAName = RealmOfAName -- whom it invites and to whom it whispers too
+
+--- "Name-Realm" of this character.
+function IBTools:WhoAmI()
+    return (UnitName("player") or "?") .. "-" .. RealmOfAName(GetNormalizedRealmName and GetNormalizedRealmName() or GetRealmName())
+end
+
+--- Who a mail goes to, as the game takes it. A name has no hyphen, and a realm can have one: Azjol-Nerub.
+function IBTools:MailTarget(fullName)
+    local name, realm = fullName:match("^(.-)%s*%-%s*(.+)$")
+    if not name then return fullName end
+    return name .. "-" .. RealmOfAName(realm)
+end
+
+--- A button that can be pressed or not.
+function IBTools:SetEnabled(button, yes)
+    if yes then button:Enable() else button:Disable() end
+end
+
+--- 80000 as 80,000
+function IBTools:WithCommas(amount)
+    local text = string.format("%d", amount)
+    local parts = 1
+    while parts > 0 do
+        text, parts = text:gsub("^(%-?%d+)(%d%d%d)", "%1,%2")
+    end
+    return text
 end
 
 function IBTools:FormatGoldShort(amount)
@@ -216,7 +256,7 @@ function IBTools:MigrateOldDatabaseSchema()
 end
 
 ------------------------------------------------------------------------
--- Currency Formatting (Story 2.4) — Shared utility for all modules
+-- Currency Formatting — Shared utility for all modules
 ------------------------------------------------------------------------
 
 --- Formats a copper amount as "Xg Ys Zc" (plain text).
@@ -278,12 +318,41 @@ end
 
 local REGION_MAP = { [1] = "US", [2] = "KR", [3] = "EU", [4] = "TW", [5] = "CN" }
 
-function IBTools:RequireVerified()
+--- `anyCharacter`: the gold can be with another character of the account than the one that somebody linked.
+function IBTools:RequireVerified(anyCharacter)
     if self.db and self.db.char.verified then
         return true
     end
+    if self.db and anyCharacter then
+        for _, charData in pairs(self.db.sv.char or {}) do
+            if charData.verified then return true end
+        end
+    end
     print(self.colorString .. " You must verify your character first. Type |cff00d4ff/ib verify|r")
     return false
+end
+
+--- In small letters: A to Z, the ones with an accent (À to Þ) and the Cyrillic ones (Ѐ to Я), which have two bytes and Lua does not know.
+local function SmallLetters(text)
+    return (text:gsub("[A-Z]", string.lower):gsub("\195([\128-\150\152-\158])", function(letter)
+        return "\195" .. string.char(letter:byte() + 32)
+    end):gsub("\208([\128-\175])", function(letter)
+        local at = letter:byte()
+        if at < 144 then return "\209" .. string.char(at + 16) end
+        if at < 160 then return "\208" .. string.char(at + 32) end
+        return "\209" .. string.char(at - 32)
+    end))
+end
+
+--- The code that unlocks a character, the same each time and on every computer. bot/addon_codes.py makes the same one for /admin-link: of the
+--- name, and of the realm without spaces, signs and capitals, which are written by hand there.
+function IBTools:CodeOf(name, realm)
+    local text = SmallLetters(name .. "-" .. realm:gsub("[^0-9A-Za-z\128-\255]", ""))
+    local code = 0
+    for i = 1, #text do
+        code = (code * 257 + text:byte(i)) % 2 ^ 40
+    end
+    return string.format("%05x%05x", math.floor(code / 2 ^ 20), code % 2 ^ 20)
 end
 
 function IBTools:GenerateVerifyToken()
@@ -292,17 +361,13 @@ function IBTools:GenerateVerifyToken()
     local regionId = GetCurrentRegion and GetCurrentRegion() or 3
     local region = REGION_MAP[regionId] or "EU"
     local faction = UnitFactionGroup("player") or "Horde"
-    -- 10 hex chars = 40 bits of entropy (vs previous 24 bits)
-    local code = string.format("%05x%05x", math.random(0, 0xFFFFF), math.random(0, 0xFFFFF))
-    return "IBV-" .. name .. "-" .. realm .. "-" .. region .. "-" .. faction .. "-" .. code, code
+    return "IBV-" .. name .. "-" .. realm .. "-" .. region .. "-" .. faction .. "-" .. self:CodeOf(name, realm)
 end
 
 function IBTools:ShowCopyDialog(title, text, instruction)
     if not self._copyDialog then
-        local StdUi = LibStub("StdUi")
-        local dialog = StdUi:Window(UIParent, 500, 180, title or "Copy")
-        dialog:SetFrameStrata("DIALOG")
-        dialog:SetFrameLevel(self:GetNextFrameLevel())
+        local UI = IBTools.UI
+        local dialog = UI:Window(UIParent, 500, 180, title or "Copy")
         IBTools:RegisterWindow(dialog, nil)
         dialog:SetClampedToScreen(true)
         dialog:SetPoint("CENTER", UIParent, "CENTER", 0, 50)
@@ -310,16 +375,16 @@ function IBTools:ShowCopyDialog(title, text, instruction)
         _G["IBCopyDialog"] = dialog
         tinsert(UISpecialFrames, "IBCopyDialog")
 
-        local instrLabel = StdUi:Label(dialog, instruction or "Copy the text below (Ctrl+A then Ctrl+C):", nil, nil, 470, 14)
+        local instrLabel = UI:Label(dialog, instruction or "Copy the text below (Ctrl+A then Ctrl+C):", nil, nil, 470, 14)
         instrLabel:SetPoint("TOPLEFT", dialog, "TOPLEFT", 15, -35)
 
-        local editBox = StdUi:EditBox(dialog, 470, 28)
+        local editBox = UI:EditBox(dialog, 470, 28)
         editBox:SetPoint("TOPLEFT", dialog, "TOPLEFT", 15, -55)
 
-        local discordLabel = StdUi:Label(dialog, "", nil, nil, 470, 30)
+        local discordLabel = UI:Label(dialog, "", nil, nil, 470, 30)
         discordLabel:SetPoint("TOPLEFT", editBox, "BOTTOMLEFT", 0, -10)
 
-        local closeBtn = StdUi:Button(dialog, 80, 25, "Close")
+        local closeBtn = UI:Button(dialog, 80, 25, "Close")
         closeBtn:SetPoint("BOTTOMRIGHT", dialog, "BOTTOMRIGHT", -15, 10)
         closeBtn:SetScript("OnClick", function() dialog:Hide() end)
 
@@ -354,17 +419,7 @@ function IBTools:HandleVerifyCommand()
         return
     end
 
-    -- Reuse existing token if available
-    local token, code
-    if self.db.char.verifyToken then
-        token = self.db.char.verifyToken
-    else
-        token, code = self:GenerateVerifyToken()
-        self.db.char.verifyToken = token
-        self.db.char._verifyCode = code
-    end
-
-    local discordCmd = "/verify-character " .. token
+    local discordCmd = "/verify-character " .. self:GenerateVerifyToken()
     local label = self:ShowCopyDialog(
         "Character Verification",
         discordCmd,
@@ -394,7 +449,7 @@ function IBTools:HandleUnlockCommand(args)
     end
 
     if not args or args == "" then
-        print(self.colorString .. " Usage: /ib unlock IBOK-xxxxxx-timestamp")
+        print(self.colorString .. " Usage: /ib unlock IBOK-xxxxxxxxxx-timestamp")
         return
     end
 
@@ -405,21 +460,16 @@ function IBTools:HandleUnlockCommand(args)
         return
     end
 
-    -- Validate code matches the stored verify token's random portion
-    local storedCode = self.db.char._verifyCode
-    if not storedCode then
-        print(self.colorString .. " No pending verification. Run /ib verify first.")
-        return
-    end
-
-    if code:lower() ~= storedCode:lower() then
+    -- Until version 1.4.1 /ib verify made one by chance and wrote it down: Discord can have answered to that one
+    code = code:lower()
+    if code ~= self:CodeOf(UnitName("player"), GetRealmName()) and code ~= self.db.char._verifyCode then
         self._unlockAttempts = self._unlockAttempts + 1
         if self._unlockAttempts >= 5 then
             self._unlockLockoutUntil = time() + 60
             self._unlockAttempts = 0
             print(self.colorString .. " Too many failed attempts. Locked for 60 seconds.")
         else
-            print(self.colorString .. " Unlock code does not match. (" .. (5 - self._unlockAttempts) .. " attempts remaining)")
+            print(self.colorString .. " Unlock code does not match this character. Type /ib verify to get the one that does. (" .. (5 - self._unlockAttempts) .. " attempts remaining)")
         end
         return
     end
@@ -456,11 +506,16 @@ local moduleDispatch = {
     profit      = { "IBProfitTracker",  "Profit Tracker" },
     payoutcalc  = { "IBPayoutCalc",     "Payout Calculator" },
     pc          = { "IBPayoutCalc",     "Payout Calculator" },
-    macrostats  = { "IBMacroStats",     "Macro Stats" },
+    macrostats  = { "IBMacroStats",     "Macro Performance" },
     quickimport = { "IBQuickImport",    "Quick Import" },
     queue       = { "IBOrderQueue",     "Order Queue" },
     goldchart   = { "IBGoldChart",      "Gold Chart" },
+    ["gold-list"] = { "IBGoldList",     "Gold List" },
+    goldlist    = { "IBGoldList",       "Gold List" },
+    arrived     = { "IBArrivedMail",    "What Arrived" },
 }
+-- For every character of the account of whoever was verified with one
+local OF_THE_ACCOUNT = { ["gold-list"] = true, goldlist = true, arrived = true }
 
 SLASH_IB1 = "/ib"
 function SlashCmdList.IB(input)
@@ -473,27 +528,37 @@ function SlashCmdList.IB(input)
 
     -- Commands that bypass verification gate
     if cmd == "" or cmd == "help" then
+        -- All of them, with the name that each window has: tests/test_addon_guides.py compares them with the commands and with both guides
         print(cs .. " Commands:")
+        print("  /ib help            - These commands")
         print("  /ib verify          - Generate character verification token")
         print("  /ib unlock <code>   - Unlock addon with Discord verification code")
-        print("  /ib macro (m)       - Macro Manager")
+        print("  /ib macro (m)       - Macros")
+        print("  /ib macrostats      - Macro Performance")
         print("  /ib invite (inv)    - Group Inviter")
         print("  /ib whisper (w)     - Buyer Whisperer")
-        print("  /ib buyeralert (ba) - Buyer Alert (whisper notifications)")
+        print("  /ib buyeralert (ba) - Buyer Alert (whisper notifications), on or off")
+        print("  /ib gold-list (goldlist) - Gold List: send the gold of a list by mail (paste it from the website or Discord)")
+        print("  /ib arrived         - What Arrived in your mail with the code of an order")
         print("  /ib mail            - Mail Sender")
         print("  /ib maillog         - Mail Log")
         print("  /ib tradelog        - Trade Log")
         print("  /ib gold            - Gold Panel")
-        print("  /ib orders (live)   - Live Orders Dashboard")
-        print("  /ib queue           - Order Queue")
+        print("  /ib goldchart       - Gold Chart")
         print("  /ib profit          - Profit Tracker")
         print("  /ib payoutcalc (pc) - Payout Calculator")
-        print("  /ib macrostats      - Macro Performance Stats")
-        print("  /ib goldchart       - Gold History Chart")
-        print("  /ib quickimport     - Quick Import Bar")
-        print("  /ib import          - Import Discord/addon strings")
-        print("  /ib pricelist       - Import price list from Discord")
-        print("  /ib settings        - Open Settings")
+        print("  /ib orders (live)   - Live Orders")
+        print("  /ib queue           - Order Queue")
+        print("  /ib stats           - Statistics")
+        print("  /ib quickimport     - Quick Import, a small box to paste any string")
+        print("  /ib import          - Import any string of Discord, the website or this addon")
+        print("  /ib pricelist (pl)  - Import price list from Discord")
+        print("  /ib order           - Import order data")
+        print("  /ib payout          - Import payout list")
+        print("  /ib roster          - Import boost roster")
+        print("  /ib stats export    - Export your stats for /report-session in Discord")
+        print("  /ib tradelog export - Export your trades for /log-trades in Discord")
+        print("  /ib settings (config) - Settings")
         print("  /ib version         - Show addon version")
         return
     elseif cmd == "verify" then
@@ -506,14 +571,10 @@ function SlashCmdList.IB(input)
         local ver = GetAddonMetadata and GetAddonMetadata("InfinityBoostTools", "Version") or "?"
         print(cs .. " v" .. ver)
         return
-    elseif cmd == "liveupdate" then
-        local mod = addon:GetModule("IBLiveOrders", true)
-        if mod and mod.HandleLiveUpdate then mod:HandleLiveUpdate(args) end
-        return
     end
 
     -- All other commands require verification
-    if not addon:RequireVerified() then return end
+    if not addon:RequireVerified(OF_THE_ACCOUNT[cmd]) then return end
 
     -- Import commands — open import dialog directly with contextual title
     local IMPORT_TITLES = {
@@ -547,10 +608,6 @@ function SlashCmdList.IB(input)
         local mod = addon:GetModule("IBMacros", true)
         if mod and mod.ExportTradeLog then mod:ExportTradeLog() end
         return
-    elseif cmd == "gold" and args == "export" then
-        local mod = addon:GetModule("IBMacros", true)
-        if mod and mod.ExportGold then mod:ExportGold() end
-        return
     end
 
     if cmd == "config" or cmd == "settings" then
@@ -576,10 +633,12 @@ local popupMenu
 
 local MENU_ITEMS = {
     { label = "Macros",             cmd = "macro" },
-    { label = "Macro Stats",        cmd = "macrostats" },
+    { label = "Macro Performance",  cmd = "macrostats" },
     { label = "Group Inviter",      cmd = "invite" },
     { label = "Buyer Whisperer",    cmd = "whisper" },
     { label = "Buyer Alert",        cmd = "buyeralert" },
+    { label = "Gold List",          cmd = "gold-list" },
+    { label = "What Arrived",       cmd = "arrived" },
     { label = "Mail Sender",        cmd = "mail" },
     { label = "Mail Log",           cmd = "maillog" },
     { label = "Trade Log",          cmd = "tradelog" },
@@ -601,7 +660,7 @@ local MENU_ITEMS = {
 function IBTools:CreatePopupMenu()
     if popupMenu then return popupMenu end
 
-    local StdUi = LibStub("StdUi")
+    local UI = IBTools.UI
     local ITEM_HEIGHT = 22
     local ITEM_WIDTH = 150
     local PADDING = 6
@@ -611,13 +670,13 @@ function IBTools:CreatePopupMenu()
     frame:SetFrameStrata("TOOLTIP")
     frame:SetClampedToScreen(true)
     frame:SetSize(ITEM_WIDTH + PADDING * 2, 10)
-    StdUi:ApplyBackdrop(frame)
+    UI:ApplyBackdrop(frame)
     frame:Hide()
 
     -- Close when clicking elsewhere
     frame:SetScript("OnShow", function()
         frame:SetScript("OnUpdate", function(self)
-            if not MouseIsOver(self) and IsMouseButtonDown("LeftButton") then
+            if not self:IsMouseOver() and IsMouseButtonDown("LeftButton") then
                 self:Hide()
             end
         end)
@@ -627,7 +686,7 @@ function IBTools:CreatePopupMenu()
     end)
 
     -- Title
-    local title = StdUi:Label(frame, "|cff00d4ffInfinityBoost Tools|r", nil, nil, ITEM_WIDTH, 16)
+    local title = UI:Label(frame, "|cff00d4ffInfinityBoost Tools|r", nil, nil, ITEM_WIDTH, 16)
     title:SetPoint("TOP", frame, "TOP", 0, -PADDING)
     title:SetJustifyH("CENTER")
     contentHeight = contentHeight + 16 + PADDING
@@ -642,7 +701,7 @@ function IBTools:CreatePopupMenu()
             sep:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -PADDING, -(contentHeight + 4))
             contentHeight = contentHeight + 9
         else
-            local btn = StdUi:Button(frame, ITEM_WIDTH, ITEM_HEIGHT, item.label)
+            local btn = UI:Button(frame, ITEM_WIDTH, ITEM_HEIGHT, item.label)
             btn:SetPoint("TOP", frame, "TOP", 0, -contentHeight)
             btn:SetScript("OnClick", function()
                 frame:Hide()
@@ -697,7 +756,7 @@ function IBTools:DrawMinimapButton()
 end
 
 ------------------------------------------------------------------------
--- Statistics Dashboard (Story 8.3)
+-- Statistics Dashboard
 ------------------------------------------------------------------------
 
 function IBTools:ToggleStatsWindow()
@@ -774,9 +833,8 @@ function IBTools:CalcSummary(history)
 end
 
 function IBTools:DrawStatsWindow()
-    local StdUi = LibStub("StdUi")
-    local window = StdUi:Window(UIParent, 700, 560, "|cff00d4ffInfinityBoost|r Statistics")
-    window:SetFrameLevel(self:GetNextFrameLevel())
+    local UI = IBTools.UI
+    local window = UI:Window(UIParent, 700, 560, "|cff00d4ffInfinityBoost|r Statistics")
     IBTools:RegisterWindow(window, "stats")
     window:SetClampedToScreen(true)
     _G["IBStatsWindow"] = window
@@ -789,7 +847,7 @@ function IBTools:DrawStatsWindow()
     local headerBg = CreateFrame("Frame", nil, window, "BackdropTemplate")
     headerBg:SetSize(W, 80)
     headerBg:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
-    StdUi:ApplyBackdrop(headerBg)
+    UI:ApplyBackdrop(headerBg)
 
     local colWidth = math.floor(W / 3)
     local headers = { "Today", "7-Day Avg", "30-Day Total" }
@@ -797,19 +855,19 @@ function IBTools:DrawStatsWindow()
 
     for i, title in ipairs(headers) do
         local x = (i - 1) * colWidth + 10
-        local hdr = StdUi:Label(headerBg, "|cff00d4ff" .. title .. "|r", 12)
+        local hdr = UI:Label(headerBg, "|cff00d4ff" .. title .. "|r", 12)
         hdr:SetPoint("TOPLEFT", headerBg, "TOPLEFT", x, -5)
 
-        local macLabel = StdUi:Label(headerBg, "Macros: 0", 11)
+        local macLabel = UI:Label(headerBg, "Macros: 0", 11)
         macLabel:SetPoint("TOPLEFT", headerBg, "TOPLEFT", x, -22)
 
-        local goldOutLabel = StdUi:Label(headerBg, "Gold Out: 0g", 11)
+        local goldOutLabel = UI:Label(headerBg, "Gold Out: 0g", 11)
         goldOutLabel:SetPoint("TOPLEFT", headerBg, "TOPLEFT", x, -36)
 
-        local goldInLabel = StdUi:Label(headerBg, "Gold In: 0g", 11)
+        local goldInLabel = UI:Label(headerBg, "Gold In: 0g", 11)
         goldInLabel:SetPoint("TOPLEFT", headerBg, "TOPLEFT", x, -50)
 
-        local netLabel = StdUi:Label(headerBg, "Net: 0g", 11)
+        local netLabel = UI:Label(headerBg, "Net: 0g", 11)
         netLabel:SetPoint("TOPLEFT", headerBg, "TOPLEFT", x, -64)
 
         self._statsSummaryLabels[i] = { mac = macLabel, goldOut = goldOutLabel, goldIn = goldInLabel, net = netLabel }
@@ -817,7 +875,7 @@ function IBTools:DrawStatsWindow()
     yOffset = yOffset - 90
 
     -- Chart section
-    local chartLabel = StdUi:Label(window, "|cff00d4ffDaily Activity (30 days)|r", 12)
+    local chartLabel = UI:Label(window, "|cff00d4ffDaily Activity (30 days)|r", 12)
     chartLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
 
     -- Metric dropdown
@@ -828,7 +886,7 @@ function IBTools:DrawStatsWindow()
         { text = "Net Gold", value = "netGold" },
         { text = "Trades", value = "trades" },
     }
-    local metricDropdown = StdUi:Dropdown(window, 120, 22, metricOptions)
+    local metricDropdown = UI:Dropdown(window, 120, 22, metricOptions)
     metricDropdown:SetPoint("TOPLEFT", window, "TOPLEFT", 200, yOffset + 2)
     metricDropdown:SetValue("macrosSent")
     metricDropdown.OnValueChanged = function()
@@ -842,7 +900,7 @@ function IBTools:DrawStatsWindow()
     local chartFrame = CreateFrame("Frame", nil, window, "BackdropTemplate")
     chartFrame:SetSize(W, chartHeight + 20)
     chartFrame:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
-    StdUi:ApplyBackdrop(chartFrame)
+    UI:ApplyBackdrop(chartFrame)
     -- X-axis day labels
     local xLabelPositions = { 1, 5, 10, 15, 20, 25, 30 }
     local barWidth = math.floor(W / 30) - 2
@@ -859,7 +917,7 @@ function IBTools:DrawStatsWindow()
     yOffset = yOffset - chartHeight - 30
 
     -- Day breakdown table header
-    local tableHeader = StdUi:Label(window, "|cff00d4ffDaily Breakdown|r", 12)
+    local tableHeader = UI:Label(window, "|cff00d4ffDaily Breakdown|r", 12)
     tableHeader:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
     yOffset = yOffset - 18
 
@@ -867,7 +925,7 @@ function IBTools:DrawStatsWindow()
     local cols = { { "Date", 90 }, { "Macros", 60 }, { "Gold Out", 80 }, { "Gold In", 80 }, { "Trades", 55 }, { "Whispers", 65 }, { "Net", 80 } }
     local colX = 15
     for _, col in ipairs(cols) do
-        local lbl = StdUi:Label(window, "|cffaaaaaa" .. col[1] .. "|r", 10)
+        local lbl = UI:Label(window, "|cffaaaaaa" .. col[1] .. "|r", 10)
         lbl:SetPoint("TOPLEFT", window, "TOPLEFT", colX, yOffset)
         colX = colX + col[2]
     end
@@ -890,32 +948,31 @@ function IBTools:DrawStatsWindow()
     local detailBg = CreateFrame("Frame", nil, window, "BackdropTemplate")
     detailBg:SetSize(W, 30)
     detailBg:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
-    StdUi:ApplyBackdrop(detailBg)
+    UI:ApplyBackdrop(detailBg)
 
-    local detailLabel = StdUi:Label(detailBg, "|cff888888Click a day in the table above to see details|r", 11)
+    local detailLabel = UI:Label(detailBg, "|cff888888Click a day in the table above to see details|r", 11)
     detailLabel:SetPoint("LEFT", detailBg, "LEFT", 10, 0)
     self._statsDetailLabel = detailLabel
-    self._statsDetailBg = detailBg
     yOffset = yOffset - 35
 
     -- Bottom buttons
-    local exportBtn = StdUi:Button(window, 90, 25, "Export CSV")
+    local exportBtn = UI:Button(window, 90, 25, "Export CSV")
     exportBtn:SetPoint("BOTTOMLEFT", window, "BOTTOMLEFT", 15, 10)
     exportBtn:SetScript("OnClick", function() self:ExportStatsCSV() end)
 
-    local resetBtn = StdUi:Button(window, 90, 25, "Reset Today")
+    local resetBtn = UI:Button(window, 90, 25, "Reset Today")
     resetBtn:SetPoint("LEFT", exportBtn, "RIGHT", 10, 0)
     resetBtn:SetScript("OnClick", function()
         StaticPopup_Show("IB_STATS_RESET_TODAY")
     end)
 
-    local clearBtn = StdUi:Button(window, 100, 25, "Clear History")
+    local clearBtn = UI:Button(window, 100, 25, "Clear History")
     clearBtn:SetPoint("LEFT", resetBtn, "RIGHT", 10, 0)
     clearBtn:SetScript("OnClick", function()
         StaticPopup_Show("IB_STATS_CLEAR_HISTORY")
     end)
 
-    local refreshBtn = StdUi:Button(window, 80, 25, "Refresh")
+    local refreshBtn = UI:Button(window, 80, 25, "Refresh")
     refreshBtn:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -15, 10)
     refreshBtn:SetScript("OnClick", function() self:RefreshStatsWindow() end)
 
@@ -1199,24 +1256,22 @@ function IBTools:ToggleSettings()
 end
 
 function IBTools:DrawSettingsPanel()
-    local StdUi = LibStub("StdUi")
-    local window = StdUi:Window(UIParent, 400, 640, "|cff00d4ffInfinityBoost|r Settings")
-    window:SetFrameLevel(IBTools:GetNextFrameLevel())
+    local UI = IBTools.UI
+    local window = UI:Window(UIParent, 400, 640, "|cff00d4ffInfinityBoost|r Settings")
     IBTools:RegisterWindow(window, "settings")
     window:SetClampedToScreen(true)
     _G["IBSettingsWindow"] = window
     tinsert(UISpecialFrames, "IBSettingsWindow")
 
-    local contentWidth = 370
     local yOffset = -35
 
     -- Section: General
-    local generalHeader = StdUi:Label(window, "|cff00d4ffGeneral|r", 14)
+    local generalHeader = UI:Label(window, "|cff00d4ffGeneral|r", 14)
     generalHeader:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
     yOffset = yOffset - 22
 
     -- Minimap icon toggle
-    local minimapCheck = StdUi:Checkbox(window, "Show minimap icon")
+    local minimapCheck = UI:Checkbox(window, "Show minimap icon")
     minimapCheck:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
     minimapCheck:SetChecked(not self.db.global.minimapIcon.hide)
     minimapCheck:HookScript("OnClick", function()
@@ -1231,15 +1286,15 @@ function IBTools:DrawSettingsPanel()
     yOffset = yOffset - 28
 
     -- Section: Macro Settings
-    local macroHeader = StdUi:Label(window, "|cff00d4ffMacro Settings|r", 14)
+    local macroHeader = UI:Label(window, "|cff00d4ffMacro Settings|r", 14)
     macroHeader:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
     yOffset = yOffset - 22
 
     -- Default cooldown
-    local cdLabel = StdUi:Label(window, "Default cooldown (seconds):")
+    local cdLabel = UI:Label(window, "Default cooldown (seconds):")
     cdLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
 
-    local cdBox = StdUi:EditBox(window, 60, 24, "")
+    local cdBox = UI:EditBox(window, 60, 24, "")
     cdBox:SetPoint("LEFT", cdLabel, "RIGHT", 10, 0)
     cdBox:SetNumeric(true)
     cdBox:HookScript("OnEditFocusLost", function(box)
@@ -1254,7 +1309,7 @@ function IBTools:DrawSettingsPanel()
     yOffset = yOffset - 30
 
     -- Default channel
-    local chanLabel = StdUi:Label(window, "Default channel:")
+    local chanLabel = UI:Label(window, "Default channel:")
     chanLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
 
     local chanOptions = {
@@ -1266,7 +1321,7 @@ function IBTools:DrawSettingsPanel()
         { text = "Party", value = "PARTY" },
         { text = "Guild", value = "GUILD" },
     }
-    local chanDropdown = StdUi:Dropdown(window, 120, 24, chanOptions)
+    local chanDropdown = UI:Dropdown(window, 120, 24, chanOptions)
     chanDropdown:SetPoint("LEFT", chanLabel, "RIGHT", 10, 0)
     chanDropdown.OnValueChanged = function(_, val)
         self.db.global.macroSettings.defaultChannel = val
@@ -1275,40 +1330,44 @@ function IBTools:DrawSettingsPanel()
     yOffset = yOffset - 30
 
     -- Rotation enabled
-    local rotCheck = StdUi:Checkbox(window, "Enable macro rotation")
+    local rotCheck = UI:Checkbox(window, "Enable macro rotation")
     rotCheck:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
     rotCheck:HookScript("OnClick", function()
         self.db.global.macroSettings.rotationEnabled = rotCheck:GetChecked()
+        local macros = self:GetModule("IBMacros")
+        macros:SyncKeybindButton() -- it has the macro of its next press already
+        macros:UpdateStatusBar()
     end)
     self._settingsRotCheck = rotCheck
     yOffset = yOffset - 28
 
     -- Rotation mode
-    local rotLabel = StdUi:Label(window, "Rotation mode:")
+    local rotLabel = UI:Label(window, "Rotation mode:")
     rotLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
 
     local rotOptions = {
         { text = "Sequential", value = "sequential" },
         { text = "Random", value = "random" },
     }
-    local rotDropdown = StdUi:Dropdown(window, 120, 24, rotOptions)
+    local rotDropdown = UI:Dropdown(window, 120, 24, rotOptions)
     rotDropdown:SetPoint("LEFT", rotLabel, "RIGHT", 10, 0)
     rotDropdown.OnValueChanged = function(_, val)
-        self.db.global.macroSettings.rotationMode = val
+        self.db.global.macroSettings.rotationMode = val -- the next press reads it to choose the one after it
+        self:GetModule("IBMacros"):UpdateStatusBar()
     end
     self._settingsRotDropdown = rotDropdown
     yOffset = yOffset - 35
 
     -- Section: Sync Settings
-    local syncHeader = StdUi:Label(window, "|cff00d4ffBNet Sync|r", 14)
+    local syncHeader = UI:Label(window, "|cff00d4ffBNet Sync|r", 14)
     syncHeader:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
     yOffset = yOffset - 22
 
     -- Sync password
-    local pwLabel = StdUi:Label(window, "Sync password:")
+    local pwLabel = UI:Label(window, "Sync password:")
     pwLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
 
-    local pwBox = StdUi:EditBox(window, 120, 24, "")
+    local pwBox = UI:EditBox(window, 120, 24, "")
     pwBox:SetPoint("LEFT", pwLabel, "RIGHT", 10, 0)
     pwBox:HookScript("OnEditFocusLost", function(box)
         local pw = box:GetText()
@@ -1325,10 +1384,10 @@ function IBTools:DrawSettingsPanel()
     yOffset = yOffset - 30
 
     -- Sync interval
-    local intLabel = StdUi:Label(window, "Sync interval (seconds):")
+    local intLabel = UI:Label(window, "Sync interval (seconds):")
     intLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
 
-    local intBox = StdUi:EditBox(window, 60, 24, "")
+    local intBox = UI:EditBox(window, 60, 24, "")
     intBox:SetPoint("LEFT", intLabel, "RIGHT", 10, 0)
     intBox:SetNumeric(true)
     intBox:HookScript("OnEditFocusLost", function(box)
@@ -1346,10 +1405,10 @@ function IBTools:DrawSettingsPanel()
     yOffset = yOffset - 30
 
     -- Sync tag
-    local tagLabel = StdUi:Label(window, "BNet friend note tag:")
+    local tagLabel = UI:Label(window, "BNet friend note tag:")
     tagLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
 
-    local tagBox = StdUi:EditBox(window, 100, 24, "")
+    local tagBox = UI:EditBox(window, 100, 24, "")
     tagBox:SetPoint("LEFT", tagLabel, "RIGHT", 10, 0)
     tagBox:HookScript("OnEditFocusLost", function(box)
         local val = box:GetText()
@@ -1363,15 +1422,15 @@ function IBTools:DrawSettingsPanel()
     yOffset = yOffset - 35
 
     -- Section: Log Settings
-    local logHeader = StdUi:Label(window, "|cff00d4ffLog Settings|r", 14)
+    local logHeader = UI:Label(window, "|cff00d4ffLog Settings|r", 14)
     logHeader:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
     yOffset = yOffset - 22
 
     -- Mail log retention
-    local mailRetLabel = StdUi:Label(window, "Mail log max entries:")
+    local mailRetLabel = UI:Label(window, "Mail log max entries:")
     mailRetLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
 
-    local mailRetBox = StdUi:EditBox(window, 60, 24, "")
+    local mailRetBox = UI:EditBox(window, 60, 24, "")
     mailRetBox:SetPoint("LEFT", mailRetLabel, "RIGHT", 10, 0)
     mailRetBox:SetNumeric(true)
     mailRetBox:HookScript("OnEditFocusLost", function(box)
@@ -1386,10 +1445,10 @@ function IBTools:DrawSettingsPanel()
     yOffset = yOffset - 30
 
     -- Trade log retention
-    local tradeRetLabel = StdUi:Label(window, "Trade log max entries:")
+    local tradeRetLabel = UI:Label(window, "Trade log max entries:")
     tradeRetLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
 
-    local tradeRetBox = StdUi:EditBox(window, 60, 24, "")
+    local tradeRetBox = UI:EditBox(window, 60, 24, "")
     tradeRetBox:SetPoint("LEFT", tradeRetLabel, "RIGHT", 10, 0)
     tradeRetBox:SetNumeric(true)
     tradeRetBox:HookScript("OnEditFocusLost", function(box)
@@ -1404,30 +1463,30 @@ function IBTools:DrawSettingsPanel()
     yOffset = yOffset - 35
 
     -- Section: Discord Integration
-    local discordHeader = StdUi:Label(window, "|cff00d4ffDiscord Integration|r", 14)
+    local discordHeader = UI:Label(window, "|cff00d4ffDiscord Integration|r", 14)
     discordHeader:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
     yOffset = yOffset - 22
 
     -- Verification status (read-only)
-    local verifyStatusLabel = StdUi:Label(window, "Status:")
+    local verifyStatusLabel = UI:Label(window, "Status:")
     verifyStatusLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
 
-    local verifyStatusValue = StdUi:Label(window, "", nil, nil, 250, 14)
+    local verifyStatusValue = UI:Label(window, "", nil, nil, 250, 14)
     verifyStatusValue:SetPoint("LEFT", verifyStatusLabel, "RIGHT", 10, 0)
     self._settingsVerifyStatus = verifyStatusValue
     yOffset = yOffset - 22
 
     -- Linked character (read-only)
-    local charLabel = StdUi:Label(window, "Character:")
+    local charLabel = UI:Label(window, "Character:")
     charLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
 
-    local charValue = StdUi:Label(window, "", nil, nil, 250, 14)
+    local charValue = UI:Label(window, "", nil, nil, 250, 14)
     charValue:SetPoint("LEFT", charLabel, "RIGHT", 10, 0)
     self._settingsCharValue = charValue
     yOffset = yOffset - 28
 
     -- Verify / Re-verify button
-    local verifyBtn = StdUi:Button(window, 120, 25, "Verify Character")
+    local verifyBtn = UI:Button(window, 120, 25, "Verify Character")
     verifyBtn:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
     verifyBtn:SetScript("OnClick", function()
         self:HandleVerifyCommand()
@@ -1435,17 +1494,15 @@ function IBTools:DrawSettingsPanel()
     self._settingsVerifyBtn = verifyBtn
 
     -- Reset verification button (for re-verify)
-    local resetBtn = StdUi:Button(window, 120, 25, "Reset & Re-verify")
+    local resetBtn = UI:Button(window, 120, 25, "Reset & Re-verify")
     resetBtn:SetPoint("LEFT", verifyBtn, "RIGHT", 10, 0)
     resetBtn:SetScript("OnClick", function()
         self.db.char.verified = false
-        self.db.char.verifyToken = nil
         self.db.char._verifyCode = nil
         self.db.char.verifiedCharacter = nil
         self:RefreshSettingsPanel()
         self:HandleVerifyCommand()
     end)
-    self._settingsResetBtn = resetBtn
 
     self.settingsWindow = window
     window:Hide()

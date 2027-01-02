@@ -1,5 +1,9 @@
 import { test, expect, type ConsoleMessage, type Page } from '@playwright/test';
 
+test.beforeEach(async ({ page }) => {
+  await page.routeWebSocket('**/ws/orders', () => {});
+});
+
 function isNetworkError(text: string): boolean {
   const networkPatterns = [
     'Failed to fetch', 'NetworkError', 'ERR_CONNECTION_REFUSED',
@@ -28,6 +32,9 @@ const MOCK_ADMIN = {
   discord_username: 'TestAdmin',
   discord_avatar: null,
   role: 'admin',
+  roles: ['customer', 'admin'],
+  is_owner: true,
+  has_seen_walkthrough: true,
   is_guild_member: true,
 };
 
@@ -169,7 +176,12 @@ async function mockAdminApis(page: Page, orderOverrides: Record<string, unknown>
     });
   });
 
-  await page.route('**/orders?*', async (route) => {
+  await page.route(`**/orders/${ORDER_ID}`, async (route) => {
+    if (!isApiRequest(route)) return route.fallback();
+    await route.fulfill({ json: order });
+  });
+
+  await page.route('**/orders/?*', async (route) => {
     if (!isApiRequest(route)) { await route.fallback(); return; }
     await route.fulfill({
       status: 200,
@@ -240,6 +252,22 @@ test.describe('Admin Reassign Booster (Story 2.9)', () => {
     expect(errors).toEqual([]);
   });
 
+  for (const isOwner of [false, true]) {
+    test(`an admin who is not the owner does not take the order of somebody else: ${isOwner ? 'the owner' : 'an admin'}`, async ({ page }) => {
+      await setupAdminAuth(page);
+      await mockAdminApis(page, { status: 'in_progress' });
+      await page.route('**/auth/me', (route) => route.fulfill({ json: { ...MOCK_ADMIN, id: NEW_BOOSTER_ID, is_owner: isOwner, admin_permissions: ['MANAGE_ORDERS'] } }));
+      await page.goto(`/admin/orders/${ORDER_ID}`);
+
+      await page.getByRole('button', { name: 'Reassign Booster' }).click();
+
+      const box = page.getByRole('combobox', { name: 'New Booster' });
+      await expect(box.getByRole('option', { name: /NewBooster/ })).toHaveCount(isOwner ? 1 : 0);
+      const says = 'Whoever said that it was paid, raised its price after that, or lowered how many boosters share it, cannot do it.';  // the menu is the same for every order
+      await expect(box).toHaveAccessibleDescription(isOwner ? says : `${says} If it is for you, another admin, or the owner, gives it to you.`);
+    });
+  }
+
   test('reassign flow with booster selection and reason input', async ({ page }) => {
     const errors = collectErrors(page);
     await setupAdminAuth(page);
@@ -284,21 +312,21 @@ test.describe('Admin Reassign Booster (Story 2.9)', () => {
     await page.getByRole('button', { name: /reassign booster/i }).click();
 
     // Verify the reassign form appears with warning text
-    await expect(page.getByText(/reset the order to CONFIRMED/i)).toBeVisible();
+    await expect(page.getByText(/starts at once with the new booster/i)).toBeVisible();
 
     // Verify booster selection dropdown exists and fill form
-    const boosterSelect = page.locator('#reassign-booster');
+    const boosterSelect = page.getByLabel('New Booster');
     await expect(boosterSelect).toBeVisible();
 
     // Select new booster
     await boosterSelect.selectOption(NEW_BOOSTER_ID);
 
     // Fill reason
-    const reasonField = page.locator('#reassign-reason');
+    const reasonField = page.getByLabel('Reason');
     await reasonField.fill('Booster is unavailable for this order');
 
     // Submit
-    await page.getByRole('button', { name: /confirm reassignment/i }).click();
+    await page.locator('form').getByRole('button', { name: /reassign booster/i }).click();
 
     expect(errors).toEqual([]);
   });

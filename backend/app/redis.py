@@ -1,4 +1,7 @@
 import redis.asyncio as redis
+from redis.asyncio.retry import Retry
+from redis.backoff import ExponentialBackoff
+from redis.exceptions import ConnectionError
 from app.config import get_settings
 
 
@@ -13,6 +16,11 @@ def _create_client():
         get_settings().redis_url,
         encoding="utf-8",
         decode_responses=True,
+        # Whoever waits for a page reads soon that it cannot be now (errors.py). By itself the client tries for ten seconds, or for ever.
+        # What did not answer in time is not asked again: it may have been done, and a session is taken only once (services/auth.py)
+        socket_connect_timeout=2,
+        socket_timeout=3,
+        retry=Retry(ExponentialBackoff(cap=0.5, base=0.1), 2, supported_errors=(ConnectionError,)),
     )
 
 

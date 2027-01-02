@@ -7,6 +7,12 @@
 **/.env
 **/**.env.local
 
+# What local/crowd_check.py found
+crowd-check.json
+
+# What the companion keeps of whoever enters with it
+companion/config.yaml
+
 # ===========================================
 # Python
 # ===========================================
@@ -55,6 +61,16 @@ nul
 postgres_data/
 
 # ===========================================
+# Copies of the data (SENSITIVE!)
+# ===========================================
+# scripts/backup.sh writes them in another folder, and the ones of before wrote here
+backups/
+*.dump
+*.sql.gz
+*backup*.sql
+uploads.tar.gz
+
+# ===========================================
 # SSL Certificates (SENSITIVE!)
 # ===========================================
 postgres/ssl/
@@ -97,6 +113,12 @@ ngrok*.txt
 # Claude Code Settings
 # ===========================================
 .claude/
+
+# ===========================================
+# Notes of the Planning Tools
+# ===========================================
+.planning/
+_bmad-output/
 
 # ===========================================
 # Build Artifacts

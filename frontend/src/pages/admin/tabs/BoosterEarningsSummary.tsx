@@ -1,4 +1,7 @@
-import { formatGold } from '../../../utils/admin'
+import Avatar from '../../../components/Avatar'
+import { DetailRow } from '../../../components/admin/shared'
+import { counted, formatGold, goldColor } from '../../../utils/format'
+import { CARD_GRID } from './CardGridSkeleton'
 
 interface BoosterTotal {
   booster_id: string
@@ -7,6 +10,9 @@ interface BoosterTotal {
   total_earnings: number
   total_paid: number
   total_unpaid: number
+  in_progress?: number
+  pending_payout?: number
+  legacy_unpaid?: number
   order_count: number
   unpaid_order_ids: string[]
 }
@@ -14,15 +20,13 @@ interface BoosterTotal {
 interface BoosterEarningsSummaryProps {
   boosterTotals: BoosterTotal[] | undefined
   earningsLoading: boolean
-  onPayBooster: (booster: BoosterTotal) => void
 }
 
-export default function BoosterEarningsSummary({ boosterTotals, earningsLoading, onPayBooster }: BoosterEarningsSummaryProps) {
+export default function BoosterEarningsSummary({ boosterTotals, earningsLoading }: BoosterEarningsSummaryProps) {
   return (
-    <div className="card p-4 sm:p-6">
-      <h2 className="text-lg sm:text-xl font-bold mb-4">Booster Earnings Summary</h2>
+    <>
       {earningsLoading ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className={CARD_GRID}>
           {Array.from({ length: 3 }).map((_, i) => (
             <div key={i} className="bg-wow-accent rounded-lg p-4 animate-pulse">
               <div className="flex items-center space-x-3 mb-3">
@@ -41,57 +45,37 @@ export default function BoosterEarningsSummary({ boosterTotals, earningsLoading,
           ))}
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className={CARD_GRID}>
           {boosterTotals?.map((booster) => (
             <div key={booster.booster_id} className="bg-wow-accent rounded-lg p-4">
               <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center space-x-3">
-                  {booster.booster_avatar && (
-                    <img
-                      src={booster.booster_avatar}
-                      alt={booster.booster_name}
-                      className="w-10 h-10 rounded-full"
-                    />
-                  )}
-                  <div>
+                <div className="flex items-center space-x-3 min-w-0">
+                  <Avatar src={booster.booster_avatar} name={booster.booster_name} className="w-10 h-10" />
+                  <div className="min-w-0 break-words">
                     <div className="font-bold">{booster.booster_name}</div>
-                    <div className="text-sm text-gray-400">{booster.order_count} orders</div>
+                    <div className="text-sm text-gray-400">{counted(booster.order_count, 'order')}</div>
                   </div>
                 </div>
-                {booster.total_unpaid > 0 && (
-                  <button
-                    onClick={() => onPayBooster(booster)}
-                    className="text-xs bg-green-600 hover:bg-green-700 px-3 py-1.5 rounded font-medium transition-colors"
-                  >
-                    Pay Now
-                  </button>
-                )}
               </div>
-              <div className="space-y-1 text-sm">
-                <div className="flex justify-between">
-                  <span className="text-gray-400">Total Earnings:</span>
-                  <span className="text-wow-gold">{formatGold(booster.total_earnings)}g</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-gray-400">Paid Out:</span>
-                  <span className="text-green-400">{formatGold(booster.total_paid)}g</span>
-                </div>
-                <div className="flex justify-between font-bold">
-                  <span className="text-gray-400">Unpaid:</span>
-                  <span className={booster.total_unpaid > 0 ? 'text-red-400' : 'text-green-400'}>
-                    {formatGold(booster.total_unpaid)}g
-                  </span>
-                </div>
+              <div className="space-y-1">
+                <DetailRow label="Earned" value={formatGold(booster.total_earnings)} gold />
+                <DetailRow label="Paid" value={formatGold(booster.total_paid)} gold />
+                {!!booster.in_progress && <DetailRow label="In Progress (estimate)" value={formatGold(booster.in_progress)} gold />}
+                {!!booster.legacy_unpaid && <DetailRow label="Old Orders to Check" value={formatGold(booster.legacy_unpaid)} gold />}
+                {/* What is on its way is not paid yet, as in the total of the page */}
+                <DetailRow
+                  label="Unpaid" value={formatGold(booster.total_unpaid + (booster.pending_payout ?? 0))}
+                  className={`font-bold ${goldColor(booster.total_unpaid + (booster.pending_payout ?? 0), true)}`}
+                />
+                {!!booster.pending_payout && <p className="text-xs text-yellow-400 text-right">{formatGold(booster.pending_payout)} of it is in Active Payouts</p>}
               </div>
             </div>
           ))}
           {boosterTotals?.length === 0 && (
-            <div className="col-span-full text-center py-4 text-gray-400">
-              No booster earnings yet
-            </div>
+            <p className="col-span-full text-sm text-center py-4 text-gray-400">No booster earnings yet</p>
           )}
         </div>
       )}
-    </div>
+    </>
   )
 }

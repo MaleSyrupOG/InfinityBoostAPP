@@ -1,13 +1,6 @@
 import { useRef } from 'react'
 import { Search, X } from 'lucide-react'
 
-interface TabDef {
-  id: string
-  name: string
-  icon: string
-  service_count?: number
-}
-
 interface ServicesFiltersProps {
   searchInput: string
   onSearchInputChange: (value: string) => void
@@ -22,12 +15,10 @@ interface ServicesFiltersProps {
   onApplyPriceFilter: () => void
   // Active filter state
   search: string
-  selectedCategory: string
-  categories: TabDef[]
   priceMin: number | undefined
   priceMax: number | undefined
   activeFilterCount: number
-  onClearFilter: (key: string) => void
+  onClearFilter: (key: 'search' | 'price') => void
   onClearAllFilters: () => void
   formatGold: (amount: number) => string
 }
@@ -45,8 +36,6 @@ export default function ServicesFilters({
   onPriceMaxChange,
   onApplyPriceFilter,
   search,
-  selectedCategory,
-  categories,
   priceMin,
   priceMax,
   activeFilterCount,
@@ -66,6 +55,7 @@ export default function ServicesFilters({
           type="text"
           value={searchInput}
           onChange={(e) => onSearchInputChange(e.target.value)}
+          maxLength={100}
           onKeyDown={(e) => {
             if (e.key === 'Enter') onSearchSubmit()
           }}
@@ -138,37 +128,29 @@ export default function ServicesFilters({
       {activeFilterCount > 0 && (
         <div className="flex flex-wrap items-center gap-2 mb-4">
           {search && (
-            <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-wow-gold/20 text-wow-gold text-sm">
+            <span className="inline-flex items-center pl-4 rounded-full bg-wow-gold/20 text-wow-gold text-sm">
               Search: &ldquo;{search}&rdquo;
-              <button onClick={() => onClearFilter('search')} aria-label="Clear search filter" className="ml-1 hover:text-white transition-colors">
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </span>
-          )}
-          {selectedCategory !== 'all' && (
-            <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-wow-gold/20 text-wow-gold text-sm">
-              Category: {categories.find((c) => c.id === selectedCategory)?.name || selectedCategory}
-              <button onClick={() => onClearFilter('category')} aria-label="Clear category filter" className="ml-1 hover:text-white transition-colors">
-                <X className="w-3.5 h-3.5" />
+              <button onClick={() => onClearFilter('search')} aria-label="Clear search filter" className="w-11 h-11 inline-flex items-center justify-center hover:text-white transition-colors">
+                <X size={16} aria-hidden="true" />
               </button>
             </span>
           )}
           {(priceMin !== undefined || priceMax !== undefined) && (
-            <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-wow-gold/20 text-wow-gold text-sm">
+            <span className="inline-flex items-center pl-4 rounded-full bg-wow-gold/20 text-wow-gold text-sm">
               {priceMin !== undefined && priceMax !== undefined
-                ? `Price: ${formatGold(priceMin)}g – ${formatGold(priceMax)}g`
+                ? `Price: ${formatGold(priceMin)} – ${formatGold(priceMax)}`
                 : priceMin !== undefined
-                  ? `Min: ${formatGold(priceMin)}g`
-                  : `Max: ${formatGold(priceMax!)}g`}
-              <button onClick={() => onClearFilter('price')} aria-label="Clear price filter" className="ml-1 hover:text-white transition-colors">
-                <X className="w-3.5 h-3.5" />
+                  ? `Min: ${formatGold(priceMin)}`
+                  : `Max: ${formatGold(priceMax!)}`}
+              <button onClick={() => onClearFilter('price')} aria-label="Clear price filter" className="w-11 h-11 inline-flex items-center justify-center hover:text-white transition-colors">
+                <X size={16} aria-hidden="true" />
               </button>
             </span>
           )}
           {activeFilterCount >= 2 && (
             <button
               onClick={onClearAllFilters}
-              className="px-3 py-1 rounded-full text-sm text-gray-400 hover:text-white hover:bg-wow-accent/50 transition-colors"
+              className="px-3 min-h-[44px] rounded-full text-sm text-gray-400 hover:text-white hover:bg-wow-accent/50 transition-colors"
             >
               Clear All
             </button>
@@ -178,5 +160,3 @@ export default function ServicesFilters({
     </div>
   )
 }
-
-export type { TabDef }

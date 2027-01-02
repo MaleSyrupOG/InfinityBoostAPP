@@ -15,6 +15,7 @@ import pytest
 from app.models.order import Order, OrderStatus, Faction, Region
 from app.models.transaction import TransactionType
 from app.utils.code_generation import generate_payment_code
+from tests.test_booster_payments import owes  # noqa: F401  a fixture
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -30,16 +31,12 @@ def _utc_now_naive() -> datetime:
 
 
 async def test_admin_can_initiate_booster_payment(
-    admin_client, booster_user, db_session
+    admin_client, booster_user, db_session, owes,  # noqa: F811
 ):
     """Admin can initiate a booster payment, receiving a payment code."""
     resp = await admin_client.post(
         "/booster-payments/initiate",
-        json={
-            "booster_id": str(booster_user.id),
-            "amount": 100000,
-            "notes": "Test payout",
-        },
+        json={**await owes(booster_user, 100000), "notes": "Test payout"},
     )
     assert resp.status_code == 200
     body = resp.json()
@@ -50,20 +47,19 @@ async def test_admin_can_initiate_booster_payment(
 
 
 async def test_booster_can_confirm_payment_with_code(
-    admin_client, booster_client, booster_user, db_session
+    admin_client, booster_client, booster_user, db_session, owes,  # noqa: F811
 ):
     """Booster confirms a payment using the correct payment code."""
     # Admin initiates payment
     init_resp = await admin_client.post(
         "/booster-payments/initiate",
-        json={
-            "booster_id": str(booster_user.id),
-            "amount": 50000,
-        },
+        json=await owes(booster_user, 50000),
     )
     assert init_resp.status_code == 200
     payment_code = init_resp.json()["payment_code"]
 
+    sent = await admin_client.post(f"/booster-payments/{init_resp.json()['id']}/mark-sent")
+    assert sent.status_code == 200
     # Booster confirms
     confirm_resp = await booster_client.post(
         "/booster-payments/confirm",
@@ -71,24 +67,23 @@ async def test_booster_can_confirm_payment_with_code(
     )
     assert confirm_resp.status_code == 200
     body = confirm_resp.json()
-    assert body["message"] == "Payment confirmed successfully"
+    assert body["message"] == "Payout confirmed"
     assert body["amount"] == 50000
 
 
 async def test_double_confirm_rejected(
-    admin_client, booster_client, booster_user, db_session
+    admin_client, booster_client, booster_user, db_session, owes,  # noqa: F811
 ):
     """Confirming an already-confirmed payment returns 400."""
     # Initiate
     init_resp = await admin_client.post(
         "/booster-payments/initiate",
-        json={
-            "booster_id": str(booster_user.id),
-            "amount": 25000,
-        },
+        json=await owes(booster_user, 25000),
     )
     code = init_resp.json()["payment_code"]
 
+    sent = await admin_client.post(f"/booster-payments/{init_resp.json()['id']}/mark-sent")
+    assert sent.status_code == 200
     # First confirm succeeds
     first = await booster_client.post(
         "/booster-payments/confirm",
@@ -102,7 +97,7 @@ async def test_double_confirm_rejected(
         json={"payment_code": code},
     )
     assert second.status_code == 400
-    assert "already confirmed" in second.json()["detail"].lower()
+    assert second.json()["detail"] == "You have already confirmed this payout"
 
 
 async def test_customer_cannot_access_booster_payments(customer_client):
@@ -150,13 +145,15 @@ async def test_admin_record_payment_transaction(
     await db_session.flush()
 
     resp = await admin_client.post(
-        "/admin/transactions",
+        "/transactions",
         json={
             "order_id": str(order.id),
             "type": "payment",
             "gold_amount": 100000,
             "character_received": "GoldChar",
             "realm_received": "Silvermoon",
+            "payment_code": order.verification_code,
+            "arrived_before": 0,
         },
     )
     assert resp.status_code == 200
@@ -191,13 +188,15 @@ async def test_payment_auto_confirms_order_when_fully_paid(
 
     # Pay full amount
     resp = await admin_client.post(
-        "/admin/transactions",
+        "/transactions",
         json={
             "order_id": str(order.id),
             "type": "payment",
             "gold_amount": 50000,
             "character_received": "PayChar",
             "realm_received": "Silvermoon",
+            "payment_code": order.verification_code,
+            "arrived_before": 0,
         },
     )
     assert resp.status_code == 200
@@ -232,11 +231,12 @@ async def test_admin_record_refund_decreases_gold_paid(
     await db_session.flush()
 
     resp = await admin_client.post(
-        "/admin/transactions",
+        "/transactions",
         json={
             "order_id": str(order.id),
             "type": "refund",
             "gold_amount": 30000,
+            "arrived_before": order.gold_paid,
             "character_received": "RefundChar",
             "realm_received": "Silvermoon",
         },

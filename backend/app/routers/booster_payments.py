@@ -1,51 +1,45 @@
 """Booster payment endpoints with secure code verification."""
 import logging
 import json
-import secrets
-import httpx
 from uuid import UUID
-from datetime import datetime
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, BackgroundTasks, Request
+from datetime import datetime, timedelta
+from fastapi import APIRouter, Depends, HTTPException, Query, BackgroundTasks, Request
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, or_, and_
+from sqlalchemy import case, select, func, or_, and_
 from sqlalchemy.orm import selectinload
 from pydantic import BaseModel, ConfigDict, Field
 
 logger = logging.getLogger(__name__)
 
-from app.config import get_settings
 from app.database import get_db
-from app.middleware import rate_limit_payment_mutations
-from app.services.auth import get_current_user, get_admin_user, has_role
-from app.permissions import require_permission, MANAGE_PAYMENTS
+from app.own_days import FirstDay, LastDay
+from app.websocket import manager
+from app.services.booster_payouts import (
+    OWED, jobs_of, names_of, open_payout_filter, open_payouts, owed_places, paid_orders, payout_order_ids, payouts_to_send, reservations,
+    what_it_pays, what_opens_it,
+)
+from app.middleware import rate_limit_payment_mutations, verify_bot_key, whose_address
+from app.services.auth import ACCOUNT_IS_SUSPENDED, get_current_user, has_role
+from app.permissions import (
+    discord_admin, discord_permission, refuse_to_pay_oneself, require_permission, said_the_gold_that_pays_them, MANAGE_PAYMENTS,
+)
 from app.services.audit_service import log_audit_event
+from app.services.bot_webhook import tell_bot
+from app.services.gold_by_mail import MOST_OPENED, ForTheAddon, LeftOut, payouts_by_mail
+from app.services.payout_notices import for_the_tickets, tell_payout_sent, who_has_the_gold
 from app.models.audit import AuditAction, AuditLog
-from app.models.user import User, UserRole
-from app.models.booster_payment import BoosterPayment, PaymentStatus, generate_payment_code
-from app.models.order import Order, OrderBooster, OrderBoosterStatus, PaymentStatus as OrderPaymentStatus
+from app.models.user import User
+from app.models.advertiser_payment import AdvertiserPayment
+from app.models.booster_payment import BoosterPayment, PaymentStatus, generate_payment_code, _utc_now_naive
+from app.models.order import Order, OrderBooster, PaymentStatus as OrderPaymentStatus
+from app.models.raid import RaidRun
 from app.models.transaction import Transaction, TransactionType, PaymentMethod
-
-_settings = get_settings()
-BOT_WEBHOOK_URL = _settings.bot_webhook_url
+from app.wording import PAYOUT_STATES
 
 router = APIRouter(
     prefix="/booster-payments",
     tags=["Booster Payments"],
 )
-
-
-def _verify_bot_key(request: Request):
-    """Verify bot API key for bot-only endpoints."""
-    x_bot_key = request.headers.get("X-Bot-Key")
-    if not x_bot_key:
-        raise HTTPException(status_code=401, detail="Not authenticated")
-    if secrets.compare_digest(x_bot_key, get_settings().bot_api_key):
-        return True
-    # During key rotation, accept previous key as fallback
-    previous_key = _settings.previous_bot_api_key
-    if previous_key and secrets.compare_digest(x_bot_key, previous_key):
-        return True
-    raise HTTPException(status_code=401, detail="Not authenticated")
 
 
 # === Schemas ===
@@ -56,7 +50,8 @@ class InitiatePaymentRequest(BaseModel):
     booster_id: UUID
     amount: int = Field(..., gt=0, le=999_999_999)
     notes: str | None = None
-    order_ids: list[str] | None = None  # Optional list of order IDs this covers
+    # The orders that it pays, as many as fit in a request. Without them it is refused, with the reason
+    order_ids: list[str] | None = Field(None, max_length=5000)
 
 
 class InitiatePaymentResponse(BaseModel):
@@ -71,6 +66,14 @@ class InitiatePaymentResponse(BaseModel):
     status: str
     expires_at: datetime
     created_at: datetime
+
+
+class PaidOrder(BaseModel):
+    """What a payout pays, and what opens it: an order, or the raid run of some seats."""
+    order_number: str
+    order_id: UUID | None
+    run_number: int | None
+    confirmed_its_gold: bool = False  # as in UnpaidOrderInfo
 
 
 class PaymentResponse(BaseModel):
@@ -89,6 +92,9 @@ class PaymentResponse(BaseModel):
     confirmed_at: datetime | None
     expires_at: datetime
     notes: str | None
+    order_numbers: list[str]
+    orders: list[PaidOrder]
+    wrong_amount: str | None = None  # why the booster says that they got another one
 
 
 class BoosterPaymentResponse(BaseModel):
@@ -145,26 +151,19 @@ class BoosterPaymentHistoryItem(BaseModel):
     is_expired: bool
 
 
-class PaymentSummary(BaseModel):
-    total_confirmed_gold: int
-    total_pending_gold: int
-    confirmed_count: int
-    pending_count: int
-
-
 class BoosterPaymentHistoryResponse(BaseModel):
     payments: list[BoosterPaymentHistoryItem]
     total: int
-    summary: PaymentSummary
 
 
 class UnpaidOrderInfo(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    order_id: str
-    order_number: str
+    """What is paid at once: an order, or a raid run with all of its seats."""
+    order_ids: list[str]
+    order_number: str  # or how the run is called: "RUN-12 (8 seats)"
+    run_number: int | None
     payout_amount: int
     completed_at: datetime | None
+    confirmed_its_gold: bool  # whoever gets it said that the order was paid: whoever pays looks at it
 
 
 class PayoutQueueItem(BaseModel):
@@ -176,14 +175,16 @@ class PayoutQueueItem(BaseModel):
     total_unpaid_gold: int
     order_count: int
     unpaid_orders: list[UnpaidOrderInfo]
+    problem: str | None  # why whoever pays them has to look at their account first
 
 
 class PayoutQueueResponse(BaseModel):
     queue: list[PayoutQueueItem]
+    active_payments: list[PaymentResponse]
 
 
 class BulkInitiateRequest(BaseModel):
-    items: list[InitiatePaymentRequest] = Field(max_length=20)
+    items: list[InitiatePaymentRequest] = Field(max_length=MOST_OPENED)
 
 
 class BulkInitiateResult(BaseModel):
@@ -201,51 +202,147 @@ class BulkInitiateResponse(BaseModel):
 
 # === Admin Endpoints ===
 
+async def _public_payments(db: AsyncSession, payments: list[BoosterPayment]) -> list[PaymentResponse]:
+    """Resolve the order numbers in one query. Payment codes stay private."""
+    ids = {p.id: payout_order_ids(p) for p in payments}
+    names = await names_of(db, (oid for values in ids.values() for oid in values))
+    wrong = await _wrong_amounts(db, list(ids))
+    said = await said_the_gold_that_pays_them(db, {(oid, p.booster_id) for p in payments for oid in ids[p.id]})
+    return [
+        PaymentResponse(
+            id=p.id, booster_id=p.booster_id, booster_name=p.booster.discord_username,
+            admin_id=p.admin_id, admin_name=p.admin.discord_username, amount=p.amount,
+            status=PaymentStatus.EXPIRED.value if p.is_expired else p.status.value,
+            created_at=p.created_at, sent_at=p.sent_at, confirmed_at=p.confirmed_at,
+            expires_at=p.expires_at, notes=p.notes,
+            order_numbers=what_it_pays([names.get(oid, ("Unknown", None)) for oid in ids[p.id]]),
+            orders=what_opens_it({oid: names[oid] for oid in ids[p.id] if oid in names}, {oid for oid, who in said if who == p.booster_id}),
+            wrong_amount=wrong.get(str(p.id)),
+        )
+        for p in payments
+    ]
+
+
+async def _new_code(db: AsyncSession) -> str:
+    code = generate_payment_code()
+    while await db.scalar(select(BoosterPayment.id).where(BoosterPayment.payment_code == code)):
+        code = generate_payment_code()
+    return code
+
+
+async def _prepare_payment(
+    db: AsyncSession, data: InitiatePaymentRequest, admin: User, request: Request,
+    *, bulk: bool = False,
+) -> tuple[BoosterPayment, User]:
+    """The payment and who gets it.
+
+    It pays the share that they have in each of its orders, whole: nobody gets more than they earned. An order goes in one
+    payout of theirs.
+    """
+    booster = await db.get(User, data.booster_id)
+    if not booster:
+        raise HTTPException(404, "Booster not found")
+    if not (has_role(booster, "booster") or has_role(booster, "admin")):
+        raise HTTPException(400, "User is not a booster")
+    refuse_to_pay_oneself(admin, booster.id)
+
+    order_ids = []
+    # Both endpoints take the same participation locks before checking existing
+    # reservations. A competing request sees the winner after it commits.
+    await _refuse_half_a_run(db, booster.id, data.order_ids or [])
+    rows = await _locked_payout_rows(db, data.booster_id, data.amount, data.order_ids or [])
+    reserved = reservations(await open_payouts(db, data.booster_id))
+    for ob, number in rows:
+        if other := reserved.get((ob.booster_id, ob.order_id)):
+            who = await db.get(User, other.admin_id)
+            raise HTTPException(
+                409, f"{who.discord_username} opened a payout of {number}: it already has a payout in progress. Open Active Payouts.",
+            )
+        order_ids.append(str(ob.order_id))
+
+    payment = BoosterPayment(
+        booster_id=booster.id, admin_id=admin.id, amount=data.amount,
+        payment_code=await _new_code(db), notes=data.notes,
+        order_ids=json.dumps(order_ids), status=PaymentStatus.PENDING,
+    )
+    db.add(payment)
+    await db.flush()
+    await log_audit_event(
+        db=db, action=AuditAction.PAYOUT_INITIATED, user=admin,
+        resource_type="booster_payment", resource_id=str(payment.id), resource_name=booster.discord_username,
+        details={"booster_id": str(booster.id), "booster_name": booster.discord_username,
+                 "amount": payment.amount, "order_ids": order_ids, "bulk": bulk},
+        ip_address=whose_address(request),
+    )
+    return payment, booster
+
+
+async def _refresh_payout_views(*discord_ids: str | None):
+    """Refresh connected sessions after commit without broadcasting payment details.
+
+    With their IDs, and not with their accounts: it can run after the answer, and what fails meanwhile forgets what was read of them.
+    """
+    for account_id in filter(None, set(discord_ids)):
+        try:
+            await manager.send_personal({"type": "payout_update", "data": {}}, account_id)
+        except Exception:
+            logger.warning("Payout refresh failed. Clients will refresh on their next poll.")
+
+
+async def tell_sent(
+    db: AsyncSession, payment: BoosterPayment, tasks: BackgroundTasks, *admins: User, has_new_code: bool = False,
+    went_out: datetime | None = None,
+) -> None:
+    """After the commit: the gold was sent, or its receipt has another code (has_new_code). The booster reads the code in Discord, in private and
+    with the button that the ticket of each order has for them alone, and it works from now on. While an admin only prepares the payout, just the
+    web shows it. `admins`: whose pages have changed too. `went_out`: see who_has_the_gold."""
+    tasks.add_task(_refresh_payout_views, payment.booster.discord_id, *(admin.discord_id for admin in admins))
+    await tell_payout_sent(
+        db, payment, payment.booster, tasks, webhook="payment-initiated", page=("/booster/earnings", "Earnings"), has_new_code=has_new_code,
+        went_out=went_out, in_a_ticket=", and in the ticket of the order if it is still open",
+        booster_discord_id=payment.booster.discord_id, payment_id=str(payment.id),
+    )
+
+
+# Whoever it is not for reads the same as for a code that nobody has.
+NO_PAYOUT = "No payout has this code. If an admin sent you a newer one, use that one"
+
+
+def _why_not(payment: BoosterPayment) -> str | None:
+    """Why a booster cannot confirm their payout, or say that its amount is wrong. None: they can."""
+    if payment.is_expired or payment.status == PaymentStatus.EXPIRED:
+        return "The code of this payout has expired. Ask an admin for a new one"
+    return {
+        PaymentStatus.PENDING: "The gold of this payout has not been sent yet. You will get a message when it is on its way",
+        PaymentStatus.CANCELLED: "An admin cancelled this payout",
+        PaymentStatus.CONFIRMED: "You have already confirmed this payout",
+    }.get(payment.status)
+
+
 @router.get("/queue", response_model=PayoutQueueResponse)
 async def get_payout_queue(
     admin: User = require_permission(MANAGE_PAYMENTS),
     db: AsyncSession = Depends(get_db)
 ):
     """Get payout queue: unpaid completed OrderBoosters aggregated per booster."""
-    result = await db.execute(
-        select(OrderBooster)
-        .join(Order, OrderBooster.order_id == Order.id)
-        .join(User, OrderBooster.booster_id == User.id)
-        .options(selectinload(OrderBooster.booster), selectinload(OrderBooster.order))
-        .where(
-            and_(
-                OrderBooster.payment_status == OrderPaymentStatus.UNPAID,
-                OrderBooster.status == OrderBoosterStatus.COMPLETED,
-            )
-        )
-    )
-    order_boosters = result.scalars().all()
-
-    # Aggregate per booster
-    booster_map: dict[str, PayoutQueueItem] = {}
-    for ob in order_boosters:
-        booster_id_str = str(ob.booster_id)
-        if booster_id_str not in booster_map:
-            booster_map[booster_id_str] = PayoutQueueItem(
-                booster_id=ob.booster_id,
-                booster_name=ob.booster.discord_username if ob.booster else "Unknown",
-                booster_discord_id=ob.booster.discord_id if ob.booster else "",
-                total_unpaid_gold=0,
-                order_count=0,
-                unpaid_orders=[],
-            )
-        item = booster_map[booster_id_str]
-        payout = ob.payout_amount or 0
-        item.total_unpaid_gold += payout
-        item.order_count += 1
-        item.unpaid_orders.append(UnpaidOrderInfo(
-            order_id=str(ob.order_id),
-            order_number=ob.order.order_number if ob.order else "N/A",
-            payout_amount=payout,
-            completed_at=ob.completed_at,
+    active = await open_payouts(db)
+    theirs: dict[UUID, list[OrderBooster]] = {}
+    for place in await owed_places(db, active):
+        theirs.setdefault(place.booster_id, []).append(place)
+    said = await said_the_gold_that_pays_them(db, {(place.order_id, place.booster_id) for places in theirs.values() for place in places})
+    queue = []
+    for booster_id, places in theirs.items():
+        booster, jobs = places[0].booster, jobs_of(places)
+        queue.append(PayoutQueueItem(
+            booster_id=booster_id, booster_name=booster.discord_username, booster_discord_id=booster.discord_id,
+            total_unpaid_gold=sum(one.gold for one in jobs), order_count=len(jobs), problem=ACCOUNT_IS_SUSPENDED if booster.is_banned else None,
+            unpaid_orders=[UnpaidOrderInfo(
+                order_ids=[str(place.order_id) for place in one.places], order_number=one.name, payout_amount=one.gold,
+                run_number=run.number if (run := one.places[0].order.raid_run) else None,
+                completed_at=one.places[0].completed_at, confirmed_its_gold=any((place.order_id, booster_id) in said for place in one.places),
+            ) for one in jobs],
         ))
-
-    return PayoutQueueResponse(queue=list(booster_map.values()))
+    return PayoutQueueResponse(queue=queue, active_payments=await _public_payments(db, active))
 
 
 @router.post("/initiate", response_model=InitiatePaymentResponse)
@@ -261,106 +358,9 @@ async def initiate_payment(
     Initiate a payment to a booster. Generates a secure payment code.
     Only the initiating admin sees the code in the response.
     """
-    # Verify booster exists and is a booster
-    result = await db.execute(select(User).where(User.id == data.booster_id))
-    booster = result.scalar_one_or_none()
-
-    if not booster:
-        raise HTTPException(status_code=404, detail="Booster not found")
-
-    if not (has_role(booster, "booster") or has_role(booster, "admin")):
-        raise HTTPException(status_code=400, detail="User is not a booster")
-
-    # Auto-cancel stale PENDING/AWAITING_CONFIRMATION payments for the same
-    # booster that overlap any of the same order IDs, preventing duplicates.
-    if data.order_ids:
-        active_statuses = [PaymentStatus.PENDING, PaymentStatus.AWAITING_CONFIRMATION]
-        stale_result = await db.execute(
-            select(BoosterPayment).where(
-                BoosterPayment.booster_id == data.booster_id,
-                BoosterPayment.status.in_(active_statuses),
-            )
-        )
-        stale_payments = stale_result.scalars().all()
-        requested_ids = set(data.order_ids)
-        for sp in stale_payments:
-            if sp.order_ids:
-                existing_ids = set(json.loads(sp.order_ids))
-                if existing_ids & requested_ids:
-                    sp.status = PaymentStatus.CANCELLED
-                    logger.info(
-                        "Auto-cancelled stale payment %s (code=%s) for booster %s — "
-                        "superseded by new payment for overlapping orders",
-                        sp.id, sp.payment_code, data.booster_id,
-                    )
-
-    # Generate unique payment code
-    code = generate_payment_code()
-
-    # Ensure code is unique (extremely unlikely to collide, but be safe)
-    while True:
-        existing = await db.execute(
-            select(BoosterPayment).where(BoosterPayment.payment_code == code)
-        )
-        if not existing.scalar_one_or_none():
-            break
-        code = generate_payment_code()
-
-    # Create payment record
-    payment = BoosterPayment(
-        booster_id=data.booster_id,
-        admin_id=admin.id,
-        amount=data.amount,
-        payment_code=code,
-        notes=data.notes,
-        order_ids=json.dumps(data.order_ids) if data.order_ids else None,
-        status=PaymentStatus.PENDING
-    )
-
-    db.add(payment)
-    await db.flush()  # Populate payment.id before audit log references it
-
-    # Audit log (flush, not commit — router commits)
-    await log_audit_event(
-        db=db,
-        action=AuditAction.PAYOUT_INITIATED,
-        user=admin,
-        resource_type="booster_payment",
-        resource_id=str(payment.id),
-        details={
-            "booster_id": str(booster.id),
-            "booster_name": booster.discord_username,
-            "amount": payment.amount,
-            "order_ids": data.order_ids or [],
-        },
-        ip_address=request.client.host if request.client else None,
-    )
-
+    payment, booster = await _prepare_payment(db, data, admin, request)
     await db.commit()
-    await db.refresh(payment)
-
-    # Notify booster via Discord DM
-    if booster.discord_id:
-        order_numbers = []
-        if data.order_ids:
-            for oid in data.order_ids:
-                try:
-                    order_result = await db.execute(
-                        select(Order.order_number).where(Order.id == UUID(oid))
-                    )
-                    on = order_result.scalar_one_or_none()
-                    if on:
-                        order_numbers.append(on)
-                except ValueError:
-                    pass
-        background_tasks.add_task(
-            notify_bot_payment_initiated,
-            booster.discord_id,
-            payment.amount,
-            payment.payment_code,
-            order_numbers,
-            admin.discord_username,
-        )
+    background_tasks.add_task(_refresh_payout_views, admin.discord_id, booster.discord_id)
 
     return InitiatePaymentResponse(
         id=payment.id,
@@ -378,6 +378,7 @@ async def initiate_payment(
 async def mark_payment_sent(
     payment_id: UUID,
     request: Request,
+    background_tasks: BackgroundTasks,
     admin: User = require_permission(MANAGE_PAYMENTS),
     db: AsyncSession = Depends(get_db),
     _rl=Depends(rate_limit_payment_mutations),
@@ -387,21 +388,42 @@ async def mark_payment_sent(
         select(BoosterPayment)
         .options(selectinload(BoosterPayment.booster))
         .where(BoosterPayment.id == payment_id)
+        .with_for_update()
     )
     payment = result.scalar_one_or_none()
 
     if not payment:
-        raise HTTPException(status_code=404, detail="Payment not found")
+        raise HTTPException(status_code=404, detail="Payout not found")
+    refuse_to_pay_oneself(admin, payment.booster_id)
 
     if payment.is_expired:
         payment.expire()
         await db.commit()
-        raise HTTPException(status_code=400, detail="Payment code has expired")
+        raise HTTPException(status_code=400, detail="Payout code has expired")
 
+    await mark_sent(db, payment, admin, request)
+    await db.commit()
+    await tell_sent(db, payment, background_tasks, admin)
+
+    return {
+        "message": "Payout marked as sent",
+        "status": payment.status.value,
+        "awaiting_confirmation_from": payment.booster.discord_username
+    }
+
+
+async def mark_sent(db: AsyncSession, payment: BoosterPayment, admin: User, request: Request, **details) -> None:
+    """The gold of a payout went out. The caller has locked it and seen that its code has not run out, and commits and tells it."""
+    if payment.status == PaymentStatus.PENDING:
+        if payment.order_ids is None:  # from before a payout had to name them
+            raise HTTPException(
+                409, "This payout does not say which orders it pays, so it cannot be sent. Cancel it and start it again from the Payout Queue",
+            )
+        await _locked_payout_rows(db, payment.booster_id, payment.amount, [str(i) for i in payout_order_ids(payment)])
     try:
         payment.mark_as_sent()
     except ValueError:
-        raise HTTPException(status_code=400, detail=f"Payment cannot be marked sent from {payment.status.value} status")
+        raise HTTPException(status_code=400, detail=f"This payout cannot be marked as sent: it is {PAYOUT_STATES[payment.status.value]}")
 
     await log_audit_event(
         db=db,
@@ -409,20 +431,50 @@ async def mark_payment_sent(
         user=admin,
         resource_type="booster_payment",
         resource_id=str(payment.id),
+        resource_name=payment.booster.discord_username if payment.booster else None,
         details={
             "booster_name": payment.booster.discord_username if payment.booster else "Unknown",
             "amount": payment.amount,
+            **details,
         },
-        ip_address=request.client.host if request.client else None,
+        ip_address=whose_address(request),
     )
 
-    await db.commit()
 
-    return {
-        "message": "Payment marked as sent",
-        "status": payment.status.value,
-        "awaiting_confirmation_from": payment.booster.discord_username
-    }
+class OpenedMeanwhile(HTTPException):
+    """Somebody opened a payout of the same orders at this moment. Asked again, it is seen from the beginning."""
+
+    def __init__(self):
+        super().__init__(409, "Somebody opened a payout of its orders at this moment. Paste the code again.")
+
+
+async def mark_sent_late(db: AsyncSession, payment: BoosterPayment, admin: User, request: Request) -> list[BoosterPayment]:
+    """The same for one whose code ran out while its gold was on its way: it gets another code, and its orders are not paid again. What
+    somebody has only opened for the same orders since then is cancelled, and returned. The caller has locked it, and its booster first."""
+    asked = set(payout_order_ids(payment))
+    others = [one for one in await db.scalars(
+        select(BoosterPayment).options(selectinload(BoosterPayment.admin)).where(
+            BoosterPayment.booster_id == payment.booster_id, BoosterPayment.id != payment.id, open_payout_filter(),
+        ).order_by(BoosterPayment.id).with_for_update(of=BoosterPayment)
+    ) if asked & set(payout_order_ids(one))]
+    if any(one.sent_at for one in others):
+        raise HTTPException(409, "Its orders are in another payout that was sent since then")
+    await _locked_payout_rows(db, payment.booster_id, payment.amount, [str(one) for one in asked])
+    # Whoever opens a payout locks those places first. One that came while this waited for them is not in `others`
+    known = {payment.id, *(one.id for one in others)}
+    if any(one.id not in known and asked & set(payout_order_ids(one)) for one in await open_payouts(db, payment.booster_id)):
+        raise OpenedMeanwhile
+    for one in others:
+        one.cancel()
+        await log_audit_event(
+            db=db, action=AuditAction.PAYOUT_CANCELLED, user=admin, resource_type="booster_payment", resource_id=str(one.id),
+            resource_name=payment.booster.discord_username,
+            details={"booster_name": payment.booster.discord_username, "amount": one.amount, "reason": "its_orders_were_paid_already"},
+        )
+    payment.status, payment.payment_code = PaymentStatus.PENDING, await _new_code(db)
+    payment.expires_at = _utc_now_naive() + timedelta(hours=24)
+    await mark_sent(db, payment, admin, request, new_code=True)
+    return others
 
 
 @router.get("/{payment_id}/code")
@@ -441,14 +493,14 @@ async def get_payment_code(
     payment = result.scalar_one_or_none()
 
     if not payment:
-        raise HTTPException(status_code=404, detail="Payment not found")
+        raise HTTPException(status_code=404, detail="Payout not found")
 
     # Only the initiating admin can see the code
     if payment.admin_id != admin.id:
         raise HTTPException(status_code=403, detail="Only the initiating admin can view this code")
 
-    if payment.is_expired:
-        raise HTTPException(status_code=400, detail="Payment code has expired")
+    if payment.status not in (PaymentStatus.PENDING, PaymentStatus.AWAITING_CONFIRMATION) or payment.is_expired:
+        raise HTTPException(status_code=400, detail="Payout code is no longer active")
 
     return {
         "payment_code": payment.payment_code,
@@ -456,10 +508,50 @@ async def get_payment_code(
     }
 
 
+@router.post("/{payment_id}/renew-code")
+async def renew_expired_code(
+    payment_id: UUID,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    admin: User = require_permission(MANAGE_PAYMENTS),
+    db: AsyncSession = Depends(get_db),
+    _rl=Depends(rate_limit_payment_mutations),
+):
+    """Replace only the expired receipt code. Never initiate another gold transfer."""
+    payment = await db.scalar(
+        select(BoosterPayment).options(selectinload(BoosterPayment.booster))
+        .where(BoosterPayment.id == payment_id).with_for_update()
+    )
+    if not payment:
+        raise HTTPException(404, "Payout not found")
+    if payment.admin_id != admin.id:
+        raise HTTPException(403, "Only the initiating admin can renew this code")
+    refuse_to_pay_oneself(admin, payment.booster_id)
+    if not payment.sent_at or not (payment.is_expired or payment.status == PaymentStatus.EXPIRED):
+        raise HTTPException(409, "Only expired codes on sent payouts can be renewed")
+    if payment.order_ids is not None:
+        await _locked_payout_rows(db, payment.booster_id, payment.amount, [str(i) for i in payout_order_ids(payment)])
+    previous = payment.status.value
+    payment.status = PaymentStatus.AWAITING_CONFIRMATION
+    payment.payment_code = await _new_code(db)
+    payment.expires_at = _utc_now_naive() + timedelta(hours=24)
+    await log_audit_event(
+        db=db, action=AuditAction.OVERRIDE_STATUS, user=admin,
+        resource_type="booster_payment", resource_id=str(payment.id), resource_name=payment.booster.discord_username,
+        details={"reason": "expired_receipt_code_renewed", "previous_status": previous,
+                 "new_status": payment.status.value, "amount": payment.amount},
+        ip_address=whose_address(request),
+    )
+    await db.commit()
+    await tell_sent(db, payment, background_tasks, admin, has_new_code=True)
+    return {"payment_code": payment.payment_code, "expires_at": payment.expires_at}
+
+
 @router.post("/{payment_id}/cancel")
 async def cancel_payment(
     payment_id: UUID,
     request: Request,
+    background_tasks: BackgroundTasks,
     admin: User = require_permission(MANAGE_PAYMENTS),
     db: AsyncSession = Depends(get_db),
     _rl=Depends(rate_limit_payment_mutations),
@@ -469,16 +561,20 @@ async def cancel_payment(
         select(BoosterPayment)
         .options(selectinload(BoosterPayment.booster))
         .where(BoosterPayment.id == payment_id)
+        .with_for_update()
     )
     payment = result.scalar_one_or_none()
 
     if not payment:
-        raise HTTPException(status_code=404, detail="Payment not found")
+        raise HTTPException(status_code=404, detail="Payout not found")
+    refuse_to_pay_oneself(admin, payment.booster_id)  # it would be owed to them again
 
+    if payment.sent_at and payment.status in (PaymentStatus.AWAITING_CONFIRMATION, PaymentStatus.EXPIRED):
+        raise HTTPException(409, "Gold already marked sent. Confirm receipt or renew the expired code.")
     try:
         payment.cancel()
     except ValueError:
-        raise HTTPException(status_code=400, detail=f"Cannot cancel a {payment.status.value} payment")
+        raise HTTPException(status_code=400, detail=f"This payout cannot be cancelled: it is {PAYOUT_STATES[payment.status.value]}")
 
     await log_audit_event(
         db=db,
@@ -486,17 +582,19 @@ async def cancel_payment(
         user=admin,
         resource_type="booster_payment",
         resource_id=str(payment.id),
+        resource_name=payment.booster.discord_username if payment.booster else None,
         details={
             "booster_name": payment.booster.discord_username if payment.booster else "Unknown",
             "amount": payment.amount,
             "reason": "admin_cancelled",
         },
-        ip_address=request.client.host if request.client else None,
+        ip_address=whose_address(request),
     )
 
     await db.commit()
+    background_tasks.add_task(_refresh_payout_views, payment.booster.discord_id, admin.discord_id)
 
-    return {"message": "Payment cancelled", "status": payment.status.value}
+    return {"message": "Payout cancelled", "status": payment.status.value}
 
 
 @router.get("", response_model=PaymentListResponse)
@@ -515,17 +613,22 @@ async def list_payments(
     )
 
     if status:
-        query = query.where(BoosterPayment.status == status)
+        if status == PaymentStatus.EXPIRED:
+            query = query.where(or_(
+                BoosterPayment.status == PaymentStatus.EXPIRED,
+                and_(
+                    BoosterPayment.status.in_([PaymentStatus.PENDING, PaymentStatus.AWAITING_CONFIRMATION]),
+                    BoosterPayment.expires_at < _utc_now_naive(),
+                ),
+            ))
+        else:
+            query = query.where(BoosterPayment.status == status)
+            if status in (PaymentStatus.PENDING, PaymentStatus.AWAITING_CONFIRMATION):
+                query = query.where(BoosterPayment.expires_at >= _utc_now_naive())
     if booster_id:
         query = query.where(BoosterPayment.booster_id == booster_id)
 
-    # Count
-    count_query = select(func.count()).select_from(BoosterPayment)
-    if status:
-        count_query = count_query.where(BoosterPayment.status == status)
-    if booster_id:
-        count_query = count_query.where(BoosterPayment.booster_id == booster_id)
-
+    count_query = select(func.count()).select_from(query.subquery())
     count_result = await db.execute(count_query)
     total = count_result.scalar() or 0
 
@@ -536,26 +639,7 @@ async def list_payments(
     result = await db.execute(query)
     payments = result.scalars().all()
 
-    return PaymentListResponse(
-        payments=[
-            PaymentResponse(
-                id=p.id,
-                booster_id=p.booster_id,
-                booster_name=p.booster.discord_username if p.booster else "Unknown",
-                admin_id=p.admin_id,
-                admin_name=p.admin.discord_username if p.admin else "Unknown",
-                amount=p.amount,
-                status=p.status.value,
-                created_at=p.created_at,
-                sent_at=p.sent_at,
-                confirmed_at=p.confirmed_at,
-                expires_at=p.expires_at,
-                notes=p.notes
-            )
-            for p in payments
-        ],
-        total=total
-    )
+    return PaymentListResponse(payments=await _public_payments(db, payments), total=total)
 
 
 @router.post("/initiate-bulk", response_model=BulkInitiateResponse)
@@ -568,127 +652,47 @@ async def initiate_bulk_payments(
     _rl=Depends(rate_limit_payment_mutations),
 ):
     """Initiate multiple booster payments at once. Each item succeeds or fails independently."""
+    return BulkInitiateResponse(results=await _open_each(db, data.items, admin, request, background_tasks))
+
+
+async def _open_each(
+    db: AsyncSession, items: list[InitiatePaymentRequest], admin: User, request: Request, background_tasks: BackgroundTasks,
+) -> list[BulkInitiateResult]:
+    """One by one, each one saved before the next: what fails stops none of the others."""
     results: list[BulkInitiateResult] = []
+    there = set(await db.scalars(select(User.id).where(User.id.in_([item.booster_id for item in items]))))
 
-    for item in data.items:
+    for item in items:
+        if item.booster_id not in there:
+            results.append(BulkInitiateResult(booster_id=item.booster_id, success=False, error="Booster not found"))
+            continue
         try:
-            # Verify booster
-            booster_result = await db.execute(select(User).where(User.id == item.booster_id))
-            booster = booster_result.scalar_one_or_none()
-
-            if not booster:
-                results.append(BulkInitiateResult(
-                    booster_id=item.booster_id, success=False, error="Booster not found"
-                ))
-                continue
-
-            if not (has_role(booster, "booster") or has_role(booster, "admin")):
-                results.append(BulkInitiateResult(
-                    booster_id=item.booster_id, booster_name=booster.discord_username,
-                    success=False, error="User is not a booster"
-                ))
-                continue
-
-            # Auto-cancel stale PENDING/AWAITING_CONFIRMATION payments for the
-            # same booster that overlap any of the same order IDs (same as single initiate).
-            if item.order_ids:
-                active_statuses = [PaymentStatus.PENDING, PaymentStatus.AWAITING_CONFIRMATION]
-                stale_result = await db.execute(
-                    select(BoosterPayment).where(
-                        BoosterPayment.booster_id == item.booster_id,
-                        BoosterPayment.status.in_(active_statuses),
-                    )
-                )
-                stale_payments = stale_result.scalars().all()
-                requested_ids = set(item.order_ids)
-                for sp in stale_payments:
-                    if sp.order_ids:
-                        existing_ids = set(json.loads(sp.order_ids))
-                        if existing_ids & requested_ids:
-                            sp.status = PaymentStatus.CANCELLED
-                            logger.info(
-                                "Auto-cancelled stale payment %s (code=%s) for booster %s — "
-                                "superseded by bulk payment for overlapping orders",
-                                sp.id, sp.payment_code, item.booster_id,
-                            )
-
-            # Generate unique code
-            code = generate_payment_code()
-            while True:
-                existing = await db.execute(
-                    select(BoosterPayment).where(BoosterPayment.payment_code == code)
-                )
-                if not existing.scalar_one_or_none():
-                    break
-                code = generate_payment_code()
-
-            payment = BoosterPayment(
-                booster_id=item.booster_id,
-                admin_id=admin.id,
-                amount=item.amount,
-                payment_code=code,
-                notes=item.notes,
-                order_ids=json.dumps(item.order_ids) if item.order_ids else None,
-                status=PaymentStatus.PENDING,
-            )
-            db.add(payment)
-            await db.flush()  # Populate payment.id before audit log references it
-
-            await log_audit_event(
-                db=db,
-                action=AuditAction.PAYOUT_INITIATED,
-                user=admin,
-                resource_type="booster_payment",
-                resource_id=str(payment.id),
-                details={
-                    "booster_id": str(booster.id),
-                    "booster_name": booster.discord_username,
-                    "amount": payment.amount,
-                    "order_ids": item.order_ids or [],
-                    "bulk": True,
-                },
-                ip_address=request.client.host if request.client else None,
-            )
-
-            # Discord DM for this booster
-            if booster.discord_id:
-                order_numbers = []
-                if item.order_ids:
-                    for oid in item.order_ids:
-                        try:
-                            order_result = await db.execute(
-                                select(Order.order_number).where(Order.id == UUID(oid))
-                            )
-                            on = order_result.scalar_one_or_none()
-                            if on:
-                                order_numbers.append(on)
-                        except ValueError:
-                            pass
-                background_tasks.add_task(
-                    notify_bot_payment_initiated,
-                    booster.discord_id,
-                    payment.amount,
-                    payment.payment_code,
-                    order_numbers,
-                    admin.discord_username,
-                )
-
+            # Release locks per item, so inverse batch order cannot deadlock.
+            async with db.begin_nested():
+                payment, booster = await _prepare_payment(db, item, admin, request, bulk=True)
+            await db.commit()
+        except HTTPException as error:
             results.append(BulkInitiateResult(
-                booster_id=item.booster_id,
-                booster_name=booster.discord_username,
-                success=True,
-                payment_id=payment.id,
-                payment_code=payment.payment_code,
+                booster_id=item.booster_id, success=False, error=error.detail,
             ))
-        except Exception as e:
-            logger.error("Bulk initiation error for booster %s: %s", item.booster_id, e, exc_info=True)
+        except Exception:
+            await db.rollback()
+            await db.refresh(admin)
+            logger.error("Bulk initiation failed for booster %s", item.booster_id)
             results.append(BulkInitiateResult(
-                booster_id=item.booster_id, success=False, error="Internal error"
+                booster_id=item.booster_id, success=False, error="Internal error",
             ))
+        else:
+            results.append(BulkInitiateResult(
+                booster_id=item.booster_id, booster_name=booster.discord_username, success=True,
+                payment_id=payment.id, payment_code=payment.payment_code,
+            ))
+            # Now, and not after the last one: if one of those fails, what was read before is no longer there.
+            await _refresh_payout_views(booster.discord_id)
 
-    await db.commit()
-
-    return BulkInitiateResponse(results=results)
+    if any(item.success for item in results):
+        background_tasks.add_task(_refresh_payout_views, admin.discord_id)
+    return results
 
 
 # === Booster Endpoints ===
@@ -700,7 +704,7 @@ async def get_my_payments(
 ):
     """Get the current booster's payments. Codes are NOT included."""
     if not (has_role(user, "booster") or has_role(user, "admin")):
-        raise HTTPException(status_code=403, detail="Only boosters can view their payments")
+        raise HTTPException(status_code=403, detail="Only boosters can view their payouts")
 
     result = await db.execute(
         select(BoosterPayment)
@@ -710,26 +714,22 @@ async def get_my_payments(
     )
     payments = result.scalars().all()
 
-    # Update expired payments
-    for p in payments:
-        if p.is_expired and p.status not in [PaymentStatus.CONFIRMED, PaymentStatus.CANCELLED, PaymentStatus.EXPIRED]:
-            p.expire()
-    await db.commit()
-
     pending = [
         BoosterPaymentResponse(
             id=p.id,
             amount=p.amount,
-            status=p.status.value,
+            status=PaymentStatus.EXPIRED.value if p.is_expired else p.status.value,
             admin_name=p.admin.discord_username if p.admin else "Unknown",
             created_at=p.created_at,
             sent_at=p.sent_at,
             confirmed_at=p.confirmed_at,
             expires_at=p.expires_at,
-            is_expired=p.is_expired
+            is_expired=p.is_expired or p.status == PaymentStatus.EXPIRED
         )
         for p in payments
-        if p.status in [PaymentStatus.PENDING, PaymentStatus.AWAITING_CONFIRMATION]
+        if (p.status == PaymentStatus.PENDING and not p.is_expired)
+        or p.status == PaymentStatus.AWAITING_CONFIRMATION
+        or (p.status == PaymentStatus.EXPIRED and p.sent_at)
     ]
 
     confirmed = [
@@ -762,79 +762,28 @@ async def get_my_history(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     search: str | None = None,
-    from_date: str | None = None,
-    to_date: str | None = None,
+    from_date: FirstDay | None = None,
+    to_date: LastDay | None = None,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """Get paginated payout history with search, date filtering, and summary stats."""
+    """Get paginated payout history with search and date filtering: the ones that ended. What still waits is in /my-payments."""
     if not (has_role(user, "booster") or has_role(user, "admin")):
-        raise HTTPException(status_code=403, detail="Only boosters can view their payments")
+        raise HTTPException(status_code=403, detail="Only boosters can view their payouts")
 
-    base_filter = [BoosterPayment.booster_id == user.id]
-
-    # Auto-expire stale codes
-    expire_result = await db.execute(
-        select(BoosterPayment).where(
-            BoosterPayment.booster_id == user.id,
-            BoosterPayment.status.in_([PaymentStatus.PENDING, PaymentStatus.AWAITING_CONFIRMATION]),
-        )
+    # The date that its row shows (MyPayouts.tsx): when it was confirmed, or its code ran out. Nobody writes down when one is cancelled
+    shown = case(
+        (BoosterPayment.status == PaymentStatus.CONFIRMED, func.coalesce(BoosterPayment.confirmed_at, BoosterPayment.created_at)),
+        (BoosterPayment.status == PaymentStatus.CANCELLED, BoosterPayment.created_at),
+        else_=BoosterPayment.expires_at,
     )
-    for p in expire_result.scalars().all():
-        if p.is_expired:
-            p.expire()
-    await db.flush()
-
-    # Summary stats via SQL aggregation (always unfiltered)
-    pending_statuses = [PaymentStatus.PENDING, PaymentStatus.AWAITING_CONFIRMATION]
-
-    confirmed_agg = await db.execute(
-        select(
-            func.coalesce(func.sum(BoosterPayment.amount), 0),
-            func.count(),
-        ).where(
-            BoosterPayment.booster_id == user.id,
-            BoosterPayment.status == PaymentStatus.CONFIRMED,
-        )
-    )
-    confirmed_gold, confirmed_count = confirmed_agg.one()
-
-    pending_agg = await db.execute(
-        select(
-            func.coalesce(func.sum(BoosterPayment.amount), 0),
-            func.count(),
-        ).where(
-            BoosterPayment.booster_id == user.id,
-            BoosterPayment.status.in_(pending_statuses),
-        )
-    )
-    pending_gold, pending_count = pending_agg.one()
-
-    summary = PaymentSummary(
-        total_confirmed_gold=int(confirmed_gold),
-        total_pending_gold=int(pending_gold),
-        confirmed_count=confirmed_count,
-        pending_count=pending_count,
-    )
-
-    # Build filtered query
-    filters = list(base_filter)
+    filters = [BoosterPayment.booster_id == user.id, ~open_payout_filter()]
     if search:
         filters.append(BoosterPayment.payment_code.ilike(f"{search.strip().upper()}%"))
     if from_date:
-        try:
-            from_dt = datetime.fromisoformat(from_date)
-            filters.append(BoosterPayment.created_at >= from_dt)
-        except ValueError:
-            pass
+        filters.append(shown >= from_date)
     if to_date:
-        try:
-            to_dt = datetime.fromisoformat(to_date)
-            # Include the entire end date
-            to_dt = to_dt.replace(hour=23, minute=59, second=59)
-            filters.append(BoosterPayment.created_at <= to_dt)
-        except ValueError:
-            pass
+        filters.append(shown < to_date)
 
     # Count
     count_result = await db.execute(
@@ -847,85 +796,45 @@ async def get_my_history(
         select(BoosterPayment)
         .options(selectinload(BoosterPayment.admin))
         .where(*filters)
-        .order_by(BoosterPayment.created_at.desc())
+        .order_by(shown.desc(), BoosterPayment.id)
         .offset((page - 1) * page_size)
         .limit(page_size)
     )
     payments = result.scalars().all()
-
-    await db.commit()
 
     return BoosterPaymentHistoryResponse(
         payments=[
             BoosterPaymentHistoryItem(
                 id=p.id,
                 amount=p.amount,
-                status=p.status.value,
+                status=PaymentStatus.EXPIRED.value if p.is_expired else p.status.value,
                 admin_name=p.admin.discord_username if p.admin else "Unknown",
                 payment_code=p.payment_code if p.status == PaymentStatus.CONFIRMED else None,
                 created_at=p.created_at,
                 sent_at=p.sent_at,
                 confirmed_at=p.confirmed_at,
                 expires_at=p.expires_at,
-                is_expired=p.is_expired,
+                is_expired=p.is_expired or p.status == PaymentStatus.EXPIRED,
             )
             for p in payments
         ],
         total=total,
-        summary=summary,
     )
-
-
-async def notify_bot_payment_initiated(
-    booster_discord_id: str,
-    amount: int,
-    payment_code: str,
-    order_numbers: list[str],
-    admin_name: str,
-):
-    """Notify bot that an admin initiated a payout for a booster."""
-    try:
-        async with httpx.AsyncClient() as client:
-            await client.post(
-                f"{BOT_WEBHOOK_URL}/webhook/payment-initiated",
-                json={
-                    "booster_discord_id": booster_discord_id,
-                    "amount": amount,
-                    "payment_code": payment_code,
-                    "order_numbers": order_numbers,
-                    "admin_name": admin_name,
-                },
-                headers={"X-Bot-Key": get_settings().bot_api_key},
-                timeout=10.0,
-            )
-            logger.info("Notified bot of payment initiation: %s", payment_code)
-    except httpx.HTTPError as e:
-        logger.warning("Failed to notify bot of payment initiation %s: %s", payment_code, e)
 
 
 async def notify_bot_payment_confirmed(
     booster_discord_id: str,
     amount: int,
     order_numbers: list[str],
-    payment_code: str
+    payment_code: str,
 ):
     """Notify bot that a booster confirmed payment receipt."""
-    try:
-        async with httpx.AsyncClient() as client:
-            await client.post(
-                f"{BOT_WEBHOOK_URL}/webhook/payment-confirmed",
-                json={
-                    "booster_discord_id": booster_discord_id,
-                    "amount": amount,
-                    "order_numbers": order_numbers,
-                    "payment_code": payment_code
-                },
-                headers={"X-Bot-Key": get_settings().bot_api_key},
-                timeout=10.0
-            )
-            logger.info("Notified bot of payment confirmation: %s", payment_code)
-    except httpx.HTTPError as e:
-        logger.warning("Failed to notify bot of payment confirmation %s: %s", payment_code, e)
+    await tell_bot("payment-confirmed", {
+        "booster_discord_id": booster_discord_id,
+        "amount": amount,
+        "payment_code": payment_code,
+        **for_the_tickets(order_numbers),
+    })
 
 
 async def notify_bot_payment_confirmed_admin(
@@ -936,23 +845,13 @@ async def notify_bot_payment_confirmed_admin(
     orders_updated: int,
 ):
     """Notify the initiating admin via bot DM that a booster confirmed payout receipt."""
-    try:
-        async with httpx.AsyncClient() as client:
-            await client.post(
-                f"{BOT_WEBHOOK_URL}/webhook/payout-confirmed-admin",
-                json={
-                    "admin_discord_id": admin_discord_id,
-                    "booster_name": booster_name,
-                    "amount": amount,
-                    "payment_code": payment_code,
-                    "orders_updated": orders_updated,
-                },
-                headers={"X-Bot-Key": get_settings().bot_api_key},
-                timeout=10.0,
-            )
-            logger.info("Notified admin of payment confirmation: %s", payment_code)
-    except httpx.HTTPError as e:
-        logger.warning("Failed to notify admin of payment confirmation %s: %s", payment_code, e)
+    await tell_bot("payout-confirmed-admin", {
+        "admin_discord_id": admin_discord_id,
+        "booster_name": booster_name,
+        "amount": amount,
+        "payment_code": payment_code,
+        "orders_updated": orders_updated,
+    })
 
 
 async def notify_bot_payment_flagged(
@@ -963,23 +862,13 @@ async def notify_bot_payment_flagged(
     reason: str,
 ):
     """Notify the admin via bot DM that a booster flagged a payment amount."""
-    try:
-        async with httpx.AsyncClient() as client:
-            await client.post(
-                f"{BOT_WEBHOOK_URL}/webhook/payment-flagged",
-                json={
-                    "admin_discord_id": admin_discord_id,
-                    "booster_name": booster_name,
-                    "amount": amount,
-                    "payment_code": payment_code,
-                    "reason": reason,
-                },
-                headers={"X-Bot-Key": get_settings().bot_api_key},
-                timeout=10.0,
-            )
-            logger.info("Notified admin of flagged payment: %s", payment_code)
-    except httpx.HTTPError as e:
-        logger.warning("Failed to notify admin of flagged payment %s: %s", payment_code, e)
+    await tell_bot("payment-flagged", {
+        "admin_discord_id": admin_discord_id,
+        "booster_name": booster_name,
+        "amount": amount,
+        "payment_code": payment_code,
+        "reason": reason,
+    })
 
 
 @router.post("/{payment_id}/flag-amount")
@@ -992,36 +881,26 @@ async def flag_payment_amount(
     _rl=Depends(rate_limit_payment_mutations),
 ):
     """Flag a payment amount as incorrect. Only the booster can flag their own sent payment."""
-    result = await db.execute(
-        select(BoosterPayment)
-        .options(selectinload(BoosterPayment.admin))
-        .where(BoosterPayment.id == payment_id)
+    payment = await db.scalar(
+        select(BoosterPayment).options(selectinload(BoosterPayment.admin))
+        .where(BoosterPayment.id == payment_id).with_for_update(of=BoosterPayment)
     )
-    payment = result.scalar_one_or_none()
-
     if not payment:
-        raise HTTPException(status_code=404, detail="Payment not found")
-
+        raise HTTPException(status_code=404, detail="Payout not found")
     if payment.booster_id != user.id:
-        raise HTTPException(status_code=403, detail="This payment is not yours")
+        raise HTTPException(status_code=403, detail="This payout is not yours")
+    return await _say_wrong_amount(db, payment, user, data.reason, background_tasks)
 
+
+async def _say_wrong_amount(
+    db: AsyncSession, payment: BoosterPayment, user: User, reason: str, background_tasks: BackgroundTasks,
+) -> dict:
+    """The booster got another amount: the admin who sent it hears it, and Booster Payouts shows it. The caller locked the payment."""
+    # The code can have run out: that says nothing about the gold.
     if payment.status != PaymentStatus.AWAITING_CONFIRMATION:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Can only flag payments in awaiting_confirmation status, current: {payment.status.value}"
-        )
-
-    # Prevent double-flagging: check if already flagged
-    existing_flag = await db.execute(
-        select(func.count()).select_from(
-            select(AuditLog).where(
-                AuditLog.action == AuditAction.PAYOUT_AMOUNT_FLAGGED,
-                AuditLog.resource_id == str(payment.id),
-            ).subquery()
-        )
-    )
-    if (existing_flag.scalar() or 0) > 0:
-        raise HTTPException(status_code=400, detail="Payment has already been flagged")
+        raise HTTPException(status_code=400, detail=_why_not(payment))
+    if await _wrong_amounts(db, [payment.id]):
+        raise HTTPException(status_code=400, detail="You have already said that this amount is wrong. An admin is looking at it")
 
     await log_audit_event(
         db=db,
@@ -1029,14 +908,16 @@ async def flag_payment_amount(
         user=user,
         resource_type="booster_payment",
         resource_id=str(payment.id),
+        resource_name=user.discord_username,
         details={
             "amount": payment.amount,
-            "reason": data.reason,
+            "reason": reason,
             "booster_name": user.discord_username or "Unknown",
         },
     )
 
     await db.commit()
+    background_tasks.add_task(_refresh_payout_views, payment.admin.discord_id)
 
     if payment.admin and payment.admin.discord_id:
         background_tasks.add_task(
@@ -1045,13 +926,67 @@ async def flag_payment_amount(
             user.discord_username or "Unknown Booster",
             payment.amount,
             payment.payment_code,
-            data.reason,
+            reason,
         )
 
     return {
-        "message": "Payment flagged for review",
+        "message": "The amount is marked as wrong",
         "payment_id": str(payment.id),
     }
+
+
+async def _wrong_amounts(db: AsyncSession, payment_ids: list[UUID]) -> dict[str, str]:
+    """What the boosters said of the payouts whose amount is wrong, by the id of the payout."""
+    rows = await db.execute(select(AuditLog.resource_id, AuditLog.details).where(
+        AuditLog.action == AuditAction.PAYOUT_AMOUNT_FLAGGED, AuditLog.resource_id.in_([str(one) for one in payment_ids]),
+    ))
+    return {payment_id: details["reason"] for payment_id, details in rows.all()}
+
+
+async def _refuse_half_a_run(db: AsyncSession, booster_id: UUID, order_ids: list[str]) -> None:
+    """A raid run is one amount, one code and one receipt."""
+    try:
+        ids = {UUID(one) for one in order_ids}
+    except (ValueError, TypeError):
+        return  # _locked_payout_rows says what is wrong with them
+    runs = select(Order.raid_run_id).where(Order.id.in_(ids), Order.raid_run_id.is_not(None))
+    owed = (await db.execute(
+        select(OrderBooster.order_id, OrderBooster.payout_amount, RaidRun.number).join(Order, Order.id == OrderBooster.order_id)
+        .join(RaidRun, RaidRun.id == Order.raid_run_id).where(*OWED, OrderBooster.booster_id == booster_id, Order.raid_run_id.in_(runs))
+    )).all()
+    if half := next((row.number for row in owed if row.order_id not in ids), None):
+        gold = sum(row.payout_amount for row in owed if row.number == half)
+        raise HTTPException(409, f"RUN-{half} is paid at once, with all of its seats: {gold:,}g")
+
+
+async def _locked_payout_rows(
+    db: AsyncSession, booster_id: UUID, amount: int, order_ids: list[str],
+) -> list[tuple[OrderBooster, str]]:
+    """Lock the entire batch in deterministic order before changing any balances.
+
+    Each place with the number of its order.
+    """
+    try:
+        if not isinstance(order_ids, list) or not all(isinstance(v, str) for v in order_ids):
+            raise ValueError
+        ids = [UUID(v) for v in order_ids]
+    except (ValueError, TypeError):
+        raise HTTPException(422, "Invalid payout order identifiers")
+    if not ids or len(ids) != len(set(ids)):
+        raise HTTPException(422, "A payout has to name the orders that it pays, each one once. Start it in Booster Payouts")
+
+    result = await db.execute(
+        select(OrderBooster, Order.order_number)
+        .join(Order, Order.id == OrderBooster.order_id)
+        .where(*OWED, Order.id.in_(ids), OrderBooster.booster_id == booster_id)
+        .order_by(OrderBooster.order_id)
+        .with_for_update(of=OrderBooster)
+        .execution_options(populate_existing=True)
+    )
+    rows = result.all()
+    if len(rows) != len(ids) or sum(ob.payout_amount for ob, *_ in rows) != amount:
+        raise HTTPException(409, "This payout no longer matches what is owed for its orders. An admin has to check it")
+    return rows
 
 
 async def _process_payment_confirmation(
@@ -1060,59 +995,38 @@ async def _process_payment_confirmation(
     db: AsyncSession,
     *,
     audit_extra: dict | None = None,
-) -> tuple[list[str], int]:
+) -> list[str]:
     """Shared confirmation logic: create PAYOUT transactions, update OrderBooster, audit log.
 
-    Returns (order_numbers, orders_updated). Does NOT commit — caller owns the commit.
+    Returns the orders it pays.
+    Does NOT commit — caller owns the commit.
     """
-    order_numbers: list[str] = []
-    if payment.order_ids:
+    paid: list[UUID] = []
+    # One that was sent before each one had to name its orders has none. Never infer them.
+    if payment.order_ids is not None:
         try:
-            order_id_list = json.loads(payment.order_ids)
-            if order_id_list:
-                base_amount = payment.amount // len(order_id_list)
-                remainder = payment.amount % len(order_id_list)
+            order_ids = json.loads(payment.order_ids)
+        except (json.JSONDecodeError, TypeError):
+            raise HTTPException(422, "Invalid payout order list")
+        rows = await _locked_payout_rows(db, payment.booster_id, payment.amount, order_ids)
+        for ob, *_ in rows:
+            paid.append(ob.order_id)
+            db.add(Transaction(
+                order_id=ob.order_id,
+                gold_amount=ob.payout_amount,
+                type=TransactionType.PAYOUT,
+                payment_method=PaymentMethod.TRADE,
+                booster_id=ob.booster_id,
+                character_received="Booster Payout",
+                realm_received="N/A",
+                notes=f"Booster payout {payment.id} / participation {ob.id}",
+            ))
+            ob.payment_status = OrderPaymentStatus.PAID
 
-                for i, order_id in enumerate(order_id_list):
-                    per_order_amount = base_amount + (1 if i < remainder else 0)
-
-                    order_result = await db.execute(
-                        select(Order).where(Order.id == UUID(order_id))
-                    )
-                    order = order_result.scalar_one_or_none()
-
-                    if order:
-                        order_numbers.append(order.order_number)
-                        transaction = Transaction(
-                            order_id=order.id,
-                            gold_amount=per_order_amount,
-                            type=TransactionType.PAYOUT,
-                            payment_method=PaymentMethod.TRADE,
-                            character_received="Booster Payout",
-                            realm_received="N/A",
-                            notes=f"Booster payment confirmed with code {payment.payment_code}"
-                        )
-                        db.add(transaction)
-
-                    ob_result = await db.execute(
-                        select(OrderBooster).where(
-                            and_(
-                                OrderBooster.order_id == UUID(order_id),
-                                OrderBooster.booster_id == payment.booster_id,
-                            )
-                        )
-                    )
-                    ob = ob_result.scalar_one_or_none()
-                    if ob:
-                        ob.payment_status = OrderPaymentStatus.PAID
-
-        except (json.JSONDecodeError, ValueError) as e:
-            logger.warning("Error parsing order_ids for payment: %s", e)
-
+    order_numbers = what_it_pays(sorted((await names_of(db, paid)).values()))
     details = {
         "amount": payment.amount,
         "orders_updated": len(order_numbers),
-        "payment_code": payment.payment_code,
     }
     if audit_extra:
         details.update(audit_extra)
@@ -1123,10 +1037,11 @@ async def _process_payment_confirmation(
         user=user,
         resource_type="booster_payment",
         resource_id=str(payment.id),
+        resource_name=user.discord_username,
         details=details,
     )
 
-    return order_numbers, len(order_numbers)
+    return order_numbers
 
 
 @router.post("/confirm", response_model=dict)
@@ -1147,29 +1062,31 @@ async def confirm_payment(
         select(BoosterPayment)
         .options(selectinload(BoosterPayment.admin), selectinload(BoosterPayment.booster))
         .where(BoosterPayment.payment_code == code)
+        .with_for_update()
     )
     payment = result.scalar_one_or_none()
 
     if not payment:
-        raise HTTPException(status_code=404, detail="Invalid payment code")
+        raise HTTPException(status_code=404, detail="Invalid payout code")
 
     if payment.booster_id != user.id:
-        raise HTTPException(status_code=403, detail="This payment code is not for you")
+        raise HTTPException(status_code=403, detail="This payout code is not for you")
 
     # Check expiry before model validation (expire needs special handling: commit + raise)
     if payment.is_expired:
         payment.expire()
         await db.commit()
-        raise HTTPException(status_code=400, detail="Payment code has expired")
+        raise HTTPException(status_code=400, detail="Payout code has expired")
 
     # Model validates transition (only AWAITING_CONFIRMATION -> CONFIRMED is allowed)
     try:
         payment.confirm()
     except ValueError:
-        raise HTTPException(status_code=400, detail=f"Payment cannot be confirmed from {payment.status.value} status")
+        raise HTTPException(status_code=400, detail=_why_not(payment))
 
-    order_numbers, orders_updated = await _process_payment_confirmation(payment, user, db)
+    order_numbers = await _process_payment_confirmation(payment, user, db)
     await db.commit()
+    background_tasks.add_task(_refresh_payout_views, payment.admin.discord_id, user.discord_id)
 
     if user.discord_id:
         background_tasks.add_task(
@@ -1177,7 +1094,7 @@ async def confirm_payment(
             user.discord_id,
             payment.amount,
             order_numbers,
-            payment.payment_code
+            payment.payment_code,
         )
 
     if payment.admin and payment.admin.discord_id:
@@ -1187,14 +1104,14 @@ async def confirm_payment(
             user.discord_username or "Unknown Booster",
             payment.amount,
             payment.payment_code,
-            orders_updated,
+            len(order_numbers),
         )
 
     return {
-        "message": "Payment confirmed successfully",
+        "message": "Payout confirmed",
         "amount": payment.amount,
         "confirmed_at": payment.confirmed_at.isoformat(),
-        "orders_updated": orders_updated
+        "orders_updated": len(order_numbers)
     }
 
 
@@ -1206,7 +1123,7 @@ async def bot_confirm_payment(
     payment_code: str,
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
-    _: bool = Depends(_verify_bot_key),
+    _: bool = Depends(verify_bot_key),
 ):
     """
     Confirm payment via Discord bot.
@@ -1218,39 +1135,53 @@ async def bot_confirm_payment(
     user = result.scalar_one_or_none()
 
     if not user:
-        return {"success": False, "error": "Invalid request"}
+        return {"success": False, "error": NO_PAYOUT}
 
     code = payment_code.strip().upper()
+    if await db.scalar(select(AdvertiserPayment.id).where(AdvertiserPayment.payment_code == code, AdvertiserPayment.advertiser_id == user.id)):
+        return {"success": False, "error": "An advertiser confirms theirs in Payouts, on the website", "url": "/advertiser/earnings"}
 
     result = await db.execute(
         select(BoosterPayment)
         .options(selectinload(BoosterPayment.admin))
         .where(BoosterPayment.payment_code == code)
+        .with_for_update()
     )
     payment = result.scalar_one_or_none()
 
-    if not payment:
-        return {"success": False, "error": "Invalid request"}
+    if not payment or payment.booster_id != user.id:
+        return {"success": False, "error": NO_PAYOUT}
 
-    if payment.booster_id != user.id:
-        return {"success": False, "error": "Invalid request"}
+    if payment.status == PaymentStatus.CONFIRMED:
+        # They ask again because the first answer never reached them. It is saved: say so, and write nothing else.
+        paid = payout_order_ids(payment)
+        return {
+            "success": True,
+            "message": "Payout already confirmed",
+            "amount": payment.amount,
+            "orders_updated": len(what_it_pays(list((await names_of(db, paid)).values()))),
+            "all_confirmed": await _all_participations_paid(db, paid),
+            "already_confirmed": True,
+        }
 
     # Check expiry
     if payment.is_expired and payment.status not in [PaymentStatus.CONFIRMED, PaymentStatus.CANCELLED, PaymentStatus.EXPIRED]:
+        why = _why_not(payment)
         payment.expire()
         await db.commit()
-        return {"success": False, "error": "Invalid request"}
+        return {"success": False, "error": why}
 
     # Model validates transition
     try:
         payment.confirm()
     except ValueError:
-        return {"success": False, "error": "Invalid request"}
+        return {"success": False, "error": _why_not(payment)}
 
-    order_numbers, orders_updated = await _process_payment_confirmation(
+    order_numbers = await _process_payment_confirmation(
         payment, user, db, audit_extra={"via": "discord_bot"},
     )
     await db.commit()
+    background_tasks.add_task(_refresh_payout_views, payment.admin.discord_id, user.discord_id)
 
     if payment.admin and payment.admin.discord_id:
         background_tasks.add_task(
@@ -1259,78 +1190,91 @@ async def bot_confirm_payment(
             user.discord_username or "Unknown Booster",
             payment.amount,
             payment.payment_code,
-            orders_updated,
+            len(order_numbers),
         )
 
-    # Check if all payments for the related orders are confirmed
-    # order_ids is text (JSON array string), so use LIKE matching
-    all_confirmed = False
-    if payment.order_ids:
-        # Parse order IDs from the JSON text
-        import json as _json
-        try:
-            oid_list = _json.loads(payment.order_ids) if isinstance(payment.order_ids, str) else payment.order_ids
-        except Exception:
-            oid_list = []
-        if oid_list:
-            conditions = [BoosterPayment.order_ids.like(f"%{oid}%") for oid in oid_list]
-            pending_result = await db.execute(
-                select(func.count(BoosterPayment.id))
-                .where(or_(*conditions))
-                .where(BoosterPayment.status.notin_([PaymentStatus.CONFIRMED, PaymentStatus.CANCELLED, PaymentStatus.EXPIRED]))
-            )
-            remaining = pending_result.scalar() or 0
-            all_confirmed = remaining == 0
+    all_confirmed = await _all_participations_paid(db, payout_order_ids(payment))
 
     return {
         "success": True,
-        "message": "Payment confirmed!",
+        "message": "Payout confirmed",
         "amount": payment.amount,
-        "orders_updated": orders_updated,
+        "orders_updated": len(order_numbers),
         "all_confirmed": all_confirmed,
+        "already_confirmed": False,
+        **for_the_tickets(order_numbers),
     }
 
 
-@router.get("/bot/all-paid/{order_number}")
-async def bot_check_all_paid(
-    order_number: str,
+class BotFlagRequest(FlagPaymentRequest):
+    discord_id: str = Field(max_length=50)
+    payment_code: str = Field(max_length=32)
+
+
+@router.post("/bot/flag")
+async def bot_flag_payment(
+    data: BotFlagRequest,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
-    _: bool = Depends(_verify_bot_key),
+    _: bool = Depends(verify_bot_key),
 ):
-    """Check if all payouts for an order are confirmed. Used by bot to auto-delete stale tickets."""
-    from app.models.order import Order
-    result = await db.execute(
-        select(Order).where(Order.order_number == order_number.upper())
+    """The booster says with the button of Discord that the amount of their payout is wrong, by the rules of the web."""
+    payment = await db.scalar(
+        select(BoosterPayment).options(selectinload(BoosterPayment.admin))
+        .where(BoosterPayment.payment_code == data.payment_code.strip().upper()).with_for_update(of=BoosterPayment)
     )
-    order = result.scalar_one_or_none()
-    if not order:
-        return {"all_paid": False}
+    user = await db.scalar(select(User).where(User.discord_id == data.discord_id))
+    if not payment or not user or payment.booster_id != user.id:
+        raise HTTPException(400, NO_PAYOUT)
+    return await _say_wrong_amount(db, payment, user, data.reason, background_tasks)
 
-    # order_ids is stored as text (JSON array string), use LIKE for matching
-    order_id_str = str(order.id)
-    pending = await db.execute(
-        select(func.count(BoosterPayment.id))
-        .where(BoosterPayment.order_ids.like(f"%{order_id_str}%"))
-        .where(BoosterPayment.status.notin_([PaymentStatus.CONFIRMED, PaymentStatus.CANCELLED, PaymentStatus.EXPIRED]))
-    )
-    remaining = pending.scalar() or 0
 
-    # Also check: has at least one payment been confirmed for this order?
-    confirmed = await db.execute(
-        select(func.count(BoosterPayment.id))
-        .where(BoosterPayment.order_ids.like(f"%{order_id_str}%"))
-        .where(BoosterPayment.status == PaymentStatus.CONFIRMED)
-    )
-    has_confirmed = (confirmed.scalar() or 0) > 0
+@router.get("/bot/to-send")
+async def bot_payouts_to_send(
+    orders: list[str] = Query(..., max_length=1000),
+    admin_discord_id: str = Query(..., max_length=50),
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key),
+):
+    """What /payout-export pays for these orders and raid runs: what Booster Payouts owes and nobody has paid or reserved.
 
-    return {"all_paid": remaining == 0 and has_confirmed}
+    For the admins who open Booster Payouts on the web: the role of Discord says nothing about their permissions.
+    """
+    return await payouts_to_send(db, orders, await discord_admin(db, admin_discord_id, MANAGE_PAYMENTS))
+
+
+class ExportRequest(BaseModel):
+    """What /payout-export showed, and the admin said yes to."""
+    items: list[InitiatePaymentRequest] = Field(max_length=200)
+    open_already: list[UUID] = Field(max_length=200)
+
+
+@router.post("/bot/open", response_model=ForTheAddon, dependencies=[Depends(verify_bot_key)])
+async def bot_open_payouts(
+    data: ExportRequest, request: Request, background_tasks: BackgroundTasks, db: AsyncSession = Depends(get_db),
+    admin: User = discord_permission(MANAGE_PAYMENTS),
+):
+    """Open them, with the rules of Booster Payouts, and give the list for the addon: opening them is what reserves their orders, so it comes
+    before their gold. One that another admin has opened meanwhile is left out, with who has it."""
+    results = await _open_each(db, data.items, admin, request, background_tasks)
+    names = dict((await db.execute(select(User.id, User.discord_username).where(User.id.in_([one.booster_id for one in results])))).all())
+    answer = await payouts_by_mail(db, admin, "booster", [*data.open_already, *(one.payment_id for one in results if one.success)])
+    answer.left_out[:0] = [
+        LeftOut(what=names.get(one.booster_id, "Unknown"), gold=item.amount, why=one.error)
+        for item, one in zip(data.items, results) if not one.success]
+    return answer
+
+
+async def _all_participations_paid(db: AsyncSession, order_ids: list[UUID]) -> bool:
+    """An empty queue is not proof of receipt, especially on multi-booster orders."""
+    return bool(order_ids) and await paid_orders(db, order_ids) == set(order_ids)
 
 
 @router.get("/bot/pending/{discord_id}")
 async def bot_get_pending_payments(
     discord_id: str,
     db: AsyncSession = Depends(get_db),
-    _: bool = Depends(_verify_bot_key),
+    _: bool = Depends(verify_bot_key),
 ):
     """Get pending payments for a booster (for Discord bot notifications)."""
     # Find user
@@ -1342,27 +1286,25 @@ async def bot_get_pending_payments(
     if not user:
         return {"pending": []}
 
-    # Get pending payments
-    result = await db.execute(
-        select(BoosterPayment)
-        .where(
-            BoosterPayment.booster_id == user.id,
-            BoosterPayment.status.in_([PaymentStatus.PENDING, PaymentStatus.AWAITING_CONFIRMATION])
-        )
-        .order_by(BoosterPayment.created_at.desc())
-    )
-    payments = result.scalars().all()
+    payments = await open_payouts(db, user.id)
+    # The gold of these was sent and still needs a receipt. The status only changes when somebody tries the old code.
+    expired = [payment for payment in payments if payment.is_expired or payment.status == PaymentStatus.EXPIRED]
+    order_ids = {payment.id: payout_order_ids(payment) for payment in payments}
+    names = await names_of(db, (one for ids in order_ids.values() for one in ids))
 
     return {
         "pending": [
             {
                 "id": str(p.id),
                 "amount": p.amount,
-                "status": p.status.value,
+                "status": PaymentStatus.EXPIRED.value if p in expired else p.status.value,
                 "created_at": p.created_at.isoformat(),
-                "expires_at": p.expires_at.isoformat()
+                "expires_at": p.expires_at.isoformat(),
+                # Discord shows it only to them. One that has expired is of no use: an admin renews it.
+                "payment_code": None if p in expired else p.payment_code,
+                "order_numbers": what_it_pays([names[one] for one in order_ids[p.id] if one in names]),
+                "character": await who_has_the_gold(db, p, user) if p.sent_at else None,
             }
             for p in payments
-            if not p.is_expired
         ]
     }

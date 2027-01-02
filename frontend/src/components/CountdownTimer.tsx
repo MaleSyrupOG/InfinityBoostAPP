@@ -1,53 +1,21 @@
 import { useState, useEffect } from 'react'
+import { counted, utcDate } from '../utils/format'
 
-interface CountdownTimerProps {
-  endTime: string
-  className?: string
-}
-
-function CountdownTimer({ endTime, className = '' }: CountdownTimerProps) {
-  const [timeLeft, setTimeLeft] = useState<{ hours: number; minutes: number; seconds: number }>({ hours: 0, minutes: 0, seconds: 0 })
-
+/** How long a sale still lasts: "3 days 04:05:06". */
+export default function CountdownTimer({ endTime, className = '' }: { endTime: string; className?: string }) {
+  const [now, setNow] = useState(Date.now)
   useEffect(() => {
-    const calculateTimeLeft = () => {
-      const end = new Date(endTime).getTime()
-      const now = Date.now()
-      const diff = end - now
-
-      if (diff <= 0) {
-        return { hours: 0, minutes: 0, seconds: 0 }
-      }
-
-      return {
-        hours: Math.floor(diff / (1000 * 60 * 60)),
-        minutes: Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60)),
-        seconds: Math.floor((diff % (1000 * 60)) / 1000),
-      }
-    }
-
-    setTimeLeft(calculateTimeLeft())
-    const timer = setInterval(() => {
-      setTimeLeft(calculateTimeLeft())
-    }, 1000)
-
+    const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
-  }, [endTime])
+  }, [])
 
+  const left = Math.max(0, Math.floor((utcDate(endTime).getTime() - now) / 1000))
+  const days = Math.floor(left / 86_400)
+  const clock = [Math.floor(left / 3600) % 24, Math.floor(left / 60) % 60, left % 60].map((part) => String(part).padStart(2, '0')).join(':')
   return (
-    <div className={`flex items-center gap-1 font-mono text-lg ${className}`}>
-      <div className="bg-black/30 rounded px-2 py-1">
-        {String(timeLeft.hours).padStart(2, '0')}
-      </div>
-      <span>:</span>
-      <div className="bg-black/30 rounded px-2 py-1">
-        {String(timeLeft.minutes).padStart(2, '0')}
-      </div>
-      <span>:</span>
-      <div className="bg-black/30 rounded px-2 py-1">
-        {String(timeLeft.seconds).padStart(2, '0')}
-      </div>
-    </div>
+    <span role="timer" className={`inline-flex items-baseline gap-2 font-bold ${className}`}>
+      {days > 0 && <span>{counted(days, 'day')}</span>}
+      <span className="rounded bg-black/30 px-2 py-1 font-mono">{clock}</span>
+    </span>
   )
 }
-
-export default CountdownTimer

@@ -2,7 +2,7 @@
 
 Covers:
 - Service layer: check_and_award_milestones, apply_milestone_reward,
-  get_active_milestone_configs, get_customer_achievements, validate_milestone_configs
+  get_active_milestone_configs, get_customer_achievements
 - Integration: GET /customer/milestones, GET /admin/milestone-configs,
   PUT /admin/milestone-configs/{milestone}
 - Auth: unauthenticated access returns 401
@@ -10,12 +10,14 @@ Covers:
 - Push notifications: single/batched milestone push, failure resilience (7.7)
 """
 
+import asyncio
 import uuid
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, patch
 
 import pytest
 import pytest_asyncio
+from fastapi import BackgroundTasks
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -27,12 +29,12 @@ from app.models.order import Order, OrderStatus
 from app.models.user import User, UserRole
 from app.models.audit import AuditLog, AuditAction
 from app.models.notification import Notification, NotificationType
+from app.services import push_service
 from app.services.customer_milestone_service import (
     check_and_award_milestones,
     apply_milestone_reward,
     get_active_milestone_configs,
     get_customer_achievements,
-    validate_milestone_configs,
 )
 from app.utils.code_generation import generate_payment_code
 
@@ -184,7 +186,9 @@ class TestCheckAndAwardMilestones:
         seed_milestone_configs,
     ):
         """Already-achieved milestones are not re-awarded."""
-        # milestone_customer already has FIRST_ORDER from earlier test
+        # Each test has its own transaction. Grant once before exercising the retry.
+        first = await check_and_award_milestones(db_session, milestone_customer.id, completed_count=1)
+        assert len(first) == 1
         new_achievements = await check_and_award_milestones(
             db_session, milestone_customer.id, completed_count=1,
         )
@@ -264,6 +268,7 @@ class TestCheckAndAwardMilestones:
         )
         logs = result.scalars().all()
         assert len(logs) >= 1
+        assert {one.resource_name for one in logs} == {"AuditTestCustomer"}
 
 
 class TestApplyMilestoneReward:
@@ -342,33 +347,6 @@ class TestApplyMilestoneReward:
         assert achievement.reward_applied is True
 
 
-class TestValidateMilestoneConfigs:
-    def test_valid_configs_pass(self):
-        configs = [
-            {"order_threshold": 1},
-            {"order_threshold": 5},
-            {"order_threshold": 10},
-        ]
-        validate_milestone_configs(configs)
-
-    def test_non_increasing_thresholds_fail(self):
-        configs = [
-            {"order_threshold": 5},
-            {"order_threshold": 5},
-            {"order_threshold": 10},
-        ]
-        with pytest.raises(ValueError, match="strictly increasing"):
-            validate_milestone_configs(configs)
-
-    def test_decreasing_thresholds_fail(self):
-        configs = [
-            {"order_threshold": 10},
-            {"order_threshold": 5},
-        ]
-        with pytest.raises(ValueError, match="strictly increasing"):
-            validate_milestone_configs(configs)
-
-
 # ---------------------------------------------------------------------------
 # Integration tests: API endpoints
 # ---------------------------------------------------------------------------
@@ -383,7 +361,7 @@ class TestCustomerMilestonesEndpoint:
         data = resp.json()
         assert "achievements" in data
         assert "available_milestones" in data
-        assert "completed_orders" in data
+        assert "orders_that_count" in data
         assert isinstance(data["available_milestones"], list)
         assert len(data["available_milestones"]) > 0
 
@@ -393,6 +371,12 @@ class TestCustomerMilestonesEndpoint:
     ):
         resp = await client.get("/customer/milestones")
         assert resp.status_code == 401
+
+
+async def _read(admin_client, milestone: str) -> dict:
+    """What the page sends back with a change: when the settings that it shows were saved."""
+    configs = (await admin_client.get("/admin/milestone-configs")).json()
+    return {"updated_at": next(c["updated_at"] for c in configs if c["milestone"] == milestone)}
 
 
 class TestAdminMilestoneConfigEndpoints:
@@ -406,13 +390,14 @@ class TestAdminMilestoneConfigEndpoints:
         assert isinstance(data, list)
         assert len(data) >= 6
 
+    @pytest.mark.usefixtures("the_owner")
     @pytest.mark.asyncio(loop_scope="session")
     async def test_update_milestone_config(
         self, admin_client, seed_milestone_configs,
     ):
         resp = await admin_client.put(
             "/admin/milestone-configs/first_order",
-            json={"label": "Welcome!"},
+            json={**await _read(admin_client, "first_order"), "label": "Welcome!"},
         )
         assert resp.status_code == 200
         data = resp.json()
@@ -421,9 +406,10 @@ class TestAdminMilestoneConfigEndpoints:
         # Reset
         await admin_client.put(
             "/admin/milestone-configs/first_order",
-            json={"label": "First Order!"},
+            json={**await _read(admin_client, "first_order"), "label": "First Order!"},
         )
 
+    @pytest.mark.usefixtures("the_owner")
     @pytest.mark.asyncio(loop_scope="session")
     async def test_update_validates_monotonicity(
         self, admin_client, seed_milestone_configs,
@@ -431,10 +417,11 @@ class TestAdminMilestoneConfigEndpoints:
         """Setting first_order threshold to 10 should fail (same as tenth_order)."""
         resp = await admin_client.put(
             "/admin/milestone-configs/first_order",
-            json={"order_threshold": 10},
+            json={**await _read(admin_client, "first_order"), "order_threshold": 10},
         )
         assert resp.status_code == 422
 
+    @pytest.mark.usefixtures("the_owner")
     @pytest.mark.asyncio(loop_scope="session")
     async def test_retroactive_award_on_config_update(
         self, admin_client, db_session: AsyncSession,
@@ -443,7 +430,7 @@ class TestAdminMilestoneConfigEndpoints:
         """Enabling retroactive should trigger background award."""
         resp = await admin_client.put(
             "/admin/milestone-configs/fifth_order",
-            json={"retroactive": True},
+            json={**await _read(admin_client, "fifth_order"), "retroactive": True},
         )
         assert resp.status_code == 200
         data = resp.json()
@@ -452,7 +439,7 @@ class TestAdminMilestoneConfigEndpoints:
         # Reset retroactive to False
         await admin_client.put(
             "/admin/milestone-configs/fifth_order",
-            json={"retroactive": False},
+            json={**await _read(admin_client, "fifth_order"), "retroactive": False},
         )
 
 
@@ -486,7 +473,7 @@ class TestMilestonePushNotifications:
         test_service, seed_milestone_configs,
     ):
         """Single milestone achievement triggers push with correct payload."""
-        from app.routers.orders import _process_customer_milestones
+        from app.routers.orders._helpers import Earned, _process_customer_milestones, announce_earned
 
         order = Order(
             id=uuid.uuid4(), order_number=f"WOW-PUSH-{uuid.uuid4().hex[:6]}",
@@ -500,16 +487,12 @@ class TestMilestonePushNotifications:
         await db_session.flush()
 
         mock_push = AsyncMock(return_value={"sent": 1, "failed": 0})
-        with patch("app.routers.orders.send_push_notification", mock_push), \
-             patch("app.routers.orders.manager") as mock_ws, \
-             patch("httpx.AsyncClient") as mock_httpx:
-            mock_ws.send_personal = AsyncMock()
-            mock_httpx_inst = AsyncMock()
-            mock_httpx.return_value.__aenter__ = AsyncMock(return_value=mock_httpx_inst)
-            mock_httpx.return_value.__aexit__ = AsyncMock(return_value=False)
-            mock_httpx_inst.post = AsyncMock()
-
-            await _process_customer_milestones(db_session, order, completed_count=1)
+        with patch("app.services.push_service.send_push_notification", mock_push):
+            earned = Earned()
+            await _process_customer_milestones(db_session, order, earned, completed_count=1)
+            await db_session.commit()
+            await announce_earned(db_session, order, earned, BackgroundTasks())
+            await asyncio.gather(*push_service.on_their_way)
 
         await db_session.commit()
 
@@ -527,7 +510,7 @@ class TestMilestonePushNotifications:
         self, db_session: AsyncSession, test_service, seed_milestone_configs,
     ):
         """Multiple simultaneous milestones trigger a single batched push."""
-        from app.routers.orders import _process_customer_milestones
+        from app.routers.orders._helpers import Earned, _process_customer_milestones, announce_earned
 
         batch_user = User(
             id=uuid.uuid4(),
@@ -555,17 +538,13 @@ class TestMilestonePushNotifications:
         await db_session.flush()
 
         mock_push = AsyncMock(return_value={"sent": 1, "failed": 0})
-        with patch("app.routers.orders.send_push_notification", mock_push), \
-             patch("app.routers.orders.manager") as mock_ws, \
-             patch("httpx.AsyncClient") as mock_httpx:
-            mock_ws.send_personal = AsyncMock()
-            mock_httpx_inst = AsyncMock()
-            mock_httpx.return_value.__aenter__ = AsyncMock(return_value=mock_httpx_inst)
-            mock_httpx.return_value.__aexit__ = AsyncMock(return_value=False)
-            mock_httpx_inst.post = AsyncMock()
-
+        with patch("app.services.push_service.send_push_notification", mock_push):
             # completed_count=5 should award FIRST_ORDER + FIFTH_ORDER
-            await _process_customer_milestones(db_session, order, completed_count=5)
+            earned = Earned()
+            await _process_customer_milestones(db_session, order, earned, completed_count=5)
+            await db_session.commit()
+            await announce_earned(db_session, order, earned, BackgroundTasks())
+            await asyncio.gather(*push_service.on_their_way)
 
         await db_session.commit()
 
@@ -587,7 +566,7 @@ class TestMilestonePushNotifications:
         self, db_session: AsyncSession, test_service, seed_milestone_configs,
     ):
         """Push notification failure must not prevent milestone processing."""
-        from app.routers.orders import _process_customer_milestones
+        from app.routers.orders._helpers import Earned, _process_customer_milestones, announce_earned
 
         fail_user = User(
             id=uuid.uuid4(),
@@ -614,17 +593,13 @@ class TestMilestonePushNotifications:
         await db_session.flush()
 
         mock_push = AsyncMock(side_effect=Exception("Push service unavailable"))
-        with patch("app.routers.orders.send_push_notification", mock_push), \
-             patch("app.routers.orders.manager") as mock_ws, \
-             patch("httpx.AsyncClient") as mock_httpx:
-            mock_ws.send_personal = AsyncMock()
-            mock_httpx_inst = AsyncMock()
-            mock_httpx.return_value.__aenter__ = AsyncMock(return_value=mock_httpx_inst)
-            mock_httpx.return_value.__aexit__ = AsyncMock(return_value=False)
-            mock_httpx_inst.post = AsyncMock()
-
+        with patch("app.services.push_service.send_push_notification", mock_push):
             # Should not raise despite push failure
-            await _process_customer_milestones(db_session, order, completed_count=1)
+            earned = Earned()
+            await _process_customer_milestones(db_session, order, earned, completed_count=1)
+            await db_session.commit()
+            await announce_earned(db_session, order, earned, BackgroundTasks())
+            await asyncio.gather(*push_service.on_their_way)
 
         await db_session.commit()
 
@@ -642,7 +617,7 @@ class TestMilestonePushNotifications:
         self, db_session: AsyncSession, test_service, seed_milestone_configs,
     ):
         """No push notification when no new milestones are awarded."""
-        from app.routers.orders import _process_customer_milestones
+        from app.routers.orders._helpers import Earned, _process_customer_milestones, announce_earned
         from app.models.marketing import CustomerMilestone as CM
 
         # Create a user who already has the FIRST_ORDER milestone
@@ -683,17 +658,13 @@ class TestMilestonePushNotifications:
         await db_session.flush()
 
         mock_push = AsyncMock(return_value={"sent": 0, "failed": 0})
-        with patch("app.routers.orders.send_push_notification", mock_push), \
-             patch("app.routers.orders.manager") as mock_ws, \
-             patch("httpx.AsyncClient") as mock_httpx:
-            mock_ws.send_personal = AsyncMock()
-            mock_httpx_inst = AsyncMock()
-            mock_httpx.return_value.__aenter__ = AsyncMock(return_value=mock_httpx_inst)
-            mock_httpx.return_value.__aexit__ = AsyncMock(return_value=False)
-            mock_httpx_inst.post = AsyncMock()
-
+        with patch("app.services.push_service.send_push_notification", mock_push):
             # User already has FIRST_ORDER — count=1 triggers no new milestones
-            await _process_customer_milestones(db_session, order, completed_count=1)
+            earned = Earned()
+            await _process_customer_milestones(db_session, order, earned, completed_count=1)
+            await db_session.commit()
+            await announce_earned(db_session, order, earned, BackgroundTasks())
+            await asyncio.gather(*push_service.on_their_way)
 
         await db_session.commit()
 
@@ -705,7 +676,7 @@ class TestMilestonePushNotifications:
         self, db_session: AsyncSession, test_service, seed_milestone_configs,
     ):
         """Verify push notification payload contains icon, label, description, tag, url."""
-        from app.routers.orders import _process_customer_milestones
+        from app.routers.orders._helpers import Earned, _process_customer_milestones, announce_earned
 
         fmt_user = User(
             id=uuid.uuid4(),
@@ -732,16 +703,12 @@ class TestMilestonePushNotifications:
         await db_session.flush()
 
         mock_push = AsyncMock(return_value={"sent": 1, "failed": 0})
-        with patch("app.routers.orders.send_push_notification", mock_push), \
-             patch("app.routers.orders.manager") as mock_ws, \
-             patch("httpx.AsyncClient") as mock_httpx:
-            mock_ws.send_personal = AsyncMock()
-            mock_httpx_inst = AsyncMock()
-            mock_httpx.return_value.__aenter__ = AsyncMock(return_value=mock_httpx_inst)
-            mock_httpx.return_value.__aexit__ = AsyncMock(return_value=False)
-            mock_httpx_inst.post = AsyncMock()
-
-            await _process_customer_milestones(db_session, order, completed_count=1)
+        with patch("app.services.push_service.send_push_notification", mock_push):
+            earned = Earned()
+            await _process_customer_milestones(db_session, order, earned, completed_count=1)
+            await db_session.commit()
+            await announce_earned(db_session, order, earned, BackgroundTasks())
+            await asyncio.gather(*push_service.on_their_way)
 
         await db_session.commit()
 

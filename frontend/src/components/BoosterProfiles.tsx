@@ -1,13 +1,21 @@
+import Avatar from './Avatar'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
-import { customerApi, BoosterProfile } from '../services/api'
+import { customerApi, categoryName, BoosterProfile } from '../services/api'
 import { StarRatingNumeric as StarRating } from './StarRating'
+import StatusBadge from './ui/StatusBadge'
 import BoosterBadge from './BoosterBadge'
+import EmptyState from './EmptyState'
+import { Loading } from './InfinityLoader'
+import { FailedQuery } from './ui/QueryError'
+import { availability } from '../utils/status'
+import { counted } from '../utils/format'
 
 const HOMEPAGE_DISPLAY_LIMIT = 6
 
-function BoosterProfiles() {
-  const { data: boosters, isLoading } = useQuery({
+/** `card`: the look of each one, which is the one of the other cards of the page. */
+function BoosterProfiles({ card }: { card: string }) {
+  const query = useQuery({
     queryKey: ['boosters'],
     queryFn: async () => {
       const res = await customerApi.getBoosters()
@@ -17,107 +25,60 @@ function BoosterProfiles() {
     refetchInterval: 30_000,
   })
 
-  if (isLoading) {
-    return (
-      <div className="text-center py-8 text-gray-400">Loading boosters...</div>
-    )
+  const { data: boosters } = query
+
+  if (query.isLoading) {
+    return <Loading>Loading the boosters...</Loading>
   }
 
+  if (query.isLoadingError) return <FailedQuery query={query} what="the boosters" />
+
   if (!boosters?.length) {
-    return (
-      <div className="text-center py-8 text-gray-400">
-        No boosters available at the moment.
-      </div>
-    )
+    return <EmptyState variant="generic" title="No Boosters Yet" />
   }
 
   const displayed = boosters.slice(0, HOMEPAGE_DISPLAY_LIMIT)
-  const hasMore = boosters.length > HOMEPAGE_DISPLAY_LIMIT
 
   return (
-    <>
-      <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {displayed.map((booster) => (
-          <Link key={booster.id} to={`/boosters/${booster.id}`} className="card hover:border-wow-gold/50 transition-colors block">
-            <div className="flex items-start space-x-4">
-              {booster.discord_avatar ? (
-                <img
-                  src={booster.discord_avatar}
-                  alt=""
-                  className="w-16 h-16 rounded-full"
-                />
-              ) : (
-                <div className="w-16 h-16 rounded-full bg-gray-700 flex items-center justify-center text-2xl">
-                  🎮
-                </div>
-              )}
-              <div className="flex-1">
-                <div className="flex items-center justify-between">
-                  <h3 className="font-bold text-lg">{booster.discord_username}</h3>
-                  <span
-                    className={`w-3 h-3 rounded-full ${
-                      booster.is_available ? 'bg-green-500' : 'bg-gray-500'
-                    }`}
-                    title={booster.is_available ? 'Available' : 'Busy'}
-                  />
-                </div>
-                <StarRating rating={booster.average_rating} />
-              </div>
+    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+      {displayed.map((booster) => (
+        <Link key={booster.id} to={`/boosters/${booster.id}`} className={card}>
+          <div className="flex items-start space-x-4">
+            <Avatar src={booster.discord_avatar} name={booster.discord_username} className="w-16 h-16 text-2xl" />
+            <div className="flex-1 min-w-0">
+              <h3 className="font-bold text-lg min-w-0 break-words">{booster.discord_username}</h3>
+              <StarRating rating={booster.average_rating} />
             </div>
-
-            {booster.booster_bio && (
-              <p className="mt-4 text-gray-300 text-sm">{booster.booster_bio}</p>
-            )}
-
-            <div className="mt-4 flex flex-wrap gap-2">
-              {booster.booster_specialties.map((specialty, index) => (
-                <span
-                  key={index}
-                  className="px-2 py-1 bg-wow-accent/30 text-wow-gold text-xs rounded"
-                >
-                  {specialty}
-                </span>
+          </div>
+          {booster.booster_bio && (
+            <p className="mt-4 text-gray-300 text-sm">{booster.booster_bio}</p>
+          )}
+          <div className="mt-4 flex flex-wrap gap-2">
+            {booster.booster_specialties.map((specialty, index) => (
+              <span
+                key={index}
+                className="px-2 py-1 bg-wow-accent/30 text-wow-gold text-xs rounded"
+              >
+                {categoryName(specialty)}
+              </span>
+            ))}
+          </div>
+          {booster.badges?.length > 0 && (
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {booster.badges.slice(0, 2).map((badge) => (
+                <BoosterBadge key={badge.key} badge={badge} size="sm" />
               ))}
             </div>
-
-            {booster.badges?.length > 0 && (
-              <div className="mt-3 flex flex-wrap gap-1.5">
-                {booster.badges.slice(0, 2).map((badge) => (
-                  <BoosterBadge key={badge.key} badge={badge} size="sm" />
-                ))}
-              </div>
-            )}
-
-            <div className="mt-4 pt-4 border-t border-gray-700 flex items-center justify-between text-sm">
-              <span className="text-gray-400">
-                {booster.total_completed} orders completed
-              </span>
-              <span
-                className={`px-2 py-1 rounded text-xs ${
-                  booster.is_available
-                    ? 'bg-green-500/20 text-green-400'
-                    : 'bg-gray-500/20 text-gray-400'
-                }`}
-              >
-                {booster.is_available ? 'Available Now' : 'Currently Busy'}
-              </span>
-            </div>
-          </Link>
-        ))}
-      </div>
-
-      {hasMore && (
-        <div className="text-center mt-8">
-          <Link
-            to="/join-team"
-            className="inline-flex items-center gap-2 text-wow-gold hover:text-yellow-300 transition-colors font-semibold"
-          >
-            View All {boosters.length} Boosters
-            <span aria-hidden="true">&rarr;</span>
-          </Link>
-        </div>
-      )}
-    </>
+          )}
+          <div className="mt-4 pt-4 border-t border-gray-700 flex items-center justify-between text-sm">
+            <span className="text-gray-400">
+              {counted(booster.total_completed, 'order')} completed
+            </span>
+            <StatusBadge kind="booster" status={availability(booster.is_available)} />
+          </div>
+        </Link>
+      ))}
+    </div>
   )
 }
 

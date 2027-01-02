@@ -5,11 +5,9 @@
 User-agent: *
 Allow: /
 Allow: /services
-Allow: /bundles
+Allow: /raids
 Allow: /join-team
-Allow: /become-advertiser
 Allow: /affiliate
-Allow: /order-lookup
 Allow: /terms
 Allow: /privacy
 Allow: /legal

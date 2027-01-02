@@ -25,13 +25,15 @@ from app.models.order import (
     TransitionType,
     _utc_now_naive,
 )
+from tests.conftest import make_token
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 
 async def _create_confirmed_order(admin_client, test_service, region="eu"):
-    """Helper: create and confirm an order via API."""
-    create_resp = await admin_client.post("/orders", json={
+    """Helper: the customer of the tests creates an order via API, and the admin confirms it."""
+    buyer = {"Authorization": f"Bearer {make_token('900000000000100001')}"}
+    create_resp = await admin_client.post("/orders", headers=buyer, json={
         "service_id": str(test_service.id),
         "character_name": "StepTest",
         "character_realm": "Silvermoon",
@@ -50,12 +52,10 @@ async def _create_confirmed_order(admin_client, test_service, region="eu"):
 
 async def _roll_and_end(admin_client, booster_client, order_id):
     """Helper: start roll, booster rolls, admin ends roll."""
-    start_resp = await admin_client.post(f"/orders/{order_id}/start-roll", json={
-        "roll_duration_minutes": 5,
-    })
+    start_resp = await admin_client.patch(f"/orders/{order_id}", json={"status": "rolling"})
     assert start_resp.status_code == 200
 
-    roll_resp = await booster_client.post(f"/orders/{order_id}/roll")
+    roll_resp = await booster_client.post(f"/orders/{order_id}/roll", json={"role": "tank"})
     assert roll_resp.status_code == 200
 
     end_resp = await admin_client.post(f"/orders/{order_id}/end-roll")
@@ -124,11 +124,13 @@ class TestSequentialStepAdvancement:
     """Task 2 backend validation: WAITING -> PREPARING -> ... -> WAITING_COMPLETION."""
 
     async def test_full_step_sequence(
-        self, admin_client, booster_client, test_service
+        self, admin_client, booster_client, bot_client, test_service
     ):
         """Booster advances through all steps sequentially via PATCH /orders/{id}/tracking."""
         order_id = await _create_in_progress_order(admin_client, booster_client, test_service)
 
+        details = (await admin_client.get(f"/orders/{order_id}")).json()
+        number = details["order_number"]
         steps = ["preparing", "in_progress", "final_stage", "wrapping_up", "waiting_completion"]
         for step in steps:
             resp = await booster_client.patch(
@@ -137,6 +139,15 @@ class TestSequentialStepAdvancement:
             )
             assert resp.status_code == 200, f"Failed to advance to {step}: {resp.text}"
             assert resp.json()["current_step"] == step
+            info = (await bot_client.get(f"/bot/orders/{number}")).json()
+            listing = (await bot_client.get("/bot/orders", params={
+                "customer_discord_id": info["customer_discord_id"],
+            })).json()["orders"]
+            matching = next(row for row in listing if row["id"] == order_id)
+            admin = (await admin_client.get(f"/orders/{order_id}")).json()
+            for record in (info, matching, admin):
+                assert record["status"] == "in_progress"
+                assert record["current_step"] == step
 
 
 class TestSkipStepRejection:
@@ -205,28 +216,28 @@ class TestTrackingAuthorization:
     async def test_wrong_booster_cannot_update_tracking(
         self, admin_client, booster_client, booster2_client, test_service
     ):
-        """A different booster (not assigned) gets 409."""
+        """A different booster gets 403: the order was never theirs."""
         order_id = await _create_in_progress_order(admin_client, booster_client, test_service)
 
         resp = await booster2_client.patch(
             f"/orders/{order_id}/tracking",
             json={"step": "preparing"},
         )
-        assert resp.status_code == 409
-        assert "reassigned" in resp.json()["detail"].lower()
+        assert resp.status_code == 403
+        assert resp.json()["detail"] == "You are not assigned to this order"
 
     async def test_customer_cannot_update_tracking(
         self, admin_client, booster_client, customer_client, test_service
     ):
-        """Customer role gets 409 (not the assigned booster)."""
+        """The customer gets 403: they are not the assigned booster."""
         order_id = await _create_in_progress_order(admin_client, booster_client, test_service)
 
         resp = await customer_client.patch(
             f"/orders/{order_id}/tracking",
             json={"step": "preparing"},
         )
-        assert resp.status_code == 409
-        assert "reassigned" in resp.json()["detail"].lower()
+        assert resp.status_code == 403
+        assert resp.json()["detail"] == "You are not assigned to this order"
 
 
 class TestTrackingOrderStatusGuard:
@@ -352,7 +363,7 @@ class TestOrderCompletion:
 
         resp = await booster_client.post(f"/orders/{order_id}/complete")
         assert resp.status_code == 400
-        assert "waiting_completion" in resp.json()["detail"]
+        assert resp.json()["detail"] == "Move the order to its last stage first: Waiting for Completion"
 
     async def test_complete_at_preparing_step_rejected(
         self, admin_client, booster_client, test_service
@@ -368,7 +379,7 @@ class TestOrderCompletion:
 
         resp = await booster_client.post(f"/orders/{order_id}/complete")
         assert resp.status_code == 400
-        assert "waiting_completion" in resp.json()["detail"]
+        assert resp.json()["detail"] == "Move the order to its last stage first: Waiting for Completion"
 
     async def test_admin_completes_at_any_step(
         self, admin_client, booster_client, test_service

@@ -1,440 +1,200 @@
-import { useState } from 'react'
+import { useState, type FormEvent } from 'react'
+import { flushSync } from 'react-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
 import { customerApi, SavedCharacter, CreateCharacterData, UpdateCharacterData } from '../services/api'
-import { WOW_CLASSES } from '../utils/wow-constants'
-import { AxiosError } from 'axios'
+import type { Region } from '../types/region'
+import { apiReason } from '../utils/apiError'
+import { goToFirstWrong, nameProblem } from '../utils/fields'
+import { characterIn } from '../utils/format'
+import { nameOfKey } from '../utils/wow-constants'
+import { ConfirmAction } from './admin/shared/ConfirmAction'
+import Choice, { FACTIONS, regionOptions, type Faction } from './Choice'
+import ClassSelect from './ClassSelect'
+import Field from './ui/Field'
+import { FailedQuery } from './ui/QueryError'
 
-const factionColors = {
-  alliance: 'bg-blue-600',
-  horde: 'bg-red-600',
-}
-
-interface EditFormData {
+interface Written {
   name: string
   realm: string
-  region: string
-  faction: string
+  region: Region | ''
+  faction: Faction | ''
   character_class: string
   is_default: boolean
 }
 
-interface EditFormErrors {
-  name?: string
-  realm?: string
+/** Nobody has said the region nor the faction yet, and an order that is made with it takes them. */
+const NEW_CHARACTER: Written = { name: '', realm: '', region: '', faction: '', character_class: '', is_default: false }
+const written = (one: SavedCharacter): Written => ({
+  name: one.name, realm: one.realm, region: one.region as Region, faction: one.faction as Faction, character_class: one.character_class || '', is_default: one.is_default,
+})
+
+interface CharacterFormProps {
+  id: string
+  start: Written
+  isPending: boolean
+  /** Why it was not saved. */
+  refusal: string | null
+  onSave: (character: Written) => void
+  onCancel: () => void
 }
+
+/** A character, new or not, with everything that an order takes from it. */
+function CharacterForm({ id, start, isPending, refusal, onSave, onCancel }: CharacterFormProps) {
+  const [character, setCharacter] = useState(start)
+  const [wrong, setWrong] = useState<Partial<Record<keyof Written, string>>>({})
+  const change = (what: Partial<Written>) => {
+    setCharacter({ ...character, ...what })
+    setWrong({ ...wrong, ...Object.fromEntries(Object.keys(what).map((name) => [name, undefined])) })
+  }
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const problems = {
+      name: nameProblem('Name', character.name), realm: nameProblem('Realm', character.realm),
+      region: character.region ? undefined : 'Region is required', faction: character.faction ? undefined : 'Faction is required',
+    }
+    flushSync(() => setWrong(problems))
+    if (Object.values(problems).some(Boolean)) return goToFirstWrong(event.currentTarget)
+    onSave({ ...character, name: character.name.trim(), realm: character.realm.trim() })
+  }
+  const box = 'min-h-[44px] aria-invalid:border-red-500'
+
+  return (
+    <form onSubmit={submit} noValidate className="space-y-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <Field label="Name" required error={wrong.name}>
+          {(control) => <input {...control} type="text" className={`input ${box}`} maxLength={50} value={character.name} onChange={(e) => change({ name: e.target.value })} />}
+        </Field>
+        <Field label="Realm" required error={wrong.realm}>
+          {(control) => <input {...control} type="text" className={`input ${box}`} maxLength={50} value={character.realm} onChange={(e) => change({ realm: e.target.value })} />}
+        </Field>
+        <Choice id={`${id}-region`} name="Region" options={regionOptions()} value={character.region} error={wrong.region} onChange={(region) => change({ region })} />
+        <Choice id={`${id}-faction`} name="Faction" options={FACTIONS} value={character.faction} error={wrong.faction} onChange={(faction) => change({ faction })} />
+        <Field label="Class" optional>
+          {(control) => <ClassSelect {...control} className={`select ${box}`} value={character.character_class} onChange={(key) => change({ character_class: key })} />}
+        </Field>
+        <label className="flex items-center gap-3 min-h-[44px] sm:self-end text-sm cursor-pointer">
+          <input type="checkbox" className="w-5 h-5 shrink-0" checked={character.is_default} onChange={(e) => change({ is_default: e.target.checked })} />
+          Set as default
+        </label>
+      </div>
+      {refusal && <p className="text-sm text-red-400" role="alert">{refusal}</p>}
+      <div className="flex gap-3 sm:justify-end">
+        <button type="button" onClick={onCancel} className="btn-secondary max-sm:flex-1 max-sm:px-3 max-sm:text-sm">Cancel</button>
+        <button type="submit" disabled={isPending} className="btn-primary max-sm:flex-1 max-sm:px-3 max-sm:text-sm">{isPending ? 'Saving...' : 'Save Character'}</button>
+      </div>
+    </form>
+  )
+}
+
+/** Only what is different. A class that is taken off is said. */
+function changesOf(one: SavedCharacter, now: Written): UpdateCharacterData {
+  const before = written(one), changes: UpdateCharacterData = {}
+  if (now.name !== before.name) changes.name = now.name
+  if (now.realm !== before.realm) changes.realm = now.realm
+  if (now.region !== before.region) changes.region = now.region
+  if (now.faction !== before.faction) changes.faction = now.faction
+  if (now.character_class !== before.character_class) changes.character_class = now.character_class || null
+  if (now.is_default !== before.is_default) changes.is_default = now.is_default
+  return changes
+}
+
+const ACTION = 'text-sm min-w-[44px] min-h-[44px] flex items-center justify-center hover:underline'
 
 function SavedCharacters() {
   const queryClient = useQueryClient()
-  const [showForm, setShowForm] = useState(false)
-  const [editingId, setEditingId] = useState<string | null>(null)
-  const [editFormData, setEditFormData] = useState<EditFormData>({
-    name: '',
-    realm: '',
-    region: 'eu',
-    faction: 'horde',
-    character_class: '',
-    is_default: false,
-  })
-  const [editErrors, setEditErrors] = useState<EditFormErrors>({})
-  const [editApiError, setEditApiError] = useState<string | null>(null)
-  const [formData, setFormData] = useState<CreateCharacterData>({
-    name: '',
-    realm: '',
-    region: 'eu',
-    faction: 'horde',
-    character_class: '',
-    is_default: false,
-  })
+  // The one that is open: its id, or a new one
+  const [opened, setOpened] = useState<string | 'new' | null>(null)
+  const [asked, setAsked] = useState<SavedCharacter | null>(null)
 
-  const { data: characters, isLoading } = useQuery({
+  const query = useQuery({
     queryKey: ['saved-characters'],
-    queryFn: async () => {
-      const res = await customerApi.getCharacters()
-      return res.data as SavedCharacter[]
-    },
+    queryFn: async () => (await customerApi.getCharacters()).data as SavedCharacter[],
   })
+  const characters = query.data
 
-  const createMutation = useMutation({
-    mutationFn: (data: CreateCharacterData) => customerApi.createCharacter(data),
+  const save = useMutation({
+    mutationFn: async ({ one, now }: { one?: SavedCharacter; now: Written }) => {
+      if (!one) return void await customerApi.createCharacter(now satisfies CreateCharacterData)
+      const changes = changesOf(one, now)
+      if (Object.keys(changes).length > 0) await customerApi.updateCharacter(one.id, changes)
+    },
     onSuccess: () => {
+      setOpened(null)
+      toast.success('Character saved')
       queryClient.invalidateQueries({ queryKey: ['saved-characters'] })
-      setShowForm(false)
-      setFormData({
-        name: '',
-        realm: '',
-        region: 'eu',
-        faction: 'horde',
-        character_class: '',
-        is_default: false,
-      })
     },
   })
-
-  const updateMutation = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: UpdateCharacterData }) =>
-      customerApi.updateCharacter(id, data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['saved-characters'] })
-      setEditingId(null)
-      setEditErrors({})
-      setEditApiError(null)
-    },
-    onError: (error: AxiosError<{ detail?: string }>) => {
-      const detail = error.response?.data?.detail
-      setEditApiError(detail || 'Failed to update character. Please try again.')
-    },
-  })
-
-  const deleteMutation = useMutation({
+  const remove = useMutation({
     mutationFn: (id: string) => customerApi.deleteCharacter(id),
     onSuccess: () => {
+      toast.success('Character deleted')
       queryClient.invalidateQueries({ queryKey: ['saved-characters'] })
     },
+    onError: (error) => toast.error(apiReason(error, 'Failed to delete the character')),
+    onSettled: () => setAsked(null),
   })
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
-    createMutation.mutate(formData)
+  const show = (which: string | null) => {
+    save.reset()
+    setOpened(which)
   }
-
-  const startEdit = (char: SavedCharacter) => {
-    setEditingId(char.id)
-    setEditFormData({
-      name: char.name,
-      realm: char.realm,
-      region: char.region,
-      faction: char.faction,
-      character_class: char.character_class || '',
-      is_default: char.is_default,
-    })
-    setEditErrors({})
-    setEditApiError(null)
-  }
-
-  const cancelEdit = () => {
-    setEditingId(null)
-    setEditErrors({})
-    setEditApiError(null)
-  }
-
-  const validateEditForm = (): boolean => {
-    const errors: EditFormErrors = {}
-    if (!editFormData.name.trim()) {
-      errors.name = 'Name is required'
-    } else if (editFormData.name.trim().length < 2) {
-      errors.name = 'Name must be at least 2 characters'
-    } else if (editFormData.name.trim().length > 50) {
-      errors.name = 'Name must be 50 characters or less'
-    }
-    if (!editFormData.realm.trim()) {
-      errors.realm = 'Realm is required'
-    } else if (editFormData.realm.trim().length < 2) {
-      errors.realm = 'Realm must be at least 2 characters'
-    } else if (editFormData.realm.trim().length > 50) {
-      errors.realm = 'Realm must be 50 characters or less'
-    }
-    setEditErrors(errors)
-    return Object.keys(errors).length === 0
-  }
-
-  const handleEditSave = (charId: string) => {
-    if (!validateEditForm()) return
-
-    const original = characters?.find(c => c.id === charId)
-    if (!original) return
-
-    const updateData: UpdateCharacterData = {}
-    if (editFormData.name.trim() !== original.name) updateData.name = editFormData.name.trim()
-    if (editFormData.realm.trim() !== original.realm) updateData.realm = editFormData.realm.trim()
-    if (editFormData.region !== original.region) updateData.region = editFormData.region
-    if (editFormData.faction !== original.faction) updateData.faction = editFormData.faction
-    if ((editFormData.character_class || null) !== original.character_class) {
-      updateData.character_class = editFormData.character_class || null
-    }
-    if (editFormData.is_default !== original.is_default) updateData.is_default = editFormData.is_default
-
-    if (Object.keys(updateData).length === 0) {
-      setEditingId(null)
-      return
-    }
-
-    updateMutation.mutate({ id: charId, data: updateData })
-  }
+  const form = (id: string, one?: SavedCharacter) => (
+    <CharacterForm
+      id={id} start={one ? written(one) : NEW_CHARACTER} isPending={save.isPending}
+      refusal={save.isError ? apiReason(save.error, 'Failed to save the character. Please try again.') : null}
+      onSave={(now) => save.mutate({ one, now })} onCancel={() => show(null)}
+    />
+  )
 
   return (
-    <div className="card">
-      <div className="flex items-center justify-between mb-4">
-        <h2 className="text-xl font-bold">Saved Characters</h2>
-        <button
-          onClick={() => setShowForm(!showForm)}
-          className="text-sm text-wow-gold hover:underline"
-        >
-          {showForm ? 'Cancel' : '+ Add Character'}
-        </button>
+    <section aria-labelledby="saved-characters-title" className="card p-4 sm:p-6">
+      <div className="flex items-center justify-between gap-3 mb-4">
+        <h2 id="saved-characters-title" className="text-lg sm:text-xl font-bold">Saved Characters</h2>
+        {opened !== 'new' && <button type="button" onClick={() => show('new')} className={`${ACTION} text-wow-gold shrink-0`}>+ Add Character</button>}
       </div>
 
-      {showForm && (
-        <form onSubmit={handleSubmit} className="mb-6 p-4 bg-gray-800 rounded-lg">
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm text-gray-400 mb-1">Character Name</label>
-              <input
-                type="text"
-                className="input"
-                value={formData.name}
-                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                required
-                minLength={2}
-                maxLength={50}
-              />
-            </div>
-            <div>
-              <label className="block text-sm text-gray-400 mb-1">Realm</label>
-              <input
-                type="text"
-                className="input"
-                value={formData.realm}
-                onChange={(e) => setFormData({ ...formData, realm: e.target.value })}
-                required
-                minLength={2}
-                maxLength={50}
-              />
-            </div>
-            <div>
-              <label className="block text-sm text-gray-400 mb-1">Region</label>
-              <select
-                className="input"
-                value={formData.region}
-                onChange={(e) => setFormData({ ...formData, region: e.target.value })}
-              >
-                <option value="eu">EU</option>
-                <option value="us">US</option>
-                <option value="kr">KR</option>
-                <option value="tw">TW</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-sm text-gray-400 mb-1">Faction</label>
-              <select
-                className="input"
-                value={formData.faction}
-                onChange={(e) => setFormData({ ...formData, faction: e.target.value })}
-              >
-                <option value="horde">Horde</option>
-                <option value="alliance">Alliance</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-sm text-gray-400 mb-1">Class (Optional)</label>
-              <select
-                className="input"
-                value={formData.character_class || ''}
-                onChange={(e) => setFormData({ ...formData, character_class: e.target.value })}
-              >
-                <option value="">Select class...</option>
-                {WOW_CLASSES.map((cls) => (
-                  <option key={cls} value={cls.toLowerCase().replace(/ /g, '_')}>
-                    {cls}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="flex items-end">
-              <label className="flex items-center space-x-2">
-                <input
-                  type="checkbox"
-                  checked={formData.is_default}
-                  onChange={(e) => setFormData({ ...formData, is_default: e.target.checked })}
-                  className="rounded"
-                />
-                <span className="text-sm">Set as default</span>
-              </label>
-            </div>
-          </div>
-          <button
-            type="submit"
-            disabled={createMutation.isPending}
-            className="btn-primary mt-4"
-          >
-            {createMutation.isPending ? 'Saving...' : 'Save Character'}
-          </button>
-        </form>
-      )}
+      {opened === 'new' && <div className="mb-4 p-4 bg-wow-accent/40 rounded-lg">{form('new-character')}</div>}
 
-      {isLoading ? (
-        <div className="text-gray-400">Loading...</div>
+      {query.isLoading ? (
+        <div role="status" aria-label="Loading" className="space-y-3">
+          {[1, 2].map((n) => <div key={n} className="h-16 bg-wow-accent/40 rounded-lg animate-pulse" />)}
+        </div>
+      ) : query.isLoadingError ? (
+        <FailedQuery query={query} what="your characters" />
       ) : !characters?.length ? (
-        <p className="text-gray-400 text-sm">
-          No saved characters yet. Add one for faster ordering!
-        </p>
+        opened !== 'new' && <p className="text-gray-400 text-sm">No characters yet. The ones that you save here fill in your orders</p>
       ) : (
-        <div className="space-y-3">
-          {characters.map((char) => (
-            <div
-              key={char.id}
-              className="p-3 bg-gray-800 rounded-lg"
-            >
-              {editingId === char.id ? (
-                <div className="space-y-3">
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label htmlFor={`edit-name-${char.id}`} className="block text-xs text-gray-400 mb-1">Name</label>
-                      <input
-                        id={`edit-name-${char.id}`}
-                        type="text"
-                        className={`input w-full min-h-[44px] text-sm ${editErrors.name ? 'border-red-500' : ''}`}
-                        value={editFormData.name}
-                        onChange={(e) => setEditFormData({ ...editFormData, name: e.target.value })}
-                        aria-required="true"
-                        aria-invalid={!!editErrors.name}
-                        minLength={2}
-                        maxLength={50}
-                      />
-                      {editErrors.name && (
-                        <span className="text-red-400 text-xs" role="alert">{editErrors.name}</span>
-                      )}
-                    </div>
-                    <div>
-                      <label htmlFor={`edit-realm-${char.id}`} className="block text-xs text-gray-400 mb-1">Realm</label>
-                      <input
-                        id={`edit-realm-${char.id}`}
-                        type="text"
-                        className={`input w-full min-h-[44px] text-sm ${editErrors.realm ? 'border-red-500' : ''}`}
-                        value={editFormData.realm}
-                        onChange={(e) => setEditFormData({ ...editFormData, realm: e.target.value })}
-                        aria-required="true"
-                        aria-invalid={!!editErrors.realm}
-                        minLength={2}
-                        maxLength={50}
-                      />
-                      {editErrors.realm && (
-                        <span className="text-red-400 text-xs" role="alert">{editErrors.realm}</span>
-                      )}
-                    </div>
-                    <div>
-                      <label htmlFor={`edit-region-${char.id}`} className="block text-xs text-gray-400 mb-1">Region</label>
-                      <select
-                        id={`edit-region-${char.id}`}
-                        className="input w-full min-h-[44px] text-sm"
-                        value={editFormData.region}
-                        onChange={(e) => setEditFormData({ ...editFormData, region: e.target.value })}
-                      >
-                        <option value="eu">EU</option>
-                        <option value="us">US</option>
-                        <option value="kr">KR</option>
-                        <option value="tw">TW</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label htmlFor={`edit-faction-${char.id}`} className="block text-xs text-gray-400 mb-1">Faction</label>
-                      <select
-                        id={`edit-faction-${char.id}`}
-                        className="input w-full min-h-[44px] text-sm"
-                        value={editFormData.faction}
-                        onChange={(e) => setEditFormData({ ...editFormData, faction: e.target.value })}
-                      >
-                        <option value="horde">Horde</option>
-                        <option value="alliance">Alliance</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label htmlFor={`edit-class-${char.id}`} className="block text-xs text-gray-400 mb-1">Class</label>
-                      <select
-                        id={`edit-class-${char.id}`}
-                        className="input w-full min-h-[44px] text-sm"
-                        value={editFormData.character_class}
-                        onChange={(e) => setEditFormData({ ...editFormData, character_class: e.target.value })}
-                      >
-                        <option value="">Select class...</option>
-                        {WOW_CLASSES.map((cls) => (
-                          <option key={cls} value={cls.toLowerCase().replace(/ /g, '_')}>
-                            {cls}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div className="flex items-end">
-                      <label className="flex items-center space-x-2">
-                        <input
-                          type="checkbox"
-                          checked={editFormData.is_default}
-                          onChange={(e) => setEditFormData({ ...editFormData, is_default: e.target.checked })}
-                          className="rounded"
-                        />
-                        <span className="text-xs">Default</span>
-                      </label>
-                    </div>
+        <ul className="space-y-3">
+          {characters.map((one) => (
+            <li key={one.id} className="p-4 bg-wow-accent/40 rounded-lg">
+              {opened === one.id ? form(one.id, one) : (
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0 break-words">
+                    <span className="font-medium">{characterIn(one)}</span>
+                    {one.is_default && <span className="ml-2 text-xs bg-wow-gold/20 text-wow-gold px-2 py-0.5 rounded">Default</span>}
+                    {one.character_class && <span className="block text-sm text-gray-400">{nameOfKey(one.character_class)}</span>}
                   </div>
-                  {editApiError && (
-                    <div className="bg-red-500/20 border border-red-500 rounded p-2 text-red-400 text-xs" role="alert">
-                      {editApiError}
-                    </div>
-                  )}
-                  <div className="flex gap-2">
-                    <button
-                      onClick={() => handleEditSave(char.id)}
-                      disabled={updateMutation.isPending}
-                      className="btn-primary text-sm min-h-[44px] px-4"
-                      aria-label={`Save changes to ${char.name}`}
-                    >
-                      {updateMutation.isPending ? 'Saving...' : 'Save'}
-                    </button>
-                    <button
-                      onClick={cancelEdit}
-                      className="btn-secondary text-sm min-h-[44px] px-4"
-                      aria-label="Cancel editing"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center space-x-3">
-                    <div
-                      className={`w-2 h-8 rounded ${
-                        factionColors[char.faction as keyof typeof factionColors] || 'bg-gray-600'
-                      }`}
-                    />
-                    <div>
-                      <div className="font-medium flex items-center space-x-2">
-                        <span>{char.name}</span>
-                        {char.is_default && (
-                          <span className="text-xs bg-wow-gold/20 text-wow-gold px-2 py-0.5 rounded">
-                            Default
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-sm text-gray-400">
-                        {char.realm} ({char.region.toUpperCase()})
-                        {char.character_class && ` - ${char.character_class}`}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <button
-                      onClick={() => startEdit(char)}
-                      className="text-wow-gold hover:text-wow-gold/80 text-sm min-w-[44px] min-h-[44px] flex items-center justify-center"
-                      aria-label={`Edit ${char.name}`}
-                    >
-                      Edit
-                    </button>
-                    <button
-                      onClick={() => deleteMutation.mutate(char.id)}
-                      disabled={deleteMutation.isPending}
-                      className="text-red-400 hover:text-red-300 text-sm min-w-[44px] min-h-[44px] flex items-center justify-center"
-                      aria-label={`Delete ${char.name}`}
-                    >
-                      Delete
-                    </button>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <button type="button" onClick={() => show(one.id)} className={`${ACTION} text-wow-gold`} aria-label={`Edit ${one.name}`}>Edit</button>
+                    <button type="button" onClick={() => setAsked(one)} className={`${ACTION} text-red-400`} aria-label={`Delete ${one.name}`}>Delete</button>
                   </div>
                 </div>
               )}
-            </div>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
-    </div>
+
+      <ConfirmAction
+        isOpen={!!asked}
+        title="Delete Character?"
+        message={asked ? `${characterIn(asked)} will not be in your characters any more. Your orders stay as they are.` : ''}
+        confirmLabel="Delete"
+        isPending={remove.isPending}
+        onConfirm={() => asked && remove.mutate(asked.id)}
+        onCancel={() => setAsked(null)}
+      />
+    </section>
   )
 }
 

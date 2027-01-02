@@ -52,7 +52,9 @@ _test_settings.bot_api_key = "test-bot-api-key-12345"
 
 from app.database import Base, get_db
 import app.models  # noqa: F401 — import all models to register with Base.metadata
-from app.models import User, UserRole, Service, ServiceCategory
+from app.models import AdvertiserTier, ReferralRewardConfig, TierConfig, User, UserRole, Service, ServiceCategory
+from app.models.game import Game
+from app.permissions import ALL_PERMISSIONS
 from app.services.auth import create_access_token
 
 
@@ -67,15 +69,24 @@ def _utc_now_naive() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
+# What an advertiser earns in each tier (basis points), the orders in 30 days that lead to it and the part of them that
+# is completed. A real database gets these rows from its migrations, and the tests make their tables without them.
+ADVERTISER_TIER_ROWS = {
+    AdvertiserTier.BRONZE: (1500, 0, 0.0), AdvertiserTier.SILVER: (2000, 10, 0.80), AdvertiserTier.GOLD: (2500, 25, 0.85),
+    AdvertiserTier.PLATINUM: (3000, 50, 0.90), AdvertiserTier.DIAMOND: (3200, None, 0.90),
+}
+
 # ---------------------------------------------------------------------------
 # Database engine (session-scoped: created once, shared across all tests)
 # ---------------------------------------------------------------------------
 
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 
+_found: dict = {}  # once a test asks for the database: its engine, and how many rows each table has between two files
+
 # Production database names that must NEVER be targeted by tests.
 # The test suite runs DROP SCHEMA CASCADE which destroys ALL data.
-_FORBIDDEN_DB_NAMES = frozenset({"wow_pos", "infinityboost", "production"})
+_FORBIDDEN_DB_NAMES = frozenset({"wow_pos", "infinityboost", "production", "ib_local"})
 
 
 @pytest_asyncio.fixture(scope="session", loop_scope="session")
@@ -94,8 +105,10 @@ async def db_engine():
         )
 
     # Safety: refuse to run against production databases
-    db_name = TEST_DATABASE_URL.rsplit("/", 1)[-1].split("?")[0]
-    if db_name in _FORBIDDEN_DB_NAMES:
+    db_name = (sqlalchemy.engine.make_url(TEST_DATABASE_URL).database or "").lower()
+    if db_name in _FORBIDDEN_DB_NAMES or not (
+        db_name == "test" or db_name.endswith("_test") or db_name.startswith("test_")
+    ):
         pytest.fail(
             f"REFUSING to run tests against database '{db_name}'. "
             f"Tests use DROP SCHEMA CASCADE which destroys ALL data. "
@@ -117,13 +130,37 @@ async def db_engine():
         # Create sequences that Alembic migrations add outside of SQLAlchemy models
         await conn.execute(text("CREATE SEQUENCE IF NOT EXISTS order_number_seq START WITH 1 INCREMENT BY 1"))
 
+    _found.update(engine=engine, rows=await _rows(engine))
     yield engine
+    _found.clear()
 
     # Teardown: drop everything and dispose
     async with engine.begin() as conn:
         await conn.execute(text("DROP SCHEMA public CASCADE"))
         await conn.execute(text("CREATE SCHEMA public"))
     await engine.dispose()
+
+
+# ---------------------------------------------------------------------------
+# Each file leaves the database as it found it
+# ---------------------------------------------------------------------------
+
+
+async def _rows(engine) -> dict[str, int]:
+    tables = " UNION ALL ".join(f"SELECT '{name}', count(*) FROM {name}" for name in Base.metadata.tables)
+    async with engine.connect() as conn:
+        return dict(tuple(row) for row in await conn.execute(text(tables)))
+
+
+@pytest_asyncio.fixture(scope="module", loop_scope="session", autouse=True)
+async def _nothing_is_left(request):
+    """A test that opens its own connections saves what it writes, and takes it away in the end. What it forgets would only break
+    another file, and only in some orders: the suite runs whole in one place and in parts in another."""
+    yield
+    if _found:
+        before, _found["rows"] = _found["rows"], await _rows(_found["engine"])
+        left = {name: f"{before[name]} -> {rows}" for name, rows in _found["rows"].items() if rows != before[name]}
+        assert not left, f"{request.node.name} changed how many rows there are: {left}"
 
 
 # ---------------------------------------------------------------------------
@@ -135,24 +172,38 @@ async def db_engine():
 def _reset_rate_limiters():
     """Clear all in-memory rate limiter state before each test."""
     from app.middleware import (
+        BoundedRateLimiter,
+        good_partner_keys,
         rate_limit_auth,
         rate_limit_strict,
         rate_limit_submissions,
         rate_limit_uploads,
+        rate_limit_evidence,
         rate_limit_orders,
+        rate_limit_advertiser_orders,
         rate_limit_admin_mutations,
         rate_limit_payment_mutations,
+        rate_limit_partner,
     )
+    from app.websocket import manager
+    global_limiter = BoundedRateLimiter.get_instance()
+    if global_limiter is not None:
+        global_limiter.requests.clear()
+    good_partner_keys.clear()
     for limiter in (
         rate_limit_auth,
         rate_limit_strict,
         rate_limit_submissions,
         rate_limit_uploads,
+        rate_limit_evidence,
         rate_limit_orders,
+        rate_limit_advertiser_orders,
         rate_limit_admin_mutations,
         rate_limit_payment_mutations,
+        rate_limit_partner,
     ):
         limiter._hits.clear()
+    manager.opened._hits.clear()
 
 
 # ---------------------------------------------------------------------------
@@ -180,7 +231,7 @@ async def _seed_data(session_factory):
 
     customer = User(
         id=uuid.uuid4(),
-        discord_id="test_customer_100001",
+        discord_id="900000000000100001",
         discord_username="TestCustomer",
         role=UserRole.CUSTOMER,
         roles=["customer"],
@@ -190,7 +241,7 @@ async def _seed_data(session_factory):
     )
     booster = User(
         id=uuid.uuid4(),
-        discord_id="test_booster_100002",
+        discord_id="900000000000100002",
         discord_username="TestBooster",
         role=UserRole.BOOSTER,
         roles=["customer", "booster"],
@@ -202,7 +253,7 @@ async def _seed_data(session_factory):
 
     booster2 = User(
         id=uuid.uuid4(),
-        discord_id="test_booster2_100004",
+        discord_id="900000000000100004",
         discord_username="TestBooster2",
         role=UserRole.BOOSTER,
         roles=["customer", "booster"],
@@ -213,18 +264,18 @@ async def _seed_data(session_factory):
     )
     admin = User(
         id=uuid.uuid4(),
-        discord_id="test_admin_100003",
+        discord_id="900000000000100003",
         discord_username="TestAdmin",
         role=UserRole.ADMIN,
         roles=["customer", "admin"],
         is_guild_member=True,
-        admin_permissions=["*"],
+        admin_permissions=ALL_PERMISSIONS,
         created_at=now,
         updated_at=now,
     )
     advertiser = User(
         id=uuid.uuid4(),
-        discord_id="test_advertiser_100005",
+        discord_id="900000000000100005",
         discord_username="TestAdvertiser",
         role=UserRole.ADVERTISER,
         roles=["customer", "advertiser"],
@@ -232,8 +283,11 @@ async def _seed_data(session_factory):
         created_at=now,
         updated_at=now,
     )
+    # With a game, as in the real catalogue: an answer that shows it without reading it before fails here too.
+    game = Game(id=uuid.uuid4(), name="World of Warcraft", slug="seeded-wow", created_at=now)
     service = Service(
         id=uuid.uuid4(),
+        game_id=game.id,
         name="Mythic+ 10 Carry",
         category=ServiceCategory.MYTHIC_PLUS,
         description="Full Mythic+10 dungeon carry with loot trading.",
@@ -245,9 +299,21 @@ async def _seed_data(session_factory):
         created_at=now,
     )
 
+    tiers = [
+        TierConfig(
+            tier_level=tier, display_name=tier.value.capitalize(), commission_rate_bp=rate, min_orders_30d=orders,
+            min_completion_rate=completed, color="#CD7F32", sort_order=number, created_at=now, updated_at=now,
+        ) for number, (tier, (rate, orders, completed)) in enumerate(ADVERTISER_TIER_ROWS.items(), 1)
+    ]
+
+    reward = ReferralRewardConfig(rate_bp=1000, max_gold=50_000, is_active=True, updated_at=now)
+
     async with session_factory() as session:
-        session.add_all([customer, booster, booster2, admin, advertiser, service])
+        session.add_all([customer, booster, booster2, admin, advertiser, game, reward, *tiers])
+        await session.flush()
+        session.add(service)
         await session.commit()
+    _found["rows"] = await _rows(_found["engine"])
 
     return {
         "customer": customer,
@@ -381,8 +447,14 @@ async def client(test_app):
 
 
 def make_token(discord_id: str, expires_delta: timedelta | None = None) -> str:
-    """Create a JWT access token using the app's own token generator."""
-    return create_access_token({"sub": discord_id}, expires_delta)
+    """A token made as the app makes it. It outlives a slow run: the ones of the clients are made once for all the tests, and the app gives 15 minutes."""
+    return create_access_token({"sub": discord_id}, expires_delta or timedelta(hours=6))
+
+
+def channel_id(ago: timedelta = timedelta(), number: int = 0) -> str:
+    """The id of a channel that Discord made then: the id says when."""
+    since = datetime.now(timezone.utc) - ago - datetime(2015, 1, 1, tzinfo=timezone.utc)
+    return str((since // timedelta(milliseconds=1) << 22) + number)
 
 
 @pytest_asyncio.fixture(scope="session", loop_scope="session")
@@ -464,6 +536,12 @@ async def admin_client(test_app, admin_token):
         yield c
 
 
+@pytest.fixture
+def the_owner(monkeypatch, admin_user):
+    """The admin of the tests is the owner of the website: Rates & Rewards are only for them to change."""
+    monkeypatch.setattr(get_settings(), "owner_discord_id", admin_user.discord_id)
+
+
 @pytest_asyncio.fixture(loop_scope="session")
 async def advertiser_client(test_app, advertiser_token):
     """Async HTTP client authenticated as an advertiser."""
@@ -476,12 +554,13 @@ async def advertiser_client(test_app, advertiser_token):
 
 
 @pytest_asyncio.fixture(loop_scope="session")
-async def bot_client(test_app):
-    """Async HTTP client with bot API key for /bot/ endpoints."""
+async def bot_client(test_app, admin_user):
+    """The bot, while the admin of the tests types the commands. The routes of the admins read who it is, and a test about
+    somebody else sends another `admin_discord_id` (test_discord_admins.py has the bot on its own)."""
     from app.config import get_settings
     transport = httpx.ASGITransport(app=test_app)
     headers = {"X-Bot-Key": get_settings().bot_api_key}
     async with httpx.AsyncClient(
-        transport=transport, base_url="http://localhost", headers=headers
+        transport=transport, base_url="http://localhost", headers=headers, params={"admin_discord_id": admin_user.discord_id},
     ) as c:
         yield c

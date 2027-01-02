@@ -1,4 +1,4 @@
-FROM python:3.12-slim
+FROM python:3.12.16-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 
 WORKDIR /app
 
@@ -15,11 +15,7 @@ COPY --chown=appuser:appuser brand_config.py ./brand_config.py
 # Replace hardcoded brand strings with tenant brand name
 # This operates on the copied source inside the image, not on the repo
 RUN sed -i 's/Infinity Boost/__BRAND_NAME__/g' main.py && \
-    find cogs/ -name '*.py' -exec sed -i 's/Infinity Boost/__BRAND_NAME__/g' {} + && \
-    sed -i 's|discord\.gg/infinityboost|__DISCORD_INVITE_PATH__|g' main.py && \
-    find cogs/ -name '*.py' -exec sed -i 's|discord\.gg/infinityboost|__DISCORD_INVITE_PATH__|g' {} + && \
-    sed -i 's|infinityboost\.me|__FRONTEND_DOMAIN__|g' main.py && \
-    find cogs/ -name '*.py' -exec sed -i 's|infinityboost\.me|__FRONTEND_DOMAIN__|g' {} +
+    find cogs/ -name '*.py' -exec sed -i 's/Infinity Boost/__BRAND_NAME__/g' {} +
 
 USER appuser
 CMD ["python", "main.py"]

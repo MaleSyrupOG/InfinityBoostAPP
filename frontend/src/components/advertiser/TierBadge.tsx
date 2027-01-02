@@ -24,6 +24,7 @@ function TierBadge({ tier, color, size = 'md', animate = false }: TierBadgeProps
     </>
   )
 
+  // Somebody has just gone up to it, so it is news: it is read aloud
   if (animate) {
     return (
       <motion.span
@@ -45,7 +46,6 @@ function TierBadge({ tier, color, size = 'md', animate = false }: TierBadgeProps
 
   return (
     <span
-      role="status"
       className={`inline-flex items-center font-bold rounded-lg border ${SIZE_CLASSES[size]}`}
       style={{
         borderColor: color,

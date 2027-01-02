@@ -14,19 +14,6 @@ async def test_mark_walkthrough_seen(admin_client):
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_reset_walkthrough(admin_client):
-    """POST /admin/me/walkthrough/reset resets flag to False."""
-    # Ensure it's marked first
-    await admin_client.patch("/admin/me/walkthrough")
-
-    resp = await admin_client.post("/admin/me/walkthrough/reset")
-    assert resp.status_code == 200
-    data = resp.json()
-    assert data["status"] == "ok"
-    assert data["has_seen_walkthrough"] is False
-
-
-@pytest.mark.asyncio(loop_scope="session")
 async def test_auth_me_includes_walkthrough_field(admin_client):
     """/auth/me response includes has_seen_walkthrough field."""
     resp = await admin_client.get("/auth/me")
@@ -40,9 +27,6 @@ async def test_auth_me_includes_walkthrough_field(admin_client):
 async def test_non_admin_cannot_access_walkthrough(customer_client):
     """Non-admin users get 403 on walkthrough endpoints."""
     resp = await customer_client.patch("/admin/me/walkthrough")
-    assert resp.status_code == 403
-
-    resp = await customer_client.post("/admin/me/walkthrough/reset")
     assert resp.status_code == 403
 
 

@@ -1,0 +1,22 @@
+# Where the alarms go. The container of Grafana takes this file only if ALERTS_DISCORD_WEBHOOK_URL is in .env (docker-compose.yml).
+apiVersion: 1
+contactPoints:
+  - orgId: 1
+    name: discord
+    receivers:
+      - uid: ib-discord
+        type: discord
+        settings:
+          url: $ALERTS_DISCORD_WEBHOOK_URL
+          title: Infinity Boost
+          message: |-
+            {{ range .Alerts.Firing }}**{{ if .Labels.says }}{{ .Labels.says }}{{ else }}The monitoring does not work: {{ .Labels.alertname }}{{ end }}**
+            {{ end }}{{ range .Alerts.Resolved }}It is over: {{ if .Labels.says }}{{ .Labels.says }}{{ else }}{{ .Labels.alertname }}{{ end }}
+            {{ end }}
+policies:
+  - orgId: 1
+    receiver: discord
+    group_by: [says]
+    group_wait: 10s
+    group_interval: 1m
+    repeat_interval: 12h

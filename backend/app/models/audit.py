@@ -1,13 +1,22 @@
-"""Audit trail and webhooks models for admin functionality."""
+"""The audit trail of what the admins do."""
 
 import enum
+from contextvars import ContextVar
 from datetime import datetime, timezone
-from sqlalchemy import Column, String, DateTime, Text, ForeignKey, Boolean, Integer, Enum, JSON
+from sqlalchemy import Column, String, DateTime, ForeignKey, JSON
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 import uuid
 
 from app.database import Base
+
+# The address of whoever makes the request that is being answered (AuditLogMiddleware). None: nobody asked for it, or it came from Discord
+asked_from: ContextVar[str | None] = ContextVar("asked_from", default=None)
+
+
+def _from_where(row) -> str | None:
+    """So no route can forget it. What the app does by itself while it answers is of nobody: the address would stay after an account is deleted."""
+    return asked_from.get() if row.get_current_parameters()["user_id"] else None
 
 
 class AuditAction(str, enum.Enum):
@@ -16,6 +25,9 @@ class AuditAction(str, enum.Enum):
     USER_LOGIN = "user_login"
     USER_LOGOUT = "user_logout"
     USER_ROLE_CHANGE = "user_role_change"
+    USER_BANNED = "user_banned"
+    USER_UNBANNED = "user_unbanned"
+    USER_DELETED = "user_deleted"
 
     # Order actions
     ORDER_CREATED = "order_created"
@@ -25,12 +37,16 @@ class AuditAction(str, enum.Enum):
     ORDER_COMPLETED = "order_completed"
     ORDER_CANCELLED = "order_cancelled"
     ORDER_PRICE_SET = "order_price_set"
+    ORDER_TEAM_CHANGED = "order_team_changed"
 
     # Transaction actions
     PAYMENT_RECEIVED = "payment_received"
     PAYMENT_CONFIRMED = "payment_confirmed"
     PAYMENT_REJECTED = "payment_rejected"
     REFUND_ISSUED = "refund_issued"
+    REFUND_SENT = "refund_sent"
+    REFUND_REISSUED = "refund_reissued"
+    REFUND_CONFIRMED = "refund_confirmed"
     PAYOUT_MADE = "payout_made"
 
     # Service actions
@@ -40,10 +56,27 @@ class AuditAction(str, enum.Enum):
     SERVICE_ENABLED = "service_enabled"
     SERVICE_DELETED = "service_deleted"
 
+    # The runs of a raid
+    RAID_RUN_SCHEDULED = "raid_run_scheduled"
+    RAID_RUN_UPDATED = "raid_run_updated"
+    RAID_RUN_MOVED = "raid_run_moved"
+    RAID_RUN_CANCELLED = "raid_run_cancelled"
+    RAID_BOOSTER_CHANGED = "raid_booster_changed"
+    RAID_SEAT_ABSENT = "raid_seat_absent"
+    RAID_RUN_STARTED = "raid_run_started"
+    RAID_RUN_REPORTED = "raid_run_reported"
+    RAID_REPORT_WRONG = "raid_report_wrong"
+    RAID_RUN_CLOSED = "raid_run_closed"
+    RAID_SEAT_RETURNED = "raid_seat_returned"
+
     # Booster actions
     BOOSTER_APPROVED = "booster_approved"
     BOOSTER_REJECTED = "booster_rejected"
     BOOSTER_SUSPENDED = "booster_suspended"
+    BOOSTER_SPECIALTIES_CHANGED = "booster_specialties_changed"  # by an admin, and not by themselves
+
+    # A support ticket of Discord, which is not there any more
+    TICKET_CLOSED = "ticket_closed"
 
     # Dispute actions
     DISPUTE_CREATED = "dispute_created"
@@ -85,6 +118,11 @@ class AuditAction(str, enum.Enum):
     PAYOUT_CANCELLED = "payout_cancelled"
     PAYOUT_CONFIRMED = "payout_confirmed"
     PAYOUT_STALE_ALERT = "payout_stale_alert"
+    PAYOUT_REMINDER_SENT = "payout_reminder_sent"
+    HAND_OVER = "hand_over"  # what was said and decided of the gold that an advertiser collected: `step` in its details
+    GOLD_PAID_BACK = "gold_paid_back"
+    DEBT_FORGIVEN = "debt_forgiven"  # what an affiliate owed
+    GOLD_OUT_OF_PLACE = "gold_out_of_place"  # an admin sent it, and no payout waited for it
     PAYOUT_AMOUNT_FLAGGED = "payout_amount_flagged"
 
     # Tier actions
@@ -95,8 +133,17 @@ class AuditAction(str, enum.Enum):
     # Milestone actions
     MILESTONE_ACHIEVED = "milestone_achieved"
 
+    # The reward for bringing a friend
+    REFERRAL_REWARD_PAID = "referral_reward_paid"
+
+    # An admin gave somebody their character, or took it off
+    CHARACTER_LINKED = "character_linked"
+    CHARACTER_UNLINKED = "character_unlinked"
+
     # Review actions
     REVIEW_REMINDER_SENT = "review_reminder_sent"
+    REVIEW_HIDDEN = "review_hidden"
+    REVIEW_SHOWN = "review_shown"
 
     # SLA actions
     SLA_ALERT_SENT = "sla_alert_sent"
@@ -116,12 +163,12 @@ class AuditLog(Base):
     # Action details
     action = Column(String(100), nullable=False)
     resource_type = Column(String(50))  # e.g., "order", "user", "service"
-    resource_id = Column(String(100))   # ID of affected resource
+    resource_id = Column(String(100), index=True)   # ID of affected resource
     resource_name = Column(String(200)) # e.g., order number, username
 
     # Additional context
     details = Column(JSON, default=dict)  # Flexible JSON for action-specific data
-    ip_address = Column(String(45))
+    ip_address = Column(String(45), default=_from_where)
     user_agent = Column(String(500))
 
     # Timestamps
@@ -129,95 +176,3 @@ class AuditLog(Base):
 
     # Relationships
     user = relationship("User", foreign_keys=[user_id])
-
-
-class WebhookEventType(str, enum.Enum):
-    """Types of events that can trigger webhooks."""
-    ORDER_CREATED = "order.created"
-    ORDER_CONFIRMED = "order.confirmed"
-    ORDER_ASSIGNED = "order.assigned"
-    ORDER_IN_PROGRESS = "order.in_progress"
-    ORDER_COMPLETED = "order.completed"
-    ORDER_CANCELLED = "order.cancelled"
-
-    PAYMENT_RECEIVED = "payment.received"
-    REFUND_ISSUED = "payment.refund"
-
-    DISPUTE_CREATED = "dispute.created"
-    DISPUTE_RESOLVED = "dispute.resolved"
-
-    BOOSTER_APPROVED = "booster.approved"
-
-    CUSTOMER_REGISTERED = "customer.registered"
-
-
-class Webhook(Base):
-    """Webhook configuration for external integrations."""
-    __tablename__ = "webhooks"
-
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-
-    # Webhook configuration
-    name = Column(String(100), nullable=False)
-    url = Column(String(500), nullable=False)
-    secret = Column(String(100))  # For HMAC signature verification
-
-    # Event subscriptions (stored as JSON array)
-    events = Column(JSON, default=list)  # List of WebhookEventType values
-
-    # Status
-    is_active = Column(Boolean, default=True)
-
-    # Metadata
-    description = Column(Text)
-    created_by = Column(UUID(as_uuid=True), ForeignKey("users.id"))
-    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
-    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), onupdate=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
-
-    # Delivery tracking
-    last_triggered_at = Column(DateTime)
-    last_success_at = Column(DateTime)
-    last_failure_at = Column(DateTime)
-    failure_count = Column(Integer, default=0)
-
-    # Relationships
-    creator = relationship("User", foreign_keys=[created_by])
-    delivery_logs = relationship("WebhookDelivery", back_populates="webhook", cascade="all, delete-orphan")
-
-
-class WebhookDeliveryStatus(str, enum.Enum):
-    """Status of webhook delivery attempt."""
-    PENDING = "pending"
-    SUCCESS = "success"
-    FAILED = "failed"
-    RETRYING = "retrying"
-
-
-class WebhookDelivery(Base):
-    """Log of webhook delivery attempts."""
-    __tablename__ = "webhook_deliveries"
-
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-
-    webhook_id = Column(UUID(as_uuid=True), ForeignKey("webhooks.id", ondelete="CASCADE"), nullable=False)
-
-    # Event info
-    event_type = Column(String(50), nullable=False)
-    payload = Column(JSON, nullable=False)
-
-    # Delivery status
-    status = Column(Enum(WebhookDeliveryStatus), default=WebhookDeliveryStatus.PENDING)
-    response_status = Column(Integer)  # HTTP status code
-    response_body = Column(Text)
-    error_message = Column(Text)
-
-    # Retry tracking
-    attempt_count = Column(Integer, default=0)
-    next_retry_at = Column(DateTime)
-
-    # Timestamps
-    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
-    delivered_at = Column(DateTime)
-
-    # Relationships
-    webhook = relationship("Webhook", back_populates="delivery_logs")

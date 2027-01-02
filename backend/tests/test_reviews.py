@@ -103,6 +103,21 @@ class TestEditReview:
         assert body["updated_at"] is not None
         assert body["is_verified"] is True
 
+    @pytest.mark.parametrize("emptied", [None, "", "  \n "], ids=["nothing", "an empty box", "only spaces"])
+    async def test_a_comment_that_is_emptied_is_not_there(self, emptied, customer_client, client, existing_review, booster_user):
+        """The rest of the review stays, and nobody reads the comment of before."""
+        changed = await customer_client.put(f"/customer/reviews/{existing_review.id}", json={"comment": emptied})
+
+        assert changed.status_code == 200, changed.text
+        assert (changed.json()["comment"], changed.json()["rating"]) == (None, 4)
+        listed = (await client.get(f"/customer/boosters/{booster_user.id}/reviews")).json()["reviews"]
+        assert [one["comment"] for one in listed if one["id"] == str(existing_review.id)] == [None]
+
+    async def test_a_new_review_with_an_empty_comment_has_none(self, customer_client, review_order):
+        written = await customer_client.post("/customer/reviews", json={"order_id": str(review_order.id), "rating": 5, "comment": "  "})
+
+        assert (written.status_code, written.json()["comment"]) == (200, None)
+
     async def test_edit_review_only_owner(
         self, booster_client, existing_review
     ):

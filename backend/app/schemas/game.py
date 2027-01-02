@@ -2,18 +2,20 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from uuid import UUID
 from datetime import datetime
 
+from app.validation import KindsOfService, SmallTexts
+
 
 class GameCreate(BaseModel):
     name: str = Field(..., max_length=100)
-    slug: str = Field(..., max_length=100)
-    subtitle: str | None = Field(None, max_length=200)
+    slug: str = Field(..., max_length=50)
+    subtitle: str | None = Field(None, max_length=100)
     description: str | None = Field(None, max_length=2000)
     image_url: str | None = Field(None, max_length=500)
     is_active: bool = True
     sort_order: int = Field(0, ge=0, le=9999)
-    categories: list[str] | None = None
+    categories: KindsOfService | None = None
     currency_name: str = Field("Gold", max_length=50)
-    regions: list[str] | None = None
+    regions: SmallTexts | None = None
 
     @field_validator('slug')
     @classmethod
@@ -25,24 +27,24 @@ class GameCreate(BaseModel):
 
 
 class GameUpdate(BaseModel):
-    name: str | None = Field(None, max_length=100)
-    slug: str | None = Field(None, max_length=100)
-    subtitle: str | None = Field(None, max_length=200)
+    # What is not sent stays as it was. A null is only for what a game can be without.
+    name: str = Field(None, max_length=100)
+    slug: str = Field(None, max_length=50)
+    subtitle: str | None = Field(None, max_length=100)
     description: str | None = Field(None, max_length=2000)
     image_url: str | None = Field(None, max_length=500)
-    is_active: bool | None = None
-    sort_order: int | None = Field(None, ge=0, le=9999)
-    categories: list[str] | None = None
-    currency_name: str | None = Field(None, max_length=50)
-    regions: list[str] | None = None
+    is_active: bool = None
+    sort_order: int = Field(None, ge=0, le=9999)
+    categories: KindsOfService | None = None
+    currency_name: str = Field(None, max_length=50)
+    regions: SmallTexts | None = None
 
     @field_validator('slug')
     @classmethod
     def validate_slug(cls, v):
-        if v is not None:
-            import re
-            if not re.match(r'^[a-z0-9-]+$', v):
-                raise ValueError("Slug must contain only lowercase letters, digits, and hyphens")
+        import re
+        if not re.match(r'^[a-z0-9-]+$', v):
+            raise ValueError("Slug must contain only lowercase letters, digits, and hyphens")
         return v
 
 

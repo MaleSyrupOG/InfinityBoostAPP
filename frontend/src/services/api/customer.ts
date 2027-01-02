@@ -37,6 +37,8 @@ export interface Review {
   customer_name: string
   booster_id: string | null
   booster_name: string | null
+  /** How many boosters did the order: it counts for all of them. */
+  team_size: number
   service_name: string
   created_at: string
   updated_at: string | null
@@ -51,7 +53,7 @@ export interface Review {
 export interface CreateReviewData {
   order_id: string
   rating: number
-  comment?: string
+  comment?: string | null
   is_public?: boolean
   // Detailed feedback (survey)
   communication_rating?: number
@@ -62,7 +64,7 @@ export interface CreateReviewData {
 
 export interface UpdateReviewData {
   rating?: number
-  comment?: string
+  comment?: string | null
   is_public?: boolean
   communication_rating?: number
   speed_rating?: number
@@ -70,15 +72,28 @@ export interface UpdateReviewData {
   would_recommend?: boolean
 }
 
+/** The reward for bringing a friend. The API writes the rule in words. */
 export interface ReferralInfo {
   referral_code: string
+  /** Whoever opens it has no code to write. Null while the reward is off. */
+  link: string | null
+  /** What a code gives now. Null while it is off. */
+  reward: string | null
+  how_it_works: string
   total_referrals: number
   total_reward: number
   referrals: Array<{
     username: string
     joined_at: string
+    /** What the two were promised the day that the code was used. */
+    promise: string
+    /** The order that gives it was completed. */
+    claimed: boolean
     reward: number
   }>
+  /** The code that this customer used. */
+  used: { promise: string; claimed: boolean; reward: number } | null
+  can_use_code: boolean
 }
 
 export interface OrderProgress {
@@ -131,14 +146,6 @@ export interface BoosterReviewsResponse {
   page_size: number
 }
 
-export interface CustomerStats {
-  total_orders: number
-  total_gold_spent: number
-  completed_orders: number
-  average_rating_given: number | null
-  member_since: string
-}
-
 export interface CustomerTierBenefit {
   tier: string
   display_name: string
@@ -154,10 +161,17 @@ export interface CustomerTierProgress {
   current_tier_display: string
   current_color: string
   current_discount: number
+  total_orders: number
   completed_orders: number
+  /** Of the completed ones, for a tier and for a milestone. */
+  orders_that_count: number
+  /** The price of the completed ones, with what they paid with balance. */
+  total_gold_spent: number
   next_tier: string | null
   next_tier_display: string | null
   next_tier_orders_required: number | null
+  /** To complete, for the next one. */
+  orders_left: number | null
   orders_progress_pct: number
   tier_benefits: CustomerTierBenefit[]
 }
@@ -184,6 +198,8 @@ export interface CustomerDiscountPreview {
   tier_display: string
   discount_percentage: number
   color: string
+  /** Until their first order: no new code is taken after it. */
+  takes_code: boolean
 }
 
 export interface MilestoneAchievement {
@@ -212,13 +228,11 @@ export interface MilestoneProgress {
 export interface CustomerMilestonesResponse {
   achievements: MilestoneAchievement[]
   available_milestones: MilestoneProgress[]
-  completed_orders: number
+  /** The completed ones that count for them: not all of them do. */
+  orders_that_count: number
 }
 
 export const customerApi = {
-  // Stats
-  getStats: () => api.get<CustomerStats>('/customer/stats'),
-
   // Loyalty Tier
   getTierProgress: () => api.get<CustomerTierProgress>('/customer/tier'),
   getTierHistory: (page?: number) => api.get<CustomerTierHistoryPage>('/customer/tier/history', { params: { page } }),
@@ -233,15 +247,19 @@ export const customerApi = {
   deleteCharacter: (id: string) => api.delete(`/customer/characters/${id}`),
 
   // Reviews
-  getPublicReviews: (limit?: number) => api.get('/customer/reviews', { params: { limit } }),
+  /** `with_text`: only the ones that say something. */
+  getPublicReviews: (limit?: number, with_text?: boolean) => api.get('/customer/reviews', { params: { limit, with_text } }),
   createReview: (data: CreateReviewData) => api.post('/customer/reviews', data),
   updateReview: (reviewId: string, data: UpdateReviewData) => api.put(`/customer/reviews/${reviewId}`, data),
   checkHasReview: (orderId: string) => api.get(`/customer/orders/${orderId}/has-review`),
   getOrderReview: (orderId: string) => api.get(`/customer/orders/${orderId}/review`),
 
   // Referrals
-  getReferralInfo: () => api.get('/customer/referral'),
+  getReferralInfo: () => api.get<ReferralInfo>('/customer/referral'),
   applyReferralCode: (code: string) => api.post('/customer/referral/apply', null, { params: { code } }),
+  /** What a code gives in the order window, which takes the ones of the affiliates too. It is refused with the reason. */
+  checkOrderCode: (code: string) =>
+    api.get<{ kind: 'affiliate' | 'friend'; message: string }>('/customer/referral/check', { params: { code } }),
 
   // Order Progress
   getOrderProgress: (orderId: string) => api.get(`/customer/orders/${orderId}/progress`),

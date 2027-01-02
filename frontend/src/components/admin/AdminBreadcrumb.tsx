@@ -1,70 +1,53 @@
-import { useLocation } from 'react-router'
+import { Link, useLocation, useMatch } from 'react-router'
+import { ROUTES } from '../../constants/routes'
+import { useAuth } from '../../context/AuthContext'
+import { useOpenOrder } from '../../hooks/useOpenOrder'
+import { hasPermission } from '../../services/api/auth'
+import { ADMIN_PAGES, pageName, pagePath } from '../../utils/panels'
+import { runPageTitle } from '../../utils/raids'
+import { pageNeeds } from './PageAccess'
 
-interface RouteInfo {
-  title: string
-  breadcrumb: string[]
-}
-
-const ROUTE_MAP: Record<string, RouteInfo> = {
-  '/admin': { title: 'Command Center', breadcrumb: ['Dashboard'] },
-  '/admin/stats': { title: 'Stats Overview', breadcrumb: ['Dashboard', 'Stats Overview'] },
-  '/admin/orders': { title: 'All Orders', breadcrumb: ['Orders'] },
-  '/admin/orders/import': { title: 'Bulk Import', breadcrumb: ['Orders', 'Bulk Import'] },
-  '/admin/payments/booster': { title: 'Booster Pays', breadcrumb: ['Payments', 'Booster Pays'] },
-  '/admin/payments/advertiser': { title: 'Advertiser Pays', breadcrumb: ['Payments', 'Advertiser Pays'] },
-  '/admin/payments/transactions': { title: 'Transactions', breadcrumb: ['Payments', 'Transactions'] },
-  '/admin/people/users': { title: 'Users', breadcrumb: ['People', 'Users'] },
-  '/admin/people/applications': { title: 'Applications', breadcrumb: ['People', 'Applications'] },
-  '/admin/people/reviews': { title: 'Reviews', breadcrumb: ['People', 'Reviews'] },
-  '/admin/analytics/revenue': { title: 'Revenue & Trends', breadcrumb: ['Analytics', 'Revenue & Trends'] },
-  '/admin/analytics/operations': { title: 'Operations & SLA', breadcrumb: ['Analytics', 'Operations & SLA'] },
-  '/admin/system/services': { title: 'Services', breadcrumb: ['System', 'Services'] },
-  '/admin/system/webhooks': { title: 'Webhooks', breadcrumb: ['System', 'Webhooks'] },
-  '/admin/system/audit': { title: 'Audit Log', breadcrumb: ['System', 'Audit Log'] },
-}
-
-function deriveFromPathname(pathname: string): RouteInfo {
-  const segments = pathname.replace(/^\/admin\/?/, '').split('/').filter(Boolean)
-  if (segments.length === 0) {
-    return { title: 'Dashboard', breadcrumb: ['Dashboard'] }
-  }
-  const title = segments[segments.length - 1]
-    .split('-')
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(' ')
-  const breadcrumb = segments.map((segment) =>
-    segment
-      .split('-')
-      .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-      .join(' ')
-  )
-  return { title, breadcrumb }
-}
-
+/** Where a page of the admins is, and the way back: each part opens its page. */
 function AdminBreadcrumb() {
-  const { pathname } = useLocation()
-  const routeInfo = ROUTE_MAP[pathname] ?? deriveFromPathname(pathname)
+  const { user } = useAuth()
+  const path = pagePath(useLocation().pathname)
+  const order = useOpenOrder()
+  const openOrder = pageName(path) ? undefined : order  // the address of Disputes looks like the one of an order
+  const run = useMatch('/admin/raids/:number')?.params.number
+
+  // The page of an order or of a run is not in the menu: it is under its list
+  const page = openOrder ? ROUTES.adminOrders : run ? ROUTES.adminRaids : path
+  const own = openOrder ?? (run && runPageTitle(run))
+  const section = ADMIN_PAGES.find(({ items }) => items.some(({ to }) => to === page))
+  const canOpen = (to: string) => { const needs = pageNeeds(to); return !needs || hasPermission(user, needs.permission) }
+
+  // Who cannot use a page reads its name, and it leads nowhere
+  const parts: { name: string; to?: string }[] = [
+    { name: 'Admin', to: ROUTES.admin },
+    ...(section?.title ? [{ name: section.title, to: (section.to ? [section.to] : section.items.map(({ to }) => to)).find(canOpen) }] : []),
+    ...(section && section.to !== page ? [{ name: pageName(page)!, to: canOpen(page) ? page : undefined }] : []),
+    ...(own ? [{ name: own, to: canOpen(path) ? path : undefined }] : []),
+  ]
 
   return (
-    <div className="px-6 py-2 border-b border-wow-accent/30">
-      <div className="flex items-center gap-2 text-xs text-gray-400">
-        <span>Admin</span>
-        {routeInfo.breadcrumb.map((segment, index) => (
-          <span key={segment} className="flex items-center gap-2">
-            <span className="text-gray-600">&gt;</span>
-            <span
-              className={
-                index === routeInfo.breadcrumb.length - 1
-                  ? 'text-gray-300'
-                  : ''
-              }
-            >
-              {segment}
-            </span>
-          </span>
+    <nav aria-label="Breadcrumb" className="px-6 py-2 border-b border-wow-accent/30">
+      <ol className="flex flex-wrap items-center gap-x-2 text-xs text-gray-400">
+        {parts.map(({ name, to }, index) => (
+          <li key={name} className="flex items-center gap-2">
+            {index > 0 && <span className="text-gray-500">&gt;</span>}
+            {to ? (
+              <Link
+                to={to}
+                aria-current={index === parts.length - 1 ? 'page' : undefined}
+                className={`hover:text-wow-gold transition-colors ${index === parts.length - 1 ? 'text-gray-300' : ''}`}
+              >
+                {name}
+              </Link>
+            ) : <span>{name}</span>}
+          </li>
         ))}
-      </div>
-    </div>
+      </ol>
+    </nav>
   )
 }
 

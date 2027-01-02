@@ -1,20 +1,16 @@
 import { api } from './client'
-
-// Shift types
-export interface BoosterShift {
-  id: string
-  booster_id: string
-  booster_name: string | null
-  start_time: string
-  end_time: string
-  status: 'available' | 'booked' | 'completed' | 'cancelled'
-  specialties: string[]
-  max_orders: number
-  orders_taken: number
-  notes: string | null
-}
+import { everyPage } from '../../utils/everyPage'
+import type { GameRole } from '../../utils/wow-constants'
 
 // Dispute types
+export interface DisputeTeamMember {
+  booster_id: string
+  name: string
+  /** What they play. Null for a leader from before the roll asked for it. */
+  plays: GameRole | null
+  state: 'leader' | 'member' | 'former'
+}
+
 export interface Dispute {
   id: string
   order_id: string
@@ -23,42 +19,58 @@ export interface Dispute {
   customer_name: string | null
   booster_id: string | null
   booster_name: string | null
+  /** Null if the order is for one booster. */
+  team: DisputeTeamMember[] | null
+  /** It is about a seat of a raid run: what is decided goes back, now or when an admin closes the run. `price` is gold and balance. */
+  run?: { name: string; is_closed: boolean; price: number } | null
+  /** While it is not solved: what a full refund gives back, less what went back or was decided already. The gold of a cancelled order goes back
+   *  with a receipt, and the API refuses a refund of it that is written by hand. `cancel_first`: nobody does the order now, or it waits for its
+   *  payment and used a balance, so all of it goes back by cancelling it, and not with the dispute. `is_recorded`: false if nobody wrote its
+   *  gold down, so what goes back waits for that, also once it is cancelled. `waits_for_payment`: only what has arrived can go back. */
+  gives_back?: { gold: number; balance: number; is_cancelled: boolean; cancel_first?: boolean; is_recorded?: boolean; waits_for_payment?: boolean } | null
+  /** The order is cancelled, and its advertiser still has this gold of it. */
+  with_advertiser?: { name: string; gold: number } | null
+  /** Why another admin decides what gold it gives back. Null: whoever looks at it can. */
+  another_writes?: string | null
+  /** The admin who opened it for the customer. Null: the customer did. */
+  opened_by?: { id: string; name: string } | null
+  /** They did that order, or led it, so another one solves its dispute. */
+  is_about_them?: boolean
   category: string
   subject: string
   status: string
-  priority: number
   assigned_to: string | null
   assigned_name: string | null
   resolution_type: string | null
   created_at: string
   resolved_at: string | null
   evidence_count: number
-  message_count: number
+}
+
+export interface DisputeEvidenceFile {
+  id: string
+  /** It opens the file for some minutes: the dispute is read again to get another. */
+  file_url: string
+  file_type: string
+  description: string | null
+  uploaded_by: string
+  uploaded_at: string
 }
 
 export interface DisputeStats {
   total: number
   open: number
   resolved: number
-  resolution_rate: number
+  /** Null without any dispute: nothing was left to solve. */
+  resolution_rate: number | null
   by_category: Record<string, number>
 }
 
-// Capacity types
-export interface ServiceCapacity {
-  has_limits: boolean
-  max_daily_orders: number | null
-  max_weekly_orders: number | null
-  max_concurrent_orders: number | null
-  current_daily: number
-  current_weekly: number
-  current_concurrent: number
-}
-
-// SLA types
+// The time limits of the orders. The API and its tables call them SLA
 export interface SLAConfig {
   id: string
   service_id: string | null
+  service_name: string | null
   category: string | null
   is_global: boolean
   max_assignment_time: number
@@ -117,43 +129,32 @@ export interface SLAActiveOrder {
 
 export interface SLAActiveResponse {
   total: number
+  /** Of all of them, and not only of the ones that come. */
+  by_status: Partial<Record<SLAActiveOrder['sla_status'], number>>
   limit: number
   offset: number
   orders: SLAActiveOrder[]
-}
-
-export interface AutoAssignConfig {
-  is_enabled: boolean
-  weights: {
-    specialty: number
-    rating: number
-    workload: number
-    availability: number
-    response_time: number
-  }
-  min_rating: number
-  max_concurrent_orders: number
-  fallback_to_roll: boolean
-  updated_at: string | null
 }
 
 export interface BoosterRecommendation {
   booster_id: string
   booster_name: string
   booster_avatar: string | null
+  /** The sum of the points, out of 100. */
   score: number
+  /** What each thing gave, by the key of its factor. */
+  points: Record<string, number>
+  /** The factors that nobody knows yet of them: they give half of their points. */
+  unknown: string[]
   rating: number | null
   total_orders: number
   current_orders: number
   max_concurrent: number
-  is_on_shift: boolean
   has_specialty: boolean
-  specialties: string[]
   at_capacity: boolean
   below_min_rating: boolean
   is_eligible: boolean
   flags: {
-    recommended: boolean
     top_choice: boolean
     capacity_warning: boolean
   }
@@ -168,46 +169,40 @@ export interface BoosterRecommendationsResponse {
   total_available: number
 }
 
-export const operationsApi = {
-  // Shifts
-  getShifts: (params?: { booster_id?: string; start_date?: string; end_date?: string; status?: string }) =>
-    api.get<{ shifts: BoosterShift[] }>('/operations/shifts', { params }),
-  getMyShifts: (params?: { start_date?: string; end_date?: string }) =>
-    api.get<{ shifts: BoosterShift[] }>('/operations/shifts/my', { params }),
-  createShift: (data: { start_time: string; end_time: string; specialties?: string[]; max_orders?: number; notes?: string }, boosterId?: string) =>
-    api.post('/operations/shifts', data, { params: boosterId ? { booster_id: boosterId } : undefined }),
-  updateShift: (shiftId: string, data: Partial<{ start_time: string; end_time: string; status: string; specialties: string[]; max_orders: number; notes: string }>) =>
-    api.patch(`/operations/shifts/${shiftId}`, data),
-  deleteShift: (shiftId: string) =>
-    api.delete(`/operations/shifts/${shiftId}`),
-  getAvailableBoosters: (startTime: string, specialty?: string) =>
-    api.get('/operations/shifts/available', { params: { start_time: startTime, specialty } }),
+/** How the boosters are ranked, and who would be first for an order of one kind. */
+export interface BoosterRanking {
+  factors: { key: string; name: string; points: number; about: string }[]
+  about_unknown: string
+  /** Who has less, or that many orders already, is not recommended. */
+  min_rating: number
+  max_orders: number
+  recommendations: BoosterRecommendation[]
+}
 
+export const operationsApi = {
   // Booster Recommendation Algorithm
-  getAutoAssignConfig: () =>
-    api.get<AutoAssignConfig>('/operations/auto-assign/config'),
-  updateAutoAssignConfig: (data: Partial<{ is_enabled: boolean; weight_specialty: number; weight_rating: number; weight_workload: number; weight_availability: number; weight_response_time: number; min_rating: number; max_concurrent_orders: number; fallback_to_roll: boolean }>) =>
-    api.patch('/operations/auto-assign/config', data),
+  getBoosterRanking: (category: string) =>
+    api.get<BoosterRanking>('/operations/booster-recommendations', { params: { category } }),
   getBoosterRecommendations: (orderId: string, limit?: number) =>
     api.get<BoosterRecommendationsResponse>(`/operations/booster-recommendations/${orderId}`, { params: { limit } }),
 
   // Disputes
+  /** `total`: how many there are, also the ones that the limit leaves out. */
   getDisputes: (params?: { status?: string; category?: string; assigned_to?: string; limit?: number }) =>
-    api.get<{ disputes: Dispute[] }>('/operations/disputes', { params }),
-  getMyDisputes: (status?: string) =>
-    api.get<{ disputes: Dispute[] }>('/operations/disputes/my', { params: { status } }),
+    api.get<{ disputes: Dispute[]; total: number }>('/operations/disputes', { params }),
+  /** 20 in a page, without another size. */
+  getMyDisputes: (params?: { status?: string; page?: number; page_size?: number }) =>
+    api.get<{ disputes: Dispute[]; total: number; page: number; page_size: number }>('/operations/disputes/my', { params }),
   getDispute: (disputeId: string) =>
     api.get(`/operations/disputes/${disputeId}`),
   getDisputeStats: () =>
     api.get<DisputeStats>('/operations/disputes/stats'),
-  createDispute: (data: { order_id: string; category: string; subject: string; description: string; priority?: number }) =>
+  createDispute: (data: { order_id: string; category: string; subject: string; description: string }) =>
     api.post('/operations/disputes', data),
   updateDisputeStatus: (disputeId: string, data: { status: string; assigned_to?: string }) =>
     api.patch(`/operations/disputes/${disputeId}/status`, data),
   resolveDispute: (disputeId: string, data: { resolution_type: string; resolution_notes: string; refund_amount?: number }) =>
     api.post(`/operations/disputes/${disputeId}/resolve`, data),
-  addDisputeMessage: (disputeId: string, data: { message: string; is_internal?: boolean }) =>
-    api.post(`/operations/disputes/${disputeId}/messages`, data),
   uploadDisputeEvidence: (disputeId: string, file: File, description?: string) => {
     const formData = new FormData()
     formData.append('file', file)
@@ -215,33 +210,24 @@ export const operationsApi = {
     return api.post(`/operations/disputes/${disputeId}/evidence`, formData)
   },
 
-  // Capacity
-  getServiceCapacity: (serviceId: string) =>
-    api.get<ServiceCapacity>(`/operations/capacity/service/${serviceId}`),
-  setServiceCapacity: (serviceId: string, data: { max_daily_orders?: number; max_weekly_orders?: number; max_concurrent_orders?: number }) =>
-    api.put(`/operations/capacity/service/${serviceId}`, data),
-  checkServiceCapacity: (serviceId: string) =>
-    api.get(`/operations/capacity/service/${serviceId}/check`),
-  getBoosterCapacity: (boosterId: string) =>
-    api.get(`/operations/capacity/booster/${boosterId}`),
-  setBoosterCapacity: (boosterId: string, data: { max_concurrent_orders: number; max_daily_orders?: number }) =>
-    api.put(`/operations/capacity/booster/${boosterId}`, data),
-
   // SLA
   getSLAConfigs: () =>
     api.get<{ configs: SLAConfig[] }>('/operations/sla/config'),
   createSLAConfig: (data: { service_id?: string; category?: string; max_assignment_time: number; max_start_time: number; max_completion_time?: number; warning_threshold?: number; critical_threshold?: number; auto_reassign_on_breach?: boolean; notify_admin_on_warning?: boolean; notify_admin_on_breach?: boolean }) =>
     api.post('/operations/sla/config', data),
-  updateSLAConfig: (configId: string, data: { max_assignment_time?: number; max_start_time?: number; max_completion_time?: number; warning_threshold?: number; critical_threshold?: number; auto_reassign_on_breach?: boolean; notify_admin_on_warning?: boolean; notify_admin_on_breach?: boolean }) =>
+  updateSLAConfig: (configId: string, data: { max_assignment_time?: number; max_start_time?: number; max_completion_time?: number | null; warning_threshold?: number; critical_threshold?: number; auto_reassign_on_breach?: boolean; notify_admin_on_warning?: boolean; notify_admin_on_breach?: boolean }) =>
     api.put(`/operations/sla/config/${configId}`, data),
   deleteSLAConfig: (configId: string) =>
     api.delete(`/operations/sla/config/${configId}`),
-  checkOrderSLA: (orderId: string) =>
-    api.get(`/operations/sla/check/${orderId}`),
   getSLABreaches: (params?: { status?: string; limit?: number }) =>
-    api.get<{ breaches: SLABreach[] }>('/operations/sla/breaches', { params }),
+    api.get<{ breaches: SLABreach[]; total: number }>('/operations/sla/breaches', { params }),
   getSLAStats: (days?: number) =>
     api.get<SLAStats>('/operations/sla/stats', { params: { days } }),
   getActiveSLA: (params?: { status_filter?: string; limit?: number; offset?: number }) =>
     api.get<SLAActiveResponse>('/operations/sla/active', { params }),
+  /** Of every order that can be late. */
+  getEverySLA: () =>
+    everyPage(200, (page) => operationsApi.getActiveSLA({ limit: 200, offset: (page - 1) * 200 }).then(({ data }) => ({
+      rows: data.orders.map((one) => ({ ...one, id: one.order_id })), total: data.total,
+    }))),
 }

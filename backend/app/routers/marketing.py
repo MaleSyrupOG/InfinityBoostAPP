@@ -1,24 +1,30 @@
-"""Marketing router for bundles, flash sales, affiliates, and seasonal events."""
+"""Marketing router for bundles, flash sales and affiliates."""
 import logging
 from datetime import date, datetime
-from typing import Optional
+from typing import Annotated, Optional
 import uuid
 from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
-from pydantic import BaseModel, Field, model_validator
+from pydantic import AfterValidator, BaseModel, Field, model_validator
 from sqlalchemy import select, and_, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.models.marketing import Affiliate, Bundle, FlashSale
-from app.upload_validation import validate_image_upload
+from app.upload_validation import validate_image_upload, why_no_picture
 from app.models.audit import AuditLog, AuditAction
+from app.models.game import Game
+from app.models.order import Order
 from app.models.service import Service
-from app.services.auth import get_current_user, get_admin_user
+from app.services.auth import get_current_user
 from app.permissions import require_permission, MANAGE_CATALOG
 from app.services.marketing_service import marketing_service
+from app.services.order_service import team_for
+from app.services.raid_prices import refuse_raids
+from app.services.referral_service import track_code
 from app.models.user import User
 from app.models.marketing import AFFILIATE_TIERS
+from app.validation import MAX_NUMBER, KindOfService, SmallDict, SmallTexts, UtcDateTime
 
 logger = logging.getLogger(__name__)
 
@@ -28,45 +34,60 @@ router = APIRouter(prefix="/marketing", tags=["Marketing"])
 # ==================== SCHEMAS ====================
 
 # Bundle schemas
+# 0 or none: without a limit, as the form says.
+PurchaseLimit = Annotated[Optional[int], Field(ge=0, le=MAX_NUMBER), AfterValidator(lambda limit: limit or None)]
+
+
 class BundleItemCreate(BaseModel):
-    service_id: str
-    quantity: int = 1
-    preset_options: Optional[dict] = None
+    service_id: uuid.UUID
+    quantity: int = Field(1, ge=1, le=MAX_NUMBER)
+    preset_options: Optional[SmallDict] = None
+
+
+def _refuse_empty(items: list[BundleItemCreate]) -> list[BundleItemCreate]:
+    if not items:
+        raise ValueError("A bundle needs at least one service")
+    return items
+
+
+# What a bundle has inside: never nothing, when it is created and when it is changed.
+BundleItems = Annotated[list[BundleItemCreate], Field(max_length=100), AfterValidator(_refuse_empty)]
 
 
 class BundleCreate(BaseModel):
-    name: str = Field(..., max_length=200)
+    name: str = Field(..., max_length=100)
     description: str = Field(..., max_length=2000)
     discount_type: str = Field(..., pattern="^(percentage|flat)$")
-    discount_value: int = Field(..., ge=0)
-    service_items: list[BundleItemCreate]
-    price_eu: int = Field(0, ge=0)
-    price_us: int = Field(0, ge=0)
-    price_kr: int = Field(0, ge=0)
-    price_tw: int = Field(0, ge=0)
+    discount_value: int = Field(..., ge=0, le=MAX_NUMBER)
+    service_items: BundleItems
+    price_eu: int = Field(0, ge=0, le=MAX_NUMBER)
+    price_us: int = Field(0, ge=0, le=MAX_NUMBER)
+    price_kr: int = Field(0, ge=0, le=MAX_NUMBER)
+    price_tw: int = Field(0, ge=0, le=MAX_NUMBER)
     image_url: Optional[str] = Field(None, max_length=500)
-    starts_at: Optional[datetime] = None
-    ends_at: Optional[datetime] = None
-    max_purchases: Optional[int] = Field(None, ge=0)
-    game_id: Optional[str] = Field(None, max_length=100)
+    starts_at: Optional[UtcDateTime] = None
+    ends_at: Optional[UtcDateTime] = None
+    max_purchases: PurchaseLimit = None
+    game_id: Optional[uuid.UUID] = None
 
 
 class BundleUpdate(BaseModel):
-    name: Optional[str] = Field(None, max_length=200)
+    """What is not sent stays as it was. A date, a limit or a game that is sent empty is taken off."""
+    name: Optional[str] = Field(None, max_length=100)
     description: Optional[str] = Field(None, max_length=2000)
     discount_type: Optional[str] = Field(None, pattern="^(percentage|flat)$")
-    discount_value: Optional[int] = Field(None, ge=0)
-    service_items: Optional[list[BundleItemCreate]] = None
-    price_eu: Optional[int] = Field(None, ge=0)
-    price_us: Optional[int] = Field(None, ge=0)
-    price_kr: Optional[int] = Field(None, ge=0)
-    price_tw: Optional[int] = Field(None, ge=0)
+    discount_value: Optional[int] = Field(None, ge=0, le=MAX_NUMBER)
+    service_items: Optional[BundleItems] = None
+    price_eu: Optional[int] = Field(None, ge=0, le=MAX_NUMBER)
+    price_us: Optional[int] = Field(None, ge=0, le=MAX_NUMBER)
+    price_kr: Optional[int] = Field(None, ge=0, le=MAX_NUMBER)
+    price_tw: Optional[int] = Field(None, ge=0, le=MAX_NUMBER)
     image_url: Optional[str] = Field(None, max_length=500)
     is_active: Optional[bool] = None
-    starts_at: Optional[datetime] = None
-    ends_at: Optional[datetime] = None
-    max_purchases: Optional[int] = Field(None, ge=0)
-    game_id: Optional[str] = Field(None, max_length=100)
+    starts_at: Optional[UtcDateTime] = None
+    ends_at: Optional[UtcDateTime] = None
+    max_purchases: PurchaseLimit = None
+    game_id: Optional[uuid.UUID] = None
 
 
 class BundleItemResponse(BaseModel):
@@ -99,25 +120,31 @@ class BundleResponse(BaseModel):
 
 
 # Flash Sale schemas
+def _check_sale(starts_at: datetime, ends_at: datetime, discount_type: str, discount_value: int) -> None:
+    if ends_at <= starts_at:
+        raise ValueError("The sale must end after it starts")
+    if discount_type == "percentage" and discount_value > 100:
+        raise ValueError("Percentage discount cannot exceed 100")
+
+
 class FlashSaleCreate(BaseModel):
-    name: str = Field(..., max_length=200)
+    name: str = Field(..., max_length=100)
     description: Optional[str] = Field(None, max_length=2000)
     banner_image_url: Optional[str] = Field(None, max_length=500)
     discount_type: str = Field(..., pattern="^(percentage|flat)$")
-    discount_value: int = Field(..., ge=1)
+    discount_value: int = Field(..., ge=1, le=MAX_NUMBER)
     applies_to: str = Field(default="all", pattern="^(all|category|services)$")
-    category: Optional[str] = Field(None, max_length=100)
-    service_ids: Optional[list[str]] = None
-    starts_at: datetime
-    ends_at: datetime
-    max_uses: Optional[int] = Field(None, ge=0)
+    category: Optional[KindOfService] = None
+    service_ids: Optional[SmallTexts] = None
+    starts_at: UtcDateTime
+    ends_at: UtcDateTime
+    max_uses: Optional[int] = Field(None, ge=0, le=MAX_NUMBER)  # 0 or none: without a limit
     show_on_homepage: bool = True
-    homepage_priority: int = Field(0, ge=0)
+    homepage_priority: int = Field(0, ge=0, le=MAX_NUMBER)
 
     @model_validator(mode="after")
-    def validate_percentage_range(self):
-        if self.discount_type == "percentage" and self.discount_value > 100:
-            raise ValueError("Percentage discount cannot exceed 100")
+    def validate_sale(self):
+        _check_sale(self.starts_at, self.ends_at, self.discount_type, self.discount_value)
         return self
 
 
@@ -143,32 +170,27 @@ class FlashSaleResponse(BaseModel):
 
 
 class FlashSaleUpdate(BaseModel):
-    name: Optional[str] = Field(None, max_length=200)
+    """What is not sent stays as it was. A description or a banner that is sent empty is taken off."""
+    name: Optional[str] = Field(None, max_length=100)
     description: Optional[str] = Field(None, max_length=2000)
     banner_image_url: Optional[str] = Field(None, max_length=500)
     discount_type: Optional[str] = Field(None, pattern="^(percentage|flat)$")
-    discount_value: Optional[int] = Field(None, ge=1)
+    discount_value: Optional[int] = Field(None, ge=1, le=MAX_NUMBER)
     applies_to: Optional[str] = Field(None, pattern="^(all|category|services)$")
-    category: Optional[str] = Field(None, max_length=100)
-    service_ids: Optional[list[str]] = None
-    starts_at: Optional[datetime] = None
-    ends_at: Optional[datetime] = None
+    category: Optional[KindOfService] = None
+    service_ids: Optional[SmallTexts] = None
+    starts_at: Optional[UtcDateTime] = None
+    ends_at: Optional[UtcDateTime] = None
     is_active: Optional[bool] = None
-    max_uses: Optional[int] = Field(None, ge=0)
+    max_uses: Optional[int] = Field(None, ge=0, le=MAX_NUMBER)  # 0: without a limit. None: as it was
     show_on_homepage: Optional[bool] = None
-    homepage_priority: Optional[int] = Field(None, ge=0)
-
-    @model_validator(mode="after")
-    def validate_percentage_range(self):
-        if self.discount_type == "percentage" and self.discount_value is not None and self.discount_value > 100:
-            raise ValueError("Percentage discount cannot exceed 100")
-        return self
+    homepage_priority: Optional[int] = Field(None, ge=0, le=MAX_NUMBER)
 
 
 # Affiliate schemas
 class AffiliateCreate(BaseModel):
-    website_url: Optional[str] = None
-    social_media: Optional[dict] = None
+    website_url: Optional[str] = Field(None, max_length=500)
+    social_media: Optional[SmallDict] = None
 
 
 class AffiliateResponse(BaseModel):
@@ -198,61 +220,43 @@ class TrackReferralRequest(BaseModel):
     source: Optional[str] = Field(None, max_length=100)
 
 
-# Seasonal Event schemas
-class EventCreate(BaseModel):
-    name: str = Field(..., max_length=200)
-    description: str = Field(..., max_length=2000)
-    theme: str = Field(..., max_length=100)
-    banner_image_url: Optional[str] = Field(None, max_length=500)
-    theme_colors: Optional[dict] = None
-    starts_at: datetime
-    ends_at: datetime
-    global_discount_type: Optional[str] = Field(None, max_length=20)
-    global_discount_value: Optional[int] = Field(None, ge=0)
-
-
-class EventRewardCreate(BaseModel):
-    name: str = Field(..., max_length=200)
-    description: str = Field(..., max_length=2000)
-    icon: Optional[str] = Field(None, max_length=100)
-    trigger_type: str = Field(..., max_length=50)
-    trigger_value: Optional[int] = Field(None, ge=0)
-    reward_type: str = Field(..., max_length=50)
-    reward_value: int = Field(..., ge=0)
-    max_claims: Optional[int] = Field(None, ge=0)
-    total_max_claims: Optional[int] = Field(None, ge=0)
-
-
-class EventRewardResponse(BaseModel):
-    id: str
-    name: str
-    description: str
-    icon: Optional[str]
-    trigger_type: str
-    trigger_value: Optional[int]
-    reward_type: str
-    reward_value: int
-    times_claimed: int
-
-
-class SeasonalEventResponse(BaseModel):
-    id: str
-    name: str
-    description: str
-    theme: str
-    banner_image_url: Optional[str]
-    theme_colors: Optional[dict]
-    starts_at: datetime
-    ends_at: datetime
-    global_discount_type: Optional[str]
-    global_discount_value: Optional[int]
-    is_active: bool
-    is_running: bool
-    time_remaining_seconds: int
-    rewards: list[EventRewardResponse]
-
-
 # ==================== BUNDLE HELPERS ====================
+
+
+def _id_of(what: str, written: str) -> uuid.UUID:
+    """What is no id is of nothing: whoever has an address that was written badly reads the same as with one of something that is gone."""
+    try:
+        return uuid.UUID(written)
+    except ValueError:
+        raise HTTPException(status_code=404, detail=f"{what} not found") from None
+
+
+def _bundle_id(bundle_id: str) -> uuid.UUID:
+    return _id_of("Bundle", bundle_id)
+
+
+def _sale_id(sale_id: str) -> uuid.UUID:
+    return _id_of("Flash sale", sale_id)
+
+
+def _service_id(service_id: str) -> uuid.UUID:
+    return _id_of("Service", service_id)
+
+
+BundleId = Annotated[uuid.UUID, Depends(_bundle_id)]
+SaleId = Annotated[uuid.UUID, Depends(_sale_id)]
+ServiceId = Annotated[uuid.UUID, Depends(_service_id)]
+
+
+async def _refuse_what_it_cannot_have(db: AsyncSession, data: BundleCreate | BundleUpdate) -> None:
+    """Somebody can delete a service or the game of a bundle while its form is open. A raid is not sold in a bundle."""
+    services = {item.service_id for item in data.service_items or ()}
+    found = (await db.scalars(select(Service).where(Service.id.in_(services)))).all()
+    if len(found) < len(services):
+        raise HTTPException(400, "A service of this bundle no longer exists. Load the page again to see the ones that do")
+    refuse_raids(*found)
+    if data.game_id and not await db.get(Game, data.game_id):
+        raise HTTPException(400, "The game of this bundle no longer exists. Load the page again to see the ones that do")
 
 
 async def _check_bundle_price_vs_services(
@@ -321,16 +325,31 @@ async def _check_bundle_price_vs_services(
 
 # ==================== BUNDLE ENDPOINTS ====================
 
+def _team_of(bundle: Bundle) -> dict:
+    """The team that its order will have: one for all the services, the largest of them."""
+    team = team_for(*(item.service for item in bundle.sorted_items))
+    return {"required_boosters": team.boosters, "role_template": team.roles}
+
+
+def _regular_price(bundle: Bundle, region: str) -> int | None:
+    """What its services cost there one by one. None if it is not known, because one of them is not sold there or comes with options, which
+    have a price of their own, or if the bundle saves nothing."""
+    prices = [item.service.get_price(region) * item.quantity for item in bundle.sorted_items if item.service and not item.preset_options]
+    if len(prices) < len(bundle.items) or not all(prices):
+        return None
+    return total if (total := sum(prices)) > bundle.get_price(region) > 0 else None
+
+
 @router.get("/bundles", response_model=dict)
 async def get_bundles(
     region: str = Query(default="eu"),
     game_id: Optional[str] = Query(default=None),
     db: AsyncSession = Depends(get_db)
 ):
-    """Get all active bundles, optionally filtered by game."""
+    """Get all active bundles, optionally filtered by game. One without a game is for sale too, so every game lists it."""
     bundles = await marketing_service.get_active_bundles(db, region)
     if game_id:
-        bundles = [b for b in bundles if str(b.game_id) == game_id]
+        bundles = [b for b in bundles if b.game_id is None or str(b.game_id) == game_id]
     return {
         "bundles": [
             {
@@ -341,14 +360,18 @@ async def get_bundles(
                 "discount_type": b.discount_type,
                 "discount_value": b.discount_value,
                 "price": b.get_price(region),
+                "regular_price": _regular_price(b, region),
                 "price_eu": b.price_eu,
                 "price_us": b.price_us,
+                "price_kr": b.price_kr,
+                "price_tw": b.price_tw,
                 "is_active": b.is_active,
                 "starts_at": b.starts_at,
                 "ends_at": b.ends_at,
                 "max_purchases": b.max_purchases,
                 "times_purchased": b.times_purchased,
-                "is_available": b.is_available(),
+                "is_available": True,  # only these are listed
+                **_team_of(b),
                 "game_id": str(b.game_id) if b.game_id else None,
                 "items": [
                     {
@@ -358,7 +381,7 @@ async def get_bundles(
                         "quantity": item.quantity,
                         "preset_options": item.preset_options
                     }
-                    for item in b.items
+                    for item in b.sorted_items
                 ]
             }
             for b in bundles
@@ -376,6 +399,7 @@ async def get_all_bundles(
     bundles = await marketing_service.get_all_bundles(db)
     if game_id:
         bundles = [b for b in bundles if str(b.game_id) == game_id]
+    for_sale = await marketing_service.bundles_for_sale(db, bundles)
     return {
         "bundles": [
             {
@@ -402,9 +426,10 @@ async def get_all_bundles(
                         "quantity": item.quantity,
                         "preset_options": item.preset_options
                     }
-                    for item in b.items
+                    for item in b.sorted_items
                 ],
-                "is_available": b.is_available(),
+                "is_available": b.id in for_sale,
+                **_team_of(b),
                 "game_id": str(b.game_id) if b.game_id else None,
                 "created_at": b.created_at.isoformat() if b.created_at else None
             }
@@ -415,14 +440,15 @@ async def get_all_bundles(
 
 @router.get("/bundles/{bundle_id}")
 async def get_bundle(
-    bundle_id: str,
+    bundle_id: BundleId,
     region: str = Query(default="eu"),
     db: AsyncSession = Depends(get_db)
 ):
     """Get a specific bundle. Hidden if any component service is disabled."""
-    bundle = await marketing_service.get_bundle_by_id(db, uuid.UUID(bundle_id), public=True)
+    bundle = await marketing_service.get_bundle_by_id(db, bundle_id, public=True)
     if not bundle:
         raise HTTPException(status_code=404, detail="Bundle not found")
+    for_sale = await marketing_service.bundles_for_sale(db, [bundle])
 
     return {
         "id": str(bundle.id),
@@ -432,7 +458,13 @@ async def get_bundle(
         "discount_type": bundle.discount_type,
         "discount_value": bundle.discount_value,
         "price": bundle.get_price(region),
-        "is_available": bundle.is_available(),
+        "regular_price": _regular_price(bundle, region),
+        "starts_at": bundle.starts_at,
+        "ends_at": bundle.ends_at,
+        "max_purchases": bundle.max_purchases,
+        "times_purchased": bundle.times_purchased,
+        "is_available": bundle.id in for_sale,
+        **_team_of(bundle),
         "game_id": str(bundle.game_id) if bundle.game_id else None,
         "items": [
             {
@@ -443,7 +475,7 @@ async def get_bundle(
                 "quantity": item.quantity,
                 "preset_options": item.preset_options
             }
-            for item in bundle.items
+            for item in bundle.sorted_items
         ]
     }
 
@@ -455,6 +487,7 @@ async def create_bundle(
     current_user: User = require_permission(MANAGE_CATALOG)
 ):
     """Create a new bundle (admin only)."""
+    await _refuse_what_it_cannot_have(db, data)
     # Check price validation (warning, not blocking)
     service_items_for_check = [{"service_id": item.service_id, "quantity": item.quantity} for item in data.service_items]
     bundle_prices = {"eu": data.price_eu, "us": data.price_us, "kr": data.price_kr, "tw": data.price_tw}
@@ -472,7 +505,7 @@ async def create_bundle(
         starts_at=data.starts_at,
         ends_at=data.ends_at,
         max_purchases=data.max_purchases,
-        game_id=uuid.UUID(data.game_id) if data.game_id else None,
+        game_id=data.game_id,
         commit=False,
     )
 
@@ -498,22 +531,23 @@ async def create_bundle(
 
 @router.put("/bundles/{bundle_id}", response_model=dict)
 async def update_bundle(
-    bundle_id: str,
+    bundle_id: BundleId,
     data: BundleUpdate,
     db: AsyncSession = Depends(get_db),
     current_user: User = require_permission(MANAGE_CATALOG)
 ):
     """Update an existing bundle (admin only)."""
     # Capture before-state for audit
-    existing = await marketing_service.get_bundle_by_id(db, uuid.UUID(bundle_id))
+    existing = await marketing_service.get_bundle_by_id(db, bundle_id)
     if not existing:
         raise HTTPException(status_code=404, detail="Bundle not found")
+    await _refuse_what_it_cannot_have(db, data)
 
     update_data = data.model_dump(exclude_unset=True)
     changes: dict[str, dict] = {}
 
     def _json_safe(v: object) -> object:
-        if isinstance(v, uuid.UUID):
+        if isinstance(v, (uuid.UUID, datetime)):
             return str(v)
         return v
 
@@ -552,10 +586,9 @@ async def update_bundle(
         }
         price_warning = await _check_bundle_price_vs_services(db, items_for_check, check_prices)
 
-    game_id_value = data.game_id if data.game_id is not None else "UNSET"
     bundle = await marketing_service.update_bundle(
         db=db,
-        bundle_id=uuid.UUID(bundle_id),
+        bundle_id=bundle_id,
         name=data.name,
         description=data.description,
         discount_type=data.discount_type,
@@ -564,10 +597,10 @@ async def update_bundle(
         region_prices=region_prices if region_prices else None,
         image_url=data.image_url,
         is_active=data.is_active,
-        starts_at=data.starts_at,
-        ends_at=data.ends_at,
-        max_purchases=data.max_purchases,
-        game_id=game_id_value,
+        **{
+            field: update_data[field]
+            for field in ("starts_at", "ends_at", "max_purchases", "game_id") if field in update_data
+        },
         commit=False,
     )
     if not bundle:
@@ -586,7 +619,7 @@ async def update_bundle(
             user_role=current_user.role.value,
             action=AuditAction.BUNDLE_UPDATED,
             resource_type="bundle",
-            resource_id=bundle_id,
+            resource_id=str(bundle_id),
             resource_name=bundle.name,
             details=audit_details,
         ))
@@ -600,15 +633,24 @@ async def update_bundle(
 
 @router.delete("/bundles/{bundle_id}", response_model=dict)
 async def delete_bundle(
-    bundle_id: str,
+    bundle_id: BundleId,
     db: AsyncSession = Depends(get_db),
     current_user: User = require_permission(MANAGE_CATALOG)
 ):
     """Delete a bundle (admin only)."""
+    # Locked: an order that is being created takes the bundle first, so it is either seen here or refused there.
+    await db.execute(select(Bundle.id).where(Bundle.id == bundle_id).with_for_update())
     # Fetch bundle name before deletion for audit log
-    bundle = await marketing_service.get_bundle_by_id(db, uuid.UUID(bundle_id))
+    bundle = await marketing_service.get_bundle_by_id(db, bundle_id)
     if not bundle:
         raise HTTPException(status_code=404, detail="Bundle not found")
+
+    # Without it they would have the name of their first service: in the history of who bought it too.
+    if await db.scalar(select(Order.id).where(Order.bundle_id == bundle.id).limit(1)):
+        raise HTTPException(
+            status_code=409,
+            detail="This bundle was sold, and its orders take their name from it. Turn it off instead",
+        )
 
     bundle_name = bundle.name
     service_count = len(bundle.items)
@@ -620,7 +662,7 @@ async def delete_bundle(
         user_role=current_user.role.value,
         action=AuditAction.BUNDLE_DELETED,
         resource_type="bundle",
-        resource_id=bundle_id,
+        resource_id=str(bundle_id),
         resource_name=bundle_name,
         details={"services": service_count},
     ))
@@ -638,13 +680,13 @@ BUNDLE_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 @router.post("/bundles/{bundle_id}/image")
 async def upload_bundle_image(
-    bundle_id: str,
+    bundle_id: BundleId,
     file: UploadFile = File(...),
     admin: User = require_permission(MANAGE_CATALOG),
     db: AsyncSession = Depends(get_db),
 ):
     """Upload an image for a bundle (admin only)."""
-    result = await db.execute(select(Bundle).where(Bundle.id == uuid.UUID(bundle_id)))
+    result = await db.execute(select(Bundle).where(Bundle.id == bundle_id))
     bundle = result.scalar_one_or_none()
     if not bundle:
         raise HTTPException(status_code=404, detail="Bundle not found")
@@ -667,9 +709,9 @@ async def upload_bundle_image(
     content = b"".join(chunks)
 
     try:
-        ext = validate_image_upload(content)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid image format")
+        content, ext = validate_image_upload(content)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=why_no_picture(e))
 
     filename = f"{uuid.uuid4()}.{ext}"
     filepath = BUNDLE_UPLOAD_DIR / filename
@@ -685,12 +727,12 @@ async def upload_bundle_image(
 
 @router.delete("/bundles/{bundle_id}/image")
 async def delete_bundle_image(
-    bundle_id: str,
+    bundle_id: BundleId,
     admin: User = require_permission(MANAGE_CATALOG),
     db: AsyncSession = Depends(get_db),
 ):
     """Delete the image for a bundle (admin only)."""
-    result = await db.execute(select(Bundle).where(Bundle.id == uuid.UUID(bundle_id)))
+    result = await db.execute(select(Bundle).where(Bundle.id == bundle_id))
     bundle = result.scalar_one_or_none()
     if not bundle:
         raise HTTPException(status_code=404, detail="Bundle not found")
@@ -827,13 +869,13 @@ async def get_all_flash_sales(
 
 @router.get("/flash-sales/for-service/{service_id}")
 async def get_flash_sale_for_service(
-    service_id: str,
+    service_id: ServiceId,
     category: Optional[str] = None,
     db: AsyncSession = Depends(get_db)
 ):
     """Check if a service has an active flash sale discount."""
     sale = await marketing_service.get_flash_sale_for_service(
-        db, uuid.UUID(service_id), category
+        db, service_id, category
     )
     if not sale:
         return {"has_sale": False, "sale": None}
@@ -920,14 +962,14 @@ async def create_flash_sale(
 
 @router.put("/flash-sales/{sale_id}", response_model=dict)
 async def update_flash_sale(
-    sale_id: str,
+    sale_id: SaleId,
     data: FlashSaleUpdate,
     db: AsyncSession = Depends(get_db),
     current_user: User = require_permission(MANAGE_CATALOG)
 ):
     """Update an existing flash sale (admin only)."""
     # Load existing sale for before-state
-    existing_result = await db.execute(select(FlashSale).where(FlashSale.id == uuid.UUID(sale_id)))
+    existing_result = await db.execute(select(FlashSale).where(FlashSale.id == sale_id))
     existing = existing_result.scalar_one_or_none()
     if not existing:
         raise HTTPException(status_code=404, detail="Flash sale not found")
@@ -939,11 +981,23 @@ async def update_flash_sale(
     effective_category = data.category if data.category is not None else existing.category
     effective_service_ids = data.service_ids if data.service_ids is not None else existing.service_ids
 
+    # On the whole sale: an edit can bring only one of its dates. Not if none of this changes, so that a wrong
+    # sale from before this rule can still be disabled. The panel sends all of it every time.
+    terms = (
+        effective_starts, effective_ends,
+        data.discount_type or existing.discount_type, data.discount_value or existing.discount_value,
+    )
+    if terms != (existing.starts_at, existing.ends_at, existing.discount_type, existing.discount_value):
+        try:
+            _check_sale(*terms)
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e))
+
     # Overlap check (exclude self)
     conflict = await _check_flash_sale_overlap(
         db, effective_starts, effective_ends,
         effective_applies_to, effective_category, effective_service_ids,
-        exclude_sale_id=uuid.UUID(sale_id),
+        exclude_sale_id=sale_id,
     )
     if conflict:
         raise HTTPException(
@@ -963,16 +1017,17 @@ async def update_flash_sale(
     update_data = data.model_dump(exclude_unset=True)
     changes: dict[str, dict] = {}
     for field, new_value in update_data.items():
+        if field in ("max_uses", "description", "banner_image_url"):
+            new_value = new_value or None
         old_value = getattr(existing, field, None)
         if old_value != new_value:
             changes[field] = {"old": old_value, "new": new_value}
 
     sale = await marketing_service.update_flash_sale(
         db=db,
-        sale_id=uuid.UUID(sale_id),
+        sale_id=sale_id,
         name=data.name,
-        description=data.description,
-        banner_image_url=data.banner_image_url,
+        **{field: update_data[field] for field in ("description", "banner_image_url") if field in update_data},
         discount_type=data.discount_type,
         discount_value=data.discount_value,
         applies_to=data.applies_to,
@@ -997,7 +1052,7 @@ async def update_flash_sale(
             user_role=current_user.role.value,
             action=AuditAction.FLASH_SALE_UPDATED,
             resource_type="flash_sale",
-            resource_id=sale_id,
+            resource_id=str(sale_id),
             resource_name=sale.name,
             details={"changes": {k: {ck: str(cv) if isinstance(cv, datetime) else cv for ck, cv in v.items()} for k, v in changes.items()}},
         ))
@@ -1009,12 +1064,12 @@ async def update_flash_sale(
 
 @router.delete("/flash-sales/{sale_id}", response_model=dict)
 async def delete_flash_sale(
-    sale_id: str,
+    sale_id: SaleId,
     db: AsyncSession = Depends(get_db),
     current_user: User = require_permission(MANAGE_CATALOG)
 ):
     """Delete a flash sale (admin only)."""
-    sale = await marketing_service.delete_flash_sale(db, uuid.UUID(sale_id))
+    sale = await marketing_service.delete_flash_sale(db, sale_id)
     if not sale:
         raise HTTPException(status_code=404, detail="Flash sale not found")
 
@@ -1026,7 +1081,7 @@ async def delete_flash_sale(
         user_role=current_user.role.value,
         action=AuditAction.FLASH_SALE_DELETED,
         resource_type="flash_sale",
-        resource_id=sale_id,
+        resource_id=str(sale_id),
         resource_name=sale_name,
         details={},
     ))
@@ -1082,6 +1137,7 @@ async def get_my_affiliate(
             "total_gold_generated": affiliate.total_gold_generated,
             "total_earnings": affiliate.total_earnings,
             "available_balance": affiliate.available_balance,
+            "owes": affiliate.owes,
             "lifetime_payouts": affiliate.lifetime_payouts,
             "is_active": affiliate.is_active,
             "is_verified": affiliate.is_verified,
@@ -1099,8 +1155,6 @@ async def get_my_affiliate(
             for e in dashboard["recent_earnings"]
         ],
         "referrals": dashboard["referrals"],
-        "pending_earnings": dashboard["pending_earnings"],
-        "confirmed_earnings": dashboard["confirmed_earnings"],
         "conversion_rate": dashboard["conversion_rate"],
     }
 
@@ -1158,9 +1212,10 @@ async def set_affiliate_custom_code(
     """Set a custom referral code."""
     success = await marketing_service.set_custom_code(db, current_user.id, data.code)
     if not success:
+        is_in = await marketing_service.get_affiliate(db, current_user.id)
         raise HTTPException(
             status_code=400,
-            detail="Code is already taken or you are not enrolled as an affiliate"
+            detail="Somebody has this code already. Choose another one." if is_in else "You are not in the affiliate program yet."
         )
     return {"message": "Custom code set successfully", "code": data.code.upper()}
 
@@ -1171,179 +1226,6 @@ async def track_referral(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    """Track a referral when a user signs up with a code."""
-    referral = await marketing_service.track_referral(
-        db=db,
-        affiliate_code=data.code,
-        referred_user_id=current_user.id,
-        source=data.source
-    )
-    if not referral:
-        raise HTTPException(status_code=400, detail="Invalid referral code or already referred")
+    """Keep who brought somebody that opened a link with a code: an affiliate or a friend."""
+    await track_code(db, current_user, data.code, data.source)
     return {"message": "Referral tracked successfully"}
-
-
-# ==================== SEASONAL EVENT ENDPOINTS ====================
-
-@router.get("/events", response_model=dict)
-async def get_active_events(
-    db: AsyncSession = Depends(get_db)
-):
-    """Get currently active seasonal events."""
-    events = await marketing_service.get_active_events(db)
-    return {
-        "events": [
-            {
-                "id": str(e.id),
-                "name": e.name,
-                "description": e.description,
-                "theme": e.theme,
-                "banner_image_url": e.banner_image_url,
-                "theme_colors": e.theme_colors,
-                "starts_at": e.starts_at,
-                "ends_at": e.ends_at,
-                "global_discount_type": e.global_discount_type,
-                "global_discount_value": e.global_discount_value,
-                "is_running": e.is_running(),
-                "time_remaining_seconds": e.time_remaining_seconds(),
-                "special_services": [
-                    {
-                        "id": str(ss.id),
-                        "service_id": str(ss.service_id),
-                        "service_name": ss.service.name if ss.service else "Unknown",
-                        "special_discount": ss.special_discount
-                    }
-                    for ss in e.special_services
-                ],
-                "rewards": [
-                    {
-                        "id": str(r.id),
-                        "name": r.name,
-                        "description": r.description,
-                        "icon": r.icon,
-                        "trigger_type": r.trigger_type,
-                        "trigger_value": r.trigger_value,
-                        "reward_type": r.reward_type,
-                        "reward_value": r.reward_value,
-                        "times_claimed": r.times_claimed
-                    }
-                    for r in e.rewards
-                ]
-            }
-            for e in events
-        ]
-    }
-
-
-@router.get("/events/{event_id}")
-async def get_event(
-    event_id: str,
-    db: AsyncSession = Depends(get_db)
-):
-    """Get a specific seasonal event."""
-    event = await marketing_service.get_event_by_id(db, uuid.UUID(event_id))
-    if not event:
-        raise HTTPException(status_code=404, detail="Event not found")
-
-    return {
-        "id": str(event.id),
-        "name": event.name,
-        "description": event.description,
-        "theme": event.theme,
-        "banner_image_url": event.banner_image_url,
-        "theme_colors": event.theme_colors,
-        "starts_at": event.starts_at,
-        "ends_at": event.ends_at,
-        "global_discount_type": event.global_discount_type,
-        "global_discount_value": event.global_discount_value,
-        "is_running": event.is_running(),
-        "time_remaining_seconds": event.time_remaining_seconds(),
-        "special_services": [
-            {
-                "id": str(ss.id),
-                "service_id": str(ss.service_id),
-                "service_name": ss.service.name if ss.service else "Unknown",
-                "special_discount": ss.special_discount
-            }
-            for ss in event.special_services
-        ],
-        "rewards": [
-            {
-                "id": str(r.id),
-                "name": r.name,
-                "description": r.description,
-                "icon": r.icon,
-                "trigger_type": r.trigger_type,
-                "trigger_value": r.trigger_value,
-                "reward_type": r.reward_type,
-                "reward_value": r.reward_value,
-                "times_claimed": r.times_claimed
-            }
-            for r in event.rewards
-        ]
-    }
-
-
-@router.post("/events")
-async def create_event(
-    data: EventCreate,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = require_permission(MANAGE_CATALOG)
-):
-    """Create a new seasonal event (admin only)."""
-    event = await marketing_service.create_seasonal_event(
-        db=db,
-        name=data.name,
-        description=data.description,
-        theme=data.theme,
-        starts_at=data.starts_at,
-        ends_at=data.ends_at,
-        banner_image_url=data.banner_image_url,
-        theme_colors=data.theme_colors,
-        global_discount_type=data.global_discount_type,
-        global_discount_value=data.global_discount_value,
-        created_by=current_user.id
-    )
-    return {"id": str(event.id), "message": "Event created successfully"}
-
-
-@router.post("/events/{event_id}/rewards")
-async def add_event_reward(
-    event_id: str,
-    data: EventRewardCreate,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = require_permission(MANAGE_CATALOG)
-):
-    """Add a reward to an event (admin only)."""
-    reward = await marketing_service.add_event_reward(
-        db=db,
-        event_id=uuid.UUID(event_id),
-        name=data.name,
-        description=data.description,
-        icon=data.icon,
-        trigger_type=data.trigger_type,
-        trigger_value=data.trigger_value,
-        reward_type=data.reward_type,
-        reward_value=data.reward_value,
-        max_claims=data.max_claims,
-        total_max_claims=data.total_max_claims
-    )
-    return {"id": str(reward.id), "message": "Reward added successfully"}
-
-
-@router.post("/events/rewards/{reward_id}/claim")
-async def claim_event_reward(
-    reward_id: str,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
-):
-    """Claim an event reward."""
-    claim, error = await marketing_service.claim_event_reward(
-        db=db,
-        reward_id=uuid.UUID(reward_id),
-        user_id=current_user.id
-    )
-    if error:
-        raise HTTPException(status_code=400, detail=error)
-
-    return {"message": "Reward claimed successfully"}

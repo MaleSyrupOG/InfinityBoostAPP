@@ -1,0 +1,75 @@
+import Avatar from '../Avatar'
+import type { BoosterRecommendation } from '../../services/api'
+import { counted } from '../../utils/format'
+
+interface RecommendedBoostersProps {
+  boosters: BoosterRecommendation[]
+  /** Without it the list is only to read. `pending`: the one who is being assigned. */
+  assign?: { pending?: string; to: (boosterId: string) => void }
+  className?: string
+}
+
+/** The boosters as the API ranks them for an order, with how many points each one got from each thing. */
+export default function RecommendedBoosters({ boosters, assign, className = 'grid grid-cols-1 lg:grid-cols-2 gap-3' }: RecommendedBoostersProps) {
+  if (boosters.length === 0) return <div className="text-center py-6 text-gray-400 text-sm">No boosters available</div>
+  return (
+    <ol aria-label="Recommended boosters" className={className}>
+      {boosters.map((rec, index) => (
+        <li
+          key={rec.booster_id}
+          className={`flex items-center justify-between gap-3 p-3 rounded-lg transition-colors ${
+            rec.flags.top_choice
+              ? 'bg-green-500/10 border border-green-500/30'
+              : rec.is_eligible
+                ? 'bg-wow-accent hover:bg-wow-accent/80'
+                : 'bg-gray-800/50'
+          }`}
+        >
+          <div className="flex items-center space-x-3 min-w-0">
+            <div className="text-sm font-bold text-gray-500 w-5 shrink-0">#{index + 1}</div>
+            <Avatar src={rec.booster_avatar} name={rec.booster_name} />
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="font-semibold text-sm min-w-0 break-words">{rec.booster_name}</span>
+                {rec.flags.top_choice && (
+                  <span className="text-xs px-1.5 py-0.5 bg-green-500/20 text-green-400 rounded">Top</span>
+                )}
+                {rec.has_specialty && (
+                  <span className="text-xs px-1.5 py-0.5 bg-purple-500/20 text-purple-400 rounded">Boosts this</span>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-x-2 text-xs text-gray-400 mt-0.5">
+                <span className="text-white">{counted(rec.score, 'point')}</span>
+                <span>Rating: {rec.rating ? rec.rating.toFixed(1) : '—'}</span>
+                <span className={rec.flags.capacity_warning ? 'text-orange-400' : ''}>{rec.current_orders} of {counted(rec.max_concurrent, 'order')}</span>
+              </div>
+              <div className="flex flex-wrap gap-x-2 text-xs text-gray-400 mt-0.5">
+                {Object.entries(rec.points).map(([key, points]) => (
+                  <span key={key} className="whitespace-nowrap">{key[0].toUpperCase()}{key.slice(1)} {points}</span>
+                ))}
+              </div>
+              {rec.unknown.length > 0 && (
+                <div className="text-xs text-gray-400 mt-0.5">Not known yet: {rec.unknown.join(', ')}</div>
+              )}
+              {!rec.is_eligible && (
+                <div className="text-xs text-red-400 mt-0.5">
+                  {[rec.at_capacity && 'At capacity', rec.below_min_rating && 'Rating too low'].filter(Boolean).join(' · ')}
+                </div>
+              )}
+            </div>
+          </div>
+          {assign && (
+            <button
+              type="button"
+              onClick={() => assign.to(rec.booster_id)}
+              disabled={!rec.is_eligible || !!assign.pending}
+              className={`${rec.flags.top_choice ? 'btn-primary' : 'btn-secondary'} text-sm px-3 py-1.5 shrink-0`}
+            >
+              {assign.pending === rec.booster_id ? 'Assigning...' : 'Assign'}
+            </button>
+          )}
+        </li>
+      ))}
+    </ol>
+  )
+}

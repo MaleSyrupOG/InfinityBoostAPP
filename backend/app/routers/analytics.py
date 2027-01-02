@@ -1,51 +1,46 @@
 """Analytics API endpoints for admin dashboard."""
-from datetime import date, datetime, timedelta, time, timezone
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, HTTPException
-from sqlalchemy import select, func, and_, case
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.sql.expression import literal
 
-from app.config import get_settings
 from app.database import get_db
-from app.models.order import Order, OrderStatus, OrderBooster, OrderBoosterStatus
+from app.models.order import Order, OrderBooster, OrderBoosterStatus
 from app.models.customer import Review
 from app.models.user import User
+from app.own_days import FirstDay, LastDay, days_of
 from app.permissions import require_permission, MANAGE_ORDERS
 from app.services.analytics_service import analytics_service
+from app.services.assembly_service import estimated_share
+from app.services.booster_stats import jobs, minutes_to_answer, review_of_place
 
 router = APIRouter(prefix="/analytics", tags=["Analytics"])
 
-
-@router.get("/summary")
-async def get_analytics_summary(
-    db: AsyncSession = Depends(get_db),
-    current_user: User = require_permission(MANAGE_ORDERS)
-):
-    """Get quick summary stats for the analytics dashboard."""
-    return await analytics_service.get_dashboard_summary(db)
+TimeZone = Annotated[str | None, Query(max_length=64, description="Whose hours, days and months these are. Without it, the ones of UTC")]
 
 
 @router.get("/orders")
 async def get_order_volume(
     days: int = Query(default=30, ge=1, le=365, description="Number of days to analyze"),
+    time_zone: TimeZone = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = require_permission(MANAGE_ORDERS)
 ):
     """Get order volume, completion rate, and cancellation rate analytics."""
-    return await analytics_service.get_order_volume_analytics(db, days)
+    return await analytics_service.get_order_volume_analytics(db, days, time_zone)
 
 
 @router.get("/revenue")
 async def get_revenue_analytics(
     days: int = Query(default=30, ge=1, le=365, description="Number of days to analyze"),
+    time_zone: TimeZone = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = require_permission(MANAGE_ORDERS)
 ):
     """Get revenue analytics with daily/weekly/monthly breakdowns."""
-    return await analytics_service.get_revenue_analytics(db, days)
+    return await analytics_service.get_revenue_analytics(db, days, time_zone)
 
 
 @router.get("/services")
@@ -54,38 +49,29 @@ async def get_service_popularity(
     db: AsyncSession = Depends(get_db),
     current_user: User = require_permission(MANAGE_ORDERS)
 ):
-    """Get service popularity and conversion rate analytics."""
+    """What each service and each category brought."""
     return await analytics_service.get_service_popularity(db, days)
 
 
 @router.get("/peak-hours")
 async def get_peak_hours(
     days: int = Query(default=30, ge=1, le=365, description="Number of days to analyze"),
+    time_zone: TimeZone = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = require_permission(MANAGE_ORDERS)
 ):
     """Get peak hours and day analysis for order patterns."""
-    return await analytics_service.get_peak_hours_analysis(db, days)
+    return await analytics_service.get_peak_hours_analysis(db, days, time_zone)
 
 
-@router.get("/retention")
-async def get_customer_retention(
-    days: int = Query(default=90, ge=1, le=365, description="Number of days to analyze"),
+@router.get("/customers")
+async def get_customers(
+    time_zone: TimeZone = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = require_permission(MANAGE_ORDERS)
 ):
-    """Get customer retention and lifetime value metrics."""
-    return await analytics_service.get_customer_retention(db, days)
-
-
-@router.get("/customer-ltv")
-async def get_customer_ltv(
-    days: int = Query(default=90, ge=1, le=365, description="Number of days to analyze"),
-    db: AsyncSession = Depends(get_db),
-    current_user: User = require_permission(MANAGE_ORDERS)
-):
-    """Get customer lifetime value report with retention curve and top customers."""
-    return await analytics_service.get_customer_ltv_report(db, days)
+    """Who completed an order, since the first one: what they spent, their tier, and whether they come back."""
+    return await analytics_service.get_customers(db, time_zone)
 
 
 @router.get("/advertiser-performance")
@@ -110,43 +96,33 @@ async def get_booster_performance(
 @router.get("/booster-performance/{booster_id}/trends")
 async def get_booster_trends(
     booster_id: UUID,
-    start_date: date | None = None,
-    end_date: date | None = None,
+    start_date: FirstDay | None = None,
+    end_date: LastDay | None = None,
     granularity: Literal["week", "month"] = Query("week"),
+    time_zone: TimeZone = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = require_permission(MANAGE_ORDERS),
 ):
-    """Get historical trend data for a specific booster (admin view)."""
+    """Get historical trend data for a specific booster (admin view). The weeks and the months are the ones of `time_zone`."""
 
-    if end_date is None:
-        end_date = datetime.now(timezone.utc).date()
-    if start_date is None:
-        start_date = end_date - timedelta(weeks=12)
+    days = await days_of(db, start_date, end_date, time_zone)
+    start_dt, end_dt = days.begin, days.end
 
-    start_dt = datetime.combine(start_date, time.min)
-    end_dt = datetime.combine(end_date + timedelta(days=1), time.min)
+    payout_expr = func.coalesce(OrderBooster.payout_amount, estimated_share())
 
-    settings = get_settings()
-    payout_expr = func.coalesce(
-        OrderBooster.payout_amount,
-        func.floor(Order.total_gold * literal(settings.booster_earnings_rate_bp) / literal(10000) / func.nullif(Order.required_boosters, 0)),
-    )
-
-    trunc_expr = func.date_trunc(granularity, OrderBooster.completed_at)
+    trunc_expr = func.date_trunc(granularity, days.at_theirs(OrderBooster.completed_at))
 
     data_result = await db.execute(
         select(
             trunc_expr.label("period"),
-            func.count().label("completions"),
+            jobs().label("completions"),
             func.avg(Review.rating).label("avg_rating"),
-            func.avg(
-                func.extract('epoch', OrderBooster.accepted_at - OrderBooster.invited_at) / 60.0
-            ).filter(OrderBooster.accepted_at.isnot(None)).label("avg_response_minutes"),
+            minutes_to_answer().label("avg_response_minutes"),
             func.sum(payout_expr).label("earnings"),
         )
         .select_from(OrderBooster)
         .join(Order, OrderBooster.order_id == Order.id)
-        .outerjoin(Review, and_(Review.order_id == OrderBooster.order_id, Review.booster_id == booster_id))
+        .outerjoin(Review, review_of_place())
         .where(
             OrderBooster.booster_id == booster_id,
             OrderBooster.status == OrderBoosterStatus.COMPLETED,
@@ -169,7 +145,7 @@ async def get_booster_trends(
 
     return {
         "data": trend_points,
-        "start_date": start_date.isoformat(),
-        "end_date": end_date.isoformat(),
+        "start_date": days.first.isoformat(),
+        "end_date": days.last.isoformat(),
         "granularity": granularity,
     }

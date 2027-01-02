@@ -1,13 +1,17 @@
 import logging
 
 import discord
+import looks
 from discord.ext import commands, tasks
-from cogs.base import BaseCog
+from cogs.admin import add_orders
+from cogs.base import BaseCog, is_administrator, refused
 from discord import app_commands
 from config import Config
-from datetime import datetime, timedelta, timezone
-import asyncio
+from roll_embed import order_price
+from validation import as_text
+from datetime import datetime, timezone
 import io
+from typing import Literal
 
 logger = logging.getLogger(__name__)
 
@@ -43,11 +47,11 @@ class AuditLogger:
             color=color,
             timestamp=datetime.now(timezone.utc)
         )
-        embed.add_field(name="Performed By", value=f"{user.mention} ({user})", inline=True)
+        embed.add_field(name="Performed By", value=f"{user.mention} ({as_text(str(user))})", inline=True)
         if target:
-            embed.add_field(name="Target", value=target, inline=True)
+            embed.add_field(name="Target", value=as_text(target), inline=True)
         if details:
-            embed.add_field(name="Details", value=details, inline=False)
+            embed.add_field(name="Details", value=as_text(details), inline=False)
         embed.set_footer(text=f"User ID: {user.id}")
 
         try:
@@ -60,41 +64,20 @@ class AuditLogger:
             logger.error("[AuditLog] Error: %s", e)
 
 
-class TranscriptGenerator:
-    """Generate ticket transcripts."""
+# Of each file of a transcript. Discord takes 10 MB in a server without boosts
+MOST_OF_A_FILE = 8 * 1024 * 1024
 
-    @staticmethod
-    async def generate(channel: discord.TextChannel, limit: int = 500) -> str:
-        """Generate a transcript of a channel's messages."""
-        messages = []
-        async for message in channel.history(limit=limit, oldest_first=True):
-            timestamp = message.created_at.strftime("%Y-%m-%d %H:%M:%S")
-            content = message.content or "[No text content]"
 
-            # Handle embeds
-            if message.embeds:
-                embed_text = []
-                for embed in message.embeds:
-                    if embed.title:
-                        embed_text.append(f"[Embed: {embed.title}]")
-                    if embed.description:
-                        embed_text.append(embed.description[:200])
-                if embed_text:
-                    content += " " + " ".join(embed_text)
-
-            # Handle attachments
-            if message.attachments:
-                attachments = [f"[Attachment: {a.filename}]" for a in message.attachments]
-                content += " " + " ".join(attachments)
-
-            messages.append(f"[{timestamp}] {message.author}: {content}")
-
-        header = f"=== Ticket Transcript: #{channel.name} ===\n"
-        header += f"Generated: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}\n"
-        header += f"Total Messages: {len(messages)}\n"
-        header += "=" * 50 + "\n\n"
-
-        return header + "\n".join(messages)
+def line_of(message: discord.Message) -> str:
+    """A message in a transcript, with who wrote it and when. Only its first line looks like one: the channel is deleted, and nobody can
+    compare it with what its author wrote in the others."""
+    content = message.content or "[No text content]"
+    for embed in message.embeds:
+        content += f" [Embed: {embed.title}]" if embed.title else ""
+        content += f" {embed.description}" if embed.description else ""
+        content += "".join(f"\n{field.name}: {field.value}" for field in embed.fields)  # why somebody opened the ticket is in one
+    content += "".join(f" [Attachment: {one.filename}]" for one in message.attachments)
+    return "\n    ".join(f"[{message.created_at:%Y-%m-%d %H:%M:%S}] {message.author}: {content}".splitlines())
 
 
 class UtilitiesCog(BaseCog):
@@ -109,65 +92,62 @@ class UtilitiesCog(BaseCog):
         # Start background tasks
         self.update_order_status_channel.start()
         self.check_inactive_tickets.start()
-        self.check_payment_deadlines.start()
 
     def cog_unload(self):
         self.update_order_status_channel.cancel()
         self.check_inactive_tickets.cancel()
-        self.check_payment_deadlines.cancel()
 
     # ==================== WELCOME DM ====================
 
     @commands.Cog.listener()
     async def on_member_join(self, member: discord.Member):
-        """Send welcome DM when a new member joins."""
-        if member.bot:
+        """Send welcome DM when a new member joins the server of the settings: the commands that it names are only there."""
+        if member.bot or member.guild.id != Config.GUILD_ID:
             return
 
         try:
             embed = discord.Embed(
-                title="Welcome to Infinity Boost!",
-                description=f"Hey **{member.display_name}**, welcome to our community!",
+                title="Welcome to Infinity Boost",
+                description=f"Hello **{as_text(member.display_name)}**, this is how to start.",
                 color=discord.Color.gold()
             )
 
             embed.add_field(
                 name="Getting Started",
                 value=(
-                    "**1.** Browse our services with `/services`\n"
-                    "**2.** Use `/order` or click the **Create Order** button to place an order\n"
-                    "**3.** Check your order status with `/my-status`\n"
-                    "**4.** View your loyalty profile with `/profile`"
+                    "**1.** See what we sell with `/services`\n"
+                    "**2.** Order with `/order`, or with **Browse Services** or **Custom Order**\n"
+                    "**3.** See how your order goes with `/my-status`\n"
+                    "**4.** See your loyalty tier with `/profile`"
                 ),
                 inline=False
             )
 
+            reward = await self.api.get_friend_reward()
             embed.add_field(
-                name="Customer Benefits",
+                name="What You Get",
                 value=(
-                    "**Loyalty Tiers:** Earn discounts as you order more!\n"
-                    "**Referrals:** Use `/referral` to get your code and earn 50,000g for each friend!\n"
-                    "**Fast Service:** Our boosters are ready to help 24/7"
+                    "**Loyalty Tiers:** The more you order, the higher your discount."
+                    + (f"\n**Bring a Friend:** Use `/referral` to get your code: {reward}" if reward else "")
                 ),
                 inline=False
             )
 
             embed.add_field(
                 name="Need Help?",
-                value="Use `/ticket` to create a support ticket and our team will assist you!",
+                value="Open a ticket with `/ticket`: an admin or a booster answers you there.",
                 inline=False
             )
 
-            embed.set_footer(text="Thank you for choosing us!")
             embed.set_thumbnail(url=member.guild.icon.url if member.guild.icon else None)
 
             await member.send(embed=embed)
-            logger.info("[Welcome] Sent welcome DM to %s", member)
+            logger.info("[Welcome] Sent welcome DM to %s", member.id)
 
         except discord.Forbidden:
-            logger.warning("[Welcome] Could not DM %s - DMs disabled", member)
+            logger.warning("[Welcome] Could not DM %s - DMs disabled", member.id)
         except discord.HTTPException as e:
-            logger.error("[Welcome] Error sending DM to %s: %s", member, e)
+            logger.error("[Welcome] Error sending DM to %s: %s", member.id, e)
 
     # ==================== AUDIT LOGGING ====================
 
@@ -178,46 +158,45 @@ class UtilitiesCog(BaseCog):
 
     # ==================== TICKET TRANSCRIPTS ====================
 
-    async def save_transcript(self, channel: discord.TextChannel, closed_by: discord.User) -> discord.Message | None:
-        """Save a transcript of a ticket channel."""
+    async def save_transcript(self, channel: discord.TextChannel, closed_by: discord.User) -> str | Literal[False] | None:
+        """Save a transcript of a ticket channel, and say where it is. False if it was not saved, None if no channel is set up for them.
+
+        All of it, however long it is: the channel is deleted after it. It goes in files that Discord takes, each one as soon as it is
+        full, so only one is in memory. The last one says what it is of."""
         if not Config.TRANSCRIPT_CHANNEL_ID:
             return None
 
-        guild = channel.guild
-        transcript_channel = guild.get_channel(Config.TRANSCRIPT_CHANNEL_ID)
+        transcript_channel = channel.guild.get_channel(Config.TRANSCRIPT_CHANNEL_ID)
         if not transcript_channel:
-            return None
+            logger.error("[Transcript] Channel <#%s> not found", Config.TRANSCRIPT_CHANNEL_ID)
+            return False
 
-        # Generate transcript
-        transcript_text = await TranscriptGenerator.generate(channel)
-
-        # Create file
-        file = discord.File(
-            io.BytesIO(transcript_text.encode('utf-8')),
-            filename=f"transcript-{channel.name}-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}.txt"
-        )
-
-        # Create embed
-        embed = discord.Embed(
-            title=f"Ticket Transcript: #{channel.name}",
-            color=discord.Color.blue(),
-            timestamp=datetime.now(timezone.utc)
-        )
+        now = datetime.now(timezone.utc)
+        embed = discord.Embed(title=f"Ticket Transcript: #{channel.name}", color=discord.Color.blue(), timestamp=now)
         embed.add_field(name="Closed By", value=f"{closed_by.mention}", inline=True)
         embed.add_field(name="Channel", value=channel.name, inline=True)
+        most = min(MOST_OF_A_FILE, channel.guild.filesize_limit)
+        part, files, messages = io.BytesIO(), 0, 0
+        part.write(f"=== Ticket Transcript: #{channel.name} ===\nGenerated: {now:%Y-%m-%d %H:%M:%S UTC}\n{'=' * 50}\n".encode())
+
+        async def send(number: str, **what) -> discord.Message:
+            part.seek(0)
+            return await transcript_channel.send(file=discord.File(part, filename=f"transcript-{channel.name}-{now:%Y%m%d-%H%M%S}{number}.txt"), **what)
 
         try:
-            msg = await transcript_channel.send(embed=embed, file=file)
-            return msg
-        except discord.Forbidden:
-            logger.warning("[Transcript] No permission to send to transcript channel")
-            return None
-        except discord.HTTPException as e:
-            logger.error("[Transcript] Discord error saving: %s", e)
-            return None
-        except Exception as e:
-            logger.error("[Transcript] Error saving: %s", e)
-            return None
+            async for message in channel.history(limit=None, oldest_first=True):
+                line = f"\n{line_of(message)}".encode()
+                if part.tell() + len(line) > most:
+                    files += 1
+                    await send(f"-{files}")
+                    part = io.BytesIO()
+                part.write(line)
+                messages += 1
+            embed.add_field(name="Messages", value=f"{messages:,}", inline=True)
+            return (await send(f"-{files + 1}" if files else "", embed=embed)).jump_url
+        except Exception as e:  # whatever it was, the conversation is only in the ticket
+            logger.error("[Transcript] Error saving %s: %s", channel.mention, e)
+            return False
 
     # ==================== ORDER STATUS CHANNEL ====================
 
@@ -236,14 +215,8 @@ class UtilitiesCog(BaseCog):
             if not channel:
                 return
 
-            # Get all orders
-            all_orders = await self.api.list_orders(limit=100)
-
-            # Categorize orders
-            pending = [o for o in all_orders if o["status"] == "pending"]
-            confirmed = [o for o in all_orders if o["status"] == "confirmed"]
-            in_progress = [o for o in all_orders if o["status"] == "in_progress"]
-            completed_today = [o for o in all_orders if o["status"] == "completed"][:5]
+            # Each status on its own: in one list of the newest orders, the ones that have waited longest are not there
+            listed = {status: await self.api.newest_orders(status, 5) for status in looks.ORDER if status != "cancelled"}
 
             # Create embed
             embed = discord.Embed(
@@ -253,51 +226,18 @@ class UtilitiesCog(BaseCog):
                 timestamp=datetime.now(timezone.utc)
             )
 
-            # Pending orders
-            if pending:
-                pending_text = "\n".join([
-                    f"`{o['order_number']}` - {o['service_name'][:30]} ({o['total_gold']:,}g)"
-                    for o in pending[:5]
-                ])
-                if len(pending) > 5:
-                    pending_text += f"\n*...and {len(pending) - 5} more*"
-            else:
-                pending_text = "*No pending orders*"
-            embed.add_field(name=f"Awaiting Payment ({len(pending)})", value=pending_text, inline=False)
-
-            # Confirmed orders (ready for boosters)
-            if confirmed:
-                confirmed_text = "\n".join([
-                    f"`{o['order_number']}` - {o['service_name'][:30]} ({o['total_gold']:,}g)"
-                    for o in confirmed[:5]
-                ])
-                if len(confirmed) > 5:
-                    confirmed_text += f"\n*...and {len(confirmed) - 5} more*"
-            else:
-                confirmed_text = "*No orders waiting for boosters*"
-            embed.add_field(name=f"Ready for Boosters ({len(confirmed)})", value=confirmed_text, inline=False)
-
-            # In progress
-            if in_progress:
-                progress_text = "\n".join([
-                    f"`{o['order_number']}` - {o['service_name'][:30]}"
-                    for o in in_progress[:5]
-                ])
-                if len(in_progress) > 5:
-                    progress_text += f"\n*...and {len(in_progress) - 5} more*"
-            else:
-                progress_text = "*No orders in progress*"
-            embed.add_field(name=f"In Progress ({len(in_progress)})", value=progress_text, inline=False)
-
-            # Recently completed
-            if completed_today:
-                completed_text = "\n".join([
-                    f"`{o['order_number']}` - {o['service_name'][:30]}"
-                    for o in completed_today
-                ])
-            else:
-                completed_text = "*No recent completions*"
-            embed.add_field(name="Recently Completed", value=completed_text, inline=False)
+            for status, (orders, total) in listed.items():
+                look, is_open = looks.ORDER[status], status != "completed"
+                lines = [
+                    f"`{o['order_number']}` - {as_text(o['public_name'], 30)}"
+                    + (f" ({order_price(o)})" if status in ("pending", "confirmed") else "") for o in orders
+                ]
+                if is_open and total > len(orders):
+                    lines.append(f"*...and {total - len(orders):,} more*")
+                embed.add_field(
+                    name=f"{look.icon} " + (f"{look.name} ({total:,})" if is_open else f"Recently {look.name}"),
+                    value="\n".join(lines) or "*None*", inline=False,
+                )
 
             embed.set_footer(text="Updates every 30 seconds")
 
@@ -334,180 +274,62 @@ class UtilitiesCog(BaseCog):
 
     @tasks.loop(minutes=30)
     async def check_inactive_tickets(self):
-        """Check for inactive tickets and warn/close them."""
-        if not Config.TICKET_CATEGORY_ID:
+        """Look at the support tickets where nobody writes (TicketsCog.attend_quiet_ticket).
+
+        Not at the ones of an order or a dispute: until something happens in it there is nothing to write, and its
+        ticket ends when it does.
+        """
+        guild, tickets_cog = self.bot.get_guild(Config.GUILD_ID), self.bot.get_cog("TicketsCog")
+        if not guild or guild.unavailable or not tickets_cog or Config.TICKET_INACTIVE_HOURS <= 0:
             return
-
-        try:
-            guild = self.bot.get_guild(Config.GUILD_ID)
-            if not guild:
-                return
-
-            category = guild.get_channel(Config.TICKET_CATEGORY_ID)
-            if not category:
-                return
-
-            inactive_hours = Config.TICKET_INACTIVE_HOURS
-            warning_hours = inactive_hours // 2  # Warn at half time
-
-            for channel in category.channels:
-                if not isinstance(channel, discord.TextChannel):
-                    continue
-
-                if not channel.name.startswith(("ticket-", "order-")):
-                    continue
-
-                # Get last message
-                last_message = None
-                async for msg in channel.history(limit=1):
-                    last_message = msg
-
-                if not last_message:
-                    continue
-
-                hours_inactive = (datetime.now(timezone.utc) - last_message.created_at.replace(tzinfo=None)).total_seconds() / 3600
-
-                # Check if we already warned
-                warned = False
-                async for msg in channel.history(limit=5):
-                    if msg.author == self.bot.user and "will be automatically closed" in (msg.content or ""):
-                        warned = True
-                        break
-
-                if hours_inactive >= inactive_hours:
-                    # Close the ticket
-                    embed = discord.Embed(
-                        title="Ticket Auto-Closed",
-                        description=f"This ticket has been automatically closed due to {inactive_hours} hours of inactivity.",
-                        color=discord.Color.orange()
-                    )
-                    embed.set_footer(text="This channel will be deleted in 60 seconds.")
-                    await channel.send(embed=embed)
-
-                    # Save transcript before closing
-                    await self.save_transcript(channel, self.bot.user)
-
-                    await asyncio.sleep(60)
-                    try:
-                        await channel.delete(reason="Auto-closed due to inactivity")
-                    except (discord.NotFound, discord.Forbidden):
-                        pass
-                    except discord.HTTPException as e:
-                        logger.warning("[InactiveTickets] Failed to delete channel %s: %s", channel.name, e)
-
-                elif hours_inactive >= warning_hours and not warned:
-                    # Send warning
-                    await channel.send(
-                        f"This ticket has been inactive for {int(hours_inactive)} hours and "
-                        f"will be automatically closed after {inactive_hours} hours of inactivity. "
-                        f"Send a message to keep it open!"
-                    )
-
-        except discord.HTTPException as e:
-            logger.error("[InactiveTickets] Discord error: %s", e)
-        except Exception as e:
-            logger.error("[InactiveTickets] Error: %s", e)
+        for channel in guild.text_channels:
+            if not tickets_cog.is_support_ticket(channel):
+                continue
+            try:
+                await tickets_cog.attend_quiet_ticket(channel)
+            except Exception as e:  # the others do not wait for this one
+                logger.error("[InactiveTickets] Could not look at %s: %s", channel.mention, e)
 
     @check_inactive_tickets.before_loop
     async def before_inactive_check(self):
         await self.bot.wait_until_ready()
 
-    # ==================== PAYMENT DEADLINE AUTO-CANCEL ====================
-
-    @tasks.loop(minutes=15)
-    async def check_payment_deadlines(self):
-        """Check for orders past payment deadline and cancel them."""
-        try:
-            orders = await self.api.list_orders(status="pending")
-            deadline_hours = Config.PAYMENT_DEADLINE_HOURS
-
-            for order in orders:
-                created_at = datetime.fromisoformat(order["created_at"].replace("Z", "+00:00"))
-                hours_old = (datetime.now(timezone.utc).replace(tzinfo=created_at.tzinfo) - created_at).total_seconds() / 3600
-
-                if hours_old >= deadline_hours:
-                    # Cancel the order
-                    success = await self.api.update_order(order["order_number"], {
-                        "status": "cancelled",
-                        "notes": f"Auto-cancelled: Payment not received within {deadline_hours} hours"
-                    })
-
-                    if success:
-                        logger.info("[PaymentDeadline] Auto-cancelled order %s", order["order_number"])
-
-                        # Notify customer
-                        try:
-                            customer = await self.bot.fetch_user(int(order["customer_discord_id"]))
-                            if customer:
-                                embed = discord.Embed(
-                                    title="Order Cancelled",
-                                    description=f"Your order **{order['order_number']}** has been automatically cancelled "
-                                                f"because payment was not received within {deadline_hours} hours.",
-                                    color=discord.Color.red()
-                                )
-                                embed.add_field(name="Service", value=order["service_name"], inline=True)
-                                embed.add_field(name="Total", value=f"{order['total_gold']:,}g", inline=True)
-                                embed.set_footer(text="Feel free to create a new order when you're ready!")
-                                await customer.send(embed=embed)
-                        except discord.Forbidden:
-                            logger.warning("[PaymentDeadline] Cannot DM customer for %s - DMs disabled", order["order_number"])
-                        except discord.HTTPException as e:
-                            logger.error("[PaymentDeadline] Failed to DM customer for %s: %s", order["order_number"], e)
-
-        except discord.HTTPException as e:
-            logger.error("[PaymentDeadline] Discord error: %s", e)
-        except Exception as e:
-            logger.error("[PaymentDeadline] Error: %s", e)
-
-    @check_payment_deadlines.before_loop
-    async def before_payment_check(self):
-        await self.bot.wait_until_ready()
-
     # ==================== MANUAL COMMANDS ====================
 
-    @app_commands.command(name="report", description="Generate a performance report")
+    @app_commands.command(name="report", description="Post how many orders there are, for everybody in this channel")
     @app_commands.guild_only()
     @app_commands.default_permissions(administrator=True)
-    @app_commands.checks.has_permissions(administrator=True)
+    @is_administrator()
     @app_commands.checks.cooldown(3, 30.0)
     async def manual_report(self, interaction: discord.Interaction):
         """Manually trigger a report."""
         await interaction.response.defer()
 
-        all_orders = await self.api.list_orders(limit=500)
-        completed = [o for o in all_orders if o["status"] == "completed"]
-        cancelled = [o for o in all_orders if o["status"] == "cancelled"]
-        pending = [o for o in all_orders if o["status"] == "pending"]
-        in_progress = [o for o in all_orders if o["status"] == "in_progress"]
-        total_gold = sum(o["total_gold"] for o in completed)
+        stats = await self.api.order_stats(interaction.user.id)
+        if await refused(interaction, stats, public=True):
+            return
 
         embed = discord.Embed(
-            title="Performance Report",
+            title="Report of the Orders",
             color=discord.Color.gold(),
             timestamp=datetime.now(timezone.utc)
         )
-
-        embed.add_field(name="Total Orders", value=str(len(all_orders)), inline=True)
-        embed.add_field(name="Pending", value=str(len(pending)), inline=True)
-        embed.add_field(name="In Progress", value=str(len(in_progress)), inline=True)
-        embed.add_field(name="Completed", value=str(len(completed)), inline=True)
-        embed.add_field(name="Cancelled", value=str(len(cancelled)), inline=True)
-        embed.add_field(name="Total Gold", value=f"{total_gold:,}g", inline=True)
+        add_orders(embed, stats)
 
         await interaction.followup.send(embed=embed)
 
         # Log action
         await self.log_action(
-            "Report Generated",
+            "Report Posted",
             interaction.user,
-            "Manual performance report generated",
+            "The report of the orders was posted in a channel",
             color=discord.Color.blue()
         )
 
 
     # ==================== RECRUITMENT ====================
 
-    @app_commands.command(name="recruit", description="Get a recruitment message you can copy-paste anywhere")
+    @app_commands.command(name="recruit", description="Get a message to look for boosters, advertisers or customers, to paste anywhere")
     @app_commands.choices(target=[
         app_commands.Choice(name="Boosters", value="booster"),
         app_commands.Choice(name="Advertisers", value="advertiser"),
@@ -516,40 +338,47 @@ class UtilitiesCog(BaseCog):
     @app_commands.guild_only()
     async def recruit(self, interaction: discord.Interaction, target: app_commands.Choice[str]):
         """Generate a copyable recruitment message for pasting in other servers/DMs."""
+        await interaction.response.defer(ephemeral=True)
+        rates = await self.api.get_advertiser_rates() if target.value == "advertiser" else ""
+        share = await self.api.get_booster_rate() if target.value == "booster" else ""
+        sold = ", ".join(one["name"] for one in await self.api.fetch_categories() or ()) if target.value != "advertiser" else ""
+        what_we_sell = f"- {sold}\n" if sold else ""
+
+        def links(page: str) -> str:
+            return f"{Config.FRONTEND_URL}/{page}\nDiscord: {Config.DISCORD_INVITE_URL}"
+
         messages = {
             "booster": (
                 "**Infinity Boost — Recruiting Boosters**\n\n"
                 "Gold-only boosting community looking for skilled players.\n\n"
-                "- **65% cut** on every order\n"
-                "- Tracked orders, verified payouts (payment codes, no trust trading)\n"
+                f"- **{share or 'A part'} of the price** of every order\n"
+                "- Tracked orders, verified payouts (payout codes, no trust trading)\n"
                 "- Set your own hours, pick from a queue\n"
-                "- M+, PvP, Leveling, Achievements\n\n"
-                "Apply: https://infinityboost.me/join-team\n"
-                "Discord: https://discord.gg/sNNhdhGRXB"
+                f"{what_we_sell}\n"
+                f"Apply: {links('join-team?as=booster')}"
             ),
             "advertiser": (
                 "**Infinity Boost — Earn Gold Without Boosting**\n\n"
                 "Looking for advertisers — find customers, earn commission on every sale.\n\n"
                 "- No boosting required, just find people who need services\n"
-                "- Tiered commission (Bronze to Diamond — the more you sell, the higher your rate)\n"
+                "- Tiered commission" + (f": {rates}" if rates else "") + "\n"
+                "- The more orders you complete in 30 days, the higher your tier\n"
                 "- Professional platform with tracked orders\n\n"
-                "Apply: https://infinityboost.me/become-advertiser\n"
-                "Discord: https://discord.gg/sNNhdhGRXB"
+                f"Apply: {links('join-team?as=advertiser')}"
             ),
             "customer": (
                 "**Infinity Boost — WoW Boosting, Gold Only**\n\n"
-                "Professional boosting services paid with in-game gold. No real money.\n\n"
-                "- M+ 10-20 Timed | PvP Rating 1600-2100 | Leveling | Achievements\n"
+                "Professional boosting services paid with the gold of the game. No real money.\n\n"
+                f"{what_we_sell}"
                 "- Tracked orders with live progress\n"
                 "- Verified boosters with ratings\n"
                 "- Dispute protection if anything goes wrong\n\n"
-                "Browse: https://infinityboost.me/services\n"
-                "Discord: https://discord.gg/sNNhdhGRXB"
+                f"Browse: {links('services')}"
             ),
         }
         text = messages[target.value]
         plain = text.replace('**', '').replace('*', '')
-        await interaction.response.send_message(
+        await interaction.followup.send(
             f"Select the text below and copy it:\n```\n{plain}\n```",
             ephemeral=True,
         )

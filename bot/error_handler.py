@@ -9,14 +9,19 @@ Provides:
   (c) sends admin-channel alerts on error spikes.
 """
 
+import asyncio
 import logging
 import time
 from datetime import datetime, timezone
 
+import aiohttp
 import discord
 from discord import app_commands
 
+from cogs.base import RoleNeeded, too_soon
 from config import Config
+from talk import NO_ANSWER
+from wording import counted
 
 logger = logging.getLogger(__name__)
 
@@ -68,7 +73,7 @@ class ErrorAlertTracker:
         """Return a human-readable summary for the given category."""
         count = len(self.errors.get(category, []))
         minutes = self.window_seconds // 60
-        return f"{count} errors in the last {minutes} minutes"
+        return f"{counted(count, 'error')} in the last {counted(minutes, 'minute')}"
 
 
 async def _send_alert(
@@ -84,7 +89,7 @@ async def _send_alert(
         channel = bot.get_channel(Config.ERROR_ALERT_CHANNEL_ID)
         if channel is None:
             logger.warning(
-                "ERROR_ALERT_CHANNEL_ID %s not found -- skipping alert",
+                "ERROR_ALERT_CHANNEL_ID <#%s> not found -- skipping alert",
                 Config.ERROR_ALERT_CHANNEL_ID,
             )
             return
@@ -115,31 +120,19 @@ def setup_error_handler(bot: discord.Client) -> None:
         error: app_commands.AppCommandError,
     ) -> None:
         # --- Known, expected errors --------------------------------
-        if isinstance(error, app_commands.CheckFailure):
-            msg = "You don't have permission to use this command."
-            try:
-                if interaction.response.is_done():
-                    await interaction.followup.send(msg, ephemeral=True)
-                else:
-                    await interaction.response.send_message(msg, ephemeral=True)
-            except discord.HTTPException:
-                pass
-            return
-
+        # All of them are kinds of CheckFailure, so that one is the last.
+        msg = None
         if isinstance(error, app_commands.CommandOnCooldown):
-            msg = f"This command is on cooldown. Try again in {error.retry_after:.0f}s."
-            try:
-                if interaction.response.is_done():
-                    await interaction.followup.send(msg, ephemeral=True)
-                else:
-                    await interaction.response.send_message(msg, ephemeral=True)
-            except discord.HTTPException:
-                pass
-            return
-
-        if isinstance(error, app_commands.MissingPermissions):
-            missing = ", ".join(error.missing_permissions)
-            msg = f"You are missing required permissions: {missing}"
+            if interaction.response.is_done():
+                return  # its cog has said how long to wait
+            msg = too_soon(error)
+        elif isinstance(error, app_commands.MissingPermissions):
+            msg = f"You need the {', '.join(error.missing_permissions).title()} permission of this server to use this command."
+        elif isinstance(error, RoleNeeded):
+            msg = str(error)
+        elif isinstance(error, app_commands.CheckFailure):
+            msg = "You cannot use this command here."
+        if msg:
             try:
                 if interaction.response.is_done():
                     await interaction.followup.send(msg, ephemeral=True)
@@ -164,7 +157,8 @@ def setup_error_handler(bot: discord.Client) -> None:
         )
 
         # Always respond so the user never sees "This interaction failed"
-        user_msg = "Something went wrong. Please try again."
+        is_down = isinstance(getattr(error, "original", None), (aiohttp.ClientError, asyncio.TimeoutError))
+        user_msg = NO_ANSWER if is_down else "Something went wrong. Please try again."
         try:
             if interaction.response.is_done():
                 await interaction.followup.send(user_msg, ephemeral=True)

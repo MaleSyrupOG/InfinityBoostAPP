@@ -1,62 +1,66 @@
-import { useState, useMemo } from 'react'
-import { useParams, useNavigate } from 'react-router'
+import { orderStatus, soldAs } from '../../utils/status'
+import StatusBadge, { RefundBadge, TeamStatusBadge } from '../../components/ui/StatusBadge'
+import { counted, formatGold, goldColor, goldPaid, hasGoldToPay, isPaidWithBalance, receiverName, regionAndFaction, utcDate } from '../../utils/format'
+import { ROUTES } from '../../constants/routes'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useLocation, useParams } from 'react-router'
+import { canChangeTeam, canReassignBooster, isCurrentBooster } from '../../utils/orderBoosters'
+import { seatText } from '../../utils/raids'
+import { cancellationMessage } from '../../utils/admin'
+import { pageName } from '../../utils/panels'
+import { rolesText } from '../../utils/team'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../context/AuthContext'
-import { ordersApi, adminApi, operationsApi, Order, OrderTransitionHistory, User } from '../../services/api'
-import GroupComposition from '../../components/GroupComposition'
+import { hasPermission, hasRole } from '../../services/api/auth'
+import { ordersApi, adminApi, operationsApi, Order, OrderTransitionHistory } from '../../services/api'
+import OrderBoosters from '../../components/admin/OrderBoosters'
+import OrderTotal from '../../components/admin/OrderTotal'
+import TeamPanel from '../booster/shared/TeamPanel'
 import OrderProgressTracker from '../../components/OrderProgressTracker'
-import { ConfirmAction, useToast } from '../../components/admin/shared'
-import { formatDate, formatGold, statusConfig, assemblyStatusConfig } from '../../utils/admin'
-import { ArrowLeft } from 'lucide-react'
+import CurrentStage from '../../components/admin/CurrentStage'
+import ToCheck from '../../components/admin/ToCheck'
+import OrderRefund from '../../components/OrderRefund'
+import ScreenshotGallery from '../../components/ScreenshotGallery'
+import { StillToChoose } from '../../components/Choice'
+import BlockTitle from '../../components/ui/BlockTitle'
+import Field from '../../components/ui/Field'
+import { FailedQuery } from '../../components/ui/QueryError'
+import { ConfirmAction, DetailRow, useToast } from '../../components/admin/shared'
+import CancelOrderDialog from '../../components/admin/CancelOrderDialog'
+import CompleteOrderDialog from '../../components/admin/CompleteOrderDialog'
+import HandOverDecision, { type Deciding } from '../../components/admin/HandOverDecision'
+import HandOverForm from '../../components/admin/HandOverForm'
+import { PAYMENT_CODE } from '../../components/admin/GoldCode'
+import ConfirmPaymentDialog from '../../components/admin/ConfirmPaymentDialog'
+import DisputeRefund from '../../components/admin/DisputeRefund'
+import LateGold from '../../components/admin/LateGold'
+import { formatLocalTime } from '../../utils/orderTime'
+import { isCollected, isWhole } from '../../utils/handOver'
+import { ANOTHER_ADMIN_CANCELS, hasGoldToWrite, isTheirOwn, whoGives } from '../../utils/permissions'
 import { useOrderDetailMutations } from './useOrderDetailMutations'
-import OrderActionButtons from './OrderActionButtons'
+import OrderActionButtons, { type OrderForm } from './OrderActionButtons'
+import { SEO } from '../../components/SEO'
 import AssignBoosterForm from './AssignBoosterForm'
+import BoostersNeededForm from './BoostersNeededForm'
+import OpenDisputeForm from './OpenDisputeForm'
 import ReassignBoosterForm from './ReassignBoosterForm'
+import RecordPaymentForm from './RecordPaymentForm'
 import PartialCompletionReview from './PartialCompletionReview'
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
-const isCustomOrder = (order: Order) => order.total_gold === 0
-
-function formatOrderPrice(order: Order): string {
-  if (isCustomOrder(order)) return 'Price TBD'
-  return `${formatGold(order.total_gold)}g`
-}
-
+/** Not a seat of a raid run: whoever boosts in it is on the page of the run. */
 function isMultiBoosterOrder(order: Order): boolean {
-  return (order.required_boosters ?? 1) > 1
+  return !order.seat && (order.required_boosters ?? 1) > 1
 }
 
-// ---------------------------------------------------------------------------
-// Detail row helper
-// ---------------------------------------------------------------------------
-
-function DetailRow({
-  label,
-  value,
-  children,
-  mono,
-  gold,
-  green,
-  className,
-}: {
-  label: string
-  value?: string
-  children?: React.ReactNode
-  mono?: boolean
-  gold?: boolean
-  green?: boolean
-  className?: string
-}) {
-  const valueClass = className ?? (gold ? 'text-wow-gold' : green ? 'text-green-400' : 'text-white')
-  return (
-    <div className="flex justify-between items-center">
-      <span className="text-gray-400 text-sm">{label}</span>
-      {children ?? <span className={`text-sm ${mono ? 'font-mono' : ''} ${valueClass}`}>{value}</span>}
-    </div>
-  )
+/** What an admin who changes the status by hand reads before they do it. */
+function whatItDoes(order: Order, to: string): string {
+  if (to === 'cancelled') return `${cancellationMessage(order)} It is done without the usual checks.`
+  const does = { completed: 'Whoever boosted it is owed their gold from now, and the customer is told.', pending: 'It waits for its payment again, and the customer is told.' }[to]
+  return [`${order.order_number} goes from ${orderStatus(order.status).label} to ${orderStatus(to).label}, without the usual checks.`, does].filter(Boolean).join(' ')
 }
 
 // ---------------------------------------------------------------------------
@@ -65,67 +69,79 @@ function DetailRow({
 
 export default function OrderDetail() {
   const { id } = useParams<{ id: string }>()
-  const navigate = useNavigate()
+  const location = useLocation()
   const { user, isAuthenticated } = useAuth()
   const { addToast } = useToast()
 
+  // To the list as it was, with its filters and where it was, for whoever comes from it
+  const back = (
+    <Link to={`${ROUTES.adminOrders}${location.state?.list ?? ''}`} state={{ isBack: true }} className="text-sm text-gray-400 hover:text-wow-gold min-h-[44px] inline-flex items-center">
+      ← {pageName(ROUTES.adminOrders)}
+    </Link>
+  )
+
   // UI state
   const [cancelTarget, setCancelTarget] = useState<Order | null>(null)
-  const [showPaymentForm, setShowPaymentForm] = useState(false)
-  const [showAssignForm, setShowAssignForm] = useState(false)
+  const [completeTarget, setCompleteTarget] = useState<Order | null>(null)
+  const [openForm, setOpenForm] = useState<OrderForm | null>(null)
+  const [deciding, setDeciding] = useState<Deciding | null>(null)
   const [confirmPaymentTarget, setConfirmPaymentTarget] = useState<Order | null>(null)
-  const [showRejectForm, setShowRejectForm] = useState(false)
   const [rejectReason, setRejectReason] = useState('')
-  const [showOverrideForm, setShowOverrideForm] = useState(false)
   const [overrideStatus, setOverrideStatus] = useState('')
   const [overrideReason, setOverrideReason] = useState('')
   const [overrideConfirmPending, setOverrideConfirmPending] = useState(false)
-  const [showReassignForm, setShowReassignForm] = useState(false)
   const [reassignBoosterId, setReassignBoosterId] = useState('')
   const [reassignReason, setReassignReason] = useState('')
-  const [showPartialReview, setShowPartialReview] = useState(false)
   const [partialDecision, setPartialDecision] = useState<'complete' | 'reassign' | 'continue'>('continue')
   const [partialReason, setPartialReason] = useState('')
-  const [removeBoosterTarget, setRemoveBoosterTarget] = useState<{ id: string; name: string } | null>(null)
-  const [showPartialApproveConfirm, setShowPartialApproveConfirm] = useState(false)
-  const [extendMinutes, setExtendMinutes] = useState('')
+
+  /** What was written in a form goes with it: another day it would be about something else. */
+  const closeForm = () => {
+    setOpenForm(null)
+    setRejectReason('')
+    setOverrideStatus('')
+    setOverrideReason('')
+    setReassignBoosterId('')
+    setReassignReason('')
+    setPartialDecision('continue')
+    setPartialReason('')
+  }
+  const openNow = useRef(openForm)
+  openNow.current = openForm
+  /** A form that was sent and is done. Another one can be open by now, and nobody has finished with that one. */
+  const formIsDone = (form: OrderForm) => {
+    if (openNow.current === form) closeForm()
+  }
+  /** One at a time, so that the one that was asked for is under the buttons. */
+  const toggleForm = (form: OrderForm) => {
+    closeForm()
+    if (openForm !== form) setOpenForm(form)
+  }
 
   // -------------------------------------------------------------------------
   // Queries
   // -------------------------------------------------------------------------
 
-  const { data: orderData, isLoading: ordersLoading } = useQuery({
+  const orderQuery = useQuery({
     queryKey: ['order', id],
     queryFn: () => ordersApi.get(id!),
-    enabled: isAuthenticated && user?.role === 'admin' && !!id,
+    enabled: isAuthenticated && hasRole(user, 'admin') && !!id,
+    refetchInterval: query => query.state.data?.data.refund?.status === 'awaiting_confirmation' ? 5000 : false,
   })
+  const { data: orderData, isLoading: ordersLoading } = orderQuery
 
-  const { data: boostersData } = useQuery({
+  const { data: boosters = [] } = useQuery({
     queryKey: ['admin-boosters'],
     queryFn: () => adminApi.listBoosters(),
-    enabled: isAuthenticated && user?.role === 'admin' && showAssignForm,
+    enabled: isAuthenticated && hasRole(user, 'admin') && (openForm === 'assign' || openForm === 'reassign'),
   })
 
   const order: Order | null = orderData?.data || null
-  const boosters: User[] = boostersData?.data || []
-  const boosterMap = useMemo(() => new Map(boosters.map(b => [b.id, b])), [boosters])
 
-  const isAssemblyTimedOut = useMemo(() => {
-    if (!order?.assembly_timeout_at || order.assembly_status !== 'assembling') return false
-    return new Date(order.assembly_timeout_at) < new Date()
-  }, [order?.assembly_timeout_at, order?.assembly_status])
-
-  const filledSlots = useMemo(() => {
-    if (!order?.order_boosters) return 0
-    return order.order_boosters.filter(
-      (ob) => ob.status.toLowerCase() === 'accepted' || ob.status.toLowerCase() === 'active'
-    ).length
-  }, [order?.order_boosters])
-
-  const { data: recommendationsData, isLoading: recommendationsLoading } = useQuery({
+  const recommendations = useQuery({
     queryKey: ['booster-recommendations', id],
     queryFn: () => operationsApi.getBoosterRecommendations(id!),
-    enabled: !!id && showAssignForm,
+    enabled: !!id && openForm === 'assign',
   })
 
   const { data: historyData } = useQuery({
@@ -135,6 +151,12 @@ export default function OrderDetail() {
   })
   const transitionHistory: OrderTransitionHistory[] = historyData?.data || []
 
+  // The buttons take some lines on a phone, and the list of the boosters grows when it comes
+  const formRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (openForm) formRef.current?.scrollIntoView({ block: 'nearest' })
+  }, [openForm, recommendations.isLoading])
+
   // -------------------------------------------------------------------------
   // Mutations
   // -------------------------------------------------------------------------
@@ -142,24 +164,17 @@ export default function OrderDetail() {
   const mutations = useOrderDetailMutations({
     orderId: id,
     addToast,
-    setShowPaymentForm,
     setCancelTarget,
+    setCompleteTarget,
     setConfirmPaymentTarget,
-    setShowRejectForm,
-    setRejectReason,
-    setShowOverrideForm,
-    setOverrideStatus,
-    setOverrideReason,
     setOverrideConfirmPending,
-    setShowAssignForm,
-    setShowReassignForm,
-    setReassignBoosterId,
-    setReassignReason,
-    setRemoveBoosterTarget,
-    setShowPartialApproveConfirm,
-    setShowPartialReview,
-    setPartialDecision,
-    setPartialReason,
+    formIsDone,
+    reassignInstead: (reason) => {
+      if (openNow.current && openNow.current !== 'partial') return
+      closeForm()
+      setReassignReason(reason)
+      setOpenForm('reassign')
+    },
   })
 
   // -------------------------------------------------------------------------
@@ -181,19 +196,20 @@ export default function OrderDetail() {
   }
 
   if (!order) {
+    // There is no such order, or its address is wrong. Any other failure says nothing about it.
+    const status = (orderQuery.error as { response?: { status?: number } } | null)?.response?.status
+    const isMissing = status === 404 || status === 422 || !orderQuery.isError
     return (
       <div className="space-y-4">
-        <button
-          onClick={() => navigate('/admin/orders')}
-          className="flex items-center gap-2 text-gray-400 hover:text-white transition-colors"
-        >
-          <ArrowLeft size={18} />
-          <span className="text-sm">Back to Orders</span>
-        </button>
-        <div className="card p-8 text-center">
-          <p className="text-gray-400 text-lg">Order not found</p>
-          <p className="text-gray-500 text-sm mt-1">The order may have been deleted or the ID is invalid.</p>
-        </div>
+        {back}
+        {isMissing ? (
+          <div className="card p-8 text-center">
+            <p className="text-gray-400 text-lg">Order not found</p>
+            <p className="text-gray-400 text-sm mt-1">The order may have been deleted or the ID is invalid.</p>
+          </div>
+        ) : (
+          <FailedQuery query={orderQuery} what="this order" />
+        )}
       </div>
     )
   }
@@ -202,534 +218,367 @@ export default function OrderDetail() {
   // Derived
   // -------------------------------------------------------------------------
 
-  const cfg = statusConfig[order.status]
-  const hasPaymentSubmission = order.status === 'pending' && !!order.payment_submitted_at
-  const canRecordManualPayment = order.status === 'pending' && !order.payment_submitted_at
-  const canAssign = !order.booster_id && order.status !== 'cancelled' && order.status !== 'completed'
-  const canReassign = !!order.booster_id && ['confirmed', 'rolling', 'in_progress'].includes(order.status)
-  const canComplete = order.status === 'in_progress'
-  const canCancel = order.status !== 'cancelled' && order.status !== 'completed'
+  // The gold is with its advertiser, or has to be: nobody confirms it with a button, and it is written down with who gave it
+  const collected = isCollected(order)
+  const who = order.collected_by
+  const gold = isWhole(order.hand_over) ? order.hand_over : null
+  const names = { orderNumber: order.order_number, customer: order.customer_discord_username ?? gold?.customer ?? 'The customer', advertiser: who?.name ?? 'its advertiser' }
+  const hasPaymentSubmission = order.status === 'pending' && !!order.payment_submitted_at && !collected
+  // Only orders from before the checkout confirmed these by itself
+  const isWaitingWithBalance = order.status === 'pending' && isPaidWithBalance(order)
+  const managesPayments = hasPermission(user, 'MANAGE_PAYMENTS')
+  const isOwn = isTheirOwn(user, order), another = order.another_writes ?? null
+  const writesGold = managesPayments && !another
+  // Also of a payment that its customer marked as sent: what arrived can be only a part of it
+  const canRecordManualPayment = writesGold && order.status === 'pending' && !isWaitingWithBalance
+  const canUndo = writesGold && !!gold && order.gold_paid > 0 && !order.refund?.sent_at && ['pending', 'confirmed', 'rolling', 'cancelled'].includes(order.status)
+  // Somebody paid the advertiser, and an admin collects it since
+  const canBePaid = writesGold && !!gold && !order.gold_paid && !order.refund?.sent_at && ['to_collect', 'moved', 'closed'].includes(gold.state) && ['pending', 'cancelled'].includes(order.status)
+  const canAssign = !order.seat && !(order.required_boosters > 1) && !order.booster_id && order.status !== 'cancelled' && order.status !== 'completed'
+  const canReassign = canReassignBooster(order)
+  const canSetTeam = canChangeTeam(order)
+  // The customer can say that they paid before anybody has looked at the team, and only a service says what it needs
+  const teamToCheck = canSetTeam && !order.service_id
+    ? ` Its roll opens at once, for ${counted(order.required_boosters, 'booster')}. If that is wrong, press Change Boosters Needed first.`
+    : ''
+  // While it can be changed, a team is shown with the panel that changes it.
+  const hasOpenTeam = isMultiBoosterOrder(order) && !!order.booster_id && ['confirmed', 'in_progress'].includes(order.status)
+  const hasBoosters = isMultiBoosterOrder(order) || !!order.booster_id || !!order.order_boosters?.some(isCurrentBooster)
+  // A team starts when its leader says so, and any other order with whoever does it: the API refuses these.
+  const needsBooster = !order.seat && !isMultiBoosterOrder(order) && !order.booster_id && ['confirmed', 'rolling'].includes(order.status)
+  // A seat starts and ends with its run, and one that is reserved does not go back
+  const refusedTargets = order.seat ? ['pending', 'rolling', 'in_progress', 'completed'] : needsBooster ? ['in_progress'] : !isMultiBoosterOrder(order) ? []
+    : order.status === 'in_progress' ? ['rolling'] : ['rolling', 'in_progress', 'completed']
+  // Without its gold, that it is paid is for another admin to say
+  const cannotConfirm = !!another && order.status === 'pending' && order.gold_paid < order.total_gold
+  // And that it ends once it has begun, or after the limit of a seat. The API refuses one that was taken back since then too
+  const cannotCancel = isOwn && (['in_progress', 'completed'].includes(order.status)
+    || !!order.seat && order.status !== 'pending' && utcDate(order.seat.cancel_until) <= new Date())
+  // A part of a seat goes back once its run is closed
+  const isToGiveBack = !!order.refund && order.refund.status !== 'refunded'
+  const isBeingDone = order.status === 'in_progress' && !order.seat
+  const canEnd = !['cancelled', 'completed'].includes(order.status) && !(order.seat && order.status === 'in_progress')
+  const canCancel = canEnd && !cannotCancel
+  const canDispute = !order.open_dispute_id && !['pending', 'cancelled'].includes(order.status)
 
   return (
     <>
+      <SEO title={order.order_number} description="An order, for the admins." keywords="order" noIndex />
       <div className="space-y-6">
-        {/* Back button */}
-        <button
-          onClick={() => navigate('/admin/orders')}
-          className="flex items-center gap-2 text-gray-400 hover:text-white transition-colors"
-        >
-          <ArrowLeft size={18} />
-          <span className="text-sm">Back to Orders</span>
-        </button>
-
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        {/* Where it is, and what it is */}
+        <div className="space-y-4">
           <div>
-            <h1 className="text-xl sm:text-2xl font-bold flex items-center gap-3">
-              <span className="font-mono">{order.order_number}</span>
-              <span className={`px-2.5 py-1 rounded text-sm font-medium ${cfg?.bg ?? 'bg-gray-400/20'} ${cfg?.color ?? 'text-gray-400'}`}>
-                {cfg?.label ?? order.status}
-              </span>
-              {order.assembly_status && assemblyStatusConfig[order.assembly_status] && (
-                <span className={`px-2 py-0.5 rounded text-xs ${assemblyStatusConfig[order.assembly_status].bg} ${assemblyStatusConfig[order.assembly_status].color}`}>
-                  {assemblyStatusConfig[order.assembly_status].label}
-                </span>
-              )}
-            </h1>
-            <p className="text-gray-400 text-sm mt-1">
-              {order.service_name ?? 'Unknown Service'} &bull; {order.character_name}-{order.character_realm}
+            {back}
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <h1 className="text-xl sm:text-2xl font-bold">{order.order_number}</h1>
+              <StatusBadge status={order.status} size="md" />
+              <CurrentStage order={order} />
+              <TeamStatusBadge order={order} />
+              <ToCheck order={order} />
+              <RefundBadge order={order} />
+            </div>
+            <p className="text-gray-400 text-sm mt-1 break-words">
+              {soldAs(order)} · {order.character_name}-{order.character_realm}
             </p>
           </div>
 
           <OrderActionButtons
             order={order}
-            hasPaymentSubmission={hasPaymentSubmission}
+            hasPaymentSubmission={hasPaymentSubmission && !another}
+            isWaitingWithBalance={isWaitingWithBalance}
             canRecordManualPayment={canRecordManualPayment}
+            canChangeTeam={canSetTeam}
             canAssign={canAssign}
             canReassign={canReassign}
-            canComplete={canComplete}
+            isBeingDone={isBeingDone}
             canCancel={canCancel}
+            canDispute={canDispute}
             completeOrderIsPending={mutations.completeOrderMutation.isPending}
             onConfirmPayment={() => setConfirmPaymentTarget(order)}
-            onRejectPayment={() => {
-              setShowRejectForm(!showRejectForm)
-              if (showRejectForm) setRejectReason('')
-            }}
-            onRecordPayment={() => setShowPaymentForm(!showPaymentForm)}
-            onAssignBooster={() => setShowAssignForm(!showAssignForm)}
-            onReassignBooster={() => setShowReassignForm(!showReassignForm)}
-            onComplete={() => mutations.completeOrderMutation.mutate(order.id)}
+            openForm={openForm}
+            onForm={toggleForm}
+            advanceIsPending={mutations.advanceStageMutation.isPending}
+            onEndRoll={import.meta.env.VITE_LOCAL_DEMO === 'true' && order.status === 'rolling' && isMultiBoosterOrder(order)
+              ? () => mutations.endRollMutation.mutate(order.id) : undefined}
+            endRollIsPending={mutations.endRollMutation.isPending}
+            onAdvance={(step) => mutations.advanceStageMutation.mutate({ orderId: order.id, step })}
+            onComplete={() => setCompleteTarget(order)}
             onCancel={() => setCancelTarget(order)}
-            onPartialReview={() => setShowPartialReview(!showPartialReview)}
-            onOverrideStatus={() => setShowOverrideForm(!showOverrideForm)}
           />
         </div>
+        {canEnd && cannotCancel && <p className="text-sm text-gray-400">{ANOTHER_ADMIN_CANCELS}</p>}
 
-        {/* Main content grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* The form of a button, under the buttons */}
+        {openForm && (
+          <div ref={formRef} id="order-form" className="scroll-my-4">
+            {openForm === 'reassign' && canReassign && (
+              <ReassignBoosterForm
+                order={order}
+                boosters={boosters}
+                reassignBoosterId={reassignBoosterId}
+                setReassignBoosterId={setReassignBoosterId}
+                reassignReason={reassignReason}
+                setReassignReason={setReassignReason}
+                reassignBoosterMutation={mutations.reassignBoosterMutation}
+                onClose={closeForm}
+              />
+            )}
+            {openForm === 'team' && canSetTeam && (
+              <BoostersNeededForm
+                order={order}
+                isPending={mutations.changeTeamMutation.isPending}
+                onSave={(team) => mutations.changeTeamMutation.mutate({ orderId: order.id, team })}
+                onClose={closeForm}
+              />
+            )}
+            {openForm === 'assign' && (
+              <AssignBoosterForm
+                order={order}
+                recommendations={recommendations}
+                assignBoosterMutation={mutations.assignBoosterMutation}
+                onClose={closeForm}
+              />
+            )}
+            {openForm === 'partial' && order.status === 'in_progress' && (
+              <PartialCompletionReview
+                order={order}
+                partialDecision={partialDecision}
+                setPartialDecision={setPartialDecision}
+                partialReason={partialReason}
+                setPartialReason={setPartialReason}
+                partialCompletionMutation={mutations.partialCompletionMutation}
+                onClose={closeForm}
+              />
+            )}
+            {openForm === 'dispute' && canDispute && <OpenDisputeForm key={order.id} order={order} onDone={() => formIsDone('dispute')} onClose={closeForm} />}
+            {openForm === 'payment' && order.hand_over && (
+              <div className="card p-4 sm:p-6">
+                <BlockTitle>Record Payment</BlockTitle>
+                <HandOverForm order={order} onDone={() => formIsDone('payment')} onCancel={closeForm} />
+              </div>
+            )}
+            {openForm === 'payment' && !order.hand_over && (
+              <RecordPaymentForm
+                order={order}
+                isPending={mutations.recordPaymentMutation.isPending}
+                onSave={mutations.recordPaymentMutation.mutate}
+                onClose={closeForm}
+              />
+            )}
+            {openForm === 'reject' && (
+              <div className="card p-4 sm:p-6">
+                <BlockTitle>Reject Payment</BlockTitle>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    if (rejectReason.trim()) {
+                      mutations.rejectPaymentMutation.mutate({ orderId: order.id, reason: rejectReason.trim() })
+                    }
+                  }}
+                  className="space-y-4"
+                >
+                  <Field label="Reason" required hint="The customer reads it.">
+                    {(control) => (
+                      <textarea {...control} value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} maxLength={500} rows={3} className="input w-full" required />
+                    )}
+                  </Field>
+                  <StillToChoose names={[!rejectReason.trim() && 'Reason']} />
+                  <div className="flex gap-2">
+                    <button type="button" onClick={closeForm} className="btn-secondary text-sm">Cancel</button>
+                    <button type="submit" disabled={mutations.rejectPaymentMutation.isPending || !rejectReason.trim()} className="btn-danger text-sm">
+                      {mutations.rejectPaymentMutation.isPending ? 'Rejecting...' : 'Reject Payment'}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
+            {openForm === 'override' && (
+              <div className="card p-4 sm:p-6">
+                <BlockTitle>Change Status</BlockTitle>
+                <p className="text-sm text-gray-300 mb-4">It changes the status without the usual checks. The reason goes to the Audit Log.</p>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    if (overrideStatus && overrideReason.trim()) {
+                      setOverrideConfirmPending(true)
+                    }
+                  }}
+                  className="space-y-4"
+                >
+                  <Field label="New Status" required hint={needsBooster && 'Nobody has this order yet: assign a booster to start it.'}>
+                    {(control) => (
+                      <select {...control} value={overrideStatus} onChange={(e) => setOverrideStatus(e.target.value)} className="select w-full" required>
+                        <option value="">Choose the new status</option>
+                        {['pending', 'confirmed', 'rolling', 'in_progress', 'completed', 'cancelled']
+                          .filter((s) => s !== order.status && !refusedTargets.includes(s) && !(cannotConfirm && s === 'confirmed') && !(cannotCancel && s === 'cancelled'))
+                          .map((s) => (
+                            <option key={s} value={s}>
+                              {orderStatus(s).label}
+                            </option>
+                          ))}
+                      </select>
+                    )}
+                  </Field>
+                  <Field label="Reason" required hint={overrideStatus === 'cancelled' && 'The customer and the boosters of the order read it.'}>
+                    {(control) => (
+                      <textarea {...control} value={overrideReason} onChange={(e) => setOverrideReason(e.target.value)} maxLength={500} rows={3} className="input w-full" required />
+                    )}
+                  </Field>
+                  <StillToChoose names={[!overrideStatus && 'New Status', !overrideReason.trim() && 'Reason']} />
+                  <div className="flex gap-2">
+                    <button type="button" onClick={closeForm} className="btn-secondary text-sm">Cancel</button>
+                    <button type="submit" disabled={!overrideStatus || !overrideReason.trim()} className="btn-primary text-sm">Change Status</button>
+                  </div>
+                </form>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Each card is as tall as what it says, and without a booster there are two columns */}
+        <div className={`grid grid-cols-1 gap-6 items-start ${hasBoosters ? 'lg:grid-cols-3' : 'lg:grid-cols-2'}`}>
           {/* Left column: Progress Tracker */}
-          <div className="card p-5">
-            <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">Progress</h2>
-            <OrderProgressTracker order={order} history={transitionHistory} compact />
+          <div className="card p-4 sm:p-6">
+            <BlockTitle>Progress</BlockTitle>
+            <OrderProgressTracker order={order} history={transitionHistory} audience="staff" />
           </div>
 
           {/* Center column: Details + Financials */}
           <div className="space-y-6">
-            <div className="card p-5">
-              <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">Order Details</h2>
+            <div className="card p-4 sm:p-6">
+              <BlockTitle>Order Details</BlockTitle>
               <div className="space-y-3">
-                <DetailRow label="Verification Code" value={order.verification_code} mono gold />
-                <DetailRow label="Service" value={order.service_name ?? 'Unknown'} />
+                <DetailRow label="Customer" value={order.customer_discord_username || 'Unknown'} />
+                <DetailRow label={PAYMENT_CODE} value={order.verification_code} mono gold />
+                <DetailRow label="Service" value={soldAs(order)} />
+                {order.seat ? (
+                  <>
+                    <DetailRow label="Seat" value={seatText(order.seat)} />
+                    <DetailRow label="Run Starts" value={formatLocalTime(order.seat.start_at)} />
+                    {order.seat.run_status === 'scheduled' && <DetailRow label="Cancel With a Refund Until" value={formatLocalTime(order.seat.cancel_until)} />}
+                    {!!order.seat.returned && <DetailRow label="Given Back" value={`${formatGold(order.seat.returned)}. ${order.seat.return_why}`} />}
+                    <Link to={ROUTES.adminRaidRun(order.seat.run_number)} className="block text-sm text-wow-gold hover:underline">See {order.seat.run_name}</Link>
+                  </>
+                ) : (
+                  <DetailRow label="Boosters Needed" value={order.required_boosters > 1 && order.role_template_override
+                    ? `${order.required_boosters} (${rolesText(order.role_template_override)})`
+                    : String(order.required_boosters || 1)} />
+                )}
+                {!order.seat && !hasBoosters && <DetailRow label="Booster" value="Unassigned" />}
                 <DetailRow label="Character" value={`${order.character_name}-${order.character_realm}`} />
-                <DetailRow label="Faction" value={order.faction.toUpperCase()} />
-                <DetailRow label="Region" value={order.region.toUpperCase()} />
-                <DetailRow label="Created" value={formatDate(order.created_at)} />
+                <DetailRow label="Region and Faction" value={regionAndFaction(order)} />
+                <DetailRow label="Created" value={formatLocalTime(order.created_at)} />
+                {order.scheduled_for && (
+                  <DetailRow label="Requested Time" value={formatLocalTime(order.scheduled_for)} />
+                )}
                 {order.payment_submitted_at && (
                   <DetailRow label="Payment Submitted">
-                    <span className="text-sm text-blue-400 font-medium">
-                      <time dateTime={order.payment_submitted_at}>{formatDate(order.payment_submitted_at)}</time>
+                    <span className="text-sm text-white text-right">
+                      <time dateTime={order.payment_submitted_at + 'Z'}>{formatLocalTime(order.payment_submitted_at)}</time>
                     </span>
                   </DetailRow>
                 )}
                 {order.payment_rejection_reason && (
                   <DetailRow label="Previous Rejection">
-                    <span className="text-sm text-red-400">{order.payment_rejection_reason}</span>
+                    <span className="text-sm text-red-400 text-right min-w-0 break-words">{order.payment_rejection_reason}</span>
                   </DetailRow>
                 )}
-                {order.completed_at && <DetailRow label="Completed" value={formatDate(order.completed_at)} green />}
                 {order.notes && <DetailRow label="Notes" value={order.notes} />}
               </div>
             </div>
 
-            <div className="card p-5">
-              <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">Financials</h2>
+            <div className="card p-4 sm:p-6">
+              <BlockTitle>Financials</BlockTitle>
               <div className="space-y-3">
-                <DetailRow label="Total Price" value={formatOrderPrice(order)} gold={!isCustomOrder(order)} className={isCustomOrder(order) ? 'text-purple-400' : undefined} />
-                <DetailRow label="Gold Paid" value={`${formatGold(order.gold_paid)}g`} green />
-                <DetailRow label="Remaining" value={`${formatGold(Math.max(0, order.total_gold - order.gold_paid))}g`} className={order.total_gold - order.gold_paid > 0 ? 'text-yellow-400' : 'text-green-400'} />
-                <DetailRow label="Booster" value={
-                  order.booster_id
-                    ? boosterMap.get(order.booster_id)?.discord_username ?? 'Unknown'
-                    : 'Unassigned'
-                } />
-              </div>
-            </div>
-          </div>
-
-          {/* Right column: Group Composition + Booster Payments */}
-          <div className="space-y-6">
-            {/* Assembly timeout warning */}
-            {isAssemblyTimedOut && isMultiBoosterOrder(order) && (
-              <div className="bg-amber-900/40 border border-amber-500/50 rounded-lg p-4">
-                <div className="flex items-center justify-between flex-wrap gap-3">
-                  <div>
-                    <p className="text-amber-400 font-semibold">Assembly Timeout Reached</p>
-                    <p className="text-amber-300/70 text-sm">
-                      {filledSlots}/{order.required_boosters} slots filled. Choose an action below.
-                    </p>
-                  </div>
-                  <div className="flex gap-2">
-                    <select
-                      value={extendMinutes}
-                      onChange={(e) => {
-                        const val = e.target.value
-                        if (val) {
-                          setExtendMinutes('')
-                          mutations.extendTimeoutMutation.mutate({ orderId: order.id, minutes: parseInt(val) })
-                        }
-                      }}
-                      className="bg-wow-card border border-wow-gold/30 text-wow-gold rounded px-2 py-1 text-sm"
-                      disabled={mutations.extendTimeoutMutation.isPending}
-                    >
-                      <option value="" disabled>Extend Timeout</option>
-                      <option value="30">+30 minutes</option>
-                      <option value="60">+1 hour</option>
-                      <option value="120">+2 hours</option>
-                    </select>
-                    {filledSlots > 0 && (
-                      <button
-                        onClick={() => setShowPartialApproveConfirm(true)}
-                        className="bg-green-700 hover:bg-green-600 text-white px-3 py-1 rounded text-sm"
-                        disabled={mutations.partialApproveMutation.isPending}
-                      >
-                        Approve Partial
+                <OrderTotal order={order} />
+                <DetailRow label={order.refund ? 'Net Gold Paid' : 'Gold Paid'} value={goldPaid(order)} gold />
+                {who && <DetailRow label={who.until ? 'Collected Until' : 'Collected By'}
+                  value={who.until ? `${formatLocalTime(who.until)} by ${who.name}` : who.name} />}
+                {gold && collected && gold.state !== 'arrived' && gold.state !== 'closed' && (
+                  <DetailRow label="Left to Hand Over" value={formatGold(gold.left)} className={goldColor(gold.left, gold.is_late)} />
+                )}
+                {gold?.state === 'handed_over' && <p className="text-sm text-gray-300">{names.advertiser} says that they handed it over.</p>}
+                {gold && gold.kept > 0 && <DetailRow label="Kept by Its Advertiser" value={formatGold(gold.kept)} gold />}
+                {another && (hasGoldToWrite(order) || isToGiveBack) && !isPaidWithBalance(order) && <p className="text-sm text-gray-400">{another}</p>}
+                {gold && !managesPayments && !another && (collected ? gold.state !== 'arrived' : gold.can_say_paid) && (
+                  <p className="text-xs text-gray-400">An admin with Manage Payments records this gold. {whoGives('MANAGE_PAYMENTS')}</p>
+                )}
+                {hasGoldToPay(order) && !(collected && gold && gold.state !== 'arrived') && (
+                  <DetailRow label="Remaining" value={formatGold(order.total_gold - order.gold_paid)} gold />
+                )}
+                <OrderRefund key={order.id} order={order} admin={writesGold} />
+                {writesGold && <LateGold key={`late-${order.id}`} order={order} />}
+                <DisputeRefund key={`dispute-${order.id}`} order={order} canWrite={writesGold} another={another} />
+                {order.status === 'pending' && !order.needs_price && order.total_gold > order.gold_paid && (
+                  <DetailRow label="Gold Goes To">
+                    {order.pay_to ? (
+                      <span className="text-sm text-white text-right break-words min-w-0">
+                        {receiverName(order.pay_to)}
+                        {collected && gold?.to && receiverName(gold.to) !== receiverName(order.pay_to) && <>, and then to {receiverName(gold.to)}</>}
+                      </span>
+                    ) : order.payment_submitted_at ? ( // a new character is not for them: they paid somewhere already
+                      <span className="text-sm text-yellow-400">The customer was not shown any</span>
+                    ) : !managesPayments ? (
+                      <span className="text-sm text-yellow-400 text-right min-w-0">None for {regionAndFaction(order)}</span>
+                    ) : (
+                      <Link to={ROUTES.adminPaymentsReceivers} className="text-sm text-yellow-400 text-right min-w-0 hover:underline">
+                        None for {regionAndFaction(order)}: add one
+                      </Link>
+                    )}
+                  </DetailRow>
+                )}
+                {(canBePaid || canUndo) && (
+                  <div className="flex flex-wrap gap-2">
+                    {canBePaid && (
+                      <button type="button" onClick={() => setDeciding({ what: 'paid', ...names })} className="btn-secondary text-sm">
+                        It Was Paid to {names.advertiser}
+                      </button>
+                    )}
+                    {canUndo && (
+                      <button type="button" onClick={() => setDeciding({ what: 'undo', ...names })} className="btn-danger text-sm">
+                        This Was a Mistake
                       </button>
                     )}
                   </div>
-                </div>
-              </div>
-            )}
-
-            {/* GroupComposition for multi-booster */}
-            {isMultiBoosterOrder(order) && (
-              <div className="card p-5">
-                <GroupComposition
-                  orderBoosters={order.order_boosters || []}
-                  requiredBoosters={order.required_boosters || 1}
-                  assemblyStatus={order.assembly_status}
-                  showPayouts={true}
-                  onRemoveBooster={
-                    order.assembly_status === 'assembling' || order.assembly_status === 'ready'
-                      ? (boosterId, boosterName) => setRemoveBoosterTarget({ id: boosterId, name: boosterName })
-                      : undefined
-                  }
-                />
-              </div>
-            )}
-
-            {/* Per-booster payment breakdown */}
-            {order.order_boosters && order.order_boosters.length > 0 && (
-              <div className="card p-5">
-                <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">Booster Payments</h2>
-                <div className="space-y-2">
-                  {order.order_boosters
-                    .filter((b) => b.status.toLowerCase() !== 'declined')
-                    .map((ob) => (
-                      <div key={ob.id} className="flex items-center justify-between bg-wow-accent/40 rounded-lg px-3 py-2">
-                        <div className="flex items-center space-x-2">
-                          {ob.booster_discord_avatar && (
-                            <img src={ob.booster_discord_avatar} alt="" className="w-6 h-6 rounded-full" />
-                          )}
-                          <span className="text-sm">{ob.booster_discord_username ?? 'Unknown'}</span>
-                        </div>
-                        <div className="flex items-center gap-3">
-                          {ob.payout_amount != null && (
-                            <span className="text-sm text-wow-gold font-medium">
-                              {formatGold(ob.payout_amount)}g
-                            </span>
-                          )}
-                          <span className={`px-2 py-0.5 rounded text-xs font-medium ${
-                            ob.payment_status === 'paid'
-                              ? 'bg-green-500/20 text-green-400'
-                              : 'bg-red-500/20 text-red-400'
-                          }`}>
-                            {ob.payment_status === 'paid' ? 'Paid' : 'Unpaid'}
-                          </span>
-                        </div>
-                      </div>
-                    ))}
-                </div>
-              </div>
-            )}
-
-            {/* Single booster info (non-multi) */}
-            {!isMultiBoosterOrder(order) && order.booster_id && (
-              <div className="card p-5">
-                <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">Assigned Booster</h2>
-                <div className="flex items-center space-x-3">
-                  {boosterMap.get(order.booster_id)?.discord_avatar && (
-                    <img
-                      src={boosterMap.get(order.booster_id)?.discord_avatar ?? ''}
-                      alt=""
-                      className="w-10 h-10 rounded-full"
-                    />
-                  )}
-                  <div>
-                    <p className="font-medium text-blue-400">
-                      {boosterMap.get(order.booster_id)?.discord_username ?? 'Unknown'}
-                    </p>
-                    <p className="text-xs text-gray-400">Booster ID: {order.booster_id.slice(0, 8)}</p>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Inline Payment Form */}
-        {showPaymentForm && order && (
-          <div className="card p-5">
-            <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">Record Payment</h2>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault()
-                const form = e.target as HTMLFormElement
-                const formData = new FormData(form)
-                const totalGoldValue = formData.get('total_gold') as string
-                const data: { order_id: string; gold_amount: number; character_received: string; realm_received: string; total_gold?: number } = {
-                  order_id: order.id,
-                  gold_amount: parseInt(formData.get('amount') as string),
-                  character_received: formData.get('character') as string,
-                  realm_received: formData.get('realm') as string,
-                }
-                if (totalGoldValue && parseInt(totalGoldValue) !== order.total_gold) {
-                  data.total_gold = parseInt(totalGoldValue)
-                }
-                mutations.recordPaymentMutation.mutate(data)
-              }}
-              className="grid grid-cols-1 sm:grid-cols-2 gap-4"
-            >
-              <div>
-                <label className="block text-xs text-gray-400 mb-1">Total Gold for Order</label>
-                <input type="number" name="total_gold" defaultValue={order.total_gold} className="input w-full" />
-                <p className="text-xs text-gray-500 mt-1">Change if final price differs (affects booster cut)</p>
-              </div>
-              <div>
-                <label className="block text-xs text-gray-400 mb-1">Gold Amount Received Now</label>
-                <input type="number" name="amount" defaultValue={order.total_gold - order.gold_paid} className="input w-full" required />
-              </div>
-              <div>
-                <label className="block text-xs text-gray-400 mb-1">Character Received</label>
-                <input type="text" name="character" className="input w-full" required placeholder="CharacterName" />
-              </div>
-              <div>
-                <label className="block text-xs text-gray-400 mb-1">Realm</label>
-                <input type="text" name="realm" className="input w-full" required placeholder="Realm" />
-              </div>
-              <div className="sm:col-span-2 flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowPaymentForm(false)}
-                  className="text-sm bg-gray-600 hover:bg-gray-700 px-4 py-2 rounded font-medium transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={mutations.recordPaymentMutation.isPending}
-                  className="text-sm bg-green-600 hover:bg-green-700 px-4 py-2 rounded font-medium disabled:opacity-50 transition-colors"
-                >
-                  {mutations.recordPaymentMutation.isPending ? 'Saving...' : 'Confirm Payment'}
-                </button>
-              </div>
-            </form>
-          </div>
-        )}
-
-        {/* Payment Submission Info Panel */}
-        {hasPaymentSubmission && order && (
-          <div className="card p-5 border border-blue-500/30">
-            <h2 className="text-sm font-semibold text-blue-400 uppercase tracking-wider mb-4">Customer Payment Submission</h2>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div>
-                <span className="text-xs text-gray-400">Verification Code</span>
-                <p className="font-mono text-wow-gold text-lg tracking-wider">{order.verification_code}</p>
-              </div>
-              <div>
-                <span className="text-xs text-gray-400">Gold Amount</span>
-                <p className="text-white font-bold">{formatGold(order.total_gold)}g</p>
-              </div>
-              <div>
-                <span className="text-xs text-gray-400">Submitted</span>
-                <p className="text-white">
-                  <time dateTime={order.payment_submitted_at!}>{formatDate(order.payment_submitted_at!)}</time>
-                </p>
+                )}
               </div>
             </div>
           </div>
-        )}
 
-        {/* Inline Reject Payment Form */}
-        {showRejectForm && order && (
-          <div className="card p-5 border border-red-500/30">
-            <h2 className="text-sm font-semibold text-red-400 uppercase tracking-wider mb-4">Reject Payment</h2>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault()
-                if (rejectReason.trim()) {
-                  mutations.rejectPaymentMutation.mutate({ orderId: order.id, reason: rejectReason.trim() })
-                }
-              }}
-            >
-              <label htmlFor="reject-reason" className="block text-xs text-gray-400 mb-1">
-                Rejection Reason (required, max 500 characters)
-              </label>
-              <textarea
-                id="reject-reason"
-                aria-label="Rejection reason"
-                aria-required="true"
-                value={rejectReason}
-                onChange={(e) => setRejectReason(e.target.value)}
-                maxLength={500}
-                rows={3}
-                className="input w-full mb-3"
-                placeholder="Explain why the payment is being rejected..."
-                required
-              />
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowRejectForm(false)
-                    setRejectReason('')
-                  }}
-                  className="text-sm bg-gray-600 hover:bg-gray-700 px-4 py-2 rounded font-medium transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={mutations.rejectPaymentMutation.isPending || !rejectReason.trim()}
-                  className="text-sm bg-red-600 hover:bg-red-700 px-4 py-2 rounded font-medium disabled:opacity-50 transition-colors"
-                >
-                  {mutations.rejectPaymentMutation.isPending ? 'Rejecting...' : 'Confirm Rejection'}
-                </button>
-              </div>
-            </form>
-          </div>
-        )}
+          {/* Right column: who does it, with their gold. The admins build a team with the panel of its leader, and change it once it plays */}
+          {hasBoosters && (
+            <div className="card p-4 sm:p-6">{hasOpenTeam ? <TeamPanel order={order} showGold /> : <OrderBoosters order={order} />}</div>
+          )}
+        </div>
 
-        {/* Inline Override Status Form */}
-        {showOverrideForm && order && (
-          <div className="card p-5 border border-orange-500/30">
-            <h2 className="text-sm font-semibold text-orange-400 uppercase tracking-wider mb-4">Override Order Status</h2>
-            <p className="text-xs text-gray-400 mb-4">
-              Admin override bypasses normal transition validation. A reason is required and will be recorded in the audit log.
-            </p>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault()
-                if (overrideStatus && overrideReason.trim()) {
-                  setOverrideConfirmPending(true)
-                }
-              }}
-              className="space-y-4"
-            >
-              <div>
-                <label htmlFor="override-status" className="block text-xs text-gray-400 mb-1">
-                  Target Status
-                </label>
-                <select
-                  id="override-status"
-                  aria-label="Target status"
-                  aria-required="true"
-                  value={overrideStatus}
-                  onChange={(e) => setOverrideStatus(e.target.value)}
-                  className="input w-full"
-                  required
-                >
-                  <option value="">Select status...</option>
-                  {['pending', 'confirmed', 'rolling', 'in_progress', 'completed', 'cancelled']
-                    .filter((s) => s !== order.status)
-                    .map((s) => (
-                      <option key={s} value={s}>
-                        {statusConfig[s]?.label ?? s}
-                      </option>
-                    ))}
-                </select>
-              </div>
-              <div>
-                <label htmlFor="override-reason" className="block text-xs text-gray-400 mb-1">
-                  Reason (required, max 500 characters)
-                </label>
-                <textarea
-                  id="override-reason"
-                  aria-label="Override reason"
-                  aria-required="true"
-                  value={overrideReason}
-                  onChange={(e) => setOverrideReason(e.target.value)}
-                  maxLength={500}
-                  rows={3}
-                  className="input w-full"
-                  placeholder="Explain why this override is necessary..."
-                  required
-                />
-              </div>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowOverrideForm(false)
-                    setOverrideStatus('')
-                    setOverrideReason('')
-                  }}
-                  className="text-sm bg-gray-600 hover:bg-gray-700 px-4 py-2 rounded font-medium transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={!overrideStatus || !overrideReason.trim()}
-                  className="text-sm bg-orange-600 hover:bg-orange-700 px-4 py-2 rounded font-medium disabled:opacity-50 transition-colors"
-                >
-                  Override Status
-                </button>
-              </div>
-            </form>
-          </div>
-        )}
-
-        {/* Inline Assign Booster Form */}
-        {showAssignForm && order && (
-          <AssignBoosterForm
-            order={order}
-            recommendationsData={recommendationsData}
-            recommendationsLoading={recommendationsLoading}
-            assignBoosterMutation={mutations.assignBoosterMutation}
-            onClose={() => setShowAssignForm(false)}
-          />
-        )}
-
-        {/* Inline Reassign Booster Form */}
-        {showReassignForm && order && (
-          <ReassignBoosterForm
-            order={order}
-            boosters={boosters}
-            reassignBoosterId={reassignBoosterId}
-            setReassignBoosterId={setReassignBoosterId}
-            reassignReason={reassignReason}
-            setReassignReason={setReassignReason}
-            reassignBoosterMutation={mutations.reassignBoosterMutation}
-            onClose={() => {
-              setShowReassignForm(false)
-              setReassignBoosterId('')
-              setReassignReason('')
-            }}
-          />
-        )}
-
-        {/* Inline Partial Completion Review Form */}
-        {showPartialReview && order && order.status === 'in_progress' && (
-          <PartialCompletionReview
-            order={order}
-            partialDecision={partialDecision}
-            setPartialDecision={setPartialDecision}
-            partialReason={partialReason}
-            setPartialReason={setPartialReason}
-            partialCompletionMutation={mutations.partialCompletionMutation}
-            onClose={() => {
-              setShowPartialReview(false)
-              setPartialDecision('continue')
-              setPartialReason('')
-            }}
-          />
-        )}
+        <ScreenshotGallery orderId={order.id} />
       </div>
 
       {/* Confirm Payment Confirmation */}
-      <ConfirmAction
-        isOpen={confirmPaymentTarget !== null}
-        onConfirm={() => {
-          if (confirmPaymentTarget) {
-            mutations.confirmPaymentMutation.mutate(confirmPaymentTarget.id)
-          }
-        }}
-        onCancel={() => setConfirmPaymentTarget(null)}
-        title="Confirm Payment"
-        message={`Confirm that gold was received for order ${confirmPaymentTarget?.order_number ?? ''}? This will advance the order to CONFIRMED status.`}
-        confirmLabel="Confirm Payment"
-        variant="warning"
+      <ConfirmPaymentDialog
+        order={confirmPaymentTarget && order}
+        team={teamToCheck}
         isPending={mutations.confirmPaymentMutation.isPending}
+        onConfirm={mutations.confirmPaymentMutation.mutate}
+        onClose={() => setConfirmPaymentTarget(null)}
       />
 
-      {/* Cancel Confirmation */}
-      <ConfirmAction
-        isOpen={cancelTarget !== null}
-        onConfirm={() => {
-          if (cancelTarget) {
-            mutations.cancelOrderMutation.mutate(cancelTarget.id)
-          }
-        }}
-        onCancel={() => setCancelTarget(null)}
-        title="Cancel Order"
-        message={`Are you sure you want to cancel order ${cancelTarget?.order_number ?? ''}? This action cannot be undone.`}
-        confirmLabel="Cancel Order"
-        variant="danger"
-        requireConfirmText="CANCEL"
+      <HandOverDecision deciding={deciding} onClose={() => setDeciding(null)} />
+
+      <CancelOrderDialog
+        order={cancelTarget}
         isPending={mutations.cancelOrderMutation.isPending}
+        onConfirm={mutations.cancelOrderMutation.mutate}
+        onClose={() => setCancelTarget(null)}
       />
 
-      {/* Override Status Confirmation */}
+      <CompleteOrderDialog
+        order={completeTarget}
+        isPending={mutations.completeOrderMutation.isPending}
+        onConfirm={mutations.completeOrderMutation.mutate}
+        onClose={() => setCompleteTarget(null)}
+      />
+
       <ConfirmAction
         isOpen={overrideConfirmPending}
         onConfirm={() => {
@@ -743,40 +592,12 @@ export default function OrderDetail() {
           }
         }}
         onCancel={() => setOverrideConfirmPending(false)}
-        title="Override Order Status"
-        message={`Override order ${order?.order_number ?? ''} from "${statusConfig[order?.status ?? '']?.label ?? order?.status}" to "${statusConfig[overrideStatus]?.label ?? overrideStatus}"? This bypasses normal transition validation.`}
-        confirmLabel="Confirm Override"
+        title="Change Status"
+        message={whatItDoes(order, overrideStatus)}
+        confirmLabel="Change Status"
+        cancelLabel={overrideStatus === 'cancelled' ? 'Keep It' : 'Cancel'}
         variant="warning"
         isPending={mutations.overrideStatusMutation.isPending}
-      />
-
-      <ConfirmAction
-        isOpen={removeBoosterTarget !== null}
-        onConfirm={() => {
-          if (order && removeBoosterTarget) {
-            mutations.removeBoosterMutation.mutate({ orderId: order.id, boosterId: removeBoosterTarget.id })
-          }
-        }}
-        onCancel={() => setRemoveBoosterTarget(null)}
-        title="Remove Booster"
-        message={`Remove ${removeBoosterTarget?.name ?? 'this booster'} from the group? The slot will become vacant.`}
-        confirmLabel="Remove"
-        variant="danger"
-        isPending={mutations.removeBoosterMutation.isPending}
-      />
-      <ConfirmAction
-        isOpen={showPartialApproveConfirm}
-        onConfirm={() => {
-          if (order) {
-            mutations.partialApproveMutation.mutate(order.id)
-          }
-        }}
-        onCancel={() => setShowPartialApproveConfirm(false)}
-        title="Approve Partial Assembly"
-        message={`Approve assembly with ${filledSlots}/${order?.required_boosters ?? 0} slots filled? The required booster count will be reduced and pending invitations will be declined.`}
-        confirmLabel="Approve Partial"
-        variant="warning"
-        isPending={mutations.partialApproveMutation.isPending}
       />
     </>
   )

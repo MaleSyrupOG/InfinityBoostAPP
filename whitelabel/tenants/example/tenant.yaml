@@ -6,7 +6,7 @@ tenant_id: example
 brand:
   name: "Example Boost"
   short_name: "Example"
-  tagline: "Premium WoW Boosting Services"
+  tagline: "WoW Boosting Services"
   support_email: "support@example.com"
   discord_invite: "https://discord.gg/example"
 
@@ -27,6 +27,7 @@ discord:
   client_id: "000000000000000000"
   client_secret: "${EXAMPLE_CLIENT_SECRET}"
   guild_id: "000000000000000000"
+  owner_id: ""  # the Discord ID of the client, with quotes: the only one who gives permissions to the admins and changes Rates & Rewards
   admin_role_id: "000000000000000000"
   booster_role_id: "000000000000000000"
   advertiser_role_id: "000000000000000000"
@@ -37,6 +38,7 @@ discord:
     advertiser_applications: "000000000000000000"
     payout: "000000000000000000"
     order_status: "000000000000000000"
+    raids: "000000000000000000"
     audit_log: "000000000000000000"
     transcript: "000000000000000000"
     create_order: "000000000000000000"
@@ -52,3 +54,4 @@ secrets:
 ports:
   backend: 8010
   frontend: 3010
+  # redis_db: 1  # only to choose its Redis database. Without it, the tenant gets one that no other has, and keeps it

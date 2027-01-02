@@ -1,4 +1,4 @@
--- IBMailLog - Mail transaction logging (Story 5.1)
+-- IBMailLog - Mail transaction logging
 -- Automatically logs all mail when the player opens the mailbox or sends gold.
 -- Provides an auditable history of gold transactions via mail.
 local IBTools = LibStub("AceAddon-3.0"):GetAddon("InfinityBoostTools")
@@ -11,12 +11,13 @@ local Module = IBTools:NewModule("IBMailLog", "AceEvent-3.0")
 local pendingSend = nil -- {recipient, subject, money} captured before MAIL_SEND_SUCCESS
 
 ------------------------------------------------------------------------
--- Module Lifecycle (Task 1, AC 1 & 8)
+-- Module Lifecycle
 ------------------------------------------------------------------------
 
 function Module:OnInitialize()
-    -- Hook SendMail to capture outgoing mail data before the event fires (Task 4.3)
+    -- Hook SendMail to capture outgoing mail data before the event fires
     hooksecurefunc("SendMail", function(recipient, subject, _body)
+        if IBTools.sendsOne then return end -- the Mail Sender says what it sent (LogSent)
         pendingSend = {
             recipient = recipient,
             subject = subject,
@@ -68,29 +69,91 @@ function Module:Toggle()
 end
 
 ------------------------------------------------------------------------
--- Deduplication (Task 2.4)
+-- Is it a mail that was seen before?
 ------------------------------------------------------------------------
 
-local function IsDuplicate(log, entry, windowSeconds)
-    for i = #log, 1, -1 do
-        local existing = log[i]
-        -- Early exit: entries are chronological — once we're past the window, stop
-        if (entry.timestamp - (existing.timestamp or 0)) > windowSeconds then
-            break
-        end
-        if (existing.from or "") == (entry.from or "")
-            and (existing.subject or "") == (entry.subject or "")
-            and (existing.goldAmount or 0) == (entry.goldAmount or 0)
-            and (existing.direction or "sent") == (entry.direction or "sent")
-            and (existing.mailIndex or 0) == (entry.mailIndex or 0) then
-            return true
+local STAYS = 30 -- days that a mail stays in the mailbox. The game says how many are left, and that says when it arrived
+-- It is worked out each time that the mailbox is seen, and the days that are left are the ones of a moment before
+local ABOUT_THE_SAME = 900 -- seconds
+
+local function WhenItArrived(daysLeft)
+    return math.floor(IBTools:Now() - (STAYS - (daysLeft or STAYS)) * 86400 + 0.5)
+end
+
+--- Two that arrived for the same character, from the same person and with the same subject and gold.
+local function LooksLike(one, mail)
+    return one.direction == "received" and one.to == mail.to and one.subject == mail.subject
+        and (one.from == mail.from or one.from == "Unknown" or mail.from == "Unknown")
+        and (one.goldAmount == mail.goldAmount or mail.goldAmount == 0) -- its gold was taken
+end
+
+--- A mail is known by who sent it, its subject, its gold and when it arrived, and not by its place in the mailbox, which changes. `used`: the
+--- ones that another mail of the same look is already: two that are alike are two.
+function Module:Find(list, mail, used)
+    for i = #list, 1, -1 do
+        local one = list[i]
+        if not used[one] and not one.gone and LooksLike(one, mail) then
+            local isIt
+            if one.arrivedAt then
+                isIt = math.abs(one.arrivedAt - mail.arrivedAt) <= ABOUT_THE_SAME
+            else -- from before it was written: it was seen after it arrived
+                isIt = (one.timestamp or 0) >= mail.arrivedAt - ABOUT_THE_SAME
+            end
+            if isIt then
+                if one.from == "Unknown" then one.from = mail.from end
+                return one
+            end
         end
     end
-    return false
+end
+
+local TOGETHER, A_DAY = 2, 86400 -- seconds
+
+--- The mails of a log, each one once. Until version 1.0.1 a mail that left was written in copper and also in gold, without a direction. One
+--- that arrived was written again when its place in the mailbox changed, when its gold was taken, and once more for each day that it waited
+--- there. That log does not tell a mail that waits for days from somebody who pays the same every day, so one of the same look after a day
+--- is another mail. Nothing is taken out of the log.
+function Module:EachOnce(log)
+    local mails, seen, taken = {}, {}, {}
+    local lately = {} -- the ones of the last day: a log can have thousands
+    for _, mail in ipairs(log) do
+        local at, known = mail.timestamp or 0, nil
+        if not mail.arrivedAt and mail.direction ~= "sent" then -- this version writes when it arrived
+            for i = #lately, 1, -1 do
+                local one = lately[i]
+                if at - seen[one] > A_DAY then
+                    table.remove(lately, i)
+                elseif not mail.direction then
+                    if one.direction == "sent" and one.to == mail.to and one.subject == mail.subject
+                        and one.goldAmount == Module.CopperOf(mail) and at - seen[one] <= TOGETHER then known = one end
+                elseif at ~= seen[one] and LooksLike(one, mail) -- two of the same look are two
+                    and not (taken[one] and mail.goldAmount ~= 0) then -- and gold that was taken does not come back
+                    known = one
+                    if one.from == "Unknown" then one.from = mail.from end
+                end
+                if known then break end
+            end
+        end
+        if known then
+            taken[known] = taken[known] or mail.goldAmount == 0
+        else
+            mails[#mails + 1] = mail
+            lately[#lately + 1] = mail
+        end
+        seen[known or mail] = at
+    end
+    return mails
+end
+
+--- The mailbox shows all of its mails and these are not there: they were deleted, so one like them that comes now is another.
+function Module:MarkGone(list, used, to)
+    for _, one in ipairs(list) do
+        if one.direction == "received" and one.arrivedAt and one.to == to and not used[one] then one.gone = true end
+    end
 end
 
 ------------------------------------------------------------------------
--- Retention enforcement (Task 5, AC 6)
+-- Retention enforcement
 ------------------------------------------------------------------------
 
 local function EnforceRetention(log)
@@ -111,24 +174,25 @@ end
 -- Inbox scanning helper (shared by MAIL_SHOW and MAIL_INBOX_UPDATE)
 ------------------------------------------------------------------------
 
-function Module:ScanInbox()
+--- `isLoaded`: the game has just said what is in it.
+function Module:ScanInbox(isLoaded)
     local log = IBTools.db.char.mailLog
     if not log then
         IBTools.db.char.mailLog = {}
         log = IBTools.db.char.mailLog
     end
 
-    local numItems = GetInboxNumItems()
+    local shown, all = GetInboxNumItems()
     local playerName = UnitName("player")
     local realmName = GetRealmName()
     local now = time()
+    local mails, used = {}, {}
 
-    for i = 1, numItems do
+    for i = 1, shown do
         local _packageIcon, _stationeryIcon, sender, subject, money,
-              _CODAmount, _daysLeft, quantity, _wasRead, _wasReturned,
-              _textCreated, _canReply, _isGM, _itemTextCreated = GetInboxHeaderInfo(i)
+              _CODAmount, daysLeft, quantity, _wasRead, wasReturned = GetInboxHeaderInfo(i)
 
-        local entry = {
+        mails[i] = {
             timestamp = now,
             from = sender or "Unknown",
             to = playerName,
@@ -138,14 +202,21 @@ function Module:ScanInbox()
             character = playerName,
             realm = realmName,
             direction = "received",
-            mailIndex = i, -- disambiguates identical mails in the same scan
+            arrivedAt = WhenItArrived(daysLeft),
+            returned = wasReturned and true or nil,
         }
-
-        -- Dedup window: 1 day (86400s) — prevents re-logging same mail on repeated opens (Task 2.4)
-        if not IsDuplicate(log, entry, 86400) then
-            log[#log + 1] = entry
+        local known = self:Find(log, mails[i], used)
+        if not known then
+            log[#log + 1] = mails[i]
         end
+        used[known or mails[i]] = true
     end
+
+    -- When the mailbox opens, the game may not have asked for its mails yet
+    local isWhole = isLoaded and shown >= (all or shown)
+    if isWhole then self:MarkGone(log, used, playerName) end
+    local arrived = IBTools:GetModule("IBArrivedMail", true)
+    if arrived then arrived:See(mails, isWhole) end
 
     EnforceRetention(log)
 end
@@ -154,21 +225,21 @@ end
 -- Event Handlers
 ------------------------------------------------------------------------
 
--- Task 2: MAIL_SHOW — player opens mailbox (AC 2)
+-- MAIL_SHOW — player opens mailbox
 function Module:OnMailShow()
     self:ScanInbox()
 end
 
--- Task 3: MAIL_INBOX_UPDATE — new mail while mailbox open (AC 3)
+-- MAIL_INBOX_UPDATE — new mail while mailbox open
 function Module:OnMailInboxUpdate()
-    -- Debounce rapid-fire events: 0.5s (Task 3.2)
+    -- Debounce rapid-fire events: 0.5s
     if self.inboxDebounceTimer then
         self.inboxDebounceTimer:Cancel()
         self.inboxDebounceTimer = nil
     end
     self.inboxDebounceTimer = C_Timer.NewTimer(0.5, function()
         Module.inboxDebounceTimer = nil
-        Module:ScanInbox()
+        Module:ScanInbox(true)
     end)
 end
 
@@ -185,55 +256,38 @@ function Module:OnMailFailed()
     pendingSend = nil
 end
 
--- Task 4: MAIL_SEND_SUCCESS — outgoing mail succeeded (AC 4)
+-- MAIL_SEND_SUCCESS — a mail that somebody sent by hand
 function Module:OnMailSendSuccess()
+    if pendingSend then
+        self:LogSent(pendingSend.recipient or "Unknown", pendingSend.subject or "", pendingSend.money or 0)
+    end
+    pendingSend = nil
+end
+
+--- A mail that left, with its gold in copper.
+function Module:LogSent(to, subject, copper)
     local log = IBTools.db.char.mailLog
     if not log then
         IBTools.db.char.mailLog = {}
         log = IBTools.db.char.mailLog
     end
-
-    local now = time()
-    local recipient = pendingSend and pendingSend.recipient or nil
-
-    -- Check if IBMailSender already logged this send (Task 4.1)
-    -- Scan last 5 entries for a sent entry to the same recipient within 2 seconds
-    local alreadyLogged = false
-    if recipient then
-        local recipientLower = recipient:lower()
-        for i = #log, math.max(1, #log - 4), -1 do
-            local existing = log[i]
-            local dir = existing.direction or "sent" -- legacy entries have no direction (AC 7)
-            if dir == "sent"
-                and (now - (existing.timestamp or 0)) <= 2
-                and ((existing.to or ""):lower() == recipientLower) then
-                alreadyLogged = true
-                break
-            end
-        end
-    end
-
-    if not alreadyLogged and pendingSend then
-        local playerName = UnitName("player")
-        log[#log + 1] = {
-            timestamp = now,
-            from = playerName,
-            to = pendingSend.recipient or "Unknown",
-            subject = pendingSend.subject or "",
-            goldAmount = pendingSend.money or 0, -- copper
-            itemsAttached = 0,
-            character = playerName,
-            realm = GetRealmName(),
-            direction = "sent",
-        }
-    end
-
-    pendingSend = nil
+    local playerName = UnitName("player")
+    log[#log + 1] = {
+        timestamp = time(),
+        from = playerName,
+        to = to,
+        subject = subject,
+        goldAmount = copper,
+        itemsAttached = 0,
+        character = playerName,
+        realm = GetRealmName(),
+        direction = "sent",
+    }
     EnforceRetention(log)
 end
 
 ------------------------------------------------------------------------
--- Legacy Gold Normalization (Story 5.2, AC 6)
+-- Legacy Gold Normalization
 ------------------------------------------------------------------------
 
 --- Returns goldAmount in copper, handling legacy IBMailSender entries.
@@ -246,9 +300,10 @@ local function NormalizeGoldToCopper(entry)
         return (entry.goldAmount or 0) * 10000
     end
 end
+Module.CopperOf = NormalizeGoldToCopper -- the Profit Tracker reads this log too
 
 ------------------------------------------------------------------------
--- Confirmation Dialogs (Story 5.2, AC 8)
+-- Confirmation Dialogs
 ------------------------------------------------------------------------
 
 StaticPopupDialogs["IB_CONFIRM_CLEAR_MAILLOG"] = {
@@ -284,7 +339,7 @@ StaticPopupDialogs["IB_CONFIRM_CLEAR_ALL_MAILLOGS"] = {
 }
 
 ------------------------------------------------------------------------
--- UI: Mail Log Window (Story 5.2, Tasks 1–8)
+-- UI: Mail Log Window
 ------------------------------------------------------------------------
 
 function Module:DrawMailLogWindow()
@@ -358,7 +413,7 @@ function Module:DrawMailLogWindow()
 end
 
 ------------------------------------------------------------------------
--- Data Building and Filtering (Story 5.2, Task 5)
+-- Data Building and Filtering
 ------------------------------------------------------------------------
 
 -- Direction color constants
@@ -375,7 +430,7 @@ local function ProcessEntry(entry, charPrefix, searchText)
     local direction = entry.direction or "sent"
     local items = entry.itemsAttached or 0
 
-    -- Search filter (AC 3) — filter on original values before truncation
+    -- Search filter — filter on original values before truncation
     if searchText ~= "" then
         if not from:lower():find(searchText, 1, true)
             and not to:lower():find(searchText, 1, true)
@@ -395,7 +450,7 @@ local function ProcessEntry(entry, charPrefix, searchText)
 
     local copperAmount = NormalizeGoldToCopper(entry)
 
-    -- Direction display (AC 7) — color applied via ScrollTable color function
+    -- Direction display — color applied via ScrollTable color function
     local dirText, dirColor
     if direction == "received" then
         dirText = "Received"
@@ -428,12 +483,13 @@ end
 function Module:BuildMailLogData()
     return IBTools:BuildLogData(self, {
         dbLogKey = "mailLog",
+        entriesOf = function(log) return self:EachOnce(log) end,
         processEntry = ProcessEntry,
     })
 end
 
 ------------------------------------------------------------------------
--- Summary Bar Update (Story 5.2, Task 6)
+-- Summary Bar Update
 ------------------------------------------------------------------------
 
 function Module:UpdateSummaryBar(data)
@@ -459,7 +515,7 @@ function Module:UpdateSummaryBar(data)
 end
 
 ------------------------------------------------------------------------
--- Refresh Integration (Story 5.2, Task 8)
+-- Refresh Integration
 ------------------------------------------------------------------------
 
 function Module:RefreshLogTable()

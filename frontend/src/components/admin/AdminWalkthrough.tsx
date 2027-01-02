@@ -16,7 +16,7 @@ const ALL_STEPS: WalkthroughStep[] = [
   {
     target: '[data-walkthrough="command-center"]',
     title: 'Command Center',
-    description: 'Your at-a-glance overview. Colored cards show items needing attention — click any card to jump directly to that section.',
+    description: 'Your at-a-glance overview. Colored cards show items needing attention — click any card to open the list of what it counts.',
   },
   {
     target: '[data-walkthrough="sidebar"]',
@@ -26,12 +26,13 @@ const ALL_STEPS: WalkthroughStep[] = [
   {
     target: '[data-walkthrough="stats-bar"]',
     title: 'Key Metrics',
-    description: 'Real-time platform stats with trend comparisons. Green arrows mean improvement, red means declining.',
+    description: 'In Command Center: how the platform goes, in all and in the last 7 days, and the orders in each status. The arrows compare those days with the 7 before.',
+    permission: 'MANAGE_ORDERS',
   },
   {
     target: '[data-walkthrough="header-profile"]',
     title: 'Your Profile & Help',
-    description: 'Access your settings, view disputes, or re-open this guide anytime from the Help & Guide menu item.',
+    description: 'Read your notifications here. The menu next to them has your settings, and re-opens this guide anytime from the Help & Guide item.',
   },
 ]
 
@@ -39,6 +40,18 @@ interface PopoverPosition {
   top: number
   left: number
   arrowSide: 'top' | 'bottom' | 'left' | 'right'
+}
+
+/** Where a step points at now. A phone has some of them in another place, and the one of a computer is there too, hidden. */
+function onScreen(target: string): DOMRect | undefined {
+  return [...document.querySelectorAll(target)].map((el) => el.getBoundingClientRect()).find((rect) => (
+    rect.width > 0 && rect.height > 0 && rect.right > 0 && rect.left < window.innerWidth
+  ))
+}
+
+/** Without anything to point at, as the cards of the Command Center from another page, a step is said in the middle. */
+function inTheMiddle(): PopoverPosition {
+  return { top: window.innerHeight / 2 - 80, left: Math.max(16, window.innerWidth / 2 - 160), arrowSide: 'top' }
 }
 
 function computePosition(rect: DOMRect): PopoverPosition {
@@ -102,7 +115,7 @@ export default function AdminWalkthrough({ triggerCount = 0, onComplete }: Admin
   const steps = useMemo(
     () => ALL_STEPS.filter((step) => !step.permission || hasPermission(user, step.permission)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [permissionsKey]
+    [permissionsKey, user?.is_owner]
   )
 
   // Patch #4: clamp currentStep when steps array shrinks
@@ -115,6 +128,7 @@ export default function AdminWalkthrough({ triggerCount = 0, onComplete }: Admin
     }
   }, [user?.has_seen_walkthrough])
 
+  const isAdmin = hasRole(user, 'admin')
   // Patch #8: force-trigger via incrementing counter instead of boolean
   useEffect(() => {
     if (triggerCount > 0 && triggerCount !== lastTriggerRef.current) {
@@ -126,31 +140,24 @@ export default function AdminWalkthrough({ triggerCount = 0, onComplete }: Admin
       return
     }
     // Patch #10: narrow dependency to specific user fields
-    if (hasRole(user, 'admin') && user?.has_seen_walkthrough !== true && !dismissedRef.current) {
+    if (isAdmin && user?.has_seen_walkthrough !== true && !dismissedRef.current) {
       // Small delay to let dashboard render first
       const timer = setTimeout(() => setActive(true), 800)
       return () => clearTimeout(timer)
     }
-  }, [user?.has_seen_walkthrough, user?.role, triggerCount])
+  }, [user?.has_seen_walkthrough, isAdmin, triggerCount])
 
   const updatePosition = useCallback(() => {
     if (!active || steps.length === 0) return
-    const step = steps[safeStep]
-    const el = document.querySelector(step.target)
-    if (el) {
-      const rect = el.getBoundingClientRect()
-      // Patch #5: skip elements with zero dimensions (hidden on mobile)
-      if (rect.width === 0 && rect.height === 0) {
-        setTargetRect(null)
-        setPosition(null)
-        return
-      }
-      setTargetRect(rect)
-      setPosition(computePosition(rect))
-    } else {
-      setTargetRect(null)
-      setPosition(null)
-    }
+    const rect = onScreen(steps[safeStep].target)
+    setTargetRect(rect ?? null)
+    setPosition(rect ? computePosition(rect) : inTheMiddle())
+  }, [active, safeStep, steps])
+
+  // Command Center can be longer than the screen, and what is not on it cannot be pointed at
+  useEffect(() => {
+    if (!active || steps.length === 0) return
+    document.querySelector(`main ${steps[safeStep].target}`)?.scrollIntoView({ block: 'nearest' })
   }, [active, safeStep, steps])
 
   // Patch #6: only register listeners when walkthrough is active
@@ -255,7 +262,7 @@ export default function AdminWalkthrough({ triggerCount = 0, onComplete }: Admin
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -10 }}
               transition={{ duration: 0.25 }}
-              className="fixed z-[62] w-80 bg-wow-card border border-wow-gold/30 rounded-xl shadow-2xl p-5"
+              className="fixed z-[62] w-80 max-w-[calc(100vw-2rem)] bg-wow-card border border-wow-gold/30 rounded-xl shadow-2xl p-5"
               style={{ top: position.top, left: position.left }}
             >
               {/* Close button */}

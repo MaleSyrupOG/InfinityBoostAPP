@@ -185,7 +185,7 @@ function Module:AddToQueue(importString)
     end
 
     local cs = IBTools.colorString
-    local orderNum = orderData.order_number or orderData.num or "#" .. #self.queue
+    local orderNum = IBTools:GetModule("IBMacros"):OrderName(orderData)
     print(cs .. " [Order Queue] Added order " .. orderNum .. " (Queue: " .. #self.queue .. ").")
 end
 
@@ -220,46 +220,11 @@ function Module:ProcessCurrentOrder()
 
     local cs = IBTools.colorString
 
-    -- Route to IBMacros order import if available
+    -- As /ib order does it
     local macrosMod = IBTools:GetModule("IBMacros", true)
-    if macrosMod and macrosMod.ProcessImport then
-        -- Route the order data directly through the import pipeline
-        local inviter = IBTools:GetModule("IBGroupInviter", true)
-        local whisperer = IBTools:GetModule("IBBuyerWhisperer", true)
-
-        if inviter and order.buyer then
-            local names = {}
-            local buyerName = order.buyer.name
-            if order.buyer.realm then
-                buyerName = buyerName .. "-" .. order.buyer.realm
-            end
-            names[#names + 1] = buyerName
-
-            if order.boosters then
-                for _, b in ipairs(order.boosters) do
-                    local bName = b.name
-                    if b.realm then bName = bName .. "-" .. b.realm end
-                    names[#names + 1] = bName
-                end
-            end
-
-            inviter:PreFillNames(names)
-            if not inviter.inviteWindow then inviter:Toggle() end
-            if inviter.inviteWindow then inviter.inviteWindow:Show() end
-        end
-
-        if whisperer and order.buyer and order.whisper_template then
-            local buyerName = order.buyer.name
-            if order.buyer.realm then
-                buyerName = buyerName .. "-" .. order.buyer.realm
-            end
-            whisperer:PreFillTargets({{ name = buyerName, message = order.whisper_template }})
-            if not whisperer.whisperWindow then whisperer:Toggle() end
-            if whisperer.whisperWindow then whisperer.whisperWindow:Show() end
-        end
-
-        local orderNum = order.order_number or "?"
-        print(cs .. " [Order Queue] Processing order " .. orderNum .. " (" .. self.queueIndex .. "/" .. #self.queue .. ").")
+    if macrosMod then
+        macrosMod:LoadOrder(order)
+        print(cs .. " [Order Queue] Processing order " .. macrosMod:OrderName(order) .. " (" .. self.queueIndex .. "/" .. #self.queue .. ").")
     end
 end
 
@@ -319,9 +284,8 @@ end
 ------------------------------------------------------------------------
 
 function Module:DrawQueueWindow()
-    local StdUi = LibStub("StdUi")
-    local window = StdUi:Window(UIParent, 450, 400, "|cff00d4ffInfinityBoost|r Order Queue")
-    window:SetFrameLevel(IBTools:GetNextFrameLevel())
+    local UI = IBTools.UI
+    local window = UI:Window(UIParent, 450, 400, "|cff00d4ffInfinityBoost|r Order Queue")
     IBTools:RegisterWindow(window, "orderqueue")
     window:SetClampedToScreen(true)
 
@@ -329,12 +293,12 @@ function Module:DrawQueueWindow()
     tinsert(UISpecialFrames, "IBOrderQueueWindow")
 
     -- Progress label
-    local progressLabel = StdUi:Label(window, "", 12, nil, 300, 14)
+    local progressLabel = UI:Label(window, "", 12, nil, 300, 14)
     progressLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, -30)
     self.progressLabel = progressLabel
 
     -- Add order button (opens input dialog)
-    local addBtn = StdUi:Button(window, 80, 22, "Add Order")
+    local addBtn = UI:Button(window, 80, 22, "Add Order")
     addBtn:SetPoint("TOPRIGHT", window, "TOPRIGHT", -15, -27)
     addBtn:SetScript("OnClick", function()
         Module:ShowAddOrderDialog()
@@ -353,17 +317,17 @@ function Module:DrawQueueWindow()
     self.queueRows = {}
 
     -- Bottom buttons
-    local processBtn = StdUi:Button(window, 100, 25, "Process Current")
+    local processBtn = UI:Button(window, 100, 25, "Process Current")
     processBtn:SetPoint("BOTTOMLEFT", window, "BOTTOMLEFT", 15, 10)
     processBtn:SetScript("OnClick", function() Module:ProcessCurrentOrder() end)
     self.processBtn = processBtn
 
-    local nextBtn = StdUi:Button(window, 100, 25, "Next Order")
+    local nextBtn = UI:Button(window, 100, 25, "Next Order")
     nextBtn:SetPoint("LEFT", processBtn, "RIGHT", 10, 0)
     nextBtn:SetScript("OnClick", function() Module:NextOrder() end)
     self.nextBtn = nextBtn
 
-    local clearBtn = StdUi:Button(window, 80, 25, "Clear All")
+    local clearBtn = UI:Button(window, 80, 25, "Clear All")
     clearBtn:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -15, 10)
     clearBtn:SetScript("OnClick", function()
         StaticPopup_Show("IB_ORDERQUEUE_CLEAR")
@@ -391,10 +355,8 @@ end
 
 function Module:ShowAddOrderDialog()
     if not self.addDialog then
-        local StdUi = LibStub("StdUi")
-        local dialog = StdUi:Window(UIParent, 420, 200, "Add Order to Queue")
-        dialog:SetFrameStrata("DIALOG")
-        dialog:SetFrameLevel(IBTools:GetNextFrameLevel())
+        local UI = IBTools.UI
+        local dialog = UI:Window(UIParent, 420, 200, "Add Order to Queue")
         IBTools:RegisterWindow(dialog, nil)
         dialog:SetClampedToScreen(true)
         dialog:SetPoint("CENTER", UIParent, "CENTER", 0, 50)
@@ -402,17 +364,17 @@ function Module:ShowAddOrderDialog()
         _G["IBOrderQueueAddDialog"] = dialog
         tinsert(UISpecialFrames, "IBOrderQueueAddDialog")
 
-        local instrLabel = StdUi:Label(dialog, "Paste an [IBOrder:1] import string:", nil, nil, 390, 14)
+        local instrLabel = UI:Label(dialog, "Paste an [IBOrder:1] import string:", nil, nil, 390, 14)
         instrLabel:SetPoint("TOPLEFT", dialog, "TOPLEFT", 15, -35)
 
-        local inputBox = StdUi:MultiLineBox(dialog, 390, 80)
+        local inputBox = UI:MultiLineBox(dialog, 390, 80)
         inputBox:SetPoint("TOPLEFT", dialog, "TOPLEFT", 15, -53)
 
-        local errorLabel = StdUi:Label(dialog, "", nil, nil, 390, 14)
+        local errorLabel = UI:Label(dialog, "", nil, nil, 390, 14)
         errorLabel:SetPoint("TOPLEFT", inputBox, "BOTTOMLEFT", 0, -5)
         errorLabel:SetTextColor(1.0, 0.2, 0.2, 1.0)
 
-        local addBtn = StdUi:Button(dialog, 80, 25, "Add")
+        local addBtn = UI:Button(dialog, 80, 25, "Add")
         addBtn:SetPoint("BOTTOMRIGHT", dialog, "BOTTOMRIGHT", -15, 10)
         addBtn:SetScript("OnClick", function()
             local text = inputBox.editBox:GetText() or ""
@@ -426,7 +388,7 @@ function Module:ShowAddOrderDialog()
             dialog:Hide()
         end)
 
-        local cancelBtn = StdUi:Button(dialog, 80, 25, "Cancel")
+        local cancelBtn = UI:Button(dialog, 80, 25, "Cancel")
         cancelBtn:SetPoint("BOTTOMLEFT", dialog, "BOTTOMLEFT", 15, 10)
         cancelBtn:SetScript("OnClick", function() dialog:Hide() end)
 
@@ -522,7 +484,7 @@ function Module:RefreshQueueDisplay()
         row:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
         -- Display order info
-        local orderNum = order.order_number or order.num or "?"
+        local orderNum = IBTools:GetModule("IBMacros"):OrderName(order)
         local buyer = ""
         if order.buyer then
             buyer = order.buyer.name or ""

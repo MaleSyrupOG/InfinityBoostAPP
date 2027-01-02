@@ -1,0 +1,30 @@
+# Every alarm that fires in Prometheus (alert.rules.yml), by this one rule: a new one there needs nothing here.
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: alarms
+    folder: Infinity Boost
+    interval: 30s
+    rules:
+      - uid: ib-alarms
+        title: Alarms
+        condition: firing
+        data:
+          - refId: alarms
+            datasourceUid: prometheus
+            relativeTimeRange: {from: 60, to: 0}
+            model:
+              refId: alarms
+              instant: true
+              expr: max by (alarm, severity, says) (label_replace(ALERTS{alertstate="firing"}, "alarm", "$$1", "alertname", "(.+)"))
+          - refId: firing
+            datasourceUid: __expr__
+            model:
+              refId: firing
+              type: threshold
+              expression: alarms
+              conditions:
+                - evaluator: {type: gt, params: [0]}
+        for: 0s
+        noDataState: OK        # none of them fires
+        execErrState: Error    # Prometheus does not answer, so nobody watches: that is said too

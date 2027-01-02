@@ -85,7 +85,6 @@ test.describe('Public routes', () => {
   const publicRoutes = [
     '/',
     '/services',
-    '/lookup',
     '/join-team',
     '/become-advertiser',
     '/bundles',
@@ -107,6 +106,8 @@ test.describe('Public routes', () => {
 // ---------------------------------------------------------------------------
 test.describe('Auth-required routes (unauthenticated)', () => {
   const authRoutes = [
+    '/lookup',
+    '/lookup?order=WOW-0001',
     '/dashboard',
     '/booster',
     '/advertiser',

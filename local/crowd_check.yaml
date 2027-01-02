@@ -1,0 +1,26 @@
+# What local/crowd_check.py adds to docker-compose.yml and to local/server.yaml. The limits of each part stay as they are.
+services:
+  db:
+    volumes:
+      # It counts every question, and writes the plan of the slow ones. Only here: PostgreSQL has to load both when it starts
+      - ${SERVER_CHECK_FILES:?Use local/crowd_check.py}/measure.sql:/docker-entrypoint-initdb.d/90-measure.sql:ro
+  backend:
+    environment:
+      DISCORD_BOT_TOKEN: ""  # Discord is not called: nobody waits here for an answer that cannot come
+    volumes:
+      - ./local/crowd_check.py:/app/crowd_check.py:ro
+  # On a real server Caddy is not in a container, and it runs in the same two processors. What it takes is for the connections that wait: 570 MB with
+  # 400 people who have their twelve open and an API that answers in 3 seconds. With this all the parts together are still under 4 GB
+  proxy: {mem_limit: 768m}
+  discord: {mem_limit: 64m}
+
+  # The people. The image of the backend has what they need, httpx and websockets, and none of this is of the server: it runs in other processors
+  crowd:
+    image: ${COMPOSE_PROJECT_NAME}-backend
+    pull_policy: never  # it is made here, with the one of the API
+    scale: 0  # it starts when the people are sent, and it is taken away with the others. A service with a profile would be left behind
+    cpuset: ${CROWD_PROCESSORS:?Use local/crowd_check.py}
+    volumes:
+      - ./local/crowd_check.py:/app/crowd_check.py:ro
+      - ${SERVER_CHECK_FILES}/people:/people:ro
+    command: python -u crowd_check.py crowd_of /people/asked.json

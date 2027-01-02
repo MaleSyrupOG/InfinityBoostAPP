@@ -1,69 +1,33 @@
-import { Bundle, API_URL } from '../services/api'
+import { counted, formatGold, formatPercent } from '../utils/format'
+import { Check } from 'lucide-react'
+import { Bundle } from '../services/api'
+import CatalogPicture from './CatalogPicture'
+import DiscountPill from './DiscountPill'
+import TeamNotice from './TeamNotice'
 import { Link } from 'react-router'
-
-function resolveImageUrl(url: string | null): string | null {
-  if (!url) return null
-  if (url.startsWith('http')) return url
-  return `${API_URL}${url}`
-}
+import { ROUTES } from '../constants/routes'
+import { bundleSaving, savingText } from '../utils/bundlePrice'
+import { afterLoyalty } from '../utils/price'
 
 interface BundleCardProps {
   bundle: Bundle
-  region?: string
+  /** Of the tier of whoever looks, in percent. */
+  loyaltyDiscount?: number
+  loyaltyTierDisplay?: string
+  loyaltyTierColor?: string
 }
 
-function BundleCard({ bundle, region: _region = 'eu' }: BundleCardProps) {
-  const formatGold = (amount: number) => {
-    return amount.toLocaleString()
-  }
-
-  const getOriginalPrice = () => {
-    // Calculate what the bundle would cost without discount
-    if (bundle.discount_type === 'percentage') {
-      return Math.round(bundle.price / (1 - bundle.discount_value / 100))
-    } else {
-      return bundle.price + bundle.discount_value
-    }
-  }
-
-  const originalPrice = getOriginalPrice()
-  const savings = originalPrice - bundle.price
+/** A bundle that is sold in the region of its price. */
+function BundleCard({ bundle, loyaltyDiscount = 0, loyaltyTierDisplay, loyaltyTierColor }: BundleCardProps) {
+  const saving = bundleSaving(bundle)
+  const toPay = afterLoyalty(bundle.price, loyaltyDiscount)
+  const before = saving?.regular ?? bundle.price
 
   return (
     <div className="card card-interactive p-4 hover:border-wow-gold/50 hover:-translate-y-1 hover:shadow-[0_0_20px_rgba(255,215,0,0.15)] transition-all duration-300 group flex flex-col min-h-[420px]">
-      {/* Bundle Image */}
-      {bundle.image_url ? (
-        <div className="relative h-32 mb-4 rounded-lg overflow-hidden">
-          <img
-            src={resolveImageUrl(bundle.image_url)!}
-            alt={bundle.name}
-            className="w-full h-full object-cover group-hover:scale-105 transition-transform"
-            onError={(e) => {
-              const img = e.currentTarget
-              img.style.display = 'none'
-              const fallback = img.nextElementSibling as HTMLElement | null
-              if (fallback) fallback.style.display = 'flex'
-            }}
-          />
-          <div
-            className="items-center justify-center w-full h-full bg-gradient-to-br from-purple-600 to-blue-600"
-            style={{ display: 'none' }}
-          >
-            <span className="text-4xl">📦</span>
-          </div>
-          <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent" />
-          <div className="absolute bottom-2 left-2 bg-gradient-to-r from-wow-gold to-yellow-500 text-black text-xs font-black px-2.5 py-1 rounded shadow-[0_0_10px_rgba(255,215,0,0.5)] tracking-wider">
-            BUNDLE DEAL
-          </div>
-        </div>
-      ) : (
-        <div className="relative h-32 mb-4 rounded-lg overflow-hidden bg-gradient-to-br from-purple-600 to-blue-600 flex items-center justify-center">
-          <span className="text-4xl">📦</span>
-          <div className="absolute bottom-2 left-2 bg-gradient-to-r from-wow-gold to-yellow-500 text-black text-xs font-black px-2.5 py-1 rounded shadow-[0_0_10px_rgba(255,215,0,0.5)] tracking-wider">
-            BUNDLE DEAL
-          </div>
-        </div>
-      )}
+      <CatalogPicture src={bundle.image_url} alt={bundle.name} category="bundles" className="h-32 mb-4 rounded-lg">
+        <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent" />
+      </CatalogPicture>
 
       {/* Bundle Info */}
       <h3 className="font-bold text-lg mb-2 group-hover:text-wow-gold transition-colors">
@@ -75,11 +39,11 @@ function BundleCard({ bundle, region: _region = 'eu' }: BundleCardProps) {
 
       {/* Included Services */}
       <div className="mb-4 flex-1">
-        <span className="text-xs text-gray-500 uppercase tracking-wide">Includes:</span>
+        <span className="text-xs text-gray-400 uppercase tracking-wide">Includes:</span>
         <ul className="mt-1 space-y-1">
           {bundle.items.slice(0, 3).map((item) => (
             <li key={item.id} className="flex items-center gap-2 text-sm">
-              <span className="text-green-400">✓</span>
+              <Check size={14} className="shrink-0 text-green-400" aria-hidden="true" />
               <span className="text-gray-300">
                 {item.quantity > 1 && <span className="text-wow-gold">{item.quantity}x </span>}
                 {item.service_name}
@@ -87,8 +51,8 @@ function BundleCard({ bundle, region: _region = 'eu' }: BundleCardProps) {
             </li>
           ))}
           {bundle.items.length > 3 && (
-            <li className="text-xs text-gray-500">
-              +{bundle.items.length - 3} more services
+            <li className="text-xs text-gray-400">
+              +{counted(bundle.items.length - 3, 'more service')}
             </li>
           )}
         </ul>
@@ -96,34 +60,27 @@ function BundleCard({ bundle, region: _region = 'eu' }: BundleCardProps) {
 
       {/* Pricing */}
       <div className="border-t border-gray-700 pt-3 mt-auto">
-        <div className="flex items-center justify-between mb-2">
+        <TeamNotice boosters={bundle.required_boosters} className="text-xs mb-2" />
+        <div className="flex items-center justify-between gap-2 mb-2">
           <div>
-            <span className="text-gray-500 line-through text-sm mr-2">
-              {formatGold(originalPrice)}g
-            </span>
-            <span className="text-wow-gold font-bold text-xl">
-              {formatGold(bundle.price)}g
-            </span>
+            {before !== toPay && <span className="text-gray-400 line-through text-sm mr-2">{formatGold(before)}</span>}
+            <span className="text-wow-gold font-bold text-xl">{formatGold(toPay)}</span>
+            {loyaltyDiscount > 0 && (
+              <div className="text-xs font-semibold" style={{ color: loyaltyTierColor || '#4ade80' }}>{loyaltyTierDisplay} -{formatPercent(loyaltyDiscount)}</div>
+            )}
           </div>
-          <div className="bg-red-500/20 text-red-400 text-xs font-bold px-2 py-1 rounded">
-            SAVE {bundle.discount_type === 'percentage' ? `${bundle.discount_value}%` : `${formatGold(savings)}g`}
-          </div>
+          {saving && <DiscountPill>{savingText(saving)}</DiscountPill>}
         </div>
 
         {/* Limited availability */}
         {bundle.max_purchases && (
-          <div className="text-xs text-gray-500 mb-2">
-            {bundle.max_purchases - bundle.times_purchased} of {bundle.max_purchases} remaining
+          <div className="text-xs text-gray-400 mb-2">
+            {Math.max(0, bundle.max_purchases - bundle.times_purchased)} of {bundle.max_purchases} left
           </div>
         )}
 
         {/* CTA */}
-        <Link
-          to={`/bundle/${bundle.id}`}
-          className="block w-full btn-primary text-center py-2 mt-2"
-        >
-          View Bundle
-        </Link>
+        <Link to={ROUTES.bundleDetail(bundle.id)} className="block w-full btn-primary py-2 mt-2">View Bundle</Link>
       </div>
     </div>
   )

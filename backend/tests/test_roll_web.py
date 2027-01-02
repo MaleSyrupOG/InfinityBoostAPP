@@ -80,7 +80,7 @@ class TestBoosterRollOnOrder:
         """Booster rolls -> 200, returns roll_value and current_rolls."""
         order = await _create_rolling_order(db_session, customer_user.id, test_service.id)
 
-        resp = await booster_client.post(f"/orders/{order.id}/roll")
+        resp = await booster_client.post(f"/orders/{order.id}/roll", json={"role": "tank"})
         assert resp.status_code == 200
 
         body = resp.json()
@@ -98,10 +98,10 @@ class TestBoosterRollOnOrder:
         """Booster cannot roll twice on same order -> 400."""
         order = await _create_rolling_order(db_session, customer_user.id, test_service.id)
 
-        resp1 = await booster_client.post(f"/orders/{order.id}/roll")
+        resp1 = await booster_client.post(f"/orders/{order.id}/roll", json={"role": "tank"})
         assert resp1.status_code == 200
 
-        resp2 = await booster_client.post(f"/orders/{order.id}/roll")
+        resp2 = await booster_client.post(f"/orders/{order.id}/roll", json={"role": "tank"})
         assert resp2.status_code == 400
         assert "already rolled" in resp2.json()["detail"].lower()
 
@@ -113,7 +113,7 @@ class TestBoosterRollOnOrder:
             db_session, customer_user.id, test_service.id, expired=True
         )
 
-        resp = await booster_client.post(f"/orders/{order.id}/roll")
+        resp = await booster_client.post(f"/orders/{order.id}/roll", json={"role": "tank"})
         assert resp.status_code == 400
         assert "ended" in resp.json()["detail"].lower()
 
@@ -143,12 +143,12 @@ class TestBoosterRollOnOrder:
         db_session.add(order)
         await db_session.commit()
 
-        resp = await booster_client.post(f"/orders/{order.id}/roll")
+        resp = await booster_client.post(f"/orders/{order.id}/roll", json={"role": "tank"})
         assert resp.status_code == 400
         assert "not open for rolling" in resp.json()["detail"].lower()
 
     async def test_multiple_boosters_roll(
-        self, booster_client, test_app, db_session, customer_user, test_service, session_factory
+        self, booster_client, test_app, db_session, customer_user, test_service
     ):
         """Multiple boosters roll -> all recorded, sorted by value descending."""
         order = await _create_rolling_order(db_session, customer_user.id, test_service.id)
@@ -166,14 +166,13 @@ class TestBoosterRollOnOrder:
             created_at=now,
             updated_at=now,
         )
-        async with session_factory() as sess:
-            sess.add(booster2)
-            await sess.commit()
+        db_session.add(booster2)
+        await db_session.commit()
 
         token2 = create_access_token({"sub": booster2.discord_id})
 
         # First booster rolls
-        resp1 = await booster_client.post(f"/orders/{order.id}/roll")
+        resp1 = await booster_client.post(f"/orders/{order.id}/roll", json={"role": "tank"})
         assert resp1.status_code == 200
 
         # Second booster rolls
@@ -183,7 +182,7 @@ class TestBoosterRollOnOrder:
             base_url="http://localhost",
             headers={"Authorization": f"Bearer {token2}"},
         ) as client2:
-            resp2 = await client2.post(f"/orders/{order.id}/roll")
+            resp2 = await client2.post(f"/orders/{order.id}/roll", json={"role": "tank"})
         assert resp2.status_code == 200
 
         body2 = resp2.json()
@@ -197,7 +196,7 @@ class TestGetOrderRolls:
     """GET /orders/{id}/rolls"""
 
     async def test_get_rolls_returns_sorted_list(
-        self, booster_client, test_app, db_session, customer_user, test_service, session_factory
+        self, booster_client, test_app, db_session, customer_user, test_service
     ):
         """GET /orders/{id}/rolls returns sorted list with booster_username."""
         order = await _create_rolling_order(db_session, customer_user.id, test_service.id)
@@ -215,14 +214,13 @@ class TestGetOrderRolls:
             created_at=now,
             updated_at=now,
         )
-        async with session_factory() as sess:
-            sess.add(booster3)
-            await sess.commit()
+        db_session.add(booster3)
+        await db_session.commit()
 
         token3 = create_access_token({"sub": booster3.discord_id})
 
         # Both boosters roll
-        await booster_client.post(f"/orders/{order.id}/roll")
+        await booster_client.post(f"/orders/{order.id}/roll", json={"role": "tank"})
 
         transport = httpx.ASGITransport(app=test_app)
         async with httpx.AsyncClient(
@@ -230,7 +228,7 @@ class TestGetOrderRolls:
             base_url="http://localhost",
             headers={"Authorization": f"Bearer {token3}"},
         ) as client3:
-            await client3.post(f"/orders/{order.id}/roll")
+            await client3.post(f"/orders/{order.id}/roll", json={"role": "tank"})
 
         # Get rolls
         resp = await booster_client.get(f"/orders/{order.id}/rolls")

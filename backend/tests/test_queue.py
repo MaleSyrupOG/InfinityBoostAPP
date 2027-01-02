@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 import pytest
 
 from app.config import get_settings
-from app.models.order import Order, OrderStatus, Faction, Region
+from app.models.order import BoosterRole, Faction, Order, OrderBooster, OrderBoosterStatus, OrderStatus, Region
 from app.models.user import User
 from app.services.assembly_service import estimate_payout_per_booster
 from app.utils.code_generation import generate_payment_code
@@ -203,3 +203,67 @@ class TestQueueEndpoint:
         older_idx = ids.index(str(older.id))
         newer_idx = ids.index(str(newer.id))
         assert older_idx < newer_idx
+
+    async def test_an_order_says_the_same_before_during_and_after_its_roll(
+        self, booster_client, db_session, customer_user, booster_user, test_service
+    ):
+        """What a booster decides with: how long it lasts, its kind, the roles that are left, for when it is and what its customer asks for. Some of
+        it went away when the roll opened, or once they had won it."""
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id, status=OrderStatus.CONFIRMED, total_gold=100000, required_boosters=3,
+        )
+        order.role_template_override = {"tank": 1, "healer": 1, "mdps": 1}
+        order.character_class, order.notes, order.scheduled_for = "mage", "Any evening", datetime(2126, 12, 30, 20)
+        theirs = OrderBooster(
+            order_id=order.id, booster_id=booster_user.id, role=BoosterRole.HEALER, status=OrderBoosterStatus.ACCEPTED,
+        )
+        db_session.add(theirs)
+        await db_session.commit()
+        facts = {
+            "service_name": test_service.name, "service_category": test_service.category.value, "estimated_minutes": test_service.estimated_minutes,
+            "required_boosters": 3, "character_class": "mage", "notes": "Any evening", "scheduled_for": "2126-12-30T20:00:00",
+        }
+        places = {"required_roles": {"tank": 1, "healer": 1, "mdps": 1}, "free_roles": {"tank": 1, "mdps": 1}, "places_taken": 1}
+
+        async def says(path: str, names: dict, inside: str | None = None) -> dict:
+            read = (await booster_client.get(path)).json()
+            one, = [one for one in (read[inside] if inside else read) if one["id"] == str(order.id)]
+            return {name: one[name] for name in names}
+
+        assert await says("/orders/queue", facts | places) == facts | places
+        order.status = OrderStatus.ROLLING
+        await db_session.commit()
+        assert await says("/orders/rolling/active", facts | places) == facts | places
+        order.status, order.booster_id, theirs.status = OrderStatus.CONFIRMED, booster_user.id, OrderBoosterStatus.INVITED
+        await db_session.commit()
+        # Nobody has said yes, and the place that is kept for them is not free: the leader reads the same in the panel of the team
+        kept = places | {"places_taken": 0, "my_role": "healer"}
+        assert await says("/orders/assigned", facts | kept) == facts | kept
+        order.status, theirs.status = OrderStatus.IN_PROGRESS, OrderBoosterStatus.ACTIVE
+        await db_session.commit()
+        facts["my_role"] = "healer"  # the places are in the panel of the team
+        assert await says("/orders/?booster_orders=true", facts, "orders") == facts
+        page = (await booster_client.get(f"/orders/{order.id}")).json()
+        assert (page["my_role"], page["service"]["estimated_minutes"]) == ("healer", test_service.estimated_minutes)
+
+    @pytest.mark.parametrize("boosters", [1, 3])
+    async def test_the_orders_of_a_booster_say_which_one_waits_for_their_answer(
+        self, boosters, booster_client, admin_client, db_session, customer_user, booster_user, test_service
+    ):
+        """Whoever wins a roll has the order already, and it is not theirs until they accept it: their page cannot offer to start it."""
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id, status=OrderStatus.CONFIRMED, booster_id=booster_user.id, required_boosters=boosters,
+        )
+        place = OrderBooster(order_id=order.id, booster_id=booster_user.id, role=BoosterRole.LEAD, status=OrderBoosterStatus.INVITED)
+        db_session.add(place)
+        await db_session.commit()
+
+        async def waits(client, **asked) -> bool:
+            listed = (await client.get("/orders/", params={"status": "confirmed", "page_size": 100, **asked})).json()["orders"]
+            return next(one["waits_for_answer"] for one in listed if one["id"] == str(order.id))
+
+        assert await waits(booster_client, booster_orders=True) is True
+        assert await waits(admin_client) is False  # it is not their answer
+        place.status = OrderBoosterStatus.ACCEPTED
+        await db_session.commit()
+        assert await waits(booster_client, booster_orders=True) is False

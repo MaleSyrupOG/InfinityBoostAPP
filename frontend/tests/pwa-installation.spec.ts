@@ -1,3 +1,5 @@
+/// <reference path="./node.d.ts" />
+import { readFileSync } from 'node:fs'
 import { test, expect, type Page, type ConsoleMessage } from '@playwright/test'
 
 function isNetworkError(text: string): boolean {
@@ -78,6 +80,45 @@ test.describe('PWA Manifest', () => {
   })
 })
 
+for (const { name, file } of [
+  { name: 'the app', file: 'public/manifest.json' },
+  { name: 'the copy of a client', file: '../whitelabel/templates/manifest.json.template' },
+]) {
+  test(`every address of the manifest of ${name} is a page of it`, async ({ page }) => {
+    const { start_url, shortcuts } = JSON.parse(readFileSync(file, 'utf8')) as { start_url: string; shortcuts: { name: string; url: string }[] }
+    const order = {
+      id: 'o1', order_number: 'WOW-0500', status: 'completed', service_name: 'Heroic Raid', total_gold: 5, gold_paid: 5, required_boosters: 1,
+      character_name: 'Arthas', character_realm: 'Silvermoon', faction: 'horde', region: 'eu', order_boosters: [],
+      created_at: '2026-12-27T10:00:00', updated_at: '2026-12-27T10:00:00',
+    }
+    const answers: Record<string, unknown> = {
+      '/auth/me': { id: 'u1', discord_id: '1', discord_username: 'Someone', role: 'customer', roles: ['customer'], is_guild_member: true, has_seen_walkthrough: true },
+      '/orders/': { orders: [order], total: 1, page: 1, page_size: 25 },
+    }
+    await page.addInitScript(() => localStorage.setItem('token', 'mock-jwt-token'))
+    await page.route('http://localhost:8000/**', async (route) => {
+      const path = new URL(route.request().url()).pathname
+      const headers = {
+        'access-control-allow-origin': new URL(page.url()).origin, 'access-control-allow-credentials': 'true',
+        'access-control-allow-headers': 'authorization, content-type, x-csrf-token, x-requested-with', 'access-control-allow-methods': '*',
+      }
+      if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+      const status = path.startsWith('/customer/') ? 404 : 200
+      await route.fulfill({ status, headers, contentType: 'application/json', body: JSON.stringify(answers[path] ?? []) })
+    })
+
+    expect(shortcuts.length).toBeGreaterThan(0)
+    for (const url of [start_url, ...shortcuts.map((shortcut) => shortcut.url)]) {
+      await page.goto(url, { waitUntil: 'networkidle' })
+      await expect(page.getByRole('heading', { level: 1 }).first(), url).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Page Not Found' }), url).toHaveCount(0)
+    }
+
+    await page.goto(shortcuts.find((shortcut) => shortcut.name === 'My Orders')!.url)
+    await expect(page.getByText('WOW-0500').first()).toBeVisible()
+  })
+}
+
 // ---------------------------------------------------------------------------
 // 5.2: Service worker registration in production build
 // ---------------------------------------------------------------------------
@@ -88,7 +129,8 @@ test.describe('Service Worker', () => {
 
     const mainContent = await page.evaluate(() => {
       const scripts = Array.from(document.querySelectorAll('script[type="module"]'))
-      return scripts.map(s => s.getAttribute('src'))
+      // Vite may add a cache-busting query string after a hot update.
+      return scripts.map(s => s.getAttribute('src')?.split('?')[0])
     })
     expect(mainContent).toContain('/src/main.tsx')
   })
@@ -128,6 +170,19 @@ test.describe('Offline Fallback', () => {
 // 5.4: InstallPrompt renders after 2s delay
 // ---------------------------------------------------------------------------
 
+async function sendInstallPrompt(page: Page) {
+  // Network idle can precede React mounting Layout. Only start measuring the
+  // prompt delay after its listener has acknowledged the cancelable event.
+  await expect.poll(() => page.evaluate(() => {
+    const event = Object.assign(new Event('beforeinstallprompt', { cancelable: true }), {
+      prompt: () => Promise.resolve(),
+      userChoice: Promise.resolve({ outcome: 'dismissed' }),
+    })
+    window.dispatchEvent(event)
+    return event.defaultPrevented
+  })).toBe(true)
+}
+
 test.describe('InstallPrompt Component', () => {
   test('shows install prompt on beforeinstallprompt event', async ({ page }) => {
     const errors = collectErrors(page)
@@ -139,12 +194,7 @@ test.describe('InstallPrompt Component', () => {
     await page.goto('/')
     await page.waitForLoadState('networkidle')
 
-    await page.evaluate(() => {
-      const event = new Event('beforeinstallprompt', { cancelable: true })
-      ;(event as Event & { prompt: () => void; userChoice: Promise<unknown> }).prompt = () => Promise.resolve()
-      ;(event as Event & { prompt: () => void; userChoice: Promise<unknown> }).userChoice = Promise.resolve({ outcome: 'dismissed' })
-      window.dispatchEvent(event)
-    })
+    await sendInstallPrompt(page)
 
     const prompt = page.locator('text=Install app')
     await expect(prompt).toBeVisible({ timeout: 5000 })
@@ -185,12 +235,7 @@ test.describe('InstallPrompt Component', () => {
     await page.goto('/')
     await page.waitForLoadState('networkidle')
 
-    await page.evaluate(() => {
-      const event = new Event('beforeinstallprompt', { cancelable: true })
-      ;(event as Event & { prompt: () => void; userChoice: Promise<unknown> }).prompt = () => Promise.resolve()
-      ;(event as Event & { prompt: () => void; userChoice: Promise<unknown> }).userChoice = Promise.resolve({ outcome: 'dismissed' })
-      window.dispatchEvent(event)
-    })
+    await sendInstallPrompt(page)
 
     const prompt = page.locator('text=Install app')
     await expect(prompt).toBeVisible({ timeout: 5000 })
@@ -216,12 +261,7 @@ test.describe('InstallPrompt Component', () => {
     await page.goto('/')
     await page.waitForLoadState('networkidle')
 
-    await page.evaluate(() => {
-      const event = new Event('beforeinstallprompt', { cancelable: true })
-      ;(event as Event & { prompt: () => void; userChoice: Promise<unknown> }).prompt = () => Promise.resolve()
-      ;(event as Event & { prompt: () => void; userChoice: Promise<unknown> }).userChoice = Promise.resolve({ outcome: 'dismissed' })
-      window.dispatchEvent(event)
-    })
+    await sendInstallPrompt(page)
 
     await page.waitForTimeout(3000)
 
@@ -239,12 +279,8 @@ test.describe('InstallPrompt Component', () => {
     await page.goto('/')
     await page.waitForLoadState('networkidle')
 
-    await page.evaluate(() => {
-      const event = new Event('beforeinstallprompt', { cancelable: true })
-      ;(event as Event & { prompt: () => void; userChoice: Promise<unknown> }).prompt = () => Promise.resolve()
-      ;(event as Event & { prompt: () => void; userChoice: Promise<unknown> }).userChoice = Promise.resolve({ outcome: 'dismissed' })
-      window.dispatchEvent(event)
-    })
+    await sendInstallPrompt(page)
+    expect(await page.evaluate(() => localStorage.getItem('pwa-install-dismissed'))).toBeNull()
 
     const prompt = page.locator('text=Install app')
     await expect(prompt).toBeVisible({ timeout: 5000 })

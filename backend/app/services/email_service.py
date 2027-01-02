@@ -2,17 +2,22 @@
 Email Service
 
 Handles sending transactional emails via SMTP.
-Supports HTML templates for order confirmations, status updates, and disputes.
+Supports HTML templates for what happens to an order: its status, its price, its payment and its booster.
 """
 
+import asyncio
 import logging
 import os
 import smtplib
 import ssl
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
-from datetime import datetime
-from typing import Optional
+from functools import wraps
+from html import escape
+from typing import Callable, Optional
+
+from app.config import get_settings
+from app.wording import in_utc
 
 logger = logging.getLogger(__name__)
 
@@ -23,7 +28,10 @@ SMTP_USER = os.getenv("SMTP_USER", "")
 SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
 EMAIL_FROM_ADDRESS = os.getenv("EMAIL_FROM_ADDRESS", "noreply@infinityboost.me")
 EMAIL_FROM_NAME = os.getenv("EMAIL_FROM_NAME", "Infinity Boost")
-FRONTEND_URL = os.getenv("FRONTEND_URL", "https://infinityboost.me")
+FRONTEND_URL = get_settings().frontend_url.rstrip("/")
+
+# How long each step of the mail server can take.
+TIMEOUT_SECONDS = 10
 
 
 def is_email_configured() -> bool:
@@ -68,7 +76,7 @@ def send_email(
         # Create secure connection
         context = ssl.create_default_context()
 
-        with smtplib.SMTP(SMTP_HOST, SMTP_PORT) as server:
+        with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=TIMEOUT_SECONDS) as server:
             server.starttls(context=context)
             server.login(SMTP_USER, SMTP_PASSWORD)
             server.sendmail(EMAIL_FROM_ADDRESS, to_email, message.as_string())
@@ -79,6 +87,28 @@ def send_email(
     except smtplib.SMTPException as e:
         logger.warning("Failed to send email to %s: %s", to_email, e)
         return False
+
+
+# Emails still on their way: asyncio only keeps a weak reference to a task.
+on_their_way: set[asyncio.Task] = set()
+_a_few_at_once = asyncio.Semaphore(5)
+
+
+async def _mail(send: Callable[..., bool], message: dict) -> None:
+    async with _a_few_at_once:
+        try:
+            await asyncio.to_thread(send, **message)
+        except Exception as e:
+            logger.warning("Could not send the email of %s: %s", message.get("order_number"), e)
+
+
+def mail_soon(send: Callable[..., bool], **message) -> None:
+    """An email on its own, with one of the functions below. In a thread: it waits for the mail server, and the whole API
+    would wait with it. A time goes in UTC: an email does not know the clock of who reads it."""
+    message = {name: in_utc(value) if isinstance(value, str) else value for name, value in message.items()}
+    email = asyncio.create_task(_mail(send, message))
+    on_their_way.add(email)
+    email.add_done_callback(on_their_way.discard)
 
 
 # =============================================================================
@@ -136,7 +166,7 @@ def get_base_template(content: str, preview_text: str = "") -> str:
                         <td style="padding: 24px 32px; border-top: 1px solid #2d2d44; text-align: center;">
                             <p style="margin: 0; font-size: 12px; color: #6b7280;">
                                 This email was sent by Infinity Boost.<br>
-                                <a href="{FRONTEND_URL}" style="color: #d4a017; text-decoration: none;">infinityboost.me</a>
+                                <a href="{FRONTEND_URL}" style="color: #d4a017; text-decoration: none;">{FRONTEND_URL.split("://")[-1]}</a>
                             </p>
                         </td>
                     </tr>
@@ -168,98 +198,45 @@ def get_button_html(text: str, url: str, color: str = "#d4a017") -> str:
 # Email Content Generators
 # =============================================================================
 
-def send_order_confirmation(
-    to_email: str,
-    customer_name: str,
-    order_number: str,
-    service_name: str,
-    total_gold: int,
-    character_name: str,
-    realm: str
-) -> bool:
-    """Send order confirmation email."""
-    content = f"""
-    <h1 style="margin: 0 0 16px; font-size: 20px; font-weight: 600; color: #ffffff;">
-        Order Confirmed!
-    </h1>
-    <p style="margin: 0 0 24px; font-size: 14px; color: #9ca3af; line-height: 1.6;">
-        Hi {customer_name}, your order has been received and is awaiting payment.
-    </p>
-
-    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #252540; border-radius: 8px; margin-bottom: 24px;">
-        <tr>
-            <td style="padding: 20px;">
-                <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
-                    <tr>
-                        <td style="padding: 8px 0; border-bottom: 1px solid #2d2d44;">
-                            <span style="font-size: 12px; color: #6b7280;">Order Number</span><br>
-                            <span style="font-size: 14px; color: #d4a017; font-weight: 600;">{order_number}</span>
-                        </td>
-                    </tr>
-                    <tr>
-                        <td style="padding: 8px 0; border-bottom: 1px solid #2d2d44;">
-                            <span style="font-size: 12px; color: #6b7280;">Service</span><br>
-                            <span style="font-size: 14px; color: #ffffff;">{service_name}</span>
-                        </td>
-                    </tr>
-                    <tr>
-                        <td style="padding: 8px 0; border-bottom: 1px solid #2d2d44;">
-                            <span style="font-size: 12px; color: #6b7280;">Character</span><br>
-                            <span style="font-size: 14px; color: #ffffff;">{character_name} - {realm}</span>
-                        </td>
-                    </tr>
-                    <tr>
-                        <td style="padding: 8px 0;">
-                            <span style="font-size: 12px; color: #6b7280;">Total</span><br>
-                            <span style="font-size: 18px; color: #d4a017; font-weight: 700;">{total_gold:,}g</span>
-                        </td>
-                    </tr>
-                </table>
-            </td>
-        </tr>
-    </table>
-
-    <p style="margin: 0 0 8px; font-size: 14px; color: #9ca3af; line-height: 1.6;">
-        Please complete your payment in-game to start your boost.
-    </p>
-
-    {get_button_html("View Order", f"{FRONTEND_URL}/dashboard")}
-    """
-
-    return send_email(
-        to_email=to_email,
-        subject=f"Order Confirmed - {order_number}",
-        html_content=get_base_template(content, f"Your order {order_number} has been confirmed.")
-    )
+def _as_text(send: Callable[..., bool]) -> Callable[..., bool]:
+    """For every template below: what goes in it is shown as text, as React does on the web. The name of a custom order, for
+    example, is what its customer wrote. The address of the email is not part of the template."""
+    @wraps(send)
+    def escaped(*, to_email: str, **message) -> bool:
+        texts = {name: escape(value) for name, value in message.items() if isinstance(value, str)}
+        return send(to_email=to_email, **{**message, **texts})
+    return escaped
 
 
+@_as_text
 def send_order_status_update(
     to_email: str,
     customer_name: str,
     order_number: str,
     service_name: str,
-    new_status: str
+    new_status: str,
+    note: str = "",
 ) -> bool:
-    """Send order status update email."""
+    """Send order status update email. `note`: what else the customer has to know of it."""
     status_info = {
         "confirmed": {
-            "title": "Order Confirmed",
-            "message": "Your order has been confirmed and is awaiting payment.",
+            "title": "Payment Confirmed",
+            "message": "Your payment has been confirmed, so your boost is on its way.",
             "color": "#3b82f6"
         },
         "in_progress": {
-            "title": "Boost Started!",
-            "message": "Great news! A booster has started working on your order.",
+            "title": "Boost Started",
+            "message": "A booster has started working on your order.",
             "color": "#8b5cf6"
         },
         "completed": {
-            "title": "Order Completed!",
-            "message": "Your boost has been completed successfully. Thank you for choosing Infinity Boost!",
+            "title": "Order Completed",
+            "message": "Your boost has been completed. Thank you for choosing Infinity Boost.",
             "color": "#10b981"
         },
         "cancelled": {
             "title": "Order Cancelled",
-            "message": "Your order has been cancelled. If you have any questions, please contact support.",
+            "message": "Your order has been cancelled. If you have any questions, tell us with /ticket in Discord.",
             "color": "#ef4444"
         }
     }
@@ -275,7 +252,7 @@ def send_order_status_update(
         {info['title']}
     </h1>
     <p style="margin: 0 0 24px; font-size: 14px; color: #9ca3af; line-height: 1.6;">
-        Hi {customer_name}, {info['message']}
+        Hi {customer_name}, {info['message']} {note}
     </p>
 
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #252540; border-radius: 8px; margin-bottom: 24px;">
@@ -317,6 +294,50 @@ def send_order_status_update(
     )
 
 
+@_as_text
+def send_seat_notice(to_email: str, customer_name: str, order_number: str, service_name: str, title: str, message: str) -> bool:
+    """Send email about a seat in the run of a raid, in the words of the bell and of Discord (raid_notices.py)."""
+    content = f"""
+    <h1 style="margin: 0 0 16px; font-size: 20px; font-weight: 600; color: #ffffff;">
+        {title}
+    </h1>
+    <p style="margin: 0 0 24px; font-size: 14px; color: #9ca3af; line-height: 1.6;">
+        Hi {customer_name}, this is about your order <span style="color: #d4a017; font-weight: 600;">{order_number}</span>. {message}
+    </p>
+
+    {get_button_html("See Your Seat", f"{FRONTEND_URL}/lookup?order={order_number}")}
+    """
+
+    return send_email(
+        to_email=to_email,
+        subject=f"{title} - {order_number}",
+        html_content=get_base_template(content, f"{title}: {service_name}")
+    )
+
+
+@_as_text
+def send_payment_again(to_email: str, customer_name: str, order_number: str, service_name: str, todo: str) -> bool:
+    """Send email when an order goes back to wait for its payment."""
+    content = f"""
+    <h1 style="margin: 0 0 16px; font-size: 20px; font-weight: 600; color: #ffffff;">
+        Payment Needed Again
+    </h1>
+    <p style="margin: 0 0 24px; font-size: 14px; color: #9ca3af; line-height: 1.6;">
+        Hi {customer_name}, your order <span style="color: #d4a017; font-weight: 600;">{order_number}</span> ({service_name})
+        waits for its payment again. {todo}
+    </p>
+
+    {get_button_html("See How to Pay", f"{FRONTEND_URL}/lookup?order={order_number}")}
+    """
+
+    return send_email(
+        to_email=to_email,
+        subject=f"Payment Needed Again - {order_number}",
+        html_content=get_base_template(content, f"Order {order_number} waits for its payment again")
+    )
+
+
+@_as_text
 def send_booster_assigned(
     to_email: str,
     customer_name: str,
@@ -327,7 +348,7 @@ def send_booster_assigned(
     """Send email when a booster is assigned to an order."""
     content = f"""
     <h1 style="margin: 0 0 16px; font-size: 20px; font-weight: 600; color: #ffffff;">
-        Booster Assigned!
+        Booster Assigned
     </h1>
     <p style="margin: 0 0 24px; font-size: 14px; color: #9ca3af; line-height: 1.6;">
         Hi {customer_name}, a booster has been assigned to your order and will begin working on it soon.
@@ -361,7 +382,7 @@ def send_booster_assigned(
     </table>
 
     <p style="margin: 0 0 8px; font-size: 14px; color: #9ca3af; line-height: 1.6;">
-        You can track your order progress in your dashboard.
+        You can follow it in My Orders.
     </p>
 
     {get_button_html("Track Progress", f"{FRONTEND_URL}/dashboard")}
@@ -374,114 +395,14 @@ def send_booster_assigned(
     )
 
 
-def send_dispute_update(
-    to_email: str,
-    customer_name: str,
-    order_number: str,
-    dispute_status: str,
-    message: Optional[str] = None
-) -> bool:
-    """Send dispute status update email."""
-    status_info = {
-        "open": {
-            "title": "Dispute Received",
-            "description": "We've received your dispute and our team is reviewing it."
-        },
-        "investigating": {
-            "title": "Dispute Under Investigation",
-            "description": "Our team is actively investigating your dispute."
-        },
-        "resolved": {
-            "title": "Dispute Resolved",
-            "description": "Your dispute has been resolved. Please check the details below."
-        },
-        "closed": {
-            "title": "Dispute Closed",
-            "description": "Your dispute has been closed."
-        }
-    }
-
-    info = status_info.get(dispute_status, {
-        "title": f"Dispute {dispute_status.title()}",
-        "description": f"Your dispute status has been updated to {dispute_status}."
-    })
-
-    message_html = ""
-    if message:
-        message_html = f"""
-        <div style="background-color: #252540; border-left: 3px solid #d4a017; padding: 16px; border-radius: 0 8px 8px 0; margin-bottom: 24px;">
-            <p style="margin: 0; font-size: 12px; color: #6b7280; margin-bottom: 8px;">Message from support:</p>
-            <p style="margin: 0; font-size: 14px; color: #ffffff; line-height: 1.6;">{message}</p>
-        </div>
-        """
-
-    content = f"""
-    <h1 style="margin: 0 0 16px; font-size: 20px; font-weight: 600; color: #ffffff;">
-        {info['title']}
-    </h1>
-    <p style="margin: 0 0 24px; font-size: 14px; color: #9ca3af; line-height: 1.6;">
-        Hi {customer_name}, {info['description']}
-    </p>
-
-    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #252540; border-radius: 8px; margin-bottom: 24px;">
-        <tr>
-            <td style="padding: 20px;">
-                <span style="font-size: 12px; color: #6b7280;">Related Order</span><br>
-                <span style="font-size: 14px; color: #d4a017; font-weight: 600;">{order_number}</span>
-            </td>
-        </tr>
-    </table>
-
-    {message_html}
-
-    {get_button_html("View Dispute", f"{FRONTEND_URL}/disputes")}
-    """
-
-    return send_email(
-        to_email=to_email,
-        subject=f"{info['title']} - Order {order_number}",
-        html_content=get_base_template(content, info['description'])
-    )
-
-
-def send_welcome_email(
-    to_email: str,
-    username: str
-) -> bool:
-    """Send welcome email to new users."""
-    content = f"""
-    <h1 style="margin: 0 0 16px; font-size: 20px; font-weight: 600; color: #ffffff;">
-        Welcome to Infinity Boost!
-    </h1>
-    <p style="margin: 0 0 24px; font-size: 14px; color: #9ca3af; line-height: 1.6;">
-        Hi {username}, thanks for joining Infinity Boost! We're excited to have you.
-    </p>
-
-    <div style="background-color: #252540; border-radius: 8px; padding: 20px; margin-bottom: 24px;">
-        <h2 style="margin: 0 0 16px; font-size: 16px; font-weight: 600; color: #d4a017;">What's Next?</h2>
-        <ul style="margin: 0; padding: 0 0 0 20px; color: #9ca3af; font-size: 14px; line-height: 1.8;">
-            <li>Browse our <a href="{FRONTEND_URL}/services" style="color: #a78bfa; text-decoration: none;">services</a></li>
-            <li>Join our <a href="https://discord.gg/infinityboost" style="color: #a78bfa; text-decoration: none;">Discord community</a></li>
-            <li>Check out the <a href="{FRONTEND_URL}/rewards" style="color: #a78bfa; text-decoration: none;">rewards program</a></li>
-        </ul>
-    </div>
-
-    {get_button_html("Start Browsing", f"{FRONTEND_URL}/services")}
-    """
-
-    return send_email(
-        to_email=to_email,
-        subject="Welcome to Infinity Boost!",
-        html_content=get_base_template(content, "Thanks for joining Infinity Boost!")
-    )
-
-
+@_as_text
 def send_price_set_notification(
     to_email: str,
     customer_name: str,
     order_number: str,
     service_name: str,
-    total_gold: int
+    total_gold: int,
+    todo: str
 ) -> bool:
     """Send email when price is set for an order."""
     content = f"""
@@ -489,7 +410,7 @@ def send_price_set_notification(
         Price Set for Your Order
     </h1>
     <p style="margin: 0 0 24px; font-size: 14px; color: #9ca3af; line-height: 1.6;">
-        Hi {customer_name}, the price for your order has been set. Please complete the payment to proceed.
+        Hi {customer_name}, the price for your order has been set. {todo}
     </p>
 
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #252540; border-radius: 8px; margin-bottom: 24px;">
@@ -510,7 +431,7 @@ def send_price_set_notification(
                     </tr>
                     <tr>
                         <td style="padding: 8px 0;">
-                            <span style="font-size: 12px; color: #6b7280;">Total Price</span><br>
+                            <span style="font-size: 12px; color: #6b7280;">Total</span><br>
                             <span style="font-size: 24px; color: #d4a017; font-weight: 700;">{total_gold:,}g</span>
                         </td>
                     </tr>
@@ -519,7 +440,7 @@ def send_price_set_notification(
         </tr>
     </table>
 
-    {get_button_html("Complete Payment", f"{FRONTEND_URL}/dashboard")}
+    {get_button_html("View Order", f"{FRONTEND_URL}/lookup?order={order_number}")}
     """
 
     return send_email(

@@ -1,27 +1,33 @@
-import { useParams, Link, useSearchParams } from 'react-router'
+import { formatDuration, formatGold } from '../utils/format'
+import { useParams, Link, useNavigate, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
-import { useState, useEffect } from 'react'
-import { toast } from 'sonner'
-import { servicesApi, marketingApi, ordersApi, CATEGORY_DISPLAY, Service, ServiceOption, ChoiceItem, FlashSale, Order, API_URL } from '../services/api'
+import { useState, useEffect, useMemo } from 'react'
+import { servicesApi, marketingApi, ordersApi, categoryName, Service, ServiceOption, ChoiceItem, FlashSale, Order, API_URL } from '../services/api'
 import { customerApi } from '../services/api/customer'
+import { customerExperienceApi, type OrderFavorite } from '../services/api/customer-experience'
 import { useAuth } from '../context/AuthContext'
+import { useNextRuns } from '../hooks/useNextRuns'
 import { useRegion } from '../hooks/useRegion'
+import CatalogPicture from '../components/CatalogPicture'
+import DiscountPill from '../components/DiscountPill'
 import InfinityLoader from '../components/InfinityLoader'
-import OrderModal from '../components/OrderModal'
+import { AskInDiscord, DiscordIcon } from '../components/JoinDiscord'
+import OrderModal, { type ReorderData } from '../components/OrderModal'
 import RegionSelector from '../components/RegionSelector'
 import CountdownTimer from '../components/CountdownTimer'
-import { Shield, Zap, MessageCircle, Clock, Users } from 'lucide-react'
+import TeamNotice from '../components/TeamNotice'
+import { Clock } from 'lucide-react'
 import { SEO } from '../components/SEO'
-import { getRegionPrice } from '../types/region'
-import { buildOAuthState } from '../utils/security'
-
-const DISCORD_CLIENT_ID = import.meta.env.VITE_DISCORD_CLIENT_ID || ''
-const getDiscordRedirectUri = () => {
-  if (import.meta.env.VITE_DISCORD_REDIRECT_URI) {
-    return import.meta.env.VITE_DISCORD_REDIRECT_URI
-  }
-  return `${window.location.origin}/auth/callback`
-}
+import BackLink from '../components/ui/BackLink'
+import { FailedQuery } from '../components/ui/QueryError'
+import { getRegionPrice, REGION_LABELS } from '../types/region'
+import { isBundleOrder } from '../utils/bundle'
+import { whatTheyWrote } from '../utils/notes'
+import { afterLoyalty, modifierLabel, salePrice, saleText } from '../utils/price'
+import { isNotThere } from '../utils/apiError'
+import { loginAndGoTo } from '../utils/discordLogin'
+import NotFound from './NotFound'
+import { ROUTES } from '../constants/routes'
 
 function getSelectChoices(choices: ServiceOption['choices']): ChoiceItem[] {
   if (!choices) return []
@@ -30,29 +36,13 @@ function getSelectChoices(choices: ServiceOption['choices']): ChoiceItem[] {
   return []
 }
 
-function formatDuration(minutes: number | null): string | null {
-  if (minutes === null || minutes === undefined) return null
-  if (minutes < 60) return `~${minutes} min`
-  const hours = Math.floor(minutes / 60)
-  const remainingMins = minutes % 60
-  if (remainingMins === 0) return `~${hours}h`
-  return `~${hours}h ${remainingMins}m`
-}
-
-function formatGold(amount: number): string {
-  if (amount >= 1000000) {
-    return `${(amount / 1000000).toFixed(1)}M`
-  }
-  return amount.toLocaleString()
-}
-
 function ServiceDetail() {
   const { id } = useParams<{ id: string }>()
+  const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
-  const [region, setRegion] = useRegion()
+  const [region, setRegion, saidRegion] = useRegion()
   const [isOrderModalOpen, setIsOrderModalOpen] = useState(false)
-  const [imgFailed, setImgFailed] = useState(false)
-  const { isAuthenticated } = useAuth()
+  const { isAuthenticated, isUnread } = useAuth()
 
   const reorderId = searchParams.get('reorder')
   const [savedReorderOrder, setSavedReorderOrder] = useState<Order | undefined>()
@@ -66,74 +56,93 @@ function ServiceDetail() {
 
   const fetchedReorderOrder: Order | undefined = reorderOrderData?.data
 
+  // A bundle is ordered again on its own page: here it would be one of its services, with the notes of them all.
+  const reorderBundle = fetchedReorderOrder && isBundleOrder(fetchedReorderOrder) ? fetchedReorderOrder : undefined
+  useEffect(() => {
+    if (!reorderBundle) return
+    navigate(reorderBundle.bundle_id ? `/bundle/${reorderBundle.bundle_id}?region=${reorderBundle.region}` : ROUTES.bundles(), { replace: true })
+  }, [reorderBundle, navigate])
+
   // Persist reorder order in state so it survives the search param being cleared
   useEffect(() => {
-    if (fetchedReorderOrder && !savedReorderOrder) {
+    if (fetchedReorderOrder && !reorderBundle && !savedReorderOrder) {
       setSavedReorderOrder(fetchedReorderOrder)
     }
-  }, [fetchedReorderOrder, savedReorderOrder])
+  }, [fetchedReorderOrder, reorderBundle, savedReorderOrder])
 
-  const reorderOrder = savedReorderOrder || fetchedReorderOrder
+  const reorderOrder = reorderBundle ? undefined : savedReorderOrder || fetchedReorderOrder
 
-  // Auto-open order modal when returning from auth with ?order=true
+  // A favorite fills in the window as an order does, and stays when the address does not say it any more
+  const favoriteId = searchParams.get('favorite')
+  const { data: favoritesData } = useQuery({
+    queryKey: ['favorites'],
+    queryFn: () => customerExperienceApi.getFavorites(),
+    enabled: !!favoriteId && isAuthenticated,
+  })
+  const [favorite, setFavorite] = useState<OrderFavorite | undefined>()
   useEffect(() => {
-    if (searchParams.get('order') === 'true' && isAuthenticated) {
-      setIsOrderModalOpen(true)
-    }
-  }, [searchParams, isAuthenticated])
+    if (favoriteId) setFavorite(favoritesData?.data.find(({ id }) => id === favoriteId))
+  }, [favoriteId, favoritesData])
 
-  const handleOrderClick = async () => {
-    if (!isAuthenticated) {
-      try {
-        const returnPath = `/service/${id}?order=true`
-        const state = await buildOAuthState(returnPath)
-        const params = new URLSearchParams({
-          client_id: DISCORD_CLIENT_ID,
-          redirect_uri: getDiscordRedirectUri(),
-          response_type: 'code',
-          scope: 'identify',
-          state,
-        })
-        window.location.href = `https://discord.com/api/oauth2/authorize?${params}`
-      } catch {
-        toast.error('Unable to connect to authentication service. Please try again.')
-      }
-      return
-    }
+  // Auto-open order modal when returning from auth with ?order=true, once: not again when the page is loaded again, or back from the order
+  useEffect(() => {
+    if (searchParams.get('order') !== 'true' || !isAuthenticated) return
     setIsOrderModalOpen(true)
+    const next = new URLSearchParams(searchParams)
+    next.delete('order')
+    setSearchParams(next, { replace: true })
+  }, [searchParams, setSearchParams, isAuthenticated])
+
+  const handleOrderClick = () => {
+    if (isAuthenticated) return setIsOrderModalOpen(true)
+    const here = new URLSearchParams(searchParams)
+    here.set('order', 'true')
+    loginAndGoTo(`/service/${id}?${here}`)
   }
 
-  const { data, isLoading, error } = useQuery({
+  const query = useQuery({
     queryKey: ['service', id],
     queryFn: () => servicesApi.get(id!),
     enabled: !!id,
   })
 
-  const service: Service | undefined = data?.data
+  const service: Service | undefined = query.data?.data
+  const nextRun = useNextRuns(region, !!service?.raid_max_players, id)(id!)
 
   // Auto-open order modal when reorder data is loaded (for active services)
   useEffect(() => {
-    if (reorderOrder && service && service.is_active && !isOrderModalOpen) {
+    if ((reorderOrder || favorite) && service && service.is_active && !isOrderModalOpen) {
       setIsOrderModalOpen(true)
-      // Clear reorder param to prevent re-triggering on refresh
+      // Clear the params to prevent re-triggering on refresh
       const next = new URLSearchParams(searchParams)
       next.delete('reorder')
+      next.delete('favorite')
       setSearchParams(next, { replace: true })
     }
-  }, [reorderOrder, service]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [reorderOrder, favorite, service]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Build reorder pre-fill data for OrderModal
-  const reorderData = reorderOrder ? {
+  // Build reorder pre-fill data for OrderModal. The same one until it is of something else: a new one writes over what they are typing
+  const reorderData = useMemo<ReorderData | undefined>(() => reorderOrder ? {
     character_name: reorderOrder.character_name,
     character_realm: reorderOrder.character_realm,
     character_class: reorderOrder.character_class,
     faction: reorderOrder.faction,
     region: reorderOrder.region,
     selected_options: reorderOrder.selected_options,
-    notes: reorderOrder.notes,
+    notes: whatTheyWrote(reorderOrder.notes),
     reorder_from_id: reorderOrder.id,
-    order_number: reorderOrder.order_number,
-  } : undefined
+    from: `order ${reorderOrder.order_number}`,
+  } : favorite ? {
+    character_name: favorite.character_name,
+    character_realm: favorite.character_realm,
+    character_class: favorite.character_class,
+    faction: favorite.faction as ReorderData['faction'],
+    region: favorite.region as ReorderData['region'],
+    selected_options: favorite.selected_options,
+    notes: null,
+    favorite_id: favorite.id,
+    from: `your favorite “${favorite.name}”`,
+  } : undefined, [reorderOrder, favorite])
 
   const { data: flashSaleData } = useQuery({
     queryKey: ['flashSale', id, service?.category],
@@ -155,13 +164,13 @@ function ServiceDetail() {
   const loyaltyTierColor = discountPreviewData?.data?.color || ''
 
   const backParams = new URLSearchParams()
-  const gameParam = searchParams.get('game')
+  const gameParam = searchParams.get('game') ?? service?.game_id
   const categoryParam = searchParams.get('category')
   if (gameParam) backParams.set('game', gameParam)
   if (categoryParam) backParams.set('category', categoryParam)
   const backUrl = backParams.toString() ? `/services?${backParams.toString()}` : '/services'
 
-  if (isLoading) {
+  if (query.isLoading) {
     return (
       <div className="py-12">
         <div className="container mx-auto px-4">
@@ -174,83 +183,48 @@ function ServiceDetail() {
     )
   }
 
-  if (error || !service) {
+  if (!service) {
+    if (!isNotThere(query.error)) return <div className="container mx-auto max-w-xl px-4 py-12"><FailedQuery query={query} what="this service" /></div>
     return (
-      <div className="py-12">
-        <div className="container mx-auto px-4">
-          <div className="text-center">
-            <div className="text-6xl mb-4">😕</div>
-            <h1 className="text-xl font-bold mb-2">Service Not Found</h1>
-            <p className="text-gray-400 mb-4">
-              {reorderId
-                ? 'The original service no longer exists.'
-                : 'This service may have been removed or doesn\'t exist.'}
-            </p>
-            <Link to="/services" className="btn-primary">
-              Browse All Services
-            </Link>
-          </div>
-        </div>
-      </div>
+      <NotFound what="Service" others={{ to: backUrl, label: 'Browse Services' }}>
+        {reorderId ? 'The original service no longer exists.' : 'It may have been removed.'}
+      </NotFound>
     )
   }
 
   if (!service.is_active) {
     return (
-      <main className="py-12">
-        <SEO
-          title={`${service.name} | Infinity Boost`}
-          description="This service is currently unavailable."
-          keywords="WoW boost, World of Warcraft"
-          noIndex
-        />
-        <div className="container mx-auto px-4">
-          <nav className="mb-6" aria-label="Breadcrumb">
-            <Link to={backUrl} className="text-gray-400 hover:text-wow-gold transition-colors min-h-[44px] inline-flex items-center">
-              ← Back to Services
-            </Link>
-          </nav>
-          <div className="text-center">
-            <div className="text-6xl mb-4">🚫</div>
-            <h1 className="text-xl font-bold mb-2">Service Unavailable</h1>
-            <p className="text-gray-400 mb-4">
-              <strong>{service.name}</strong> is no longer available.
-              {reorderId && ' The service from your original order has been discontinued.'}
-            </p>
-            <Link
-              to={`/services?category=${service.category}`}
-              className="btn-primary"
-            >
-              Browse {CATEGORY_DISPLAY[service.category] || service.category} Services
-            </Link>
-          </div>
-        </div>
-      </main>
+      <NotFound
+        title="Service Unavailable"
+        others={{ to: `/services?category=${service.category}${gameParam ? `&game=${gameParam}` : ''}`, label: `Browse ${categoryName(service.category)} Services` }}
+      >
+        {service.name} is not sold any more.{reorderId && ' It is the one of the order that you wanted again.'}{favoriteId && ' It is the one of your favorite.'}
+      </NotFound>
     )
   }
 
   const originalPrice = getRegionPrice(service, region)
-  const discountedPrice = flashSale
-    ? flashSale.discount_type === 'percentage'
-      ? Math.floor(originalPrice * (1 - flashSale.discount_value / 100))
-      : Math.max(0, originalPrice - flashSale.discount_value)
-    : originalPrice
-  const categoryName = CATEGORY_DISPLAY[service.category] || service.category
-  const duration = formatDuration(service.estimated_minutes)
+  const discountedPrice = flashSale ? salePrice(originalPrice, flashSale) : originalPrice
+  const customerPrice = afterLoyalty(discountedPrice, loyaltyDiscount)
+  const tierSaving = loyaltyDiscount > 0 && (
+    <div className="text-sm font-semibold" style={{ color: loyaltyTierColor || '#4ade80' }}>
+      Your {loyaltyTierDisplay} tier saves you {formatGold(discountedPrice - customerPrice)} on this service
+    </div>
+  )
+  const category = categoryName(service.category)
+  const duration = service.estimated_minutes == null ? null : formatDuration(service.estimated_minutes)
+  // A raid is only sold in its runs: this page says what a seat is and what it costs, and leads there
+  const isRaid = !!service.raid_max_players
+  const soldHere = (service.raid_prices ?? []).filter((price) => price.is_active && getRegionPrice(price, region) > 0)
 
+  // Without a price: the gold of the game has no code of a currency, and the page says it
   const serviceJsonLd: Record<string, unknown> = {
     "@context": "https://schema.org",
     "@type": "Product",
     "name": service.name,
     "description": service.plain_description || service.description?.slice(0, 300) || `${service.name} boost service from Infinity Boost.`,
-    "category": categoryName,
+    "category": category,
     "brand": { "@type": "Organization", "name": "Infinity Boost" },
-    "offers": {
-      "@type": "Offer",
-      "price": String(discountedPrice),
-      "priceCurrency": "XAU",
-      "availability": "https://schema.org/InStock",
-    },
     ...(service.image_url ? { "image": `${API_URL}${service.image_url}` } : {}),
   }
 
@@ -259,45 +233,28 @@ function ServiceDetail() {
       <SEO
         title={`${service.name} | Infinity Boost`}
         description={service.plain_description || service.description?.slice(0, 160) || `${service.name} boost service from Infinity Boost.`}
-        keywords={`WoW boost, ${categoryName}, World of Warcraft, ${service.name}`}
-        canonical={`https://infinityboost.me/service/${service.id}`}
+        keywords={`WoW boost, ${category}, World of Warcraft, ${service.name}`}
         ogImage={service.image_url ? `${API_URL}${service.image_url}` : undefined}
         jsonLd={serviceJsonLd}
       />
       <div className="container mx-auto px-4">
         <nav className="mb-6" aria-label="Breadcrumb">
-          <Link to={backUrl} className="text-gray-400 hover:text-wow-gold transition-colors min-h-[44px] inline-flex items-center">
-            ← Back to Services
-          </Link>
+          <BackLink to={backUrl}>Services</BackLink>
         </nav>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
           {/* Left Column: Image & Description */}
           <article>
-            {/* Image */}
-            <div className="relative h-64 sm:h-80 mb-6 rounded-xl overflow-hidden">
-              {service.image_url && !imgFailed ? (
-                <img
-                  src={`${API_URL}${service.image_url}`}
-                  alt={service.name}
-                  className="w-full h-full object-cover"
-                  loading="lazy"
-                  onError={() => setImgFailed(true)}
-                />
-              ) : (
-                <div className="w-full h-full bg-gradient-to-br from-purple-600 to-blue-600 flex items-center justify-center">
-                  <span className="text-8xl">🎮</span>
-                </div>
-              )}
+            <CatalogPicture src={service.image_url} alt={service.name} category={service.category} className="h-64 sm:h-80 mb-6 rounded-xl">
               <div className="absolute top-4 left-4 bg-wow-gold text-black text-sm font-bold px-3 py-1 rounded-full">
-                {categoryName}
+                {category}
               </div>
               {service.game && (
                 <div className="absolute top-4 right-4 bg-black/70 text-white text-sm px-3 py-1 rounded-full backdrop-blur-sm">
                   {service.game.name}
                 </div>
               )}
-            </div>
+            </CatalogPicture>
 
             {/* Description Card */}
             <section className="card p-6">
@@ -314,16 +271,15 @@ function ServiceDetail() {
                 {duration && (
                   <div className="flex items-center gap-2 bg-blue-500/10 border border-blue-500/30 rounded-lg px-3 py-2">
                     <Clock className="w-4 h-4 text-blue-400" />
-                    <span className="text-sm text-blue-400 font-medium">{duration}</span>
+                    <span className="text-sm text-blue-400 font-medium">Takes {duration}</span>
                   </div>
                 )}
-                {service.default_boosters_required > 1 && (
-                  <div className="flex items-center gap-2 bg-purple-500/10 border border-purple-500/30 rounded-lg px-3 py-2">
-                    <Users className="w-4 h-4 text-purple-400" />
-                    <span className="text-sm text-purple-400 font-medium">
-                      Requires {service.default_boosters_required} boosters
-                    </span>
-                  </div>
+                {originalPrice > 0 && (
+                  <TeamNotice
+                    boosters={service.default_boosters_required}
+                    roles={service.role_template}
+                    className="text-sm bg-purple-500/10 border border-purple-500/30 rounded-lg px-3 py-2"
+                  />
                 )}
               </div>
             </section>
@@ -331,48 +287,60 @@ function ServiceDetail() {
 
           {/* Right Column: Pricing & Options */}
           <div>
-            {/* Pricing Card */}
-            <section className="card p-6 mb-6">
+            {/* Pricing Card. Where a service is not sold it has no price, and what is in place of the button says so */}
+            {(isRaid || originalPrice > 0) && <section className="card p-6 mb-6">
               <h2 className="font-bold text-lg mb-4">Pricing</h2>
               <div className="text-center mb-4">
-                <div className="text-gray-500 text-sm mb-1">{region.toUpperCase()} Server Price</div>
-                {flashSale ? (
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-center gap-3">
-                      <span className="text-gray-400 line-through text-2xl">{formatGold(originalPrice)}g</span>
-                      <span className="text-red-500 font-bold text-4xl">{formatGold(discountedPrice)}g</span>
-                    </div>
-                    <span className="inline-block bg-red-600 text-white text-sm px-3 py-1 rounded-full font-bold">
-                      {flashSale.discount_type === 'percentage'
-                        ? `${flashSale.discount_value}% OFF`
-                        : `${flashSale.discount_value.toLocaleString()}g OFF`}
-                    </span>
-                    <div className="flex flex-col items-center mt-2">
-                      <span className="text-gray-400 text-xs mb-1">Sale ends in:</span>
-                      <CountdownTimer endTime={flashSale.ends_at} className="text-sm" />
-                    </div>
-                  </div>
-                ) : loyaltyDiscount > 0 ? (
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-center gap-3">
-                      <span className="text-gray-400 line-through text-2xl">{formatGold(originalPrice)}g</span>
-                      <span className="text-green-400 font-bold text-4xl">{formatGold(originalPrice - Math.floor(originalPrice * loyaltyDiscount / 100))}g</span>
-                    </div>
-                    <div className="text-sm font-semibold" style={{ color: loyaltyTierColor || '#4ade80' }}>
-                      Your {loyaltyTierDisplay} tier saves you {formatGold(Math.floor(originalPrice * loyaltyDiscount / 100))}g on this service
-                    </div>
-                  </div>
+                <div className="text-gray-400 text-sm mb-1">Price in {REGION_LABELS[region]}</div>
+                {originalPrice === 0 ? (
+                  <p className="text-gray-400">No seat is listed for {region.toUpperCase()}. A run there can have its own price.</p>
                 ) : (
-                  <div className="text-wow-gold font-bold text-4xl">{formatGold(originalPrice)}g</div>
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-baseline justify-center gap-x-3">
+                      {customerPrice !== originalPrice && <span className="text-gray-400 line-through text-2xl">{formatGold(originalPrice)}</span>}
+                      <span className="text-wow-gold font-bold text-4xl">
+                        {isRaid && <span className="text-base font-normal text-gray-400">From </span>}{formatGold(customerPrice)}
+                      </span>
+                    </div>
+                    {flashSale && <DiscountPill isBig>{saleText(flashSale)}</DiscountPill>}
+                    {tierSaving}
+                    {flashSale && (
+                      <div className="flex flex-col items-center mt-2">
+                        <span className="text-gray-400 text-xs mb-1">Sale ends in:</span>
+                        <CountdownTimer endTime={flashSale.ends_at} className="text-sm" />
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
-            </section>
+            </section>}
 
             {/* Region Selector */}
             <section className="card p-6 mb-6">
-              <label className="block text-sm font-semibold mb-2" id="region-label">Select Region</label>
+              <h2 className="font-bold text-lg mb-4">Region</h2>
               <RegionSelector value={region} onChange={setRegion} />
             </section>
+
+            {isRaid && soldHere.length > 0 && (
+              <section className="card p-6 mb-6" aria-labelledby="sold-in-runs">
+                <h2 id="sold-in-runs" className="font-bold text-lg mb-1">What the Runs Sell</h2>
+                <p className="text-sm text-gray-400 mb-4">Each run lists which of these it sells, and its price can differ.</p>
+                <ul className="space-y-3">
+                  {soldHere.map((price) => (
+                    <li key={price.id} className="p-3 bg-gray-800/50 rounded-lg">
+                      <div className="flex items-baseline justify-between gap-3">
+                        <span className="font-semibold min-w-0 break-words">{price.name}</span>
+                        <span className="text-wow-gold whitespace-nowrap">
+                          {price.kind === 'item' && '+ '}
+                          {formatGold(price.kind === 'seat' && flashSale ? salePrice(getRegionPrice(price, region), flashSale) : getRegionPrice(price, region))}
+                        </span>
+                      </div>
+                      {price.description && <p className="text-xs text-gray-400 mt-1 whitespace-pre-line break-words">{price.description}</p>}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
 
             {/* Service Options */}
             {service.options.length > 0 && (
@@ -400,10 +368,8 @@ function ServiceDetail() {
                                 className="text-xs bg-wow-accent px-2 py-1 rounded text-gray-300"
                               >
                                 {choice.label}
-                                {choice.price_modifier !== 0 && (
-                                  <span className="text-wow-gold ml-1">
-                                    {choice.price_modifier > 0 ? '+' : ''}{choice.price_modifier}g
-                                  </span>
+                                {modifierLabel(choice.price_modifier) && (
+                                  <span className="text-wow-gold ml-1"> {modifierLabel(choice.price_modifier)}</span>
                                 )}
                               </span>
                             ))}
@@ -413,13 +379,13 @@ function ServiceDetail() {
                           <p className="text-xs text-gray-400 mt-1">
                             Range: {option.min_value} - {option.max_value}
                             {option.price_per_unit !== null && (
-                              <span className="text-wow-gold ml-1">({formatGold(option.price_per_unit)}g per unit)</span>
+                              <span className="text-wow-gold ml-1">({formatGold(option.price_per_unit)} per unit)</span>
                             )}
                           </p>
                         )}
                         {option.option_type === 'boolean' && option.boolean_price !== null && (
                           <p className="text-xs text-gray-400 mt-1">
-                            Additional: <span className="text-wow-gold">{formatGold(option.boolean_price)}g</span>
+                            Additional: <span className="text-wow-gold">{formatGold(option.boolean_price)}</span>
                           </p>
                         )}
                       </li>
@@ -430,47 +396,41 @@ function ServiceDetail() {
             )}
 
             {/* Order Button */}
-            {originalPrice === 0 ? (
+            {isRaid ? (
+              <>
+                {nextRun && <p className="mb-3 text-center text-midnight-silver">{nextRun}</p>}
+                <Link to={ROUTES.raidRuns(service.id)} className="block w-full btn-primary py-4 text-lg">See the Runs</Link>
+              </>
+            ) : originalPrice === 0 ? (
               <div className="w-full text-center py-4 bg-gray-800 rounded-lg text-gray-400">
                 This service is not available in the {region.toUpperCase()} region
               </div>
             ) : (
               <button
                 onClick={handleOrderClick}
-                className="w-full btn-primary py-4 text-lg font-bold min-h-[44px]"
+                disabled={isUnread}
+                className="w-full btn-primary py-4 text-lg inline-flex items-center justify-center gap-2"
               >
-                {isAuthenticated ? 'Order Now' : 'Login with Discord to Order'}
+                {isAuthenticated || isUnread ? 'Order Now' : <><DiscordIcon /> Sign In to Order</>}
               </button>
             )}
-
-            {/* Trust Badges */}
-            <div className="mt-6 grid grid-cols-3 gap-2 sm:gap-4 text-center">
-              <div className="p-3 rounded-lg bg-wow-card/50 border border-midnight-purple/10">
-                <Shield className="w-6 h-6 text-green-400 mx-auto mb-1.5" />
-                <div className="text-xs text-gray-400">Secure Payment</div>
-              </div>
-              <div className="p-3 rounded-lg bg-wow-card/50 border border-midnight-purple/10">
-                <Zap className="w-6 h-6 text-yellow-400 mx-auto mb-1.5" />
-                <div className="text-xs text-gray-400">Fast Delivery</div>
-              </div>
-              <div className="p-3 rounded-lg bg-wow-card/50 border border-midnight-purple/10">
-                <MessageCircle className="w-6 h-6 text-blue-400 mx-auto mb-1.5" />
-                <div className="text-xs text-gray-400">24/7 Support</div>
-              </div>
-            </div>
+            <AskInDiscord />
           </div>
         </div>
       </div>
 
       {/* Order Modal */}
-      {service && (
+      {!isRaid && (
         <OrderModal
+          key={service.id}  // the browser can go from one service to another, and what was written for one would be in the other
           service={service}
-          region={reorderData?.region || region}
+          region={region}
+          saidRegion={saidRegion}
           isOpen={isOrderModalOpen}
           onClose={() => {
             setIsOrderModalOpen(false)
             setSavedReorderOrder(undefined)
+            setFavorite(undefined)
           }}
           reorderData={reorderData}
         />

@@ -1,3 +1,4 @@
+import { formatDay, formatGold, formatPercent, goldColor } from '../../../utils/format'
 import { ReactNode } from 'react'
 import {
   AreaChart,
@@ -35,19 +36,18 @@ function renderRevenueTooltip(props: { active?: boolean; payload?: ReadonlyArray
   let comparison: { text: string; className: string } | null = null
   if (previousRevenue !== undefined && previousRevenue > 0) {
     const change = ((revenue - previousRevenue) / previousRevenue) * 100
-    const sign = change >= 0 ? '+' : ''
     comparison = {
-      text: `${sign}${change.toFixed(1)}% vs prev`,
+      text: `${formatPercent(change, true)} compared with before`,
       className: change >= 0 ? 'text-green-400' : 'text-red-400',
     }
   }
 
   return (
     <div style={TOOLTIP_STYLE}>
-      <div className="text-[11px] text-gray-400">{point.date}</div>
-      <div className="font-bold text-wow-gold">{revenue.toLocaleString()}g</div>
+      <div className="text-xs text-gray-400">{formatDay(point.date)}</div>
+      <div className={`font-bold ${goldColor(revenue)}`}>{formatGold(revenue)}</div>
       {comparison && (
-        <div className={`text-[11px] ${comparison.className}`}>{comparison.text}</div>
+        <div className={`text-xs ${comparison.className}`}>{comparison.text}</div>
       )}
     </div>
   )
@@ -62,7 +62,7 @@ export function RevenueChart({ data, previousPeriodData }: RevenueChartProps) {
   if (chartData.length === 0) {
     return (
       <div className="flex items-center justify-center h-[300px] text-gray-400">
-        No revenue data
+        No revenue in these days
       </div>
     )
   }
@@ -83,7 +83,9 @@ export function RevenueChart({ data, previousPeriodData }: RevenueChartProps) {
         />
         <XAxis
           dataKey="date"
-          tick={{ fill: CHART_COLORS.axisText, fontSize: 11 }}
+          tickFormatter={(day: string) => formatDay(day, true)}
+          minTickGap={24}
+          tick={{ fill: CHART_COLORS.axisText, fontSize: 12 }}
           tickLine={false}
           axisLine={false}
         />
@@ -93,7 +95,7 @@ export function RevenueChart({ data, previousPeriodData }: RevenueChartProps) {
           }
           axisLine={false}
           tickLine={false}
-          tick={{ fill: CHART_COLORS.axisText, fontSize: 11 }}
+          tick={{ fill: CHART_COLORS.axisText, fontSize: 12 }}
         />
         <Tooltip
           content={renderRevenueTooltip}

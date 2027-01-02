@@ -1,11 +1,9 @@
--- IBGoldPanel - Current gold display panel (Story 7.1)
+-- IBGoldPanel - Current gold display panel
 -- Shows current character gold with optional alt gold overview.
 -- Updates in real-time via PLAYER_MONEY event.
 local IBTools = LibStub("AceAddon-3.0"):GetAddon("InfinityBoostTools")
 local Module = IBTools:NewModule("IBGoldPanel", "AceEvent-3.0")
 
--- Max visible alt rows before overflow indicator (fits within 400px cap)
-local MAX_VISIBLE_ALTS = 13
 local ALT_ROW_HEIGHT = 20
 local ALT_LIST_TOP = -100
 local COLLAPSED_HEIGHT = 100
@@ -21,21 +19,21 @@ local function SafeGetMoney()
 end
 
 ------------------------------------------------------------------------
--- Module Lifecycle (Task 5)
+-- Module Lifecycle
 ------------------------------------------------------------------------
 
 function Module:OnInitialize()
 end
 
 function Module:OnEnable()
-    -- Task 1.1 / 4.1: Register PLAYER_MONEY for real-time gold updates
+    -- Register PLAYER_MONEY for real-time gold updates
     self:RegisterEvent("PLAYER_MONEY", "OnPlayerMoney")
 
-    -- Task 1.2: Snapshot character identity for alt view
+    -- Snapshot character identity for alt view
     IBTools.db.char.goldCharName = UnitName("player")
     IBTools.db.char.goldCharRealm = GetRealmName()
 
-    -- Task 1.1: Snapshot initial gold
+    -- Snapshot initial gold
     IBTools.db.char.currentGold = SafeGetMoney()
 
     local cs = IBTools.colorString
@@ -62,42 +60,37 @@ function Module:Toggle()
 end
 
 ------------------------------------------------------------------------
--- Real-time Updates (Task 4)
+-- Real-time Updates
 ------------------------------------------------------------------------
 
 function Module:OnPlayerMoney()
-    -- Task 4.2: Update persisted gold value
+    -- Update persisted gold value
     IBTools.db.char.currentGold = SafeGetMoney()
 
-    -- Task 4.2 / 4.3: Refresh display if window is visible
+    -- Refresh display if window is visible
     if self.goldWindow and self.goldWindow:IsShown() then
         self:RefreshGoldDisplay()
     end
 end
 
 ------------------------------------------------------------------------
--- UI: Gold Panel Window (Task 2)
+-- UI: Gold Panel Window
 ------------------------------------------------------------------------
 
 function Module:DrawGoldPanel()
-    local StdUi = LibStub("StdUi")
+    local UI = IBTools.UI
 
-    -- Task 2.1: Create StdUi window (250x100 baseline)
-    local window = StdUi:Window(UIParent, 250, COLLAPSED_HEIGHT, "|cff00d4ffInfinityBoost|r Gold Panel")
-    window:SetFrameLevel(IBTools:GetNextFrameLevel())
+    -- Create the window (250x100 baseline)
+    local window = UI:Window(UIParent, 250, COLLAPSED_HEIGHT, "|cff00d4ffInfinityBoost|r Gold Panel")
     IBTools:RegisterWindow(window, "goldpanel")
+    window:SetHeight(COLLAPSED_HEIGHT) -- what was saved can be the height with the alts, which are not shown when it opens
     window:SetClampedToScreen(true)
-    window:EnableMouse(true)
-    window:SetMovable(true)
-    window:RegisterForDrag("LeftButton")
-    window:SetScript("OnDragStart", function(self) self:StartMoving() end)
-    window:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
 
-    -- Task 2.2: Register for ESC-to-close
+    -- Register for ESC-to-close
     _G["IBGoldPanelWindow"] = window
     tinsert(UISpecialFrames, "IBGoldPanelWindow")
 
-    -- Resizable with dynamic alt list (skip height save — height is programmatic)
+    -- Resizable with dynamic alt list
     IBTools:MakeWindowResizable(window, {
         positionKey = "goldpanel",
         minW = 200, minH = 100, maxW = 400, maxH = 600,
@@ -110,7 +103,7 @@ function Module:DrawGoldPanel()
         end,
     })
 
-    -- Task 2.4: Main gold label — 18px font for prominence
+    -- Main gold label — 18px font for prominence
     local goldLabel = window:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     local fontPath, _, fontFlags = GameFontNormalLarge:GetFont()
     if fontPath then
@@ -120,23 +113,22 @@ function Module:DrawGoldPanel()
     goldLabel:SetJustifyH("CENTER")
     self.goldLabel = goldLabel
 
-    -- Task 2.5: Character info label — dimmed color below gold
+    -- Character info label — dimmed color below gold
     local charLabel = window:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     charLabel:SetPoint("TOP", goldLabel, "BOTTOM", 0, -4)
     charLabel:SetJustifyH("CENTER")
     charLabel:SetTextColor(0.53, 0.53, 0.53)
     self.charLabel = charLabel
 
-    -- Task 2.6: "Show Alts" checkbox — anchored relative to charLabel (M3 fix)
-    local showAlts = StdUi:Checkbox(window, "Show Alts")
+    -- "Show Alts" checkbox — anchored relative to charLabel
+    local showAlts = UI:Checkbox(window, "Show Alts")
     showAlts:SetPoint("TOPLEFT", window, "TOPLEFT", 10, -78)
     showAlts:SetChecked(false)
     showAlts.OnValueChanged = function(_, checked)
         Module:OnShowAltsChanged(checked)
     end
-    self.showAltsCheckbox = showAlts
 
-    -- Pooled UI objects for alt display (H2 fix: reuse instead of recreate)
+    -- Pooled UI objects for alt display (reuse instead of recreate)
     self.altRowPool = {}
     self.altSeparator = nil
     self.altTotalSeparator = nil
@@ -150,29 +142,29 @@ function Module:DrawGoldPanel()
 end
 
 ------------------------------------------------------------------------
--- Refresh Display (Task 4.2 / 4.3)
+-- Refresh Display
 ------------------------------------------------------------------------
 
 function Module:RefreshGoldDisplay()
     if not self.goldLabel then return end
 
-    -- Task 2.4: Update main gold display (M4 fix: SafeGetMoney)
+    -- Update main gold display (SafeGetMoney)
     local currentGold = SafeGetMoney()
     self.goldLabel:SetText(IBTools:FormatRawCurrencyColored(currentGold))
 
-    -- Task 2.5: Update character info
+    -- Update character info
     local charName = UnitName("player")
     local realm = GetRealmName()
     self.charLabel:SetText("|cff888888" .. charName .. " - " .. realm .. "|r")
 
-    -- Task 4.3: Refresh alt list if visible
+    -- Refresh alt list if visible
     if self.showingAlts then
         self:RefreshAltList()
     end
 end
 
 ------------------------------------------------------------------------
--- Alt Gold Display (Task 3)
+-- Alt Gold Display
 ------------------------------------------------------------------------
 
 function Module:OnShowAltsChanged(checked)
@@ -181,14 +173,12 @@ function Module:OnShowAltsChanged(checked)
         self:RefreshAltList()
     else
         self:HideAltDisplay()
-        self.goldWindow._skipSizeSave = true
         self.goldWindow:SetHeight(COLLAPSED_HEIGHT)
-        self.goldWindow._skipSizeSave = nil
     end
 end
 
 function Module:BuildAltData()
-    -- Task 3.2: Iterate AceDB raw SavedVariables for all characters
+    -- Iterate AceDB raw SavedVariables for all characters
     local alts = {}
     for profileKey, charData in pairs(IBTools.db.sv.char or {}) do
         local gold = charData.currentGold or 0
@@ -201,13 +191,13 @@ function Module:BuildAltData()
         }
     end
 
-    -- Task 3.3: Sort by gold descending
+    -- Sort by gold descending
     table.sort(alts, function(a, b) return a.gold > b.gold end)
 
     return alts
 end
 
--- H2 fix: Get or create a pooled FontString for alt rows
+-- Get or create a pooled FontString for alt rows
 function Module:GetAltRowLabel(index)
     if self.altRowPool[index] then
         self.altRowPool[index]:Show()
@@ -220,7 +210,7 @@ function Module:GetAltRowLabel(index)
     return row
 end
 
--- H2 fix: Get or create a pooled separator texture
+-- Get or create a pooled separator texture
 function Module:GetOrCreateSeparator(ref)
     if self[ref] then
         self[ref]:Show()
@@ -244,9 +234,7 @@ function Module:RefreshAltList(skipResize)
 
     if numAlts == 0 then
         if not skipResize then
-            self.goldWindow._skipSizeSave = true
             self.goldWindow:SetHeight(COLLAPSED_HEIGHT)
-            self.goldWindow._skipSizeSave = nil
         end
         return
     end
@@ -262,9 +250,7 @@ function Module:RefreshAltList(skipResize)
         local rowsHeight = ALT_ROW_HEIGHT * visibleAlts
         local overflowHeight = hasOverflow and 18 or 0
         local expandedHeight = math.min(COLLAPSED_HEIGHT + rowsHeight + 30 + overflowHeight, 600)
-        self.goldWindow._skipSizeSave = true
         self.goldWindow:SetHeight(expandedHeight)
-        self.goldWindow._skipSizeSave = nil
     end
 
     -- Top separator
@@ -273,7 +259,7 @@ function Module:RefreshAltList(skipResize)
     sep:SetPoint("TOPLEFT", self.goldWindow, "TOPLEFT", 10, -96)
     sep:SetPoint("TOPRIGHT", self.goldWindow, "TOPRIGHT", -10, -96)
 
-    -- Task 3.3: Render alt rows (H2 fix: reuse pooled FontStrings)
+    -- Render alt rows (reuse pooled FontStrings)
     local totalGold = 0
     self.altPoolUsed = visibleAlts
 
@@ -290,7 +276,7 @@ function Module:RefreshAltList(skipResize)
         row:SetText(alt.name .. " - " .. alt.realm .. ": " .. IBTools:FormatRawCurrencyColored(alt.gold))
     end
 
-    -- M1 fix: Overflow indicator when more alts than can fit
+    -- Overflow indicator when more alts than can fit
     local bottomY = ALT_LIST_TOP - visibleAlts * ALT_ROW_HEIGHT
     if hasOverflow then
         if not self.overflowLabel then
@@ -305,7 +291,7 @@ function Module:RefreshAltList(skipResize)
         bottomY = bottomY - 16
     end
 
-    -- Task 3.4: Total separator and total row at bottom
+    -- Total separator and total row at bottom
     local totalSep = self:GetOrCreateSeparator("altTotalSeparator")
     totalSep:ClearAllPoints()
     totalSep:SetPoint("TOPLEFT", self.goldWindow, "TOPLEFT", 10, bottomY - 2)

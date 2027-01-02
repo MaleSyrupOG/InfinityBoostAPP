@@ -41,18 +41,24 @@ generate_configs() {
   client_secret="$(resolve_secret "$(yq eval '.discord.client_secret' "$yaml")")"
   guild_id="$(yq eval '.discord.guild_id' "$yaml")"
 
+  # The Discord ID of whoever owns this copy. Without it nobody can give permissions to its admins, nor change its Rates & Rewards.
+  local owner_id
+  owner_id="$(yq eval '.discord.owner_id // ""' "$yaml")"
+  [[ -n "$owner_id" ]] || log_warn "discord.owner_id is missing in tenant.yaml: nobody will be the owner of '$tenant_id', so nobody can give permissions to its admins nor change its Rates & Rewards"
+
   local admin_role booster_role advertiser_role
   admin_role="$(yq eval '.discord.admin_role_id' "$yaml")"
   booster_role="$(yq eval '.discord.booster_role_id' "$yaml")"
   advertiser_role="$(yq eval '.discord.advertiser_role_id' "$yaml")"
 
   # Channels
-  local ch_orders ch_tickets ch_apps ch_payout ch_status
+  local ch_orders ch_tickets ch_apps ch_payout ch_status ch_raids
   ch_orders="$(yq eval '.discord.channels.orders // "0"' "$yaml")"
   ch_tickets="$(yq eval '.discord.channels.tickets_category // "0"' "$yaml")"
   ch_apps="$(yq eval '.discord.channels.applications // "0"' "$yaml")"
   ch_payout="$(yq eval '.discord.channels.payout // "0"' "$yaml")"
   ch_status="$(yq eval '.discord.channels.order_status // "0"' "$yaml")"
+  ch_raids="$(yq eval '.discord.channels.raids // "0"' "$yaml")"
 
   # Optional channels (default to 0)
   local ch_audit ch_transcript ch_adv_apps ch_create_order ch_dispute
@@ -75,77 +81,73 @@ generate_configs() {
   backend_port="$(yq eval '.ports.backend' "$yaml")"
   frontend_port="$(yq eval '.ports.frontend' "$yaml")"
 
-  # Redis DB index — auto-assign based on tenant position if not set
   local redis_db
-  redis_db="$(yq eval '.ports.redis_db // 0' "$yaml")"
-  if [[ "$redis_db" == "0" || "$redis_db" == "null" ]]; then
-    local count=1
-    for d in "$TENANTS_DIR"/*/; do
-      [[ -d "$d" ]] && count=$((count + 1))
-    done
-    redis_db="$count"
-  fi
+  redis_db="$(tenant_redis_db "$tenant_id")"
 
   # Redis password (from host env, shared with Infinity Boost)
   local redis_password="${REDIS_PASSWORD:?REDIS_PASSWORD must be set in environment}"
 
-  # Discord invite path (strip https:// prefix for sed replacement)
-  local discord_invite_path
-  discord_invite_path="$(echo "$discord_invite" | sed 's|https://||')"
-
   # ── Render templates ──────────────────────────────────────────────
+
+  # What goes in each place. sed reads it from here and not from its arguments, which everybody in the server can see
+  local values
+  values="$(printf '%s\n' \
+    "s|__TENANT_ID__|${tenant_id}|g" \
+    "s|__BRAND_NAME__|${brand_name}|g" \
+    "s|__BRAND_SHORT__|${brand_short}|g" \
+    "s|__BRAND_TAGLINE__|${brand_tagline}|g" \
+    "s|__SUPPORT_EMAIL__|${support_email}|g" \
+    "s|__DISCORD_INVITE__|${discord_invite}|g" \
+    "s|__FRONTEND_DOMAIN__|${frontend_domain}|g" \
+    "s|__API_DOMAIN__|${api_domain}|g" \
+    "s|__PRIMARY_COLOR__|${primary_color}|g" \
+    "s|__ACCENT_COLOR__|${accent_color}|g" \
+    "s|__BG_COLOR__|${bg_color}|g" \
+    "s|__CARD_COLOR__|${card_color}|g" \
+    "s|__GOLD_COLOR__|${gold_color}|g" \
+    "s|__THEME_COLOR__|${theme_color}|g" \
+    "s|__DISCORD_BOT_TOKEN__|${bot_token}|g" \
+    "s|__DISCORD_CLIENT_ID__|${client_id}|g" \
+    "s|__DISCORD_CLIENT_SECRET__|${client_secret}|g" \
+    "s|__DISCORD_GUILD_ID__|${guild_id}|g" \
+    "s|__OWNER_DISCORD_ID__|${owner_id}|g" \
+    "s|__ADMIN_ROLE_ID__|${admin_role}|g" \
+    "s|__BOOSTER_ROLE_ID__|${booster_role}|g" \
+    "s|__ADVERTISER_ROLE_ID__|${advertiser_role}|g" \
+    "s|__ORDER_CHANNEL_ID__|${ch_orders}|g" \
+    "s|__TICKET_CATEGORY_ID__|${ch_tickets}|g" \
+    "s|__BOOSTER_APPLICATIONS_CHANNEL_ID__|${ch_apps}|g" \
+    "s|__ADVERTISER_APPLICATIONS_CHANNEL_ID__|${ch_adv_apps}|g" \
+    "s|__WFPAYMENT_CATEGORY_ID__|${ch_payout}|g" \
+    "s|__ORDER_STATUS_CHANNEL_ID__|${ch_status}|g" \
+    "s|__RAIDS_CHANNEL_ID__|${ch_raids}|g" \
+    "s|__AUDIT_LOG_CHANNEL_ID__|${ch_audit}|g" \
+    "s|__TRANSCRIPT_CHANNEL_ID__|${ch_transcript}|g" \
+    "s|__CREATE_ORDER_CHANNEL_ID__|${ch_create_order}|g" \
+    "s|__DISPUTE_CATEGORY_ID__|${ch_dispute}|g" \
+    "s|__DB_PASSWORD__|${db_password}|g" \
+    "s|__SECRET_KEY__|${secret_key}|g" \
+    "s|__BOT_API_KEY__|${bot_api_key}|g" \
+    "s|__VAPID_PRIVATE_KEY__|${vapid_private}|g" \
+    "s|__VAPID_PUBLIC_KEY__|${vapid_public}|g" \
+    "s|__BACKEND_PORT__|${backend_port}|g" \
+    "s|__FRONTEND_PORT__|${frontend_port}|g" \
+    "s|__REDIS_DB__|${redis_db}|g" \
+    "s|__REDIS_PASSWORD__|${redis_password}|g" \
+    "s|__REPO_ROOT__|${REPO_ROOT}|g" \
+    "s|__GENERATED_DIR__|${gen_dir}|g")"
 
   render_template() {
     local src="$1" dst="$2"
-    cp "$src" "$dst"
-    sed -i \
-      -e "s|__TENANT_ID__|${tenant_id}|g" \
-      -e "s|__BRAND_NAME__|${brand_name}|g" \
-      -e "s|__BRAND_SHORT__|${brand_short}|g" \
-      -e "s|__BRAND_TAGLINE__|${brand_tagline}|g" \
-      -e "s|__SUPPORT_EMAIL__|${support_email}|g" \
-      -e "s|__DISCORD_INVITE__|${discord_invite}|g" \
-      -e "s|__DISCORD_INVITE_PATH__|${discord_invite_path}|g" \
-      -e "s|__FRONTEND_DOMAIN__|${frontend_domain}|g" \
-      -e "s|__API_DOMAIN__|${api_domain}|g" \
-      -e "s|__PRIMARY_COLOR__|${primary_color}|g" \
-      -e "s|__ACCENT_COLOR__|${accent_color}|g" \
-      -e "s|__BG_COLOR__|${bg_color}|g" \
-      -e "s|__CARD_COLOR__|${card_color}|g" \
-      -e "s|__GOLD_COLOR__|${gold_color}|g" \
-      -e "s|__THEME_COLOR__|${theme_color}|g" \
-      -e "s|__DISCORD_BOT_TOKEN__|${bot_token}|g" \
-      -e "s|__DISCORD_CLIENT_ID__|${client_id}|g" \
-      -e "s|__DISCORD_CLIENT_SECRET__|${client_secret}|g" \
-      -e "s|__DISCORD_GUILD_ID__|${guild_id}|g" \
-      -e "s|__ADMIN_ROLE_ID__|${admin_role}|g" \
-      -e "s|__BOOSTER_ROLE_ID__|${booster_role}|g" \
-      -e "s|__ADVERTISER_ROLE_ID__|${advertiser_role}|g" \
-      -e "s|__ORDER_CHANNEL_ID__|${ch_orders}|g" \
-      -e "s|__TICKET_CATEGORY_ID__|${ch_tickets}|g" \
-      -e "s|__BOOSTER_APPLICATIONS_CHANNEL_ID__|${ch_apps}|g" \
-      -e "s|__ADVERTISER_APPLICATIONS_CHANNEL_ID__|${ch_adv_apps}|g" \
-      -e "s|__WFPAYMENT_CATEGORY_ID__|${ch_payout}|g" \
-      -e "s|__ORDER_STATUS_CHANNEL_ID__|${ch_status}|g" \
-      -e "s|__AUDIT_LOG_CHANNEL_ID__|${ch_audit}|g" \
-      -e "s|__TRANSCRIPT_CHANNEL_ID__|${ch_transcript}|g" \
-      -e "s|__CREATE_ORDER_CHANNEL_ID__|${ch_create_order}|g" \
-      -e "s|__DISPUTE_CATEGORY_ID__|${ch_dispute}|g" \
-      -e "s|__DB_PASSWORD__|${db_password}|g" \
-      -e "s|__SECRET_KEY__|${secret_key}|g" \
-      -e "s|__BOT_API_KEY__|${bot_api_key}|g" \
-      -e "s|__VAPID_PRIVATE_KEY__|${vapid_private}|g" \
-      -e "s|__VAPID_PUBLIC_KEY__|${vapid_public}|g" \
-      -e "s|__BACKEND_PORT__|${backend_port}|g" \
-      -e "s|__FRONTEND_PORT__|${frontend_port}|g" \
-      -e "s|__REDIS_DB__|${redis_db}|g" \
-      -e "s|__REDIS_PASSWORD__|${redis_password}|g" \
-      -e "s|__REPO_ROOT__|${REPO_ROOT}|g" \
-      -e "s|__GENERATED_DIR__|${gen_dir}|g" \
-      "$dst"
+    install -m 600 "$src" "$dst"  # over one of before too, which everybody could read
+    sed -i -f <(printf '%s\n' "$values") "$dst"
   }
 
   render_template "$TEMPLATES_DIR/env.template" "$gen_dir/.env"
+  # The bot gets only what it reads: neither the key of the sessions nor the password of the database
+  local of_the_bot
+  of_the_bot="$(grep -oE '"[A-Z_]+"' "$REPO_ROOT/bot/config.py" | tr -d '"' | sort -u | paste -sd'|')"
+  grep -E "^($of_the_bot)=" "$gen_dir/.env" > "$gen_dir/bot.env"
   render_template "$TEMPLATES_DIR/docker-compose.tenant.yml" "$gen_dir/docker-compose.yml"
   render_template "$TEMPLATES_DIR/Dockerfile.frontend" "$gen_dir/Dockerfile.frontend"
   render_template "$TEMPLATES_DIR/Dockerfile.backend" "$gen_dir/Dockerfile.backend"

@@ -1,41 +1,43 @@
-"""Customer-related API endpoints: Reviews, Referrals, Saved Characters, Progress, Stats."""
+"""Customer-related API endpoints: Reviews, Referrals, Saved Characters, Progress, Loyalty."""
 import json
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
-from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+from sqlalchemy import select, func, update
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from uuid import UUID
 from datetime import datetime, timezone
-import httpx
 
 logger = logging.getLogger(__name__)
 
-from app.config import get_settings
 from app.database import get_db
-from app.validation import sanitize_string, validate_wow_name
+from app.validation import CharacterName, RealmName, sanitize_string
+from app.wow_classes import class_key
 from app.models.user import User
 from app.models.order import Order, OrderStatus
-from app.models.customer import Review, Referral, SavedCharacter, OrderProgress
+from app.models.customer import Review, SavedCharacter, OrderProgress
 from app.models.marketing import (
-    CustomerLoyaltyTier, CustomerLoyaltyTierConfig, CustomerTierHistory,
-    TierChangeTrigger, CUSTOMER_TIER_ORDER, normalize_customer_tier,
-    CustomerMilestone, CustomerMilestoneConfig, CustomerMilestoneAchievement,
+    CustomerLoyaltyTierConfig, CustomerTierHistory, normalize_customer_tier,
+    CustomerMilestoneConfig, CustomerMilestoneAchievement,
     normalize_milestone,
 )
-from app.services.auth import get_current_user, has_role
-from app.services.customer_tier_service import (
-    get_active_loyalty_configs, get_customer_completed_count,
-    evaluate_customer_loyalty, assign_customer_tier,
+from app.services.bot_webhook import tell_bot
+from app.services.assignment_service import refuse_unless_follows
+from app.services.auth import get_current_user
+from app.services.booster_stats import (
+    REVIEWS_KEPT, forget_reviews_of, led_by, on_the_website, refresh_average_ratings, review_credits, reviews_key,
+)
+from app.services.raid_seats import seats_of
+from app.services.customer_tier_service import orders_that_count, reason_shown, tier_progress
+from app.services.referral_service import (
+    HOW_IT_WORKS, YOURS, has_ordered, promise_text, read_code, referral_info, use_friend_code, what_it_gives,
 )
 from app.services.badge_service import compute_badges, compute_trust_score, get_category_counts, get_booster_ob_stats
 from app.services.customer_milestone_service import (
-    get_customer_achievements, check_and_award_milestones, apply_milestone_reward,
+    check_and_award_milestones, apply_milestone_reward,
 )
 
-_settings = get_settings()
-BOT_WEBHOOK_URL = _settings.bot_webhook_url
 
 router = APIRouter(prefix="/customer", tags=["Customer"])
 
@@ -65,9 +67,7 @@ class ReviewCreate(BaseModel):
     @field_validator('comment')
     @classmethod
     def validate_comment(cls, v):
-        if v is None:
-            return v
-        return sanitize_string(v, max_length=1000)
+        return sanitize_string(v or "", max_length=1000) or None  # one that was emptied is none
 
 
 class ReviewUpdate(BaseModel):
@@ -91,9 +91,7 @@ class ReviewUpdate(BaseModel):
     @field_validator('comment')
     @classmethod
     def validate_comment(cls, v):
-        if v is None:
-            return v
-        return sanitize_string(v, max_length=1000)
+        return sanitize_string(v or "", max_length=1000) or None  # one that was emptied is none
 
 
 class ReviewResponse(BaseModel):
@@ -105,8 +103,9 @@ class ReviewResponse(BaseModel):
     comment: str | None
     is_public: bool
     customer_name: str
-    booster_id: UUID | None = None
+    booster_id: UUID | None = None  # the leader, if a team did the order: the review counts for all of them
     booster_name: str | None
+    team_size: int = 1
     service_name: str
     created_at: datetime
     updated_at: datetime | None = None
@@ -128,17 +127,12 @@ class PaginatedReviewsResponse(BaseModel):
 class SavedCharacterCreate(BaseModel):
     model_config = ConfigDict(strict=True)
 
-    name: str
-    realm: str
+    name: CharacterName
+    realm: RealmName
     region: str
     faction: str
-    character_class: str | None = None
+    character_class: str | None = Field(None, max_length=30)
     is_default: bool = False
-
-    @field_validator('name', 'realm')
-    @classmethod
-    def validate_names(cls, v):
-        return validate_wow_name(v)
 
     @field_validator('region')
     @classmethod
@@ -163,7 +157,7 @@ class SavedCharacterCreate(BaseModel):
             return v
         if isinstance(v, str) and not v.strip():
             return None
-        return validate_wow_name(v)
+        return class_key(v)
 
 
 class SavedCharacterResponse(BaseModel):
@@ -181,35 +175,17 @@ class SavedCharacterResponse(BaseModel):
 class SavedCharacterUpdate(BaseModel):
     model_config = ConfigDict(strict=True)
 
-    name: str | None = None
-    realm: str | None = None
-    region: str | None = None
-    faction: str | None = None
-    character_class: str | None = None
-    is_default: bool | None = None
-
-    @model_validator(mode='before')
-    @classmethod
-    def reject_null_for_required_fields(cls, data):
-        """Reject explicit null for name and realm — these are NOT NULL in the DB."""
-        if isinstance(data, dict):
-            for field in ('name', 'realm'):
-                if field in data and data[field] is None:
-                    raise ValueError(f"{field} cannot be set to null")
-        return data
-
-    @field_validator('name', 'realm')
-    @classmethod
-    def validate_names(cls, v):
-        if v is None:
-            return v
-        return validate_wow_name(v)
+    # What is not sent stays as it was. A null is only for the class: a character always has the others.
+    name: CharacterName = None
+    realm: RealmName = None
+    region: str = None
+    faction: str = None
+    character_class: str | None = Field(None, max_length=30)
+    is_default: bool = None
 
     @field_validator('region')
     @classmethod
     def validate_region(cls, v):
-        if v is None:
-            return v
         valid_regions = ['eu', 'us', 'kr', 'tw']
         if v.lower() not in valid_regions:
             raise ValueError(f"Invalid region. Must be one of: {', '.join(valid_regions)}")
@@ -218,8 +194,6 @@ class SavedCharacterUpdate(BaseModel):
     @field_validator('faction')
     @classmethod
     def validate_faction(cls, v):
-        if v is None:
-            return v
         valid_factions = ['horde', 'alliance']
         if v.lower() not in valid_factions:
             raise ValueError(f"Invalid faction. Must be one of: {', '.join(valid_factions)}")
@@ -232,14 +206,33 @@ class SavedCharacterUpdate(BaseModel):
             return v
         if isinstance(v, str) and not v.strip():
             return None
-        return validate_wow_name(v)
+        return class_key(v)
+
+
+class BroughtFriend(BaseModel):
+    username: str
+    joined_at: datetime
+    promise: str
+    claimed: bool  # the order that gives it was completed
+    reward: int
+
+
+class UsedCode(BaseModel):
+    promise: str
+    claimed: bool
+    reward: int
 
 
 class ReferralResponse(BaseModel):
     referral_code: str
+    link: str | None  # whoever opens it has no code to write. None while the reward is off
+    reward: str | None  # what a code gives now. None while it is off
+    how_it_works: str
     total_referrals: int
     total_reward: int
-    referrals: list[dict]
+    referrals: list[BroughtFriend]
+    used: UsedCode | None  # the code that this customer used
+    can_use_code: bool
 
 
 class OrderProgressCreate(BaseModel):
@@ -295,45 +288,6 @@ class BoosterProfileResponse(BaseModel):
 
 
 
-# ==================== CUSTOMER STATS ====================
-
-class CustomerStatsResponse(BaseModel):
-    total_orders: int
-    total_gold_spent: int
-    completed_orders: int
-    average_rating_given: float | None
-    member_since: datetime
-
-
-@router.get("/stats", response_model=CustomerStatsResponse)
-async def get_customer_stats(
-    user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    """Get lifetime statistics for the authenticated customer."""
-    order_stats = await db.execute(
-        select(
-            func.count(Order.id).label("total_orders"),
-            func.count(Order.id).filter(Order.status == OrderStatus.COMPLETED).label("completed_orders"),
-            func.coalesce(func.sum(Order.total_gold).filter(Order.status == OrderStatus.COMPLETED), 0).label("total_gold_spent"),
-        ).where(Order.customer_id == user.id)
-    )
-    row = order_stats.one()
-
-    avg_rating_result = await db.execute(
-        select(func.avg(Review.rating)).where(Review.customer_id == user.id)
-    )
-    avg_rating = avg_rating_result.scalar()
-
-    return CustomerStatsResponse(
-        total_orders=row.total_orders,
-        completed_orders=row.completed_orders,
-        total_gold_spent=row.total_gold_spent,
-        average_rating_given=float(avg_rating) if avg_rating is not None else None,
-        member_since=user.created_at,
-    )
-
-
 # ==================== CUSTOMER LOYALTY TIERS ====================
 
 class CustomerTierBenefitInfo(BaseModel):
@@ -351,10 +305,14 @@ class CustomerTierProgressResponse(BaseModel):
     current_tier_display: str
     current_color: str
     current_discount: int
+    total_orders: int
     completed_orders: int
+    orders_that_count: int  # of the completed ones, for a tier and for a milestone
+    total_gold_spent: int  # the price of the completed ones, with what they paid with balance
     next_tier: str | None
     next_tier_display: str | None
     next_tier_orders_required: int | None
+    orders_left: int | None  # to complete, for the next one
     orders_progress_pct: float
     tier_benefits: list[CustomerTierBenefitInfo]
 
@@ -382,79 +340,9 @@ async def get_customer_tier(
     db: AsyncSession = Depends(get_db),
 ):
     """Get the authenticated customer's loyalty tier progress."""
-    configs = await get_active_loyalty_configs(db)
-    completed_count = await get_customer_completed_count(db, user.id)
-
-    # Self-healing: re-evaluate tier in case promotion was missed
-    stored_tier = normalize_customer_tier(user.customer_loyalty_tier)
-    evaluated_tier = await evaluate_customer_loyalty(db, user.id)
-    if CUSTOMER_TIER_ORDER.index(evaluated_tier) > CUSTOMER_TIER_ORDER.index(stored_tier):
-        await assign_customer_tier(
-            db=db,
-            user_id=user.id,
-            new_tier=evaluated_tier,
-            trigger=TierChangeTrigger.ORDER_COMPLETION,
-            reason="Self-healing promotion on tier endpoint access",
-        )
-        await db.commit()
-        current_tier = evaluated_tier
-    else:
-        current_tier = stored_tier
-    current_idx = CUSTOMER_TIER_ORDER.index(current_tier)
-
-    # Find current config
-    current_config = next((c for c in configs if c.tier_level == current_tier), None)
-    current_display = current_config.display_name if current_config else current_tier.value.capitalize()
-    current_color = current_config.color if current_config else "#CD7F32"
-    current_discount = current_config.discount_percentage if current_config else 0
-
-    # Find next tier
-    next_tier = None
-    next_display = None
-    next_orders_required = None
-    orders_progress_pct = 100.0
-
-    if current_idx + 1 < len(CUSTOMER_TIER_ORDER):
-        next_tier_enum = CUSTOMER_TIER_ORDER[current_idx + 1]
-        next_config = next((c for c in configs if c.tier_level == next_tier_enum), None)
-        if next_config:
-            next_tier = next_tier_enum.value
-            next_display = next_config.display_name
-            next_orders_required = next_config.min_completed_orders
-            # Progress between current tier threshold and next tier threshold
-            current_threshold = current_config.min_completed_orders if current_config else 0
-            span = next_orders_required - current_threshold
-            if span > 0:
-                progress_in_span = completed_count - current_threshold
-                orders_progress_pct = min(100.0, max(0.0, (progress_in_span / span) * 100))
-            else:
-                orders_progress_pct = 100.0
-
-    # Build benefits list
-    tier_benefits = []
-    for config in sorted(configs, key=lambda c: c.sort_order):
-        tier_benefits.append(CustomerTierBenefitInfo(
-            tier=config.tier_level.value if hasattr(config.tier_level, 'value') else str(config.tier_level),
-            display_name=config.display_name,
-            color=config.color,
-            min_completed_orders=config.min_completed_orders,
-            discount_percentage=config.discount_percentage,
-            is_current=config.tier_level == current_tier,
-            is_next=(next_tier is not None and config.tier_level.value == next_tier),
-        ))
-
-    return CustomerTierProgressResponse(
-        current_tier=current_tier.value,
-        current_tier_display=current_display,
-        current_color=current_color,
-        current_discount=current_discount,
-        completed_orders=completed_count,
-        next_tier=next_tier,
-        next_tier_display=next_display,
-        next_tier_orders_required=next_orders_required,
-        orders_progress_pct=orders_progress_pct,
-        tier_benefits=tier_benefits,
-    )
+    progress = await tier_progress(db, user)
+    await db.commit()
+    return CustomerTierProgressResponse(**progress)
 
 
 @router.get("/tier/history", response_model=CustomerTierHistoryPageResponse)
@@ -502,7 +390,7 @@ async def get_customer_tier_history(
             new_tier=new_tier_val,
             trigger=trigger_val,
             triggered_by_name=triggered_by_names.get(h.triggered_by_id),
-            reason=h.reason,
+            reason=reason_shown(h.reason),
             created_at=h.created_at,
         ))
 
@@ -522,6 +410,7 @@ class CustomerDiscountPreviewResponse(BaseModel):
     tier_display: str
     discount_percentage: int
     color: str
+    takes_code: bool  # the order window asks for one only until their first order
 
 
 @router.get("/discount-preview", response_model=CustomerDiscountPreviewResponse)
@@ -538,6 +427,7 @@ async def get_customer_discount_preview(
         .where(CustomerLoyaltyTierConfig.is_active == True)  # noqa: E712
     )
     config = config_result.scalar_one_or_none()
+    takes_code = not await has_ordered(db, user)
 
     if config:
         return CustomerDiscountPreviewResponse(
@@ -545,6 +435,7 @@ async def get_customer_discount_preview(
             tier_display=config.display_name,
             discount_percentage=config.discount_percentage,
             color=config.color,
+            takes_code=takes_code,
         )
 
     # Fallback for missing config
@@ -553,6 +444,7 @@ async def get_customer_discount_preview(
         tier_display=current_tier.value.capitalize(),
         discount_percentage=0,
         color="#CD7F32",
+        takes_code=takes_code,
     )
 
 
@@ -594,7 +486,7 @@ class MilestoneProgressResponse(BaseModel):
 class CustomerMilestonesResponse(BaseModel):
     achievements: list[MilestoneAchievementResponse]
     available_milestones: list[MilestoneProgressResponse]
-    completed_orders: int
+    orders_that_count: int  # the completed ones that count for them: not all of them do
 
 
 @router.get("/milestones", response_model=CustomerMilestonesResponse)
@@ -603,7 +495,7 @@ async def get_customer_milestones(
     db: AsyncSession = Depends(get_db),
 ):
     """Get the authenticated customer's milestone progress and achievements."""
-    completed_count = await get_customer_completed_count(db, user.id)
+    completed_count = await orders_that_count(db, user.id)
 
     # Self-healing: award any milestones missed during prior order completions
     new_achievements = await check_and_award_milestones(db, user.id, completed_count)
@@ -649,8 +541,9 @@ async def get_customer_milestones(
             label=config.label,
             icon=config.icon or "",
             order_threshold=config.order_threshold,
-            reward_type=config.reward_type,
-            reward_value=config.reward_value,
+            # What they got: an admin can have changed it since.
+            reward_type=(achievement.reward_type or "recognition") if is_achieved else config.reward_type,
+            reward_value=(achievement.reward_value or 0) if is_achieved else config.reward_value,
             description=config.description,
             is_achieved=is_achieved,
             achieved_at=achievement.achieved_at if is_achieved else None,
@@ -663,15 +556,22 @@ async def get_customer_milestones(
     return CustomerMilestonesResponse(
         achievements=achievements,
         available_milestones=available_milestones,
-        completed_orders=completed_count,
+        orders_that_count=completed_count,
     )
 
 
 # ==================== REVIEWS ====================
 
+async def notify_bot_new_review(discord_ids: list[str], review: dict) -> None:
+    """Everybody it counts for hears it in Discord, each one on their own: one that fails does not stop the others."""
+    for discord_id in discord_ids:
+        await tell_bot("new-review", {"booster_discord_id": discord_id, **review})
+
+
 @router.post("/reviews", response_model=ReviewResponse)
 async def create_review(
     data: ReviewCreate,
+    background_tasks: BackgroundTasks,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
@@ -690,6 +590,8 @@ async def create_review(
 
     if order.status != OrderStatus.COMPLETED:
         raise HTTPException(status_code=400, detail="Can only review completed orders")
+    if order.raid_run and not (await seats_of(db, [order]))[order.id].can_review:
+        raise HTTPException(status_code=400, detail=f"You did not come to {order.raid_run.name}, so there is nothing to review")
 
     # Check if already reviewed
     existing = await db.execute(
@@ -702,11 +604,13 @@ async def create_review(
     if not 1 <= data.rating <= 5:
         raise HTTPException(status_code=400, detail="Rating must be 1-5")
 
+    booster_id = await led_by(db, order)
+
     # Create review with detailed feedback
     review = Review(
         order_id=data.order_id,
         customer_id=user.id,
-        booster_id=order.booster_id,
+        booster_id=booster_id,
         rating=data.rating,
         comment=data.comment,
         is_public=data.is_public,
@@ -717,38 +621,14 @@ async def create_review(
     )
     db.add(review)
 
-    # Update booster's average rating
-    booster = None
-    if order.booster_id:
-        booster_result = await db.execute(
-            select(User).where(User.id == order.booster_id)
-        )
-        booster = booster_result.scalar_one_or_none()
-        if booster:
-            # Flush so the new review is included in the avg calculation
-            await db.flush()
-            avg_result = await db.execute(
-                select(func.avg(Review.rating)).where(Review.booster_id == booster.id)
-            )
-            avg_rating = avg_result.scalar()
-            booster.average_rating = float(avg_rating) if avg_rating else data.rating
+    boosters = await refresh_average_ratings(db, review)
+    booster = await db.get(User, booster_id) if booster_id else None
 
     await db.commit()
     await db.refresh(review)
+    await forget_reviews_of(boosters)
 
-    # Invalidate booster reviews cache so new review is immediately visible
-    if order.booster_id:
-        try:
-            from app.redis import redis_client
-            pattern = f"booster:reviews:{order.booster_id}:*"
-            async for key in redis_client.scan_iter(match=pattern):
-                await redis_client.delete(key)
-        except Exception as e:
-            logger.error("Failed to invalidate booster reviews cache: %s", e, exc_info=True)
-
-    # Save booster fields before commit to avoid re-fetching (booster already loaded above)
     booster_name = booster.discord_username if booster else None
-    booster_discord_id = booster.discord_id if booster else None
 
     # Get service name (might be NULL if deleted)
     from app.models.service import Service
@@ -756,31 +636,21 @@ async def create_review(
     if order.service_id:
         service_result = await db.execute(select(Service).where(Service.id == order.service_id))
         service = service_result.scalar_one_or_none()
-    service_name = service.name if service else "[Deleted Service]"
+    service_name = order.sold_as(service)
 
-    # Send webhook to notify booster of new review
-    if booster_discord_id:
-        try:
-            async with httpx.AsyncClient() as client:
-                await client.post(
-                    f"{BOT_WEBHOOK_URL}/webhook/new-review",
-                    json={
-                        "booster_discord_id": booster_discord_id,
-                        "order_number": order.order_number,
-                        "service_name": service_name if service else "Unknown",
-                        "rating": review.rating,
-                        "communication_rating": review.communication_rating,
-                        "speed_rating": review.speed_rating,
-                        "skill_rating": review.skill_rating,
-                        "would_recommend": review.would_recommend,
-                        "comment": review.comment,
-                        "customer_name": user.discord_username,
-                    },
-                    headers={"X-Bot-Key": get_settings().bot_api_key},
-                    timeout=10.0
-                )
-        except httpx.HTTPError as e:
-            logger.warning("Failed to send review webhook: %s", e)
+    background_tasks.add_task(notify_bot_new_review, [one.discord_id for one in boosters if one.discord_id], {
+        "order_number": order.raid_run.name if order.raid_run else order.order_number,  # who boosted in a run knows it by its name
+        "service_name": order.sold_as(service),
+        "team": order.team_size > 1,
+        "rating": review.rating,
+        "communication_rating": review.communication_rating,
+        "speed_rating": review.speed_rating,
+        "skill_rating": review.skill_rating,
+        "would_recommend": review.would_recommend,
+        "comment": review.comment,
+        "customer_name": user.discord_username,
+    })
+    await db.commit()  # it only read since the last one: the notices can take seconds, and need no connection
 
     return ReviewResponse(
         id=review.id,
@@ -791,6 +661,7 @@ async def create_review(
         customer_name=user.discord_username,
         booster_id=review.booster_id,
         booster_name=booster_name,
+        team_size=order.team_size,
         service_name=service_name,
         created_at=review.created_at,
         updated_at=review.updated_at,
@@ -876,7 +747,8 @@ async def get_order_review(
         customer_name=customer.discord_username,
         booster_id=review.booster_id,
         booster_name=booster_name,
-        service_name=service.name if service else "[Deleted Service]",
+        team_size=order.team_size,
+        service_name=order.sold_as(service),
         created_at=review.created_at,
         updated_at=review.updated_at,
         communication_rating=review.communication_rating,
@@ -928,32 +800,11 @@ async def update_review(
 
     review.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
 
-    # Recalculate booster's average rating if rating was changed
-    if "rating" in update_data and review.booster_id:
-        await db.flush()
-        avg_result = await db.execute(
-            select(func.avg(Review.rating)).where(Review.booster_id == review.booster_id)
-        )
-        avg_rating = avg_result.scalar()
-        booster_result = await db.execute(
-            select(User).where(User.id == review.booster_id)
-        )
-        booster = booster_result.scalar_one_or_none()
-        if booster:
-            booster.average_rating = float(avg_rating) if avg_rating else None
+    boosters = await refresh_average_ratings(db, review)
 
     await db.commit()
     await db.refresh(review)
-
-    # Invalidate Redis cache for booster reviews
-    if review.booster_id:
-        try:
-            from app.redis import redis_client
-            pattern = f"booster:reviews:{review.booster_id}:*"
-            async for key in redis_client.scan_iter(match=pattern):
-                await redis_client.delete(key)
-        except Exception as e:
-            logger.error("Failed to invalidate booster reviews cache: %s", e, exc_info=True)
+    await forget_reviews_of(boosters)
 
     # Build response
     customer_result = await db.execute(select(User).where(User.id == review.customer_id))
@@ -984,7 +835,8 @@ async def update_review(
         customer_name=customer.discord_username,
         booster_id=review.booster_id,
         booster_name=booster_name,
-        service_name=service.name if service else "[Deleted Service]",
+        team_size=order.team_size,
+        service_name=order.sold_as(service),
         created_at=review.created_at,
         updated_at=review.updated_at,
         communication_rating=review.communication_rating,
@@ -997,6 +849,7 @@ async def update_review(
 @router.get("/reviews", response_model=list[ReviewResponse])
 async def get_public_reviews(
     limit: int = Query(20, ge=1, le=100),
+    with_text: bool = Query(False, description="Only the ones that say something, for the home page"),
     db: AsyncSession = Depends(get_db)
 ):
     """Get public reviews."""
@@ -1004,7 +857,7 @@ async def get_public_reviews(
 
     result = await db.execute(
         select(Review)
-        .where(Review.is_public == True)
+        .where(on_the_website(), *([func.trim(Review.comment) != ""] if with_text else []))
         .order_by(Review.created_at.desc())
         .limit(limit)
     )
@@ -1057,9 +910,10 @@ async def get_public_reviews(
             comment=review.comment,
             is_public=review.is_public,
             customer_name=customer.discord_username,
-            booster_id=review.booster_id,
+            booster_id=booster.id if booster and not booster.deleted_at else None,  # it opens their profile
             booster_name=booster.discord_username if booster else None,
-            service_name=service.name if service else "[Deleted Service]",
+            team_size=order.team_size,
+            service_name=order.shown_as(service),
             created_at=review.created_at,
             updated_at=review.updated_at,
             communication_rating=review.communication_rating,
@@ -1106,7 +960,7 @@ async def create_saved_character(
     # If setting as default, unset others
     if data.is_default:
         await db.execute(
-            SavedCharacter.__table__.update()
+            update(SavedCharacter)
             .where(SavedCharacter.user_id == user.id)
             .values(is_default=False)
         )
@@ -1153,8 +1007,8 @@ async def update_saved_character(
     # If setting as default, unset others first
     if update_data.get("is_default") is True:
         await db.execute(
-            SavedCharacter.__table__.update()
-            .where(SavedCharacter.user_id == user.id)
+            update(SavedCharacter)
+            .where(SavedCharacter.user_id == user.id, SavedCharacter.id != character_id)
             .values(is_default=False)
         )
 
@@ -1203,33 +1057,10 @@ async def get_referral_info(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """Get user's referral code and stats."""
-    # Get referrals made by this user
-    result = await db.execute(
-        select(Referral).where(Referral.referrer_id == user.id)
-    )
-    referrals = result.scalars().all()
-
-    referral_list = []
-    total_reward = 0
-    for ref in referrals:
-        referred_result = await db.execute(
-            select(User).where(User.id == ref.referred_id)
-        )
-        referred = referred_result.scalar_one()
-        referral_list.append({
-            "username": referred.discord_username,
-            "joined_at": ref.created_at.isoformat(),
-            "reward": ref.reward_amount
-        })
-        total_reward += ref.reward_amount
-
-    return ReferralResponse(
-        referral_code=user.referral_code or "",
-        total_referrals=len(referrals),
-        total_reward=total_reward,
-        referrals=referral_list
-    )
+    """The code of this customer, what it gives and who used it."""
+    info = await referral_info(db, user)
+    await db.commit()
+    return info
 
 
 @router.post("/referral/apply")
@@ -1238,45 +1069,21 @@ async def apply_referral_code(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """Apply a referral code (for new users only)."""
-    # Check if user already has a referrer
-    if user.referred_by_code:
-        raise HTTPException(status_code=400, detail="Already used a referral code")
-
-    # Check if user has orders (not a new user)
-    order_count = await db.execute(
-        select(func.count()).where(Order.customer_id == user.id)
-    )
-    if order_count.scalar() > 0:
-        raise HTTPException(status_code=400, detail="Referral codes only for new customers")
-
-    # Find referrer
-    referrer_result = await db.execute(
-        select(User).where(User.referral_code == code.upper())
-    )
-    referrer = referrer_result.scalar_one_or_none()
-
-    if not referrer:
-        raise HTTPException(status_code=404, detail="Invalid referral code")
-
-    if referrer.id == user.id:
-        raise HTTPException(status_code=400, detail="Cannot refer yourself")
-
-    # Create referral record
-    referral = Referral(
-        referrer_id=referrer.id,
-        referred_id=user.id,
-        referral_code=code.upper(),
-        reward_amount=50000  # 50k gold reward
-    )
-    db.add(referral)
-
-    # Update user
-    user.referred_by_code = code.upper()
-
+    """Use the code of a friend, before the first order."""
+    referral = await use_friend_code(db, user, code)
     await db.commit()
+    return {"success": True, "reward": promise_text(referral, YOURS), "how_it_works": HOW_IT_WORKS}
 
-    return {"success": True, "message": "Referral code applied! Both you and the referrer will receive rewards."}
+
+@router.get("/referral/check")
+async def check_order_code(
+    code: str = Query(..., max_length=20),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """What the code that somebody writes in the order window gives, or why it is not valid. It saves nothing."""
+    found = await read_code(db, user, code)
+    return {"kind": "affiliate" if found.affiliate else "friend", "message": await what_it_gives(db, found)}
 
 
 # ==================== ORDER PROGRESS ====================
@@ -1295,9 +1102,7 @@ async def get_order_progress(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    # Allow customer, assigned booster, or admin
-    if order.customer_id != user.id and order.booster_id != user.id and not has_role(user, "admin"):
-        raise HTTPException(status_code=403, detail="Access denied")
+    await refuse_unless_follows(db, order, user)
 
     result = await db.execute(
         select(OrderProgress)
@@ -1367,7 +1172,7 @@ async def get_boosters(
                 discord_username=b.discord_username,
                 discord_avatar=b.discord_avatar,
                 booster_bio=b.booster_bio,
-                booster_specialties=b.booster_specialties.split(",") if b.booster_specialties else [],
+                booster_specialties=b.specialties,
                 total_completed=b.total_completed,
                 average_rating=b.average_rating,
                 is_available=b.is_available,
@@ -1409,7 +1214,7 @@ async def get_booster_profile(
         discord_username=booster.discord_username,
         discord_avatar=booster.discord_avatar,
         booster_bio=booster.booster_bio,
-        booster_specialties=booster.booster_specialties.split(",") if booster.booster_specialties else [],
+        booster_specialties=booster.specialties,
         total_completed=booster.total_completed,
         average_rating=booster.average_rating,
         is_available=booster.is_available,
@@ -1419,15 +1224,17 @@ async def get_booster_profile(
     )
 
 
+REVIEWS_OF_A_PAGE = 10  # of BoosterProfile.tsx
+
+
 @router.get("/boosters/{booster_id}/reviews", response_model=PaginatedReviewsResponse)
 async def get_booster_reviews(
     booster_id: UUID,
     page: int = Query(1, ge=1),
-    page_size: int = Query(10, ge=1, le=50),
+    page_size: int = Query(REVIEWS_OF_A_PAGE, ge=1, le=50),
     db: AsyncSession = Depends(get_db),
 ):
     """Get paginated public reviews for a specific booster."""
-    from app.models.user import UserRole
     from app.models.service import Service
     from app.redis import redis_client
 
@@ -1440,8 +1247,9 @@ async def get_booster_reviews(
         raise HTTPException(status_code=404, detail="Booster not found")
 
     # Try Redis cache
-    cache_key = f"booster:reviews:{booster_id}:{page}:{page_size}"
+    cache_key = None
     try:
+        cache_key = f"{await reviews_key(booster_id)}:{page}:{page_size}"
         cached = await redis_client.get(cache_key)
         if cached:
             return json.loads(cached)
@@ -1449,11 +1257,10 @@ async def get_booster_reviews(
         logger.error("Redis cache read failed for booster reviews: %s", e, exc_info=True)
 
     # Count total public reviews for this booster
+    credits = review_credits()
+    theirs = select(credits.c.review_id).where(credits.c.booster_id == booster_id)
     count_result = await db.execute(
-        select(func.count()).select_from(Review).where(
-            Review.booster_id == booster_id,
-            Review.is_public == True,
-        )
+        select(func.count()).select_from(Review).where(Review.id.in_(theirs), on_the_website())
     )
     total = count_result.scalar() or 0
 
@@ -1461,7 +1268,7 @@ async def get_booster_reviews(
     offset = (page - 1) * page_size
     reviews_result = await db.execute(
         select(Review)
-        .where(Review.booster_id == booster_id, Review.is_public == True)
+        .where(Review.id.in_(theirs), on_the_website())
         .order_by(Review.created_at.desc())
         .offset(offset)
         .limit(page_size)
@@ -1510,7 +1317,8 @@ async def get_booster_reviews(
             customer_name=customer.discord_username,
             booster_id=booster.id,
             booster_name=booster.discord_username,
-            service_name=service.name if service else "[Deleted Service]",
+            team_size=order.team_size,
+            service_name=order.shown_as(service),
             created_at=review.created_at,
             updated_at=review.updated_at,
             communication_rating=review.communication_rating,
@@ -1526,10 +1334,11 @@ async def get_booster_reviews(
         page_size=page_size,
     )
 
-    # Cache for 5 minutes
-    try:
-        await redis_client.setex(cache_key, 300, response_data.model_dump_json())
-    except Exception as e:
-        logger.error("Failed to cache booster reviews: %s", e, exc_info=True)
+    # Kept for a while, only the pages that the web shows: there is no end of the others
+    if cache_key and page_size == REVIEWS_OF_A_PAGE and (review_list or page == 1):
+        try:
+            await redis_client.setex(cache_key, REVIEWS_KEPT, response_data.model_dump_json())
+        except Exception as e:
+            logger.error("Failed to cache booster reviews: %s", e, exc_info=True)
 
     return response_data

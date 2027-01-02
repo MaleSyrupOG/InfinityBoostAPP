@@ -1,17 +1,18 @@
 """
 InfinityBoost Companion App
-Bridges the web API order feed to the WoW addon via simulated keypresses.
+Bridges the web API order feed to the WoW addon through the clipboard.
 
 Features:
 - Discord OAuth login (opens browser, captures callback on localhost:9847)
 - WebSocket connection to wss://api.infinityboost.me/ws/orders
-- Order caching and Base64-encoded updates to WoW via /ib liveupdate
+- Order caching and Base64-encoded updates to WoW, to paste with /ib quickimport
 - System tray icon with connection status
 - Auto-reconnect with exponential backoff
 """
 
 import asyncio
 import base64
+import html
 import json
 import logging
 import sys
@@ -23,11 +24,9 @@ from pathlib import Path
 from threading import Thread, Event
 from urllib.parse import urlparse, parse_qs
 
-import pystray
 import requests
 import websockets
 import yaml
-from PIL import Image, ImageDraw
 
 logger = logging.getLogger("ib_companion")
 logging.basicConfig(
@@ -72,6 +71,7 @@ WS_URL = "wss://api.infinityboost.me/ws/orders"
 DISCORD_CLIENT_ID = "1448437657821511780"
 COMPANION_REDIRECT_URI = "http://localhost:9847/callback"
 OAUTH_PORT = 9847
+SIGN_IN_SECONDS = 300  # with a password and a code of the phone. After that the companion closes, or Re-login in the tray asks again
 
 DEFAULT_CONFIG = {
     "api_url": WS_URL,
@@ -104,6 +104,8 @@ def save_config(config: dict) -> None:
 class OAuthCallbackHandler(BaseHTTPRequestHandler):
     """HTTP handler that captures the Discord OAuth callback."""
 
+    timeout = 10  # whoever opens the address and says nothing does not stop the wait
+    state: str | None = None  # of the sign-in that is waited for
     auth_code: str | None = None
 
     def do_GET(self):
@@ -115,11 +117,10 @@ class OAuthCallbackHandler(BaseHTTPRequestHandler):
 
         params = parse_qs(parsed.query)
         code = params.get("code", [None])[0]
-        state = params.get("state", [None])[0]
+        is_ours = params.get("state", [None])[0] == OAuthCallbackHandler.state
 
-        if code:
+        if code and is_ours:
             OAuthCallbackHandler.auth_code = code
-            OAuthCallbackHandler.auth_state = state
             self.send_response(200)
             self.send_header("Content-Type", "text/html")
             self.end_headers()
@@ -132,7 +133,8 @@ class OAuthCallbackHandler(BaseHTTPRequestHandler):
             </div></body></html>
             """)
         else:
-            error = params.get("error_description", params.get("error", ["Unknown error"]))[0]
+            error = params.get("error_description", params.get("error", ["Unknown error"]))[0] if is_ours else (
+                "This is not the answer of this sign-in. Use the page that the companion opened.")
             self.send_response(400)
             self.send_header("Content-Type", "text/html")
             self.end_headers()
@@ -141,7 +143,7 @@ class OAuthCallbackHandler(BaseHTTPRequestHandler):
             display:flex;align-items:center;justify-content:center;height:100vh;margin:0">
             <div style="text-align:center">
             <h1>&#x274C; Login Failed</h1>
-            <p style="color:#a5b4fc">{error}</p>
+            <p style="color:#a5b4fc">{html.escape(error)}</p>
             </div></body></html>
             """.encode())
 
@@ -164,9 +166,8 @@ def discord_login() -> str | None:
         return None
 
     # Step 2: Start local callback server
-    OAuthCallbackHandler.auth_code = None
+    OAuthCallbackHandler.auth_code, OAuthCallbackHandler.state = None, state
     server = HTTPServer(("127.0.0.1", OAUTH_PORT), OAuthCallbackHandler)
-    server.timeout = 120  # 2 min timeout for user to complete login
 
     # Step 3: Open Discord authorize URL in browser
     authorize_url = (
@@ -182,7 +183,9 @@ def discord_login() -> str | None:
 
     # Step 4: Wait for callback
     logger.info("Waiting for Discord callback on localhost:%d ...", OAUTH_PORT)
-    while OAuthCallbackHandler.auth_code is None:
+    until = time.monotonic() + SIGN_IN_SECONDS
+    while OAuthCallbackHandler.auth_code is None and (left := until - time.monotonic()) > 0:
+        server.timeout = left
         server.handle_request()
 
     server.server_close()
@@ -366,7 +369,8 @@ class OrderCache:
                 "gold": order.get("total_gold", order.get("gold_paid", 0)),
                 "region": order.get("region", ""),
             })
-        raw = json.dumps(compact, separators=(",", ":"))
+        # The names go as they are, as in bot/addon_codes.py: the addon does not read the codes of JSON for a letter with an accent
+        raw = json.dumps(compact, separators=(",", ":"), ensure_ascii=False)
         return base64.b64encode(raw.encode("utf-8")).decode("ascii")
 
 
@@ -401,8 +405,11 @@ class WSClient:
             except (
                 websockets.exceptions.ConnectionClosed,
                 websockets.exceptions.InvalidURI,
+                websockets.exceptions.InvalidHandshake,
                 OSError,
             ) as exc:
+                if self._connected:  # it was taken: the waits of the times before are over
+                    backoff = 1.0
                 self._connected = False
                 self._status_cb("disconnected")
                 logger.warning("WebSocket error: %s. Reconnecting in %.0fs...", exc, backoff)
@@ -425,7 +432,7 @@ class WSClient:
             auth_msg = json.dumps({"type": "auth", "token": token})
             await ws.send(auth_msg)
 
-            # Server doesn't send an auth response — if the connection stays open, auth passed.
+            # The server says {"type": "connected"} once auth passed. An older one says nothing.
             # If auth fails, the server closes the connection (caught by ConnectionClosed).
             # Wait briefly to detect immediate rejection.
             try:
@@ -473,7 +480,7 @@ class WSClient:
         try:
             import aiohttp
             async with aiohttp.ClientSession() as session:
-                api_base = self._config.get("api_url", "").replace("wss://", "https://").replace("/ws/orders", "")
+                api_base = self._config.get("api_url", "").replace("wss://", "https://").replace("ws://", "http://").replace("/ws/orders", "")
                 async with session.get(
                     f"{api_base}/orders",
                     headers={"Authorization": f"Bearer {token}"},
@@ -509,7 +516,9 @@ class WSClient:
 # System Tray
 # ---------------------------------------------------------------------------
 
-def _create_tray_icon(color: str = "gray") -> Image.Image:
+def _create_tray_icon(color: str = "gray"):
+    from PIL import Image, ImageDraw
+
     size = 64
     img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
@@ -530,6 +539,7 @@ class TrayApp:
         self._stop_cb = stop_callback
         self._relogin_cb = relogin_callback
         self._status = "disconnected"
+        import pystray
         self._icon = pystray.Icon(
             "InfinityBoost Companion",
             _create_tray_icon("gray"),
@@ -538,6 +548,7 @@ class TrayApp:
         )
 
     def _build_menu(self, label: str):
+        import pystray
         return pystray.Menu(
             pystray.MenuItem(f"Status: {label}", lambda: None, enabled=False),
             pystray.Menu.SEPARATOR,

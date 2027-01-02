@@ -1,19 +1,27 @@
-import { useState, useEffect } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Service, ordersApi, marketingApi, customerApi, CreateOrderData, SavedCharacter, UpdateCharacterData } from '../services/api'
-import { getStoredReferralCode } from '../hooks/useReferral'
+import { formatGold } from '../utils/format'
+import { BALANCE_KEYS } from '../utils/balance'
+import { afterLoyalty, discountName } from '../utils/price'
+import { goToFirstWrong, nameProblem } from '../utils/fields'
+import { apiReason } from '../utils/apiError'
+import { useState, useEffect, useRef } from 'react'
+import { flushSync } from 'react-dom'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Service, ordersApi, servicesApi, marketingApi, customerApi, CreateOrderData, SavedCharacter, UpdateCharacterData } from '../services/api'
+import { clearStoredReferralCode, getStoredReferralCode } from '../hooks/useReferral'
+import { useGoToOrder } from '../hooks/useGoToOrder'
+import { useOrderId } from '../hooks/useOrderId'
 import { useAuth } from '../context/AuthContext'
-import type { Region } from '../types/region'
-import { getRegionPrice } from '../types/region'
+import { getRegionPrice, REGIONS, type Region } from '../types/region'
 import { AxiosError } from 'axios'
-import { lockScroll, unlockScroll } from './admin/shared/scrollLock'
-import OrderConfirmation from './OrderConfirmation'
-import type { OrderDetails } from './OrderConfirmation'
-import OrderPricingSection from './OrderPricingSection'
-import OrderFormFields from './OrderFormFields'
+import type { Faction } from './Choice'
+import PriceSum, { UseBalance } from './PriceSum'
+import TeamNotice from './TeamNotice'
+import Modal from './ui/Modal'
+import OrderFormFields, { getSelectChoices } from './OrderFormFields'
 import type { FormData, FormErrors } from './OrderFormFields'
 
-interface ReorderData {
+/** What fills in the window: an order of before, or a favorite. */
+export interface ReorderData {
   character_name: string
   character_realm: string
   character_class: string | null
@@ -21,42 +29,60 @@ interface ReorderData {
   region: 'eu' | 'us' | 'kr' | 'tw'
   selected_options: Record<string, unknown> | null
   notes: string | null
-  reorder_from_id: string
-  order_number: string
+  reorder_from_id?: string
+  favorite_id?: string
+  /** As its banner calls it. */
+  from: string
+}
+
+/** What was written over the saved character that was chosen. */
+function changesOf(saved: SavedCharacter, form: FormData): UpdateCharacterData {
+  const [name, realm] = [form.character_name.trim(), form.character_realm.trim()]
+  return {
+    ...(name !== saved.name && { name }),
+    ...(realm !== saved.realm && { realm }),
+    ...(form.faction && form.faction !== saved.faction && { faction: form.faction }),
+    ...(form.region && form.region !== saved.region && { region: form.region }),
+    ...((form.character_class || '') !== (saved.character_class || '') && { character_class: form.character_class || null }),
+  }
 }
 
 interface OrderModalProps {
   service: Service
+  /** The one whose prices the page shows, and the one that they said, if they have. */
   region: Region
+  saidRegion: Region | null
   isOpen: boolean
   onClose: () => void
   reorderData?: ReorderData
 }
 
-function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModalProps) {
+function OrderModal({ service, region: shownRegion, saidRegion, isOpen, onClose, reorderData }: OrderModalProps) {
   const { isAuthenticated } = useAuth()
   const queryClient = useQueryClient()
 
+  // What they wrote stays while the window is closed: the page of the order that they make takes this one away
   const [formData, setFormData] = useState<FormData>({
     character_name: '',
     character_realm: '',
     character_class: '',
-    faction: 'alliance',
+    region: '',
+    faction: '',
     notes: '',
     referral_code: '',
     selected_options: {},
   })
+  const region = formData.region || shownRegion
+  const regions = REGIONS.filter((one) => getRegionPrice(service, one) > 0)
+  /** A region that comes from outside of the form. Where the service is not sold there is no choice to show it, so the form asks for one. */
+  const soldIn = (wanted: string | null) => regions.find((one) => one === wanted) ?? ''
   const [errors, setErrors] = useState<FormErrors>({})
-  const [orderNumber, setOrderNumber] = useState<string | null>(null)
-  const [verificationCode, setVerificationCode] = useState<string | null>(null)
-  const [codeCopied, setCodeCopied] = useState(false)
-  const [orderDetails, setOrderDetails] = useState<OrderDetails | null>(null)
   const [useAffiliateBalance, setUseAffiliateBalance] = useState(false)
   const [useLoyaltyBalance, setUseLoyaltyBalance] = useState(false)
   const [apiError, setApiError] = useState<string | null>(null)
   const [selectedCharacterId, setSelectedCharacterId] = useState<string | null>(null)
   const [selectedCharacterSnapshot, setSelectedCharacterSnapshot] = useState<SavedCharacter | null>(null)
-  const [showUpdatePrompt, setShowUpdatePrompt] = useState(false)
+  const [updatesCharacter, setUpdatesCharacter] = useState(false)
 
   const { data: savedCharactersData } = useQuery({
     queryKey: ['saved-characters'],
@@ -93,199 +119,198 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
   const loyaltyDiscount = discountPreviewData?.data?.discount_percentage || 0
   const loyaltyTierDisplay = discountPreviewData?.data?.tier_display || ''
 
+  // A number is priced once it is typed: the "1" of "12" may be below the minimum.
+  const [pricedOptions, setPricedOptions] = useState(formData.selected_options)
   useEffect(() => {
-    const storedCode = getStoredReferralCode()
-    if (storedCode) {
-      setFormData(prev => ({ ...prev, referral_code: storedCode }))
-    }
-  }, [])
+    const timer = setTimeout(() => setPricedOptions(formData.selected_options), 300)
+    return () => clearTimeout(timer)
+  }, [formData.selected_options])
 
+  // The API works out the price with the sale and the options, so what is shown here is what is charged.
+  const { data: priceData, error: priceError, isFetching, refetch: refetchPrice } = useQuery({
+    queryKey: ['service-price', service.id, region, pricedOptions],
+    queryFn: () => servicesApi.getPrice(service.id, region, pricedOptions),
+    enabled: isOpen,
+    placeholderData: keepPreviousData,
+    gcTime: 0,
+  })
+  const isCheckingPrice = isFetching || pricedOptions !== formData.selected_options
+  const price = priceError ? undefined : priceData?.data
+
+  // The API says what a code gives, or why it is not valid, once it is typed.
+  const code = formData.referral_code.trim()
+  const [checkedCode, setCheckedCode] = useState('')
+  useEffect(() => {
+    const timer = setTimeout(() => setCheckedCode(code), 400)
+    return () => clearTimeout(timer)
+  }, [code])
+  const { data: codeData, error: codeError } = useQuery({
+    queryKey: ['order-code', checkedCode],
+    queryFn: () => customerApi.checkOrderCode(checkedCode),
+    enabled: isAuthenticated && isOpen && checkedCode !== '',
+    retry: false,
+    gcTime: 0,
+    // Asked once: if the answer to an order is lost, that order has used up the code, and it has to be sent again as it was.
+    staleTime: Infinity,
+  })
+  const codeRefused = (codeError as AxiosError | null)?.response?.status === 400 && checkedCode === code
+  const codeProblem = codeRefused ? apiReason(codeError, 'This code is not valid.') : null
+  // The one of a link is still sent, for whoever came with it. One that they wrote before the API said it stays where they can take it out
+  const asksForCode = discountPreviewData?.data?.takes_code !== false || (code !== '' && code !== getStoredReferralCode())
+
+  // The one of a link was not written by them, so it does not stop their order: whoever has ordered before cannot use it.
+  useEffect(() => {
+    if (!codeRefused || code !== getStoredReferralCode()) return
+    clearStoredReferralCode()
+    setFormData(prev => ({ ...prev, referral_code: '' }))
+  }, [codeRefused, code])
+
+  // What came from outside of the form the last time. The same again does not go over what they wrote since
+  const lastSaid = useRef<Region | null>(null), lastCode = useRef<string | null>(null)
   useEffect(() => {
     if (!isOpen) {
-      setOrderNumber(null)
-      setVerificationCode(null)
-      setCodeCopied(false)
-      setOrderDetails(null)
-      setFormData({
-        character_name: '',
-        character_realm: '',
-        character_class: '',
-        faction: 'alliance',
-        notes: '',
-        referral_code: '',
-        selected_options: {},
-      })
-      setUseAffiliateBalance(false)
-      setUseLoyaltyBalance(false)
       setErrors({})
       setApiError(null)
-      setSelectedCharacterId(null)
-      setSelectedCharacterSnapshot(null)
-      setShowUpdatePrompt(false)
+      return
     }
-  }, [isOpen])
+    const storedCode = getStoredReferralCode(), isNewRegion = saidRegion !== lastSaid.current, isNewCode = storedCode !== lastCode.current
+    lastSaid.current = saidRegion
+    lastCode.current = storedCode
+    setFormData(prev => ({ ...prev, ...(isNewRegion && { region: soldIn(saidRegion) }), ...(isNewCode && storedCode && { referral_code: storedCode }) }))
+  }, [isOpen]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Pre-fill form from reorder data when modal opens
+  // Filled in once with an order of before, or a favorite. It is still that one when the window is opened again
+  const [filledFrom, setFilledFrom] = useState<ReorderData>()
   useEffect(() => {
-    if (!isOpen || !reorderData) return
+    if (!isOpen || !reorderData || reorderData === filledFrom) return
+    setFilledFrom(reorderData)
+    setSelectedCharacterId(null)
+    setSelectedCharacterSnapshot(null)
+    setUpdatesCharacter(false)
+    // The API refuses an option or a choice the service no longer has, and the form does not show them:
+    // there is no field to take the option out, and the list looks as if nothing were chosen.
+    const isOffered = ([name, value]: [string, unknown]) => {
+      const option = service.options.find((option) => option.name === name)
+      if (option?.option_type !== 'select') return !!option
+      return getSelectChoices(option.choices).some((choice) => String(choice.value) === String(value))
+    }
     setFormData({
       character_name: reorderData.character_name,
       character_realm: reorderData.character_realm,
       character_class: reorderData.character_class || '',
+      region: soldIn(reorderData.region),
       faction: reorderData.faction,
       notes: reorderData.notes || '',
       referral_code: getStoredReferralCode() || '',
-      selected_options: reorderData.selected_options || {},
+      selected_options: Object.fromEntries(Object.entries(reorderData.selected_options || {}).filter(isOffered)),
     })
-  }, [isOpen, reorderData])
+    // Not on the service: a catalogue refresh would write over what the customer is typing.
+  }, [isOpen, reorderData]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Lock body scroll while modal is open
-  useEffect(() => {
-    if (!isOpen) return
-    lockScroll()
-    return () => unlockScroll()
-  }, [isOpen])
-
+  const askFor = useOrderId(service.id)
+  const goToOrder = useGoToOrder()
   const createOrder = useMutation({
-    mutationFn: (data: CreateOrderData) => ordersApi.create(data),
-    onSuccess: (response) => {
-      setOrderNumber(response.data.order_number)
-      setVerificationCode(response.data.verification_code)
-      setOrderDetails({
-        character_name: formData.character_name,
-        character_realm: formData.character_realm,
-        faction: formData.faction,
-        total_gold: response.data.total_gold,
-        loyalty_discount_display: response.data.loyalty_discount_display,
-      })
-      queryClient.invalidateQueries({ queryKey: ['customer-orders'] })
+    mutationFn: ({ order }: { order: CreateOrderData; saved: { id: string; changes: UpdateCharacterData } | null }) =>
+      askFor(order, (order_id) => ordersApi.create({ ...order, order_id })),
+    // With what was sent: the form can have something else by now.
+    onSuccess: (response, { order: sent, saved }) => {
+      if (sent.referral_code === getStoredReferralCode()) clearStoredReferralCode() // the one of a link waits if they used another
       queryClient.invalidateQueries({ queryKey: ['orders'] })
       queryClient.invalidateQueries({ queryKey: ['my-orders'] })
-
-      // Check if saved character was modified (AC #4)
-      if (selectedCharacterId && selectedCharacterSnapshot) {
-        const hasChanges =
-          formData.character_name.trim() !== selectedCharacterSnapshot.name ||
-          formData.character_realm.trim() !== selectedCharacterSnapshot.realm ||
-          formData.faction !== selectedCharacterSnapshot.faction ||
-          (formData.character_class || '') !== (selectedCharacterSnapshot.character_class || '')
-        if (hasChanges) {
-          setShowUpdatePrompt(true)
-          return
-        }
-      }
-
-      // Auto-save character if new (AC #1)
-      if (isAuthenticated && savedCharacters.length < 10 && !selectedCharacterId) {
-        const submittedName = formData.character_name.trim().toLowerCase()
-        const submittedRealm = formData.character_realm.trim().toLowerCase()
-        const submittedRegion = region.toLowerCase()
-        const alreadyExists = savedCharacters.some(
-          c => c.name.toLowerCase() === submittedName
-            && c.realm.toLowerCase() === submittedRealm
-            && c.region.toLowerCase() === submittedRegion
-        )
-        if (!alreadyExists) {
-          customerApi.createCharacter({
-            name: formData.character_name.trim(),
-            realm: formData.character_realm.trim(),
-            region: region,
-            faction: formData.faction,
-            character_class: formData.character_class || undefined,
-          }).then(() => {
-            queryClient.invalidateQueries({ queryKey: ['saved-characters'] })
-          }).catch((err) => {
-            console.error('Failed to auto-save character:', err)
-          })
-        }
-      }
+      if (sent.favorite_id) queryClient.invalidateQueries({ queryKey: ['favorites'] })
+      for (const queryKey of [...BALANCE_KEYS, ['customer-discount-preview']]) queryClient.invalidateQueries({ queryKey })
+      keepCharacter(sent, saved)
+      goToOrder(response.data.order_number)
     },
-    onError: (error: AxiosError<{ detail?: string }>) => {
-      const detail = error.response?.data?.detail
-      setApiError(detail || 'Failed to create order. Please try again.')
+    onError: (error: AxiosError) => {
+      setApiError(apiReason(error, 'Failed to create order. Please try again.'))
+      if (error.response?.status !== 409) return
+      // Something that they saw is not true any more: the price, their balance or their discount
+      refetchPrice()
+      for (const queryKey of [...BALANCE_KEYS, ['customer-discount-preview']]) queryClient.invalidateQueries({ queryKey })
     },
   })
 
-  const validateForm = (): boolean => {
-    const newErrors: FormErrors = {}
-
-    if (!formData.character_name.trim()) {
-      newErrors.character_name = 'Character name is required'
-    } else if (formData.character_name.trim().length < 2) {
-      newErrors.character_name = 'Character name must be at least 2 characters'
-    } else if (formData.character_name.trim().length > 50) {
-      newErrors.character_name = 'Character name must be 50 characters or less'
+  /** Of a saved character, the changes that they asked to save too. A new one is saved for the next order. */
+  const keepCharacter = (sent: CreateOrderData, saved: { id: string; changes: UpdateCharacterData } | null) => {
+    const refresh = () => queryClient.invalidateQueries({ queryKey: ['saved-characters'] })
+    if (saved) {
+      if (Object.keys(saved.changes).length === 0) return
+      customerApi.updateCharacter(saved.id, saved.changes).then(refresh)
+        .catch((err) => console.error('Failed to update saved character:', err))
+      return
     }
-
-    if (!formData.character_realm.trim()) {
-      newErrors.character_realm = 'Realm is required'
-    } else if (formData.character_realm.trim().length < 2) {
-      newErrors.character_realm = 'Realm must be at least 2 characters'
-    } else if (formData.character_realm.trim().length > 50) {
-      newErrors.character_realm = 'Realm must be 50 characters or less'
-    }
-
-    if (!formData.faction) {
-      newErrors.faction = 'Faction is required'
-    }
-
-    // Validate required service options
-    for (const option of service.options) {
-      if (option.is_required && !formData.selected_options[option.name]) {
-        newErrors[`option_${option.name}`] = `${option.name} is required`
-      }
-    }
-
-    setErrors(newErrors)
-
-    if (Object.keys(newErrors).length > 0) {
-      const errorToInputId: Record<string, string> = {
-        character_name: 'order-character-name',
-        character_realm: 'order-realm',
-        faction: 'order-faction',
-      }
-      for (const option of service.options) {
-        errorToInputId[`option_${option.name}`] = `order-option-${option.name}`
-      }
-      for (const key of Object.keys(newErrors)) {
-        const inputId = errorToInputId[key]
-        if (inputId) {
-          const el = document.getElementById(inputId)
-          if (el && 'focus' in el) {
-            el.focus()
-            break
-          }
-        }
-      }
-    }
-
-    return Object.keys(newErrors).length === 0
+    const isSaved = savedCharacters.some((one) => (
+      one.name.toLowerCase() === sent.character_name.toLowerCase() && one.realm.toLowerCase() === sent.character_realm.toLowerCase()
+        && one.region.toLowerCase() === sent.region.toLowerCase()
+    ))
+    if (!isAuthenticated || isSaved || savedCharacters.length >= 10) return
+    customerApi.createCharacter({
+      name: sent.character_name, realm: sent.character_realm, region: sent.region, faction: sent.faction, character_class: sent.character_class,
+    }).then(refresh).catch((err) => console.error('Failed to auto-save character:', err))
   }
 
-  const handleSubmit = (e: React.FormEvent) => {
+  // Back from the page of the order, the window is for another one
+  useEffect(() => {
+    if (createOrder.isSuccess) createOrder.reset()
+  }, [isOpen]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // As the API asks for them: a choice, at least one unit or a ticked box.
+  const missingOptions = service.options.filter(
+    (option) => option.is_required && !formData.selected_options[option.name],
+  )
+
+  // In the order of the form
+  const missing = [
+    !formData.character_name.trim() && 'Character Name', !formData.character_realm.trim() && 'Realm', !formData.region && 'Region', !formData.faction && 'Faction',
+    ...missingOptions.map(({ name }) => name),
+  ].filter((name) => name !== false)
+
+  const whatIsWrong = (): FormErrors => {
+    const problems: FormErrors = {
+      character_name: nameProblem('Character name', formData.character_name),
+      character_realm: nameProblem('Realm', formData.character_realm),
+      region: formData.region ? undefined : 'Region is required',
+      faction: formData.faction ? undefined : 'Faction is required',
+      ...Object.fromEntries(missingOptions.map(({ name }) => [`option_${name}`, `${name} is required`])),
+    }
+    return Object.fromEntries(Object.entries(problems).filter(([, problem]) => problem))
+  }
+
+  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     setApiError(null)
 
-    if (!validateForm()) return
+    const problems = whatIsWrong()
+    flushSync(() => setErrors(problems))
+    // The code too: what is wrong with it is said as soon as it is written
+    if (Object.keys(problems).length > 0 || codeProblem) return goToFirstWrong(e.currentTarget)
+    if (!formData.region || !formData.faction || !price || isCheckingPrice) return
 
     const selectedOpts = Object.keys(formData.selected_options).length > 0
       ? formData.selected_options
       : undefined
 
-    createOrder.mutate({
+    const order: CreateOrderData = {
       service_id: service.id,
       character_name: formData.character_name.trim(),
       character_realm: formData.character_realm.trim(),
       character_class: formData.character_class || undefined,
       faction: formData.faction,
-      region: region,
+      region: formData.region,
       selected_options: selectedOpts,
       notes: formData.notes || undefined,
-      referral_code: formData.referral_code || undefined,
-      use_affiliate_balance: useAffiliateBalance,
-      use_loyalty_balance: useLoyaltyBalance,
-      reorder_from_id: reorderData?.reorder_from_id,
-    })
+      referral_code: code || undefined,
+      use_affiliate_balance: discountAmount > 0,
+      affiliate_balance_amount: discountAmount,
+      use_loyalty_balance: loyaltyBalanceDiscount > 0,
+      loyalty_balance_amount: loyaltyBalanceDiscount,
+      reorder_from_id: filledFrom?.reorder_from_id,
+      favorite_id: filledFrom?.favorite_id,
+      expected_price: price.total_gold,
+      expected_to_pay: finalPrice,
+    }
+    createOrder.mutate({ order, saved: selectedCharacterSnapshot && { id: selectedCharacterSnapshot.id, changes: updatesCharacter ? characterChanges : {} } })
   }
 
   const handleOptionChange = (optionName: string, value: unknown) => {
@@ -307,12 +332,14 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
       const next = { ...prev }
       delete next.character_name
       delete next.character_realm
+      delete next.region
       delete next.faction
       return next
     })
   }
 
   const handleCharacterSelect = (characterId: string) => {
+    setUpdatesCharacter(false)
     if (characterId === '') {
       setSelectedCharacterId(null)
       setSelectedCharacterSnapshot(null)
@@ -321,7 +348,8 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
         character_name: '',
         character_realm: '',
         character_class: '',
-        faction: 'alliance',
+        region: soldIn(saidRegion),
+        faction: '',
       }))
       clearCharacterErrors()
       return
@@ -337,7 +365,8 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
       character_name: character.name,
       character_realm: character.realm,
       character_class: character.character_class || '',
-      faction: character.faction as 'alliance' | 'horde',
+      region: soldIn(character.region),
+      faction: character.faction as Faction,
     }))
     clearCharacterErrors()
   }
@@ -353,134 +382,81 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
     }
   }
 
-  const handleUpdateCharacterYes = () => {
-    if (!selectedCharacterId || !selectedCharacterSnapshot) return
+  const characterChanges = selectedCharacterSnapshot ? changesOf(selectedCharacterSnapshot, formData) : {}
 
-    const changedFields: UpdateCharacterData = {}
-    if (formData.character_name.trim() !== selectedCharacterSnapshot.name) {
-      changedFields.name = formData.character_name.trim()
-    }
-    if (formData.character_realm.trim() !== selectedCharacterSnapshot.realm) {
-      changedFields.realm = formData.character_realm.trim()
-    }
-    if (formData.faction !== selectedCharacterSnapshot.faction) {
-      changedFields.faction = formData.faction
-    }
-    if ((formData.character_class || '') !== (selectedCharacterSnapshot.character_class || '')) {
-      changedFields.character_class = formData.character_class || null
-    }
-
-    customerApi.updateCharacter(selectedCharacterId, changedFields)
-      .then(() => {
-        queryClient.invalidateQueries({ queryKey: ['saved-characters'] })
-      })
-      .catch((err) => {
-        console.error('Failed to update saved character:', err)
-      })
-
-    setShowUpdatePrompt(false)
-  }
-
-  const handleUpdateCharacterNo = () => {
-    setShowUpdatePrompt(false)
-  }
-
-  const formatGold = (amount: number) => amount.toLocaleString()
-
-  const basePrice = getRegionPrice(service, region)
-  const discountAmount = useAffiliateBalance ? Math.min(affiliateBalance, basePrice) : 0
-  const afterAffiliatePrice = basePrice - discountAmount
+  const basePrice = price?.total_gold ?? 0
+  // As the API: the loyalty discount comes off the whole price, and the balances pay what is left.
+  const discountedPrice = afterLoyalty(basePrice, loyaltyDiscount)
+  const loyaltyDiscountGold = basePrice - discountedPrice
+  // The tick goes away when Discord spends all of it, and the rest of the sum has to stay
+  const usesAffiliateBalance = useAffiliateBalance && hasAffiliateBalance
+  const discountAmount = usesAffiliateBalance ? Math.min(affiliateBalance, discountedPrice) : 0
+  const afterAffiliatePrice = discountedPrice - discountAmount
   const loyaltyBalanceDiscount = useLoyaltyBalance ? Math.min(loyaltyBalance, afterAffiliatePrice) : 0
-  const afterLoyaltyBalance = afterAffiliatePrice - loyaltyBalanceDiscount
-  const loyaltyDiscountGold = loyaltyDiscount > 0 ? Math.floor(afterLoyaltyBalance * loyaltyDiscount / 100) : 0
-  const finalPrice = Math.max(0, afterLoyaltyBalance - loyaltyDiscountGold)
-
-  if (!isOpen) return null
+  const finalPrice = afterAffiliatePrice - loyaltyBalanceDiscount
 
   return (
-    <div
-      className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-3 sm:p-4 overflow-hidden"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="order-modal-title"
-      data-lenis-prevent
-    >
-      <div className="bg-wow-card rounded-lg max-w-md w-full max-h-[90vh] overflow-y-auto overscroll-contain">
-        <div className="p-4 sm:p-6">
-          {orderNumber && orderDetails ? (
-            <OrderConfirmation
-              service={service}
-              region={region}
-              orderNumber={orderNumber}
-              verificationCode={verificationCode}
-              codeCopied={codeCopied}
-              onCodeCopy={async () => {
-                try {
-                  await navigator.clipboard.writeText(verificationCode!)
-                  setCodeCopied(true)
-                  setTimeout(() => setCodeCopied(false), 2000)
-                } catch {
-                  // Clipboard API unavailable
-                }
-              }}
-              orderDetails={orderDetails}
-              discountAmount={discountAmount}
-              formatGold={formatGold}
-              onClose={onClose}
-              showUpdatePrompt={showUpdatePrompt}
-              selectedCharacterId={selectedCharacterId}
-              selectedCharacterSnapshot={selectedCharacterSnapshot}
-              onUpdateCharacterYes={handleUpdateCharacterYes}
-              onUpdateCharacterNo={handleUpdateCharacterNo}
-            />
-          ) : (
-            <>
-              <OrderPricingSection
-                service={service}
-                region={region}
-                basePrice={basePrice}
-                finalPrice={finalPrice}
-                formatGold={formatGold}
-                hasAffiliateBalance={hasAffiliateBalance}
-                isAuthenticated={isAuthenticated}
-                affiliateBalance={affiliateBalance}
-                useAffiliateBalance={useAffiliateBalance}
-                onToggleAffiliateBalance={() => setUseAffiliateBalance(!useAffiliateBalance)}
-                discountAmount={discountAmount}
-                hasLoyaltyBalance={hasLoyaltyBalance}
-                loyaltyBalance={loyaltyBalance}
-                useLoyaltyBalance={useLoyaltyBalance}
-                onToggleLoyaltyBalance={() => setUseLoyaltyBalance(!useLoyaltyBalance)}
-                loyaltyBalanceDiscount={loyaltyBalanceDiscount}
-                loyaltyDiscount={loyaltyDiscount}
-                loyaltyTierDisplay={loyaltyTierDisplay}
-                loyaltyDiscountGold={loyaltyDiscountGold}
-              />
-              <OrderFormFields
-                service={service}
-                region={region}
-                formData={formData}
-                errors={errors}
-                onFieldChange={handleFieldChange}
-                onOptionChange={handleOptionChange}
-                onCharacterSelect={handleCharacterSelect}
-                selectedCharacterId={selectedCharacterId}
-                selectedCharacterSnapshot={selectedCharacterSnapshot}
-                savedCharacters={savedCharacters}
-                isAuthenticated={isAuthenticated}
-                formatGold={formatGold}
-                finalPrice={finalPrice}
-                apiError={apiError}
-                onSubmit={handleSubmit}
-                onClose={onClose}
-                isSubmitting={createOrder.isPending}
-                reorderData={reorderData ?? null}
-              />
-            </>
-          )}
-        </div>
+    <Modal isOpen={isOpen} onClose={onClose} title="Place Order">
+      <div className="bg-wow-accent rounded-lg p-3 sm:p-4 mb-4">
+        <h3 className="font-bold break-words">{service.name}</h3>
+        <p className="text-sm text-gray-400 break-words">{service.description}</p>
+        <TeamNotice boosters={service.default_boosters_required} className="text-sm mt-2" />
+        {/* As its card in the shop has it. What a balance pays is in the sum */}
+        {price && (
+          <p className="mt-2 flex flex-wrap items-baseline gap-x-2">
+            {discountedPrice < price.full_price && <span className="text-gray-400 line-through text-sm">{formatGold(price.full_price)}</span>}
+            <span className="text-wow-gold text-lg font-bold">{formatGold(discountedPrice)} ({region.toUpperCase()})</span>
+          </p>
+        )}
       </div>
-    </div>
+      <OrderFormFields
+        service={service}
+        region={region}
+        regions={regions}
+        formData={formData}
+        errors={errors}
+        onFieldChange={handleFieldChange}
+        onOptionChange={handleOptionChange}
+        onCharacterSelect={handleCharacterSelect}
+        selectedCharacterId={selectedCharacterId}
+        selectedCharacterSnapshot={selectedCharacterSnapshot}
+        savedCharacters={savedCharacters}
+        isAuthenticated={isAuthenticated}
+        submitLabel={isCheckingPrice ? 'Checking price...' : price ? `Order for ${formatGold(finalPrice)}` : 'Price unavailable'}
+        canSubmit={!!price && !isCheckingPrice}
+        missing={missing}
+        asksForCode={asksForCode}
+        codeProblem={codeProblem}
+        codeGives={checkedCode === code ? codeData?.data.message ?? null : null}
+        apiError={apiError}
+        onSubmit={handleSubmit}
+        onClose={onClose}
+        isSubmitting={createOrder.isPending || createOrder.isSuccess} // until the page of the order is there: they do not order twice
+        reorderData={filledFrom ?? null}
+        characterUpdate={selectedCharacterSnapshot && Object.keys(characterChanges).length > 0
+          ? { name: selectedCharacterSnapshot.name, isWanted: updatesCharacter, onChange: setUpdatesCharacter } : null}
+        balances={isAuthenticated && (
+          <div className="empty:hidden">
+            <UseBalance name="affiliate" has={hasAffiliateBalance ? affiliateBalance : 0} isUsed={usesAffiliateBalance} onChange={setUseAffiliateBalance} />
+            <UseBalance name="milestone" has={hasLoyaltyBalance ? loyaltyBalance : 0} isUsed={useLoyaltyBalance} onChange={setUseLoyaltyBalance} />
+          </div>
+        )}
+        sum={priceError ? (
+          <p className="text-red-400 text-sm" role="alert">
+            {apiReason(priceError, 'The price could not be loaded.')}{' '}
+            <button type="button" onClick={() => refetchPrice()} className="underline min-h-[44px]">Try again</button>
+          </p>
+        ) : price && (
+          <PriceSum
+            isBusy={isCheckingPrice} toPay={finalPrice}
+            lines={[
+              ['Service', price.full_price], [price.sale_name ?? 'Sale', basePrice - price.full_price], [discountName(loyaltyTierDisplay, loyaltyDiscount), -loyaltyDiscountGold],
+              ['Affiliate balance', -discountAmount], ['Milestone balance', -loyaltyBalanceDiscount],
+            ]}
+          />
+        )}
+      />
+    </Modal>
   )
 }
 

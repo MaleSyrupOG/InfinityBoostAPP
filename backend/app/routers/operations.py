@@ -1,68 +1,55 @@
-"""Operations API endpoints for scheduling, disputes, capacity, and SLA."""
+"""Operations API endpoints for disputes and SLA."""
 import logging
+import textwrap
 import uuid
+from collections import Counter
 import os
 import aiofiles
-from datetime import datetime
-from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
+from typing import Literal, Optional
+from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, Query, UploadFile, File
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 logger = logging.getLogger(__name__)
 
-from app.config import get_settings
 from app.database import get_db
-from app.middleware import rate_limit_strict, rate_limit_admin_mutations
+from app.middleware import rate_limit_strict, rate_limit_admin_mutations, rate_limit_evidence
 from app.upload_validation import validate_evidence_upload
-from app.models.user import User
+from app.models.order import Order, OrderStatus
+from app.models.user import Specialty, User
 from app.models.operations import (
-    ShiftStatus, DisputeStatus, DisputeCategory, DisputeResolution, SLABreachStatus
+    Dispute, DisputeStatus, DisputeCategory, DisputeResolution, SLABreachStatus
 )
-from app.services.auth import get_admin_user, get_current_user, has_role
-from app.permissions import require_permission, MANAGE_ORDERS
-from app.services.operations_service import operations_service
+from app.routers.orders._helpers import announce_balance, may_open
+from app.services.auth import get_current_user, has_role
+from app.permissions import (
+    MANAGE_ORDERS, MANAGE_USERS, has_permission, refuse_gold_of_ones_own, refuse_unless_can, require_permission, who_else_writes,
+)
+from app.services.admin_notices import Discord, tell_admins
+from app.services.booster_ranking import ABOUT_UNKNOWN, FACTORS, MAX_ORDERS, MIN_RATING, asked_by, rank_boosters
+from app.services.bot_webhook import has_bot, tell_bot
+from app.services.operations_service import WITH_TEAM, about_them, operations_service, takes_part, team_of
+from app.services.booster_stats import led_by
+from app.services.collected_orders import collected_by
+from app.services.dispute_refunds import all_went_back, give_balance, given_before, left_of, nobody_does_it, not_recorded, pays_with_balance_still
+from app.services.order_notices import announce_dispute_for_them, announce_no_dispute_ticket
+from app.services.raid_notices import refresh_pages, tell_gold_to_give_back, what_comes_back
+from app.services.raid_seats import BY_A_DISPUTE, decide_return
+from app.services.private_files import signed
+from app.validation import MAX_NUMBER, KindOfService
+from app.wording import DISPUTE_ENDS
 
 router = APIRouter(prefix="/operations", tags=["Operations"])
 
 
 # ==================== SCHEMAS ====================
 
-class ShiftCreate(BaseModel):
-    start_time: datetime
-    end_time: datetime
-    specialties: list[str] = Field(default=[], max_length=20)
-    max_orders: int = Field(3, ge=1, le=50)
-    notes: Optional[str] = Field(None, max_length=1000)
-
-
-class ShiftUpdate(BaseModel):
-    start_time: Optional[datetime] = None
-    end_time: Optional[datetime] = None
-    status: Optional[ShiftStatus] = None
-    specialties: Optional[list[str]] = Field(None, max_length=20)
-    max_orders: Optional[int] = Field(None, ge=1, le=50)
-    notes: Optional[str] = Field(None, max_length=1000)
-
-
-class AutoAssignConfigUpdate(BaseModel):
-    is_enabled: Optional[bool] = None
-    weight_specialty: Optional[int] = Field(None, ge=0, le=100)
-    weight_rating: Optional[int] = Field(None, ge=0, le=100)
-    weight_workload: Optional[int] = Field(None, ge=0, le=100)
-    weight_availability: Optional[int] = Field(None, ge=0, le=100)
-    weight_response_time: Optional[int] = Field(None, ge=0, le=100)
-    min_rating: Optional[float] = Field(None, ge=1.0, le=5.0)
-    max_concurrent_orders: Optional[int] = Field(None, ge=1)
-    fallback_to_roll: Optional[bool] = None
-
-
 class DisputeCreate(BaseModel):
     order_id: uuid.UUID
     category: DisputeCategory
     subject: str = Field(..., min_length=3, max_length=200)
     description: str = Field(..., min_length=10, max_length=5000)
-    priority: int = Field(1, ge=1, le=3)
 
 
 class DisputeStatusUpdate(BaseModel):
@@ -73,31 +60,26 @@ class DisputeStatusUpdate(BaseModel):
 class DisputeResolve(BaseModel):
     resolution_type: DisputeResolution
     resolution_notes: str = Field(..., min_length=10, max_length=5000)
-    refund_amount: Optional[int] = Field(None, ge=0)
+    refund_amount: Optional[int] = Field(None, ge=0, le=MAX_NUMBER)
 
-
-class DisputeMessageCreate(BaseModel):
-    message: str = Field(..., min_length=1, max_length=5000)
-    is_internal: bool = False
-
-
-class ServiceCapacityUpdate(BaseModel):
-    max_daily_orders: Optional[int] = Field(None, ge=0)
-    max_weekly_orders: Optional[int] = Field(None, ge=0)
-    max_concurrent_orders: Optional[int] = Field(None, ge=0)
-
-
-class BoosterCapacityUpdate(BaseModel):
-    max_concurrent_orders: int = Field(5, ge=1, le=20)
-    max_daily_orders: Optional[int] = Field(None, ge=0)
+    @field_validator("resolution_type")
+    @classmethod
+    def bans_nobody(cls, answer: DisputeResolution) -> DisputeResolution:
+        instead = {
+            DisputeResolution.BOOSTER_SUSPENDED: "Answer it with a warning, and ban the booster in Users",
+            DisputeResolution.CUSTOMER_BANNED: "Answer it, and ban the customer in Users",
+        }.get(answer)
+        if instead:
+            raise ValueError(f"A dispute bans nobody. {instead}")
+        return answer
 
 
 class SLAConfigCreate(BaseModel):
     service_id: Optional[uuid.UUID] = None
-    category: Optional[str] = None
-    max_assignment_time: int = Field(60, ge=5)
-    max_start_time: int = Field(120, ge=5)
-    max_completion_time: Optional[int] = Field(None, ge=30)
+    category: Optional[KindOfService] = None
+    max_assignment_time: int = Field(60, ge=5, le=MAX_NUMBER)
+    max_start_time: int = Field(120, ge=5, le=MAX_NUMBER)
+    max_completion_time: Optional[int] = Field(None, ge=30, le=MAX_NUMBER)
     warning_threshold: int = Field(75, ge=50, le=95)
     critical_threshold: int = Field(90, ge=50, le=99)
     auto_reassign_on_breach: bool = False
@@ -112,9 +94,9 @@ class SLAConfigCreate(BaseModel):
 
 
 class SLAConfigUpdate(BaseModel):
-    max_assignment_time: Optional[int] = Field(None, ge=5)
-    max_start_time: Optional[int] = Field(None, ge=5)
-    max_completion_time: Optional[int] = Field(None, ge=30)
+    max_assignment_time: Optional[int] = Field(None, ge=5, le=MAX_NUMBER)
+    max_start_time: Optional[int] = Field(None, ge=5, le=MAX_NUMBER)
+    max_completion_time: Optional[int] = Field(None, ge=30, le=MAX_NUMBER)
     warning_threshold: Optional[int] = Field(None, ge=50, le=95)
     critical_threshold: Optional[int] = Field(None, ge=50, le=99)
     auto_reassign_on_breach: Optional[bool] = None
@@ -157,6 +139,7 @@ class SLAActiveOrderItem(BaseModel):
 
 class SLAActiveResponse(BaseModel):
     total: int
+    by_status: dict[str, int]  # of all of them, and not only of the ones that come
     limit: int
     offset: int
     orders: list[SLAActiveOrderItem]
@@ -165,211 +148,23 @@ class SLAActiveResponse(BaseModel):
     notify_admin_on_breach: bool = True
 
 
-# ==================== SHIFT ENDPOINTS ====================
+# ==================== WHICH BOOSTER TO ASSIGN ====================
 
-@router.get("/shifts")
-async def list_shifts(
-    booster_id: Optional[uuid.UUID] = None,
-    start_date: Optional[datetime] = None,
-    end_date: Optional[datetime] = None,
-    status: Optional[ShiftStatus] = None,
+@router.get("/booster-recommendations")
+async def explain_booster_recommendations(
+    category: Specialty = "mythic_plus",
+    limit: int = Query(10, ge=1, le=20),
     db: AsyncSession = Depends(get_db),
     current_user: User = require_permission(MANAGE_ORDERS)
 ):
-    """List shifts with optional filters (admin only)."""
-    shifts = await operations_service.get_shifts(
-        db, booster_id=booster_id, start_date=start_date,
-        end_date=end_date, status=status
-    )
+    """How the boosters are ranked, and who would be first for an order of this kind (admin only)."""
     return {
-        "shifts": [
-            {
-                "id": str(s.id),
-                "booster_id": str(s.booster_id),
-                "booster_name": s.booster.discord_username if s.booster else None,
-                "start_time": s.start_time.isoformat(),
-                "end_time": s.end_time.isoformat(),
-                "status": s.status.value,
-                "specialties": s.specialties,
-                "max_orders": s.max_orders,
-                "orders_taken": s.orders_taken,
-                "notes": s.notes
-            }
-            for s in shifts
-        ]
+        "factors": [{"key": key, "name": one.name, "points": one.points, "about": one.about} for key, one in FACTORS.items()],
+        "about_unknown": ABOUT_UNKNOWN,
+        "min_rating": MIN_RATING,
+        "max_orders": MAX_ORDERS,
+        "recommendations": (await rank_boosters(db, {category}))[:limit],
     }
-
-
-@router.get("/shifts/my")
-async def get_my_shifts(
-    start_date: Optional[datetime] = None,
-    end_date: Optional[datetime] = None,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
-):
-    """Get current user's shifts (for boosters)."""
-    shifts = await operations_service.get_shifts(
-        db, booster_id=current_user.id, start_date=start_date, end_date=end_date
-    )
-    return {
-        "shifts": [
-            {
-                "id": str(s.id),
-                "start_time": s.start_time.isoformat(),
-                "end_time": s.end_time.isoformat(),
-                "status": s.status.value,
-                "specialties": s.specialties,
-                "max_orders": s.max_orders,
-                "orders_taken": s.orders_taken,
-                "notes": s.notes
-            }
-            for s in shifts
-        ]
-    }
-
-
-@router.post("/shifts")
-async def create_shift(
-    data: ShiftCreate,
-    booster_id: Optional[uuid.UUID] = None,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
-):
-    """Create a new shift. Boosters create their own, admins can create for anyone."""
-    if not (has_role(current_user, "booster") or has_role(current_user, "admin")):
-        raise HTTPException(status_code=403, detail="Only boosters and admins can create shifts")
-    target_booster = booster_id if has_role(current_user, "admin") and booster_id else current_user.id
-
-    shift = await operations_service.create_shift(
-        db,
-        booster_id=target_booster,
-        start_time=data.start_time,
-        end_time=data.end_time,
-        specialties=data.specialties,
-        max_orders=data.max_orders,
-        notes=data.notes
-    )
-    await db.commit()
-
-    return {
-        "id": str(shift.id),
-        "booster_id": str(shift.booster_id),
-        "start_time": shift.start_time.isoformat(),
-        "end_time": shift.end_time.isoformat(),
-        "status": shift.status.value
-    }
-
-
-@router.patch("/shifts/{shift_id}")
-async def update_shift(
-    shift_id: uuid.UUID,
-    data: ShiftUpdate,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
-):
-    """Update a shift."""
-    from sqlalchemy import select as sa_select
-    from app.models.operations import BoosterShift
-    # Fetch shift first to check ownership
-    result = await db.execute(sa_select(BoosterShift).where(BoosterShift.id == shift_id))
-    shift = result.scalar_one_or_none()
-    if not shift:
-        raise HTTPException(status_code=404, detail="Shift not found")
-    if not has_role(current_user, "admin") and shift.booster_id != current_user.id:
-        raise HTTPException(status_code=403, detail="Access denied")
-    shift = await operations_service.update_shift(
-        db, shift_id, **data.model_dump(exclude_none=True)
-    )
-    await db.commit()
-
-    return {"message": "Shift updated", "id": str(shift.id)}
-
-
-@router.delete("/shifts/{shift_id}")
-async def delete_shift(
-    shift_id: uuid.UUID,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
-):
-    """Delete a shift."""
-    from sqlalchemy import select as sa_select
-    from app.models.operations import BoosterShift
-    result = await db.execute(sa_select(BoosterShift).where(BoosterShift.id == shift_id))
-    shift = result.scalar_one_or_none()
-    if not shift:
-        raise HTTPException(status_code=404, detail="Shift not found")
-    if not has_role(current_user, "admin") and shift.booster_id != current_user.id:
-        raise HTTPException(status_code=403, detail="Access denied")
-    success = await operations_service.delete_shift(db, shift_id)
-    if not success:
-        raise HTTPException(status_code=404, detail="Shift not found")
-    await db.commit()
-
-    return {"message": "Shift deleted"}
-
-
-@router.get("/shifts/available")
-async def get_available_boosters(
-    start_time: datetime,
-    specialty: Optional[str] = None,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = require_permission(MANAGE_ORDERS)
-):
-    """Get boosters available at a specific time."""
-    boosters = await operations_service.get_available_boosters_for_shift(
-        db, start_time, specialty
-    )
-    return {"available_boosters": boosters}
-
-
-# ==================== AUTO-ASSIGN ENDPOINTS ====================
-
-@router.get("/auto-assign/config")
-async def get_auto_assign_config(
-    db: AsyncSession = Depends(get_db),
-    current_user: User = require_permission(MANAGE_ORDERS)
-):
-    """Get auto-assign configuration."""
-    config = await operations_service.get_auto_assign_config(db)
-    await db.commit()
-    return {
-        "is_enabled": config.is_enabled,
-        "weights": {
-            "specialty": config.weight_specialty,
-            "rating": config.weight_rating,
-            "workload": config.weight_workload,
-            "availability": config.weight_availability,
-            "response_time": config.weight_response_time
-        },
-        "min_rating": config.min_rating,
-        "max_concurrent_orders": config.max_concurrent_orders,
-        "fallback_to_roll": config.fallback_to_roll,
-        "updated_at": config.updated_at.isoformat() if config.updated_at else None
-    }
-
-
-@router.patch("/auto-assign/config")
-async def update_auto_assign_config(
-    data: AutoAssignConfigUpdate,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = require_permission(MANAGE_ORDERS)
-):
-    """Update auto-assign configuration."""
-    # Validate weights sum to 100 if all provided
-    weights = [
-        data.weight_specialty, data.weight_rating, data.weight_workload,
-        data.weight_availability, data.weight_response_time
-    ]
-    if all(w is not None for w in weights):
-        if sum(weights) != 100:
-            raise HTTPException(status_code=400, detail="Weights must sum to 100")
-
-    config = await operations_service.update_auto_assign_config(
-        db, current_user.id, **data.model_dump(exclude_none=True)
-    )
-    await db.commit()
-
-    return {"message": "Configuration updated", "is_enabled": config.is_enabled}
 
 
 @router.get("/booster-recommendations/{order_id}")
@@ -380,35 +175,66 @@ async def get_booster_recommendations(
     current_user: User = require_permission(MANAGE_ORDERS)
 ):
     """Get ranked booster recommendations for an order (admin only)."""
+    from app.models.marketing import Bundle, BundleItem
     from app.models.order import Order
     from sqlalchemy import select
     from sqlalchemy.orm import selectinload
 
     result = await db.execute(
-        select(Order).options(selectinload(Order.service)).where(Order.id == order_id)
+        select(Order).options(
+            selectinload(Order.service), selectinload(Order.bundle).selectinload(Bundle.items).selectinload(BundleItem.service),
+        ).where(Order.id == order_id)
     )
     order = result.scalar_one_or_none()
 
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    recommendations = await operations_service.get_booster_recommendations(db, order, limit)
+    ranked = await rank_boosters(db, asked_by(order), order)
 
     return {
         "order_id": str(order_id),
         "order_number": order.order_number,
-        "service_name": order.service.name if order.service else None,
+        "service_name": order.sold_as(order.service),
         "service_category": order.service.category.value if order.service and order.service.category else None,
-        "recommendations": recommendations,
-        "total_available": len([r for r in recommendations if r["is_eligible"]])
+        "recommendations": ranked[:limit],
+        "total_available": len([one for one in ranked if one["is_eligible"]])
     }
 
 
 # ==================== DISPUTE ENDPOINTS ====================
 
+def _team(order) -> list[dict] | None:
+    """For the admins: who did the order of a dispute, and who left it before the end. None: one booster does it."""
+    team = team_of(order) if order else []
+    return [
+        {
+            "booster_id": str(place.booster_id), "name": place.booster.discord_username, "plays": place.plays,
+            "state": state,
+        }
+        for state, place in team
+    ] or None
+
+
+def _whose(dispute: Dispute) -> User:
+    """The customer of its order, whoever opened it. The dispute comes with its order, and that with its customer."""
+    return dispute.order.customer
+
+
+def _opened_by(dispute: Dispute) -> dict | None:
+    """For the admins: which one of them opened it for the customer. None: it was the customer."""
+    who = dispute.customer
+    return {"id": str(who.id), "name": who.discord_username} if who and who.id != dispute.order.customer_id else None
+
+
+async def _refuse_unless_takes_part(db: AsyncSession, dispute: Dispute, user: User) -> None:
+    if not await db.scalar(select(Dispute.id).where(Dispute.id == dispute.id, takes_part(user.id))):
+        refuse_unless_can(user, MANAGE_ORDERS, "Access denied")
+
+
 @router.get("/disputes")
 async def list_disputes(
-    status: Optional[DisputeStatus] = None,
+    status: DisputeStatus | Literal["unresolved"] | None = Query(None, description='"unresolved": neither resolved nor closed'),
     category: Optional[DisputeCategory] = None,
     assigned_to: Optional[uuid.UUID] = None,
     limit: int = Query(50, le=100),
@@ -416,61 +242,56 @@ async def list_disputes(
     current_user: User = require_permission(MANAGE_ORDERS)
 ):
     """List disputes (admin only)."""
-    disputes = await operations_service.get_disputes(
+    disputes, total = await operations_service.get_disputes(
         db, status=status, category=category, assigned_to=assigned_to, limit=limit
     )
+    about_its_gold = await _about_its_gold(db, current_user, *disputes)
     return {
         "disputes": [
             {
                 "id": str(d.id),
                 "order_id": str(d.order_id),
                 "order_number": d.order.order_number if d.order else None,
-                "customer_id": str(d.customer_id),
-                "customer_name": d.customer.discord_username if d.customer else None,
+                "customer_id": str(d.order.customer_id),
+                "customer_name": _whose(d).discord_username,
+                "opened_by": _opened_by(d),
                 "booster_id": str(d.booster_id) if d.booster_id else None,
                 "booster_name": d.booster.discord_username if d.booster else None,
+                "team": _team(d.order),
+                **about_its_gold[d.id],
                 "category": d.category.value,
                 "subject": d.subject,
                 "status": d.status.value,
-                "priority": d.priority,
                 "assigned_to": str(d.assigned_to) if d.assigned_to else None,
                 "assigned_name": d.assigned_admin.discord_username if d.assigned_admin else None,
                 "resolution_type": d.resolution_type.value if d.resolution_type else None,
                 "created_at": d.created_at.isoformat(),
                 "resolved_at": d.resolved_at.isoformat() if d.resolved_at else None,
                 "evidence_count": len(d.evidence),
-                "message_count": len(d.messages)
             }
             for d in disputes
-        ]
+        ],
+        "total": total,
     }
 
 
 @router.get("/disputes/my")
 async def get_my_disputes(
     status: Optional[DisputeStatus] = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    """Get current user's disputes (as customer or booster)."""
-    from sqlalchemy import select as sa_select, or_
-    from app.models.operations import Dispute
+    """Get current user's disputes (as customer, as booster or as a member of the team)."""
     from sqlalchemy.orm import selectinload
 
-    # Users see disputes they're involved in (as customer or booster)
-    query = sa_select(Dispute).options(
-        selectinload(Dispute.order),
+    wanted = [takes_part(current_user.id), *([Dispute.status == status] if status else [])]
+    result = await db.execute(
+        select(Dispute).options(
+            selectinload(Dispute.order).selectinload(Order.order_boosters), selectinload(Dispute.order).selectinload(Order.service),
+        ).where(*wanted).order_by(Dispute.created_at.desc(), Dispute.id).offset((page - 1) * page_size).limit(page_size)
     )
-    query = query.where(
-        or_(
-            Dispute.customer_id == current_user.id,
-            Dispute.booster_id == current_user.id,
-        )
-    )
-    if status:
-        query = query.where(Dispute.status == status)
-    query = query.order_by(Dispute.created_at.desc()).limit(20)
-    result = await db.execute(query)
     disputes = result.scalars().all()
 
     return {
@@ -479,21 +300,26 @@ async def get_my_disputes(
                 "id": str(d.id),
                 "order_id": str(d.order_id),
                 "order_number": d.order.order_number if d.order else None,
+                "service_name": d.order.sold_as(d.order.service),
+                "can_open": may_open(d.order, current_user),
                 "category": d.category.value,
                 "subject": d.subject,
                 "description": d.description,
                 "status": d.status.value,
-                "priority": d.priority,
                 "resolution_type": d.resolution_type.value if d.resolution_type else None,
                 "resolution_notes": d.resolution_notes if d.status == DisputeStatus.RESOLVED else None,
-                "refund_amount": d.refund_amount,
+                "refund_amount": d.refund_amount if _reads_the_gold(d, current_user) else None,
+                "refund_balance": d.refund_balance if _reads_the_balance(d, current_user) else None,
                 "discord_channel_id": d.discord_channel_id,
                 "created_at": d.created_at.isoformat(),
                 "updated_at": d.updated_at.isoformat() if d.updated_at else d.created_at.isoformat(),
                 "resolved_at": d.resolved_at.isoformat() if d.resolved_at else None
             }
             for d in disputes
-        ]
+        ],
+        "total": await db.scalar(select(func.count(Dispute.id)).where(*wanted)),
+        "page": page,
+        "page_size": page_size,
     }
 
 
@@ -517,31 +343,31 @@ async def get_dispute(
     if not dispute:
         raise HTTPException(status_code=404, detail="Dispute not found")
 
-    # Check access
-    is_admin = has_role(current_user, "admin")
-    is_participant = dispute.customer_id == current_user.id or dispute.booster_id == current_user.id
-
-    if not is_admin and not is_participant:
-        raise HTTPException(status_code=403, detail="Access denied")
+    await _refuse_unless_takes_part(db, dispute, current_user)
+    is_admin = has_permission(current_user, MANAGE_ORDERS)
+    reads_the_gold = _reads_the_gold(dispute, current_user)
 
     return {
         "id": str(dispute.id),
         "order_id": str(dispute.order_id),
         "order_number": dispute.order.order_number if dispute.order else None,
+        "service_name": dispute.order.sold_as(dispute.order.service),
+        "can_open": may_open(dispute.order, current_user),  # who boosted in a run reads the dispute, and not the page of the order
         "customer": {
-            "id": str(dispute.customer_id),
-            "name": dispute.customer.discord_username if dispute.customer else None,
-            "avatar": dispute.customer.discord_avatar if dispute.customer else None
+            "id": str(dispute.order.customer_id),
+            "name": _whose(dispute).discord_username,
+            "avatar": _whose(dispute).discord_avatar,
         },
+        "opened_by": _opened_by(dispute) if is_admin else None,
         "booster": {
             "id": str(dispute.booster_id),
             "name": dispute.booster.discord_username if dispute.booster else None
         } if dispute.booster else None,
+        "team": _team(dispute.order) if is_admin else None,
         "category": dispute.category.value,
         "subject": dispute.subject,
         "description": dispute.description,
         "status": dispute.status.value,
-        "priority": dispute.priority,
         "assigned_to": {
             "id": str(dispute.assigned_to),
             "name": dispute.assigned_admin.discord_username if dispute.assigned_admin else None
@@ -549,13 +375,14 @@ async def get_dispute(
         "resolution": {
             "type": dispute.resolution_type.value if dispute.resolution_type else None,
             "notes": dispute.resolution_notes,
-            "refund_amount": dispute.refund_amount,
+            "refund_amount": dispute.refund_amount if reads_the_gold else None,
+            "refund_balance": dispute.refund_balance if _reads_the_balance(dispute, current_user) else None,
             "resolved_at": dispute.resolved_at.isoformat() if dispute.resolved_at else None
         } if dispute.resolution_type else None,
         "evidence": [
             {
                 "id": str(e.id),
-                "file_url": e.file_url,
+                "file_url": signed(e.file_url),  # it ends: the page reads it again to get another
                 "file_type": e.file_type,
                 "description": e.description,
                 "uploaded_by": str(e.uploaded_by),
@@ -563,28 +390,63 @@ async def get_dispute(
             }
             for e in dispute.evidence
         ],
-        "messages": [
-            {
-                "id": str(m.id),
-                "message": m.message,
-                "is_internal": m.is_internal,
-                "author_id": str(m.author_id),
-                "author_name": m.author.discord_username if m.author else None,
-                "created_at": m.created_at.isoformat()
-            }
-            for m in dispute.messages
-            if is_admin or not m.is_internal  # Hide internal notes from non-admins
-        ],
-        "context": _filter_context(dispute.context_snapshot, is_admin),
-        "created_at": dispute.created_at.isoformat()
+        "context": _filter_context(dispute.context_snapshot, is_admin, reads_the_gold),
+        "discord_channel_id": dispute.discord_channel_id,
+        **((await _about_its_gold(db, current_user, dispute))[dispute.id] if is_admin else {}),
+        "created_at": dispute.created_at.isoformat(),
+        "updated_at": (dispute.updated_at or dispute.created_at).isoformat()
     }
 
 
-def _filter_context(context: dict | None, is_admin: bool) -> dict | None:
+async def _about_its_gold(db: AsyncSession, admin: User, *disputes: Dispute) -> dict[uuid.UUID, dict]:
+    """What an admin knows before they settle each of these disputes, by its id. The raid run of its order, whose close gives the gold back. What
+    a full refund gives back, while it is not solved, and who still has the gold of one that is cancelled. And why another admin decides what gold it
+    gives back, or if they did the order, because another admin solves it."""
+    did, others = await about_them(db, admin, *(one.order_id for one in disputes)), await who_else_writes(db, admin, *(one.order for one in disputes))
+    left = await left_of(db, *(one for one in disputes if one.status not in (DisputeStatus.RESOLVED, DisputeStatus.CLOSED)))
+    waiting = await nobody_does_it(db, *(one.order for one in disputes if one.id in left))
+    unwritten = await not_recorded(db, *(one.order for one in disputes if one.id in left and one.order.status != OrderStatus.PENDING))
+    with_them = await collected_by(db, [
+        one.order for one in disputes if one.id in left and one.order.status == OrderStatus.CANCELLED and one.order.gold_with_advertiser])
+    about = {}
+    for dispute in disputes:
+        order, goes_back = dispute.order, left.get(dispute.id)
+        about[dispute.id] = {
+            "run": {
+                "name": order.raid_run.name, "is_closed": order.status == OrderStatus.COMPLETED, "price": order.booster_pay_base,
+            } if order.raid_run else None,
+            "gives_back": goes_back and {
+                "gold": goes_back.gold, "balance": goes_back.loyalty + goes_back.affiliate,
+                "is_cancelled": order.status == OrderStatus.CANCELLED,  # then its gold goes back with a receipt
+                # Nobody does it now, or its balance pays a part of it still: all of it goes back by cancelling it, and not with the dispute
+                "cancel_first": order.id in waiting or pays_with_balance_still(order) and goes_back.loyalty + goes_back.affiliate > 0,
+                "is_recorded": order.id not in unwritten,  # if not, its gold goes back once somebody writes it down, and one that waits is cancelled first
+                **({"waits_for_payment": True} if order.status == OrderStatus.PENDING else {}),  # also again: only what has arrived can go back
+            },
+            "with_advertiser": {"name": who.name, "gold": who.has} if goes_back and (who := with_them.get(order.id)) else None,
+            "another_writes": others.get(order.id),
+            "is_about_them": order.id in did,
+        }
+    return about
+
+
+def _reads_the_gold(dispute: Dispute, user: User) -> bool:
+    """Who reads what an order cost in its dispute. The boosters of a raid run do not read what each of its customers paid. The dispute comes
+    with its order."""
+    return not (dispute.order and dispute.order.raid_run_id) or dispute.order.customer_id == user.id or has_permission(user, MANAGE_ORDERS)
+
+
+def _reads_the_balance(dispute: Dispute, user: User) -> bool:
+    """What a customer used of their balance is between them and the admins (schemas/order.py): who does the order only reads the whole amount."""
+    return bool(dispute.order and dispute.order.customer_id == user.id) or has_permission(user, MANAGE_ORDERS)
+
+
+def _filter_context(context: dict | None, is_admin: bool, reads_the_gold: bool = True) -> dict | None:
     """Filter context snapshot for non-admin users.
 
-    Admins see full context. Customers/boosters see redacted booster
-    details in reassignment history.
+    Admins see full context. Customers/boosters see when the booster was
+    changed, not who they were nor what the admin wrote about it, and nothing
+    of the time limits, which the admins set for themselves.
     """
     if not context:
         return None
@@ -592,16 +454,14 @@ def _filter_context(context: dict | None, is_admin: bool) -> dict | None:
     if is_admin:
         return context
 
-    filtered = dict(context)
+    filtered = {name: value for name, value in context.items() if name != "sla_breaches"}
+    if not reads_the_gold:
+        filtered["payment_status"] = {}
 
-    # Redact booster IDs and names from reassignment history
+    # Redact booster IDs and names from reassignment history, and the reasons, which an admin writes for the admins
     if filtered.get("reassignment_history"):
         filtered["reassignment_history"] = [
-            {
-                "reason": r.get("reason"),
-                "created_at": r.get("created_at"),
-            }
-            for r in filtered["reassignment_history"]
+            {"created_at": r.get("created_at")} for r in filtered["reassignment_history"]
         ]
 
     # Redact booster details from multi-booster status
@@ -618,7 +478,7 @@ def _filter_context(context: dict | None, is_admin: bool) -> dict | None:
     if filtered.get("current_booster"):
         filtered["current_booster"] = {"booster_name": "Assigned Booster"}
 
-    # Redact actor names from timeline (keep actor_type)
+    # Redact actor names from timeline (keep actor_type), and the reasons, which name who left a team
     if filtered.get("timeline"):
         filtered["timeline"] = [
             {
@@ -626,7 +486,6 @@ def _filter_context(context: dict | None, is_admin: bool) -> dict | None:
                 "from_value": t.get("from_value"),
                 "to_value": t.get("to_value"),
                 "actor_type": t.get("actor_type"),
-                "reason": t.get("reason"),
                 "created_at": t.get("created_at"),
             }
             for t in filtered["timeline"]
@@ -638,6 +497,7 @@ def _filter_context(context: dict | None, is_admin: bool) -> dict | None:
 @router.post("/disputes")
 async def create_dispute(
     data: DisputeCreate,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     _rl=Depends(rate_limit_strict),
@@ -647,15 +507,17 @@ async def create_dispute(
     from app.models.order import Order
     from sqlalchemy import select
     from sqlalchemy.orm import selectinload
-    import httpx
 
     result = await db.execute(
-        select(Order).options(selectinload(Order.service)).where(Order.id == data.order_id)
+        select(Order).options(selectinload(Order.service), selectinload(Order.booster), WITH_TEAM)
+        .where(Order.id == data.order_id)
     )
     order = result.scalar_one_or_none()
 
     if not order or (order.customer_id != current_user.id and not has_role(current_user, "admin")):
         raise HTTPException(status_code=404, detail="Order not found")
+    if order.customer_id != current_user.id:
+        refuse_unless_can(current_user, MANAGE_ORDERS)
 
     # Only allow disputes on confirmed, in-progress, or completed orders
     from app.models.order import OrderStatus
@@ -675,62 +537,38 @@ async def create_dispute(
             category=data.category,
             subject=data.subject,
             description=data.description,
-            booster_id=order.booster_id,
-            priority=data.priority
+            booster_id=await led_by(db, order),
         )
     except ValueError as e:
         raise HTTPException(status_code=409, detail=str(e))
 
-    # Trigger Discord webhook to create dispute ticket
-    try:
-        _s = get_settings()
-        BOT_WEBHOOK_URL = _s.bot_webhook_url
-        BOT_API_KEY = _s.bot_api_key
-
-        # Get booster discord ID if assigned
-        booster_discord_id = None
-        if order.booster_id:
-            booster_result = await db.execute(
-                select(User).where(User.id == order.booster_id)
-            )
-            booster = booster_result.scalar_one_or_none()
-            if booster:
-                booster_discord_id = booster.discord_id
-
-        # Get service name
-        service_name = order.service.name if order.service else "Custom Order"
-
-        async with httpx.AsyncClient() as client:
-            response = await client.post(
-                f"{BOT_WEBHOOK_URL}/webhook/dispute-created",
-                json={
-                    "dispute_id": str(dispute.id),
-                    "customer_discord_id": current_user.discord_id,
-                    "customer_name": current_user.discord_username,
-                    "booster_discord_id": booster_discord_id,
-                    "order_number": order.order_number,
-                    "service_name": service_name,
-                    "category": data.category,
-                    "subject": data.subject,
-                    "description": data.description,
-                    "priority": data.priority or 1
-                },
-                headers={"X-Bot-Key": BOT_API_KEY},
-                timeout=10.0
-            )
-
-            if response.status_code == 200:
-                response_data = response.json()
-                channel_id = response_data.get("channel_id")
-                if channel_id:
-                    # Update dispute with discord channel ID
-                    dispute.discord_channel_id = channel_id
-    except httpx.HTTPError as e:
-        logger.warning("Failed to create Discord dispute ticket: %s", e)
-        # Don't fail the request if Discord webhook fails
-
-    # Always commit — dispute must persist regardless of webhook outcome
+    # Saved before anybody hears of it: Discord would keep the channel of a dispute that does not exist.
     await db.commit()
+
+    # Who reads the channel besides the customer: the booster, or the whole team with its leader first
+    boosters = [place.booster for state, place in team_of(order) if state != "former"]
+    if not boosters and dispute.booster_id:
+        boosters = [await db.get(User, dispute.booster_id)]
+    customer = await db.get(User, order.customer_id)  # an admin can open it for them
+    await db.commit()  # it only read: the bot can take seconds, and needs no connection
+    channel = await tell_bot("dispute-created", {
+        "dispute_id": str(dispute.id),
+        "customer_discord_id": customer.discord_id,
+        "customer_name": customer.discord_username,
+        "booster_discord_ids": [booster.discord_id for booster in boosters],
+        "order_number": order.order_number,
+        "service_name": order.sold_as(order.service),
+        "category": data.category,
+        "subject": data.subject,
+        "description": data.description,
+    })
+    if channel and channel.get("channel_id"):
+        dispute.discord_channel_id = channel["channel_id"]
+        await db.commit()
+    elif has_bot():
+        await announce_no_dispute_ticket(db, order, current_user, dispute, background_tasks)
+    if customer.id != current_user.id:
+        await announce_dispute_for_them(db, order, dispute, background_tasks, has_ticket=dispute.discord_channel_id is not None)
     await db.refresh(dispute)
 
     return {
@@ -749,9 +587,12 @@ async def update_dispute_status(
     current_user: User = require_permission(MANAGE_ORDERS)
 ):
     """Update dispute status (admin only)."""
-    dispute = await operations_service.update_dispute_status(
-        db, dispute_id, data.status, data.assigned_to
-    )
+    try:
+        dispute = await operations_service.update_dispute_status(
+            db, dispute_id, data.status, data.assigned_to
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e))
     if not dispute:
         raise HTTPException(status_code=404, detail="Dispute not found")
 
@@ -759,18 +600,24 @@ async def update_dispute_status(
     return {"message": "Status updated", "status": dispute.status.value}
 
 
+# The ends of a dispute that are against its booster, and what they are called in the bell
+PENALTIES = {DisputeResolution.BOOSTER_WARNING: "You Have a Warning"}
+
+
 @router.post("/disputes/{dispute_id}/resolve")
 async def resolve_dispute(
     dispute_id: uuid.UUID,
     data: DisputeResolve,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     current_user: User = require_permission(MANAGE_ORDERS)
 ):
     """Resolve a dispute (admin only)."""
-    from app.models.order import Order
-    from sqlalchemy import select
-    import httpx
-
+    order = await db.scalar(select(Order).join(Dispute, Dispute.order_id == Order.id).where(Dispute.id == dispute_id))
+    if order and order.id in await about_them(db, current_user, order.id):
+        raise HTTPException(403, "You did this order, or led it, so another admin solves its dispute.")
+    if order and (data.refund_amount or data.resolution_type in (DisputeResolution.FULL_REFUND, DisputeResolution.PARTIAL_REFUND)):
+        await refuse_gold_of_ones_own(db, current_user, order, is_locked=False)
     try:
         dispute = await operations_service.resolve_dispute(
             db, dispute_id,
@@ -805,8 +652,16 @@ async def resolve_dispute(
         },
     )
 
-    # Reverse affiliate commission on full refund
-    if data.resolution_type.value == "full_refund":
+    order = await db.get(Order, dispute.order_id)
+    is_seat, given_back, to_give = bool(order and order.raid_run_id), None, 0  # to_give: of its gold, what no admin has given yet
+    if is_seat and dispute.refund_amount:  # what is decided of a seat is done, when its run is closed or now if it was
+        given_back = await decide_return(db, order, dispute.refund_amount, current_user)
+        dispute.refund_balance = given_back and given_back.loyalty + given_back.affiliate
+    elif not is_seat:
+        given_back = await give_balance(db, order, dispute, current_user)
+
+    # Whatever the answer is called, and also if it was given back in two
+    if dispute.refund_amount and order and await all_went_back(db, order):
         from app.services.marketing_service import marketing_service
         await marketing_service.reverse_affiliate_commission(db, dispute.order_id)
 
@@ -823,89 +678,63 @@ async def resolve_dispute(
             details={
                 "dispute_id": str(dispute.id),
                 "refund_amount": dispute.refund_amount,
+                **({"refund_balance": dispute.refund_balance} if dispute.refund_balance else {}),
                 "resolution_type": data.resolution_type.value,
             },
         )
-
-    # Get order and user information for webhook
-    try:
-        # Get customer discord ID
-        customer_result = await db.execute(
-            select(User).where(User.id == dispute.customer_id)
-        )
-        customer = customer_result.scalar_one_or_none()
-        customer_discord_id = customer.discord_id if customer else None
-
-        # Get booster discord ID
-        booster_discord_id = None
-        if dispute.booster_id:
-            booster_result = await db.execute(
-                select(User).where(User.id == dispute.booster_id)
-            )
-            booster = booster_result.scalar_one_or_none()
-            if booster:
-                booster_discord_id = booster.discord_id
-
-        # Get order number
-        order_result = await db.execute(
-            select(Order).where(Order.id == dispute.order_id)
-        )
-        order = order_result.scalar_one_or_none()
-        order_number = order.order_number if order else "Unknown"
-
-        # Send webhook to bot
-        _s = get_settings()
-        BOT_WEBHOOK_URL = _s.bot_webhook_url
-        BOT_API_KEY = _s.bot_api_key
-
-        async with httpx.AsyncClient() as client:
-            await client.post(
-                f"{BOT_WEBHOOK_URL}/webhook/dispute-resolved",
-                json={
-                    "discord_channel_id": dispute.discord_channel_id,
-                    "customer_discord_id": customer_discord_id,
-                    "booster_discord_id": booster_discord_id,
-                    "order_number": order_number,
-                    "resolution_type": data.resolution_type.value,
-                    "resolution_notes": data.resolution_notes,
-                    "refund_amount": data.refund_amount
-                },
-                headers={"X-Bot-Key": BOT_API_KEY},
-                timeout=10.0
-            )
-    except httpx.HTTPError as e:
-        logger.warning("Error sending dispute resolution webhook: %s", e)
 
     # --- In-app notifications for customer and booster ---
     from app.services.notification_service import create_notification
     from app.models.notification import NotificationType
 
+    ended = DISPUTE_ENDS[data.resolution_type.value]
     # Customer notification
+    their_page = f"/disputes?dispute={dispute.id}"
     refund_text = f" Refund: {dispute.refund_amount:,}g." if dispute.refund_amount is not None and dispute.refund_amount > 0 else ""
-    await create_notification(
-        db,
-        user_id=dispute.customer_id,
-        notification_type=NotificationType.DISPUTE_RESOLVED,
-        title=f"Dispute Resolved: {data.resolution_type.value.replace('_', ' ').title()}",
-        message=f"Your dispute for order #{cached_order_number} has been resolved.{refund_text}",
-        order_id=dispute.order_id,
-    )
+    if given_back:
+        # The gold of a seat, and of an order that is cancelled, has the receipt of every refund. An admin can have given the one of another
+        # before they solved it
+        receipt = is_seat or order.status == OrderStatus.CANCELLED
+        had = 0 if receipt else await given_before(db, dispute, given_back.gold)
+        to_give = given_back.gold - had
+        refund_text = " " + what_comes_back(
+            to_give, given_back.loyalty + given_back.affiliate, BY_A_DISPUTE, had=had, receipt=receipt, paid=order.paid_a_debt)
+    elif is_seat and refund_text:
+        refund_text = f" {dispute.refund_amount:,}g goes back to you when {order.raid_run.name} is closed."
+    # An admin can have opened it for them: that one hears that it is over, and what goes back is only for the customer
+    hears = {dispute.customer_id: f"The dispute that you opened for order {cached_order_number} has been resolved."}
+    hears[order.customer_id] = f"Your dispute for order {cached_order_number} has been resolved.{refund_text}"
+    for user_id, message in hears.items():
+        await create_notification(
+            db,
+            user_id=user_id,
+            notification_type=NotificationType.DISPUTE_RESOLVED,
+            title=f"Dispute Resolved: {ended}",
+            message=message,
+            order_id=dispute.order_id,
+            url=their_page,
+        )
 
     # Booster notification (if booster is assigned)
     if dispute.booster_id:
-        is_penalty = data.resolution_type in (DisputeResolution.BOOSTER_WARNING, DisputeResolution.BOOSTER_SUSPENDED)
-        booster_title = "Warning Issued" if is_penalty else "Dispute Resolved"
+        penalty = PENALTIES.get(data.resolution_type)
+        why = textwrap.shorten(data.resolution_notes, 300, placeholder="…").rstrip(".")  # all of it is in its page
         await create_notification(
             db,
             user_id=dispute.booster_id,
-            notification_type=NotificationType.BOOSTER_WARNING_ISSUED if is_penalty else NotificationType.DISPUTE_RESOLVED,
-            title=booster_title,
-            message=f"Dispute for order #{cached_order_number} resolved: {data.resolution_type.value.replace('_', ' ')}.",
+            notification_type=NotificationType.BOOSTER_WARNING_ISSUED if penalty else NotificationType.DISPUTE_RESOLVED,
+            title=penalty or "Dispute Resolved",
+            message=(
+                f"It comes from the dispute about order {cached_order_number}: “{why}”. If you do not agree, tell us with /ticket in Discord."
+                if penalty else f"The dispute about order {cached_order_number} is resolved: {ended}."
+            ),
             order_id=dispute.order_id,
+            url=their_page,
         )
 
     # --- Booster warning tracking ---
-    if data.resolution_type in (DisputeResolution.BOOSTER_WARNING, DisputeResolution.BOOSTER_SUSPENDED) and dispute.booster_id:
+    WARNING_THRESHOLD, warned = 3, None
+    if data.resolution_type in PENALTIES and dispute.booster_id:
         # Atomic SQL increment to prevent lost updates under concurrency
         from sqlalchemy import update as sa_update
         await db.execute(
@@ -917,23 +746,39 @@ async def resolve_dispute(
 
         # Re-read the updated count
         booster_q = await db.execute(select(User).where(User.id == dispute.booster_id))
-        booster_user = booster_q.scalar_one_or_none()
-
-        # Threshold alert: notify admins exactly when threshold is reached (not every time after)
-        WARNING_THRESHOLD = 3
-        if booster_user and booster_user.warning_count == WARNING_THRESHOLD:
-            from app.models.user import UserRole
-            admin_q = await db.execute(select(User).where(User.roles.contains(["admin"])))
-            for admin in admin_q.scalars().all():
-                await create_notification(
-                    db,
-                    user_id=admin.id,
-                    notification_type=NotificationType.BOOSTER_WARNING_ISSUED,
-                    title=f"Booster Warning Threshold: {booster_user.discord_username}",
-                    message=f"Booster {booster_user.discord_username} has {booster_user.warning_count} warnings. Review for potential deactivation.",
-                )
+        warned = booster_q.scalar_one_or_none()
 
     # Always commit — resolution + audit + notifications must persist
+    await db.commit()
+
+    customer = await db.get(User, order.customer_id)
+    booster = await db.get(User, dispute.booster_id) if dispute.booster_id else None
+    background_tasks.add_task(tell_bot, "dispute-resolved", {
+        "dispute_id": str(dispute.id),
+        "discord_channel_id": dispute.discord_channel_id,
+        "customer_discord_id": customer.discord_id if customer else None,
+        "booster_discord_id": booster.discord_id if booster else None,
+        "order_number": cached_order_number,
+        "resolution_type": data.resolution_type.value,
+        "resolution_notes": data.resolution_notes,
+        # What was decided: a full refund comes without an amount. The channel of a seat has the boosters of its run, who do not read it: it is
+        # only in the private message of its customer
+        "refund_amount": None if is_seat else dispute.refund_amount,
+        "for_customer": refund_text.strip() or None,
+    })
+    if is_seat or dispute.refund_balance:
+        await announce_balance(order)
+    if to_give and order.status != OrderStatus.CANCELLED:  # all the gold of a cancelled one was to go back already
+        await tell_gold_to_give_back(db, [order.id], background_tasks)
+    if is_seat:
+        await refresh_pages(db, order.raid_run, [])
+    # Exactly when they reach them, and not every time after. Suspending somebody is in Users.
+    if warned and warned.warning_count == WARNING_THRESHOLD:
+        await tell_admins(
+            db, MANAGE_USERS, f"Booster Warning Threshold: {warned.discord_username}",
+            f"Booster {warned.discord_username} has {warned.warning_count} warnings. Review for potential deactivation.",
+            f"/admin/people/users?user={warned.id}", kind=NotificationType.BOOSTER_WARNING_ISSUED, tasks=background_tasks, discord=Discord.CHANNEL, push=False,
+        )
     await db.commit()
 
     return {
@@ -943,42 +788,11 @@ async def resolve_dispute(
     }
 
 
-@router.post("/disputes/{dispute_id}/messages")
-async def add_dispute_message(
-    dispute_id: uuid.UUID,
-    data: DisputeMessageCreate,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
-):
-    """Add a message to a dispute."""
-    # Verify participant access
-    dispute = await operations_service.get_dispute(db, dispute_id)
-    if not dispute:
-        raise HTTPException(status_code=404, detail="Dispute not found")
-    is_admin = has_role(current_user, "admin")
-    is_participant = dispute.customer_id == current_user.id or dispute.booster_id == current_user.id
-    if not is_admin and not is_participant:
-        raise HTTPException(status_code=403, detail="Access denied")
-    # Internal notes only for admins
-    if data.is_internal and not has_role(current_user, "admin"):
-        raise HTTPException(status_code=403, detail="Only admins can add internal notes")
-
-    message = await operations_service.add_dispute_message(
-        db, dispute_id, current_user.id, data.message, data.is_internal
-    )
-    await db.commit()
-
-    return {
-        "message": "Message added",
-        "id": str(message.id)
-    }
-
-
-@router.post("/disputes/{dispute_id}/evidence")
+@router.post("/disputes/{dispute_id}/evidence", dependencies=[Depends(rate_limit_evidence)])
 async def add_dispute_evidence(
     dispute_id: uuid.UUID,
     file: UploadFile = File(...),
-    description: Optional[str] = None,
+    description: Optional[str] = Form(None, max_length=500),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
@@ -987,13 +801,14 @@ async def add_dispute_evidence(
     dispute = await operations_service.get_dispute(db, dispute_id)
     if not dispute:
         raise HTTPException(status_code=404, detail="Dispute not found")
-    is_admin = has_role(current_user, "admin")
-    is_participant = dispute.customer_id == current_user.id or dispute.booster_id == current_user.id
-    if not is_admin and not is_participant:
-        raise HTTPException(status_code=403, detail="Access denied")
+    await _refuse_unless_takes_part(db, dispute, current_user)
     # Block evidence uploads on resolved/closed disputes
     if dispute.status in (DisputeStatus.RESOLVED, DisputeStatus.CLOSED):
         raise HTTPException(status_code=400, detail="Cannot add evidence to a resolved or closed dispute")
+    try:
+        await operations_service.refuse_more_evidence(db, dispute_id, lock=False)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     # Read file content in chunks with a 10 MB hard limit (evidence files)
     max_size = 10 * 1024 * 1024  # 10 MB
     chunk_size = 1024 * 1024     # 1 MB
@@ -1014,7 +829,8 @@ async def add_dispute_evidence(
 
     # Validate via magic bytes
     try:
-        ext, file_type = validate_evidence_upload(content)
+        content, ext, file_type = validate_evidence_upload(content)
+        await operations_service.refuse_more_evidence(db, dispute_id, lock=True)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -1039,107 +855,8 @@ async def add_dispute_evidence(
     return {
         "message": "Evidence uploaded",
         "id": str(evidence.id),
-        "file_url": file_url
+        "file_url": signed(file_url)
     }
-
-
-# ==================== CAPACITY ENDPOINTS ====================
-
-@router.get("/capacity/service/{service_id}")
-async def get_service_capacity(
-    service_id: uuid.UUID,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = require_permission(MANAGE_ORDERS)
-):
-    """Get service capacity settings."""
-    capacity = await operations_service.get_service_capacity(db, service_id)
-    if not capacity:
-        return {"has_limits": False}
-
-    return {
-        "has_limits": True,
-        "max_daily_orders": capacity.max_daily_orders,
-        "max_weekly_orders": capacity.max_weekly_orders,
-        "max_concurrent_orders": capacity.max_concurrent_orders,
-        "current_daily": capacity.current_daily,
-        "current_weekly": capacity.current_weekly,
-        "current_concurrent": capacity.current_concurrent
-    }
-
-
-@router.put("/capacity/service/{service_id}")
-async def set_service_capacity(
-    service_id: uuid.UUID,
-    data: ServiceCapacityUpdate,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = require_permission(MANAGE_ORDERS)
-):
-    """Set service capacity limits."""
-    capacity = await operations_service.set_service_capacity(
-        db, service_id,
-        max_daily=data.max_daily_orders,
-        max_weekly=data.max_weekly_orders,
-        max_concurrent=data.max_concurrent_orders
-    )
-
-    return {"message": "Capacity updated", "id": str(capacity.id)}
-
-
-@router.get("/capacity/service/{service_id}/check")
-async def check_service_capacity(
-    service_id: uuid.UUID,
-    db: AsyncSession = Depends(get_db)
-):
-    """Check if a service has capacity available (public).
-
-    Returns only availability boolean and reason — internal metrics are stripped
-    to prevent leaking capacity details to unauthenticated callers.
-    """
-    result = await operations_service.check_service_capacity(db, service_id)
-    return {"available": result["available"], "reason": result.get("reason")}
-
-
-@router.get("/capacity/booster/{booster_id}")
-async def get_booster_capacity(
-    booster_id: uuid.UUID,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = require_permission(MANAGE_ORDERS)
-):
-    """Get booster capacity settings."""
-    return await operations_service.check_booster_capacity(db, booster_id)
-
-
-@router.put("/capacity/booster/{booster_id}")
-async def set_booster_capacity(
-    booster_id: uuid.UUID,
-    data: BoosterCapacityUpdate,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = require_permission(MANAGE_ORDERS)
-):
-    """Set booster capacity limits."""
-    from app.models.operations import BoosterCapacity
-    from sqlalchemy import select
-
-    result = await db.execute(
-        select(BoosterCapacity).where(BoosterCapacity.booster_id == booster_id)
-    )
-    capacity = result.scalar_one_or_none()
-
-    if not capacity:
-        capacity = BoosterCapacity(
-            booster_id=booster_id,
-            max_concurrent_orders=data.max_concurrent_orders,
-            max_daily_orders=data.max_daily_orders
-        )
-        db.add(capacity)
-    else:
-        capacity.max_concurrent_orders = data.max_concurrent_orders
-        if data.max_daily_orders is not None:
-            capacity.max_daily_orders = data.max_daily_orders
-
-    await db.commit()
-
-    return {"message": "Capacity updated"}
 
 
 # ==================== SLA ENDPOINTS ====================
@@ -1151,16 +868,19 @@ async def list_sla_configs(
 ):
     """List all SLA configurations."""
     from app.models.operations import SLAConfig
+    from app.models.service import Service
     from sqlalchemy import select
 
-    result = await db.execute(select(SLAConfig).where(SLAConfig.is_active == True))
-    configs = result.scalars().all()
+    configs = (await db.execute(
+        select(SLAConfig, Service.name).outerjoin(Service, Service.id == SLAConfig.service_id).where(SLAConfig.is_active.is_(True))
+    )).all()
 
     return {
         "configs": [
             {
                 "id": str(c.id),
                 "service_id": str(c.service_id) if c.service_id else None,
+                "service_name": service_name,
                 "category": c.category,
                 "is_global": c.service_id is None and c.category is None,
                 "max_assignment_time": c.max_assignment_time,
@@ -1172,7 +892,7 @@ async def list_sla_configs(
                 "notify_admin_on_warning": c.notify_admin_on_warning,
                 "notify_admin_on_breach": c.notify_admin_on_breach
             }
-            for c in configs
+            for c, service_name in configs
         ]
     }
 
@@ -1200,7 +920,7 @@ async def create_sla_config(
     )
     await db.commit()
 
-    return {"message": "SLA config saved", "id": str(config.id)}
+    return {"message": "Time limits saved", "id": str(config.id)}
 
 
 @router.put("/sla/config/{config_id}")
@@ -1219,7 +939,7 @@ async def update_sla_config(
     config = result.scalar_one_or_none()
 
     if not config:
-        raise HTTPException(status_code=404, detail="SLA config not found")
+        raise HTTPException(status_code=404, detail="Time limits not found")
 
     # Cross-validate thresholds against existing values when only one is provided
     new_warning = data.warning_threshold if data.warning_threshold is not None else config.warning_threshold
@@ -1232,7 +952,7 @@ async def update_sla_config(
         config.max_assignment_time = data.max_assignment_time
     if data.max_start_time is not None:
         config.max_start_time = data.max_start_time
-    if data.max_completion_time is not None:
+    if "max_completion_time" in data.model_fields_set:  # a null is an answer too: the expected duration of the service
         config.max_completion_time = data.max_completion_time
     if data.warning_threshold is not None:
         config.warning_threshold = data.warning_threshold
@@ -1246,7 +966,7 @@ async def update_sla_config(
         config.notify_admin_on_breach = data.notify_admin_on_breach
 
     await db.commit()
-    return {"message": "SLA config updated", "id": str(config.id)}
+    return {"message": "Time limits saved", "id": str(config.id)}
 
 
 @router.delete("/sla/config/{config_id}")
@@ -1264,33 +984,11 @@ async def delete_sla_config(
     config = result.scalar_one_or_none()
 
     if not config:
-        raise HTTPException(status_code=404, detail="SLA config not found")
+        raise HTTPException(status_code=404, detail="Time limits not found")
 
     config.is_active = False
     await db.commit()
-    return {"message": "SLA config deleted"}
-
-
-@router.get("/sla/check/{order_id}")
-async def check_order_sla(
-    order_id: uuid.UUID,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = require_permission(MANAGE_ORDERS)
-):
-    """Check SLA status for an order."""
-    from app.models.order import Order
-    from sqlalchemy import select
-    from sqlalchemy.orm import selectinload
-
-    result = await db.execute(
-        select(Order).options(selectinload(Order.service)).where(Order.id == order_id)
-    )
-    order = result.scalar_one_or_none()
-
-    if not order:
-        raise HTTPException(status_code=404, detail="Order not found")
-
-    return await operations_service.check_order_sla(db, order)
+    return {"message": "Time limits deleted"}
 
 
 @router.get("/sla/breaches")
@@ -1301,7 +999,7 @@ async def list_sla_breaches(
     current_user: User = require_permission(MANAGE_ORDERS)
 ):
     """List SLA breaches."""
-    breaches = await operations_service.get_sla_breaches(db, status=status, limit=limit)
+    breaches, total = await operations_service.get_sla_breaches(db, status=status, limit=limit)
 
     return {
         "breaches": [
@@ -1318,7 +1016,8 @@ async def list_sla_breaches(
                 "created_at": b.created_at.isoformat()
             }
             for b in breaches
-        ]
+        ],
+        "total": total,
     }
 
 
@@ -1334,7 +1033,7 @@ async def get_sla_stats(
 
 @router.get("/sla/active", response_model=SLAActiveResponse)
 async def get_active_sla_status(
-    status_filter: Optional[str] = Query(None, description="Comma-separated SLA statuses: warning,critical,breached"),
+    status_filter: Optional[str] = Query(None, description="Which states of the time limits, with commas: warning,critical,breached"),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     db: AsyncSession = Depends(get_db),
@@ -1342,60 +1041,29 @@ async def get_active_sla_status(
 ):
     """Batch SLA status for all active orders (admin dashboard).
 
-    Returns SLA check results for every PENDING, CONFIRMED, or IN_PROGRESS order.
+    Returns SLA check results for every CONFIRMED, ROLLING, or IN_PROGRESS order.
     Optionally filters to only orders whose worst SLA status matches *status_filter*.
     """
-    from app.models.order import Order, OrderStatus
-    from sqlalchemy import select
-    from sqlalchemy.orm import selectinload
-
-    result = await db.execute(
-        select(Order)
-        .options(selectinload(Order.service), selectinload(Order.booster))
-        .where(Order.status.in_([
-            OrderStatus.PENDING,
-            OrderStatus.CONFIRMED,
-            OrderStatus.IN_PROGRESS,
-        ]))
-    )
-    orders = result.scalars().all()
-
-    # Parse optional status filter
-    allowed_statuses = None
-    if status_filter:
-        allowed_statuses = {s.strip().lower() for s in status_filter.split(",")}
-
-    items = []
-    for order in orders:
-        try:
-            sla = await operations_service.check_order_sla(db, order)
-        except Exception:
-            logger.exception("SLA check failed for order %s", order.id)
-            continue
-
-        overall = sla.get("status", "ok")
-
-        if allowed_statuses and overall not in allowed_statuses:
-            continue
-
-        items.append({
-            "order_id": str(order.id),
-            "order_number": order.order_number,
-            "service_name": order.service.name if order.service else None,
-            "status": order.status.value,
-            "booster_name": order.booster.discord_username if order.booster else None,
-            "sla_status": overall,
-            "completion_source": sla.get("completion_source"),
-            "breaches": sla.get("breaches", []),
-            "config": sla.get("config"),
-        })
-
-    total = len(items)
-    paginated = items[offset:offset + limit]
+    wanted = {s.strip().lower() for s in status_filter.split(",")} if status_filter else None
+    checked = await operations_service.get_sla_status(db, wanted)
 
     return {
-        "total": total,
+        "total": len(checked),
+        "by_status": Counter(sla["status"] for _, sla in checked),
         "limit": limit,
         "offset": offset,
-        "orders": paginated,
+        "orders": [
+            {
+                "order_id": str(order.id),
+                "order_number": order.order_number,
+                "service_name": order.sold_as(order.service),
+                "status": order.status.value,
+                "booster_name": order.booster.discord_username if order.booster else None,
+                "sla_status": sla["status"],
+                "completion_source": sla["completion_source"],
+                "breaches": sla["breaches"],
+                "config": sla.get("config"),
+            }
+            for order, sla in checked[offset:offset + limit]
+        ],
     }

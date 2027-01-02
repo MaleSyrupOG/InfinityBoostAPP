@@ -73,7 +73,7 @@ require_yq() {
 }
 
 # Read a value from tenant.yaml. Usage: yaml_get <tenant_id> <path>
-# Example: yaml_get oblivion '.brand.name'
+# Example: yaml_get larkspire '.brand.name'
 yaml_get() {
   local tenant_id="$1" path="$2"
   local yaml_file="$TENANTS_DIR/$tenant_id/tenant.yaml"
@@ -1222,10 +1222,10 @@ Commands:
   list                             List all tenants and status
 
 Examples:
-  $(basename "$0") create oblivion
-  $(basename "$0") update oblivion --migrate
+  $(basename "$0") create larkspire
+  $(basename "$0") update larkspire --migrate
   $(basename "$0") update-all
-  $(basename "$0") destroy oblivion --drop-db
+  $(basename "$0") destroy larkspire --drop-db
   $(basename "$0") list
 EOF
   exit 1
@@ -1338,24 +1338,24 @@ Deploy branded clones of the Infinity Boost platform for new clients.
 ### 1. Create tenant config
 
 ```bash
-mkdir -p tenants/oblivion/assets
+mkdir -p tenants/larkspire/assets
 # Copy brand assets (logo.png, favicon.ico, og-image.png, pwa-192.png, pwa-512.png)
-cp ~/client-assets/* tenants/oblivion/assets/
+cp ~/client-assets/* tenants/larkspire/assets/
 # Edit tenant config
-cp tenants/example/tenant.yaml tenants/oblivion/tenant.yaml
-vim tenants/oblivion/tenant.yaml
+cp tenants/example/tenant.yaml tenants/larkspire/tenant.yaml
+vim tenants/larkspire/tenant.yaml
 ```
 
 ### 2. Set secrets
 
 ```bash
-export OBLIVION_BOT_TOKEN="..."
-export OBLIVION_CLIENT_SECRET="..."
-export OBLIVION_DB_PASSWORD="$(openssl rand -hex 32)"
-export OBLIVION_SECRET_KEY="$(openssl rand -hex 32)"
-export OBLIVION_BOT_API_KEY="$(openssl rand -hex 32)"
-export OBLIVION_VAPID_PRIVATE="..."
-export OBLIVION_VAPID_PUBLIC="..."
+export LARKSPIRE_BOT_TOKEN="..."
+export LARKSPIRE_CLIENT_SECRET="..."
+export LARKSPIRE_DB_PASSWORD="$(openssl rand -hex 32)"
+export LARKSPIRE_SECRET_KEY="$(openssl rand -hex 32)"
+export LARKSPIRE_BOT_API_KEY="$(openssl rand -hex 32)"
+export LARKSPIRE_VAPID_PRIVATE="..."
+export LARKSPIRE_VAPID_PUBLIC="..."
 export REDIS_PASSWORD="..."  # same as existing deployment
 export DB_PASSWORD="..."      # postgres superuser password
 ```
@@ -1363,12 +1363,12 @@ export DB_PASSWORD="..."      # postgres superuser password
 ### 3. Deploy
 
 ```bash
-./cli.sh create oblivion
+./cli.sh create larkspire
 ```
 
 ### 4. Configure DNS
 
-Point `oblivionboost.gg` and `api.oblivionboost.gg` to the VPS via Cloudflare Tunnel.
+Point `larkspire.example` and `api.larkspire.example` to the VPS via Cloudflare Tunnel.
 
 ## Commands
 
@@ -1459,7 +1459,7 @@ This task validates the full pipeline by doing a dry-run of config generation (w
 
 Run:
 ```bash
-ssh root@91.98.234.106 "wget -qO /usr/local/bin/yq https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64 && chmod +x /usr/local/bin/yq && yq --version"
+ssh you@your-server "wget -qO /usr/local/bin/yq https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64 && chmod +x /usr/local/bin/yq && yq --version"
 ```
 Expected: `yq (https://github.com/mikefarah/yq/) version v4.x.x`
 
@@ -1467,14 +1467,14 @@ Expected: `yq (https://github.com/mikefarah/yq/) version v4.x.x`
 
 ```bash
 git push origin main
-ssh root@91.98.234.106 "cd /root/InfinityBoostAPP && git pull origin main"
+ssh you@your-server "cd /opt/InfinityBoostAPP && git pull origin main"
 ```
 
 - [ ] **Step 3: Create a test tenant config on VPS**
 
 ```bash
-ssh root@91.98.234.106 bash <<'REMOTE'
-cd /root/InfinityBoostAPP
+ssh you@your-server bash <<'REMOTE'
+cd /opt/InfinityBoostAPP
 mkdir -p whitelabel/tenants/test-tenant/assets
 
 # Create placeholder assets
@@ -1526,7 +1526,7 @@ Expected: All generated files exist, .env shows tenant-specific values, brand_co
 - [ ] **Step 4: Test CLI help**
 
 ```bash
-ssh root@91.98.234.106 "cd /root/InfinityBoostAPP && chmod +x whitelabel/cli.sh && whitelabel/cli.sh"
+ssh you@your-server "cd /opt/InfinityBoostAPP && chmod +x whitelabel/cli.sh && whitelabel/cli.sh"
 ```
 
 Expected: Usage help text with all 5 commands listed.
@@ -1534,7 +1534,7 @@ Expected: Usage help text with all 5 commands listed.
 - [ ] **Step 5: Test list command (should show empty)**
 
 ```bash
-ssh root@91.98.234.106 "cd /root/InfinityBoostAPP && whitelabel/cli.sh list"
+ssh you@your-server "cd /opt/InfinityBoostAPP && whitelabel/cli.sh list"
 ```
 
 Expected: `No tenants found. Create one with: ./cli.sh create <tenant_id>`

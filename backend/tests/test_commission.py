@@ -1,11 +1,10 @@
 """Unit tests for pure commission calculation functions.
 
 Covers story 6.2: Auto-calculate commissions based on tier rate.
-Tests: integer division, rounding, edge cases, rate helpers, display formatting.
+Tests: integer division, rounding, edge cases, display formatting. The rates are in test_advertiser_rates.py.
 """
 
-from app.services.commission_service import calculate_commission, get_rate_bp, format_rate_display
-from app.models.marketing import AdvertiserTier
+from app.services.commission_service import calculate_commission, format_rate_display
 
 
 # ---------------------------------------------------------------------------
@@ -44,39 +43,14 @@ def test_commission_all_tiers():
     """Verify commission for 100,000 gold across all tier rates."""
     gold = 100_000
     expected = {
-        2500: 25_000,   # Bronze 25%
-        3000: 30_000,   # Silver 30%
-        3500: 35_000,   # Gold 35%
-        3800: 38_000,   # Platinum 38%
-        4000: 40_000,   # Diamond 40%
+        1500: 15_000,   # Bronze 15%
+        2000: 20_000,   # Silver 20%
+        2500: 25_000,   # Gold 25%
+        3000: 30_000,   # Platinum 30%
+        3200: 32_000,   # Diamond 32%
     }
     for bp, expected_commission in expected.items():
         assert calculate_commission(gold, bp) == expected_commission
-
-
-# ---------------------------------------------------------------------------
-# get_rate_bp()
-# ---------------------------------------------------------------------------
-
-
-def test_get_rate_bp_bronze():
-    assert get_rate_bp(AdvertiserTier.BRONZE) == 2500
-
-
-def test_get_rate_bp_silver():
-    assert get_rate_bp(AdvertiserTier.SILVER) == 3000
-
-
-def test_get_rate_bp_gold():
-    assert get_rate_bp(AdvertiserTier.GOLD) == 3500
-
-
-def test_get_rate_bp_platinum():
-    assert get_rate_bp(AdvertiserTier.PLATINUM) == 3800
-
-
-def test_get_rate_bp_diamond():
-    assert get_rate_bp(AdvertiserTier.DIAMOND) == 4000
 
 
 # ---------------------------------------------------------------------------
@@ -85,20 +59,20 @@ def test_get_rate_bp_diamond():
 
 
 def test_format_rate_display_bronze():
-    assert format_rate_display(2500) == "25.00%"
+    assert format_rate_display(1500) == "15%"
 
 
 def test_format_rate_display_silver():
-    assert format_rate_display(3000) == "30.00%"
+    assert format_rate_display(2000) == "20%"
 
 
 def test_format_rate_display_gold():
-    assert format_rate_display(3500) == "35.00%"
+    assert format_rate_display(2500) == "25%"
 
 
 def test_format_rate_display_platinum():
-    assert format_rate_display(3800) == "38.00%"
+    assert format_rate_display(3000) == "30%"
 
 
 def test_format_rate_display_diamond():
-    assert format_rate_display(4000) == "40.00%"
+    assert format_rate_display(3200) == "32%"

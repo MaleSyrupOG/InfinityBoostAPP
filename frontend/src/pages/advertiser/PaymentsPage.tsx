@@ -1,159 +1,74 @@
-import { useState } from 'react'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { toast } from 'sonner'
-import { advertiserPaymentsApi } from '../../services/api'
+import type { ReactNode } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import PageTitle from '../../components/PageTitle'
+import { advertiserApi, advertiserPaymentsApi } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
 import { parseDiscordRoles } from '../../utils/discord'
 import { hasRole } from '../../services/api/auth'
-import { formatGold, formatDate } from './shared/advertiserHelpers'
 import type { AdvertiserPayment } from '../../services/api'
-import EmptyState from '../../components/EmptyState'
-import { SEO } from '../../components/SEO'
+import { Loading } from '../../components/InfinityLoader'
+import { ActivePayouts, NoPayouts, PayoutRow } from '../../components/MyPayouts'
+import OrderNumber from '../../components/OrderNumber'
+import BlockTitle from '../../components/ui/BlockTitle'
+import { FailedQuery } from '../../components/ui/QueryError'
+import { debtText } from '../../utils/handOver'
+import { WHERE_THE_CODE_IS } from '../../utils/payouts'
+
+/** Whose gold it was, when no admin gave it: they kept it of an order that they collected, or they gave it back. It goes on after the amount. */
+function whereFrom({ kind, kept_order_number: number, kept_order_cancelled }: AdvertiserPayment): ReactNode {
+  const order = number && <OrderNumber number={number} />
+  if (kind === 'paid_back') return <>paid back{order && <>, kept from {order}</>}</>
+  return kind === 'kept' && <>kept from {order}{kept_order_cancelled && ', which was cancelled'}</>
+}
+
+/** What a payout that is confirmed changes, here and in the rest of the panel. */
+const KEYS = ['advertiser-payments', 'advertiser-earnings', 'advertiser-orders']
 
 function PaymentsPage() {
   const { isAuthenticated, user } = useAuth()
-  const queryClient = useQueryClient()
-  const [paymentCode, setPaymentCode] = useState('')
 
   const hasAccess = isAuthenticated && (
     hasRole(user, 'advertiser') || hasRole(user, 'admin') ||
     parseDiscordRoles(user?.discord_roles).includes(import.meta.env.VITE_ADVERTISER_ROLE_ID)
   )
 
-  const { data: paymentsData, isLoading: paymentsLoading } = useQuery({
+  const payoutsQuery = useQuery({
     queryKey: ['advertiser-payments'],
     queryFn: () => advertiserPaymentsApi.getMyPayments(),
     enabled: hasAccess,
     refetchInterval: 10000,
   })
 
-  const payments = paymentsData?.data
-
-  const confirmPaymentMutation = useMutation({
-    mutationFn: advertiserPaymentsApi.confirm,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['advertiser-payments'] })
-      queryClient.invalidateQueries({ queryKey: ['advertiser-earnings'] })
-      setPaymentCode('')
-      toast.success('Payment confirmed successfully!')
-    },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.detail || 'Failed to confirm payment')
-    },
+  const payouts = payoutsQuery.data?.data
+  const { data: earningsData } = useQuery({
+    queryKey: ['advertiser-earnings'],
+    queryFn: () => advertiserApi.getEarnings(),
+    enabled: hasAccess,
   })
-
-  const handleConfirmPayment = (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!paymentCode) return
-    confirmPaymentMutation.mutate(paymentCode)
-  }
+  const owes = earningsData?.data?.owes ?? 0
 
   return (
-    <div>
-      <SEO title="Payments" description="View your advertiser earnings and payments." keywords="advertiser, payments" noIndex />
-      <h2 className="text-xl font-bold mb-4">Earnings & Payments</h2>
+    <div className="space-y-6">
+      <PageTitle />
 
-      {/* Payment Confirmation */}
-      <div className="bg-gray-700/50 rounded-lg p-4 mb-6">
-        <h3 className="font-medium mb-2">Confirm Payment</h3>
-        <p className="text-sm text-gray-400 mb-3">
-          Enter the payment code you received from an admin to confirm your payment.
+      {owes > 0 && (
+        <p role="status" className="bg-red-500/10 border border-red-500/50 rounded-lg p-4 text-sm text-red-400 break-words">
+          {debtText(owes, earningsData?.data?.pay_back_to)}
         </p>
-        <form onSubmit={handleConfirmPayment} className="flex gap-2">
-          <input
-            type="text"
-            value={paymentCode}
-            onChange={(e) => setPaymentCode(e.target.value.toUpperCase())}
-            placeholder="PAY-XXXXXX"
-            className="flex-1 bg-gray-800 border border-gray-600 rounded px-3 py-2 font-mono"
-          />
-          <button
-            type="submit"
-            disabled={!paymentCode || confirmPaymentMutation.isPending}
-            className="bg-green-600 text-white px-4 py-2 rounded hover:bg-green-500 disabled:opacity-50"
-          >
-            {confirmPaymentMutation.isPending ? 'Confirming...' : 'Confirm'}
-          </button>
-        </form>
-      </div>
-
-      {/* Pending Payments */}
-      {paymentsLoading ? (
-        <div className="text-center py-8 text-gray-400">Loading payments...</div>
-      ) : (
-        <>
-          {payments?.pending && payments.pending.length > 0 && (
-            <div className="mb-6">
-              <h3 className="font-medium mb-3 text-yellow-400">Pending Payments</h3>
-              <div className="space-y-2">
-                {payments.pending.map((payment: AdvertiserPayment) => (
-                  <div key={payment.id} className="bg-gray-700/30 rounded p-3 flex justify-between items-center">
-                    <div>
-                      <div className="font-medium text-wow-gold">{formatGold(payment.amount)}</div>
-                      <div className="text-xs text-gray-400">From: {payment.admin_name}</div>
-                    </div>
-                    <div className="text-right">
-                      <span className={`text-xs px-2 py-1 rounded ${
-                        payment.status === 'awaiting_confirmation'
-                          ? 'bg-yellow-500/20 text-yellow-400'
-                          : 'bg-blue-500/20 text-blue-400'
-                      }`}>
-                        {payment.status.toUpperCase().replace('_', ' ')}
-                      </span>
-                      <div className="text-xs text-gray-500 mt-1">
-                        Expires: {formatDate(payment.expires_at)}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Confirmed Payments */}
-          {payments?.confirmed && payments.confirmed.length > 0 && (
-            <div>
-              <h3 className="font-medium mb-3 text-green-400">Payment History</h3>
-              <div className="space-y-2">
-                {payments.confirmed.map((payment: AdvertiserPayment) => (
-                  <div key={payment.id} className="bg-gray-700/30 rounded p-3 flex justify-between items-center">
-                    <div>
-                      <div className="font-medium text-green-400">{formatGold(payment.amount)}</div>
-                      <div className="text-xs text-gray-400">From: {payment.admin_name}</div>
-                    </div>
-                    <div className="text-right">
-                      <span className="text-xs px-2 py-1 rounded bg-green-500/20 text-green-400">
-                        CONFIRMED
-                      </span>
-                      <div className="text-xs text-gray-500 mt-1">
-                        {payment.confirmed_at ? formatDate(payment.confirmed_at) : ''}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {(!payments?.pending?.length && !payments?.confirmed?.length) && (
-            <EmptyState
-              variant="earnings"
-              title="No Payments Yet"
-              description="Your payment history will appear here once you start receiving payments."
-            />
-          )}
-
-          {/* Total Earned */}
-          {payments && (
-            <div className="mt-6 pt-4 border-t border-gray-700">
-              <div className="flex justify-between items-center">
-                <span className="text-gray-400">Total Confirmed Payments:</span>
-                <span className="text-2xl font-bold text-green-400">{formatGold(payments.total_earned)}</span>
-              </div>
-            </div>
-          )}
-        </>
       )}
+
+      {/* An admin can give the code before they say that they sent the gold */}
+      {!!payouts?.pending?.length && (
+        <ActivePayouts payouts={payouts.pending} takesCode={['awaiting_confirmation', 'pending']} whereItIs={WHERE_THE_CODE_IS.advertiser} confirm={advertiserPaymentsApi.confirm} keys={KEYS} />
+      )}
+
+      <section aria-labelledby="payout-history" className="card p-4 sm:p-6">
+        <BlockTitle id="payout-history">Payout History</BlockTitle>
+        {payoutsQuery.isLoading ? <Loading>Loading your payouts...</Loading>
+          : payoutsQuery.isLoadingError ? <FailedQuery query={payoutsQuery} what="your payouts" />
+            : payouts?.confirmed?.length ? <ul>{payouts.confirmed.map((payout) => <PayoutRow key={payout.id} payout={payout} what={whereFrom(payout)} />)}</ul>
+              : <NoPayouts />}
+      </section>
     </div>
   )
 }

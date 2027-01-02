@@ -12,13 +12,12 @@ class Config:
     # REQUIRED - Discord bot token from Developer Portal
     BOT_TOKEN = os.getenv("DISCORD_BOT_TOKEN", "")
     GUILD_ID = int(os.getenv("DISCORD_GUILD_ID", "0"))
-    DATABASE_URL = os.getenv("DATABASE_URL", "")
     API_URL = os.getenv("API_URL", "http://backend:8000")
     # REQUIRED - must match backend BOT_API_KEY (generate with: openssl rand -hex 32)
     BOT_API_KEY = os.getenv("BOT_API_KEY", "")
     FRONTEND_URL = (os.getenv("FRONTEND_URL") or "https://infinityboost.me").rstrip("/")
-    # OG preview URL base — backend serves /og/* endpoints for Discord rich previews
-    OG_BASE_URL = (os.getenv("OG_BASE_URL") or os.getenv("API_URL") or "https://api.infinityboost.me").rstrip("/")
+    # The same one as in the e-mails and on the web: one that never expires
+    DISCORD_INVITE_URL = os.getenv("DISCORD_INVITE_URL") or "https://discord.gg/sNNhdhGRXB"
     SLA_ALERT_CHANNEL_ID = int(os.getenv("SLA_ALERT_CHANNEL_ID", "0"))
 
     # Channel IDs (REQUIRED - set these in your .env)
@@ -28,10 +27,15 @@ class Config:
     CREATE_ORDER_CHANNEL_ID = int(os.getenv("CREATE_ORDER_CHANNEL_ID", "0"))
     AUDIT_LOG_CHANNEL_ID = int(os.getenv("AUDIT_LOG_CHANNEL_ID", "0"))
     ORDER_STATUS_CHANNEL_ID = int(os.getenv("ORDER_STATUS_CHANNEL_ID", "0"))
+    RAIDS_CHANNEL_ID = int(os.getenv("RAIDS_CHANNEL_ID", "0"))  # where each run of a raid has its message
     TRANSCRIPT_CHANNEL_ID = int(os.getenv("TRANSCRIPT_CHANNEL_ID", "0"))
     BOOSTER_APPLICATIONS_CHANNEL_ID = int(os.getenv("BOOSTER_APPLICATIONS_CHANNEL_ID", "0"))
     ADVERTISER_APPLICATIONS_CHANNEL_ID = int(os.getenv("ADVERTISER_APPLICATIONS_CHANNEL_ID", "0"))
     DISPUTE_CATEGORY_ID = int(os.getenv("DISPUTE_CATEGORY_ID", "0"))
+
+    # Whoever has this Discord ID is the owner of the website: an admin whatever roles they have here (cogs/base.py). It is
+    # compared as text, so something that is not an ID is nobody's.
+    OWNER_DISCORD_ID = os.getenv("OWNER_DISCORD_ID", "").strip()
 
     # Role IDs
     ADMIN_ROLE_ID = int(os.getenv("ADMIN_ROLE_ID", "0"))
@@ -44,9 +48,7 @@ class Config:
     ) or int(os.getenv("AUDIT_LOG_CHANNEL_ID", "0"))
 
     # Settings
-    BOOSTER_EARNINGS_RATE = float(os.getenv("BOOSTER_EARNINGS_RATE", "0.65"))
     TICKET_INACTIVE_HOURS = int(os.getenv("TICKET_INACTIVE_HOURS", "48"))
-    PAYMENT_DEADLINE_HOURS = int(os.getenv("PAYMENT_DEADLINE_HOURS", "24"))
     PRESENCE_GRACE_MINUTES = int(os.getenv("PRESENCE_GRACE_MINUTES", "5"))
     PRESENCE_MANUAL_OVERRIDE_MINUTES = int(os.getenv("PRESENCE_MANUAL_OVERRIDE_MINUTES", "60"))
 
@@ -62,14 +64,20 @@ class Config:
             missing.append("DISCORD_BOT_TOKEN")
         if not cls.BOT_API_KEY:
             missing.append("BOT_API_KEY")
-        if not cls.DATABASE_URL:
-            missing.append("DATABASE_URL")
         if missing:
             raise RuntimeError(
                 f"Required environment variables are not set: {', '.join(missing)}. "
                 "The bot cannot start without these values."
             )
-        if not cls.SLA_ALERT_CHANNEL_ID:
+        if not cls.alerts_channel_id():
             logger.warning(
-                "SLA_ALERT_CHANNEL_ID is not set; SLA alerts will not be posted to a channel"
+                "Neither SLA_ALERT_CHANNEL_ID nor AUDIT_LOG_CHANNEL_ID is set: what needs an admin is not said in Discord"
             )
+
+        if not cls.TRANSCRIPT_CHANNEL_ID:
+            logger.warning("TRANSCRIPT_CHANNEL_ID is not set: nothing is kept of what was said in a support ticket once it closes")
+
+    @classmethod
+    def alerts_channel_id(cls) -> int:
+        """The channel where all the admins read what needs one of them, and who takes care of it."""
+        return cls.SLA_ALERT_CHANNEL_ID or cls.AUDIT_LOG_CHANNEL_ID

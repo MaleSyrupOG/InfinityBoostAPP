@@ -1,118 +1,13 @@
-"""Tests for customer stats endpoint and list_orders date range / service+booster info."""
+"""The list of the orders of a customer: its dates, and the service and the booster of each one."""
 
 import uuid
 from datetime import datetime, timedelta, timezone
 
-import pytest
 from app.models.order import Order, OrderStatus
-from app.models.customer import Review
 
 
 def _utc_now_naive() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
-
-
-@pytest.fixture
-def _customer_orders_for_stats(db_session, customer_user, booster_user, test_service):
-    """Lazily creates test orders; actual creation happens in the test via await."""
-
-    async def _create():
-        now = _utc_now_naive()
-        orders = []
-
-        # 2 completed orders
-        for i in range(2):
-            order = Order(
-                id=uuid.uuid4(),
-                order_number=f"STATS-C-{uuid.uuid4().hex[:6]}",
-                verification_code=f"VC{i}",
-                customer_id=customer_user.id,
-                booster_id=booster_user.id,
-                service_id=test_service.id,
-                status=OrderStatus.COMPLETED,
-                total_gold=100000 * (i + 1),
-                gold_paid=100000 * (i + 1),
-                character_name="TestChar",
-                character_realm="TestRealm",
-                faction="alliance",
-                region="eu",
-                created_at=now - timedelta(days=10 - i),
-                updated_at=now,
-                completed_at=now,
-            )
-            db_session.add(order)
-            orders.append(order)
-
-        # 1 pending order (should count in total but not completed/gold_spent)
-        pending_order = Order(
-            id=uuid.uuid4(),
-            order_number=f"STATS-P-{uuid.uuid4().hex[:6]}",
-            verification_code="VCP",
-            customer_id=customer_user.id,
-            service_id=test_service.id,
-            status=OrderStatus.PENDING,
-            total_gold=50000,
-            gold_paid=0,
-            character_name="TestChar",
-            character_realm="TestRealm",
-            faction="alliance",
-            region="eu",
-            created_at=now - timedelta(days=5),
-            updated_at=now,
-        )
-        db_session.add(pending_order)
-        orders.append(pending_order)
-
-        # A review for the first completed order
-        review = Review(
-            id=uuid.uuid4(),
-            order_id=orders[0].id,
-            customer_id=customer_user.id,
-            booster_id=booster_user.id,
-            rating=4,
-            is_public=True,
-            created_at=now,
-        )
-        db_session.add(review)
-
-        # A second review
-        review2 = Review(
-            id=uuid.uuid4(),
-            order_id=orders[1].id,
-            customer_id=customer_user.id,
-            booster_id=booster_user.id,
-            rating=5,
-            is_public=True,
-            created_at=now,
-        )
-        db_session.add(review2)
-
-        await db_session.flush()
-        return orders
-
-    return _create
-
-
-async def test_customer_stats_with_orders(customer_client, _customer_orders_for_stats):
-    """GET /customer/stats returns correct aggregated values."""
-    await _customer_orders_for_stats()
-
-    resp = await customer_client.get("/customer/stats")
-    assert resp.status_code == 200
-
-    data = resp.json()
-    assert data["total_orders"] >= 3
-    assert data["completed_orders"] >= 2
-    assert data["total_gold_spent"] >= 300000  # 100k + 200k
-    assert data["average_rating_given"] is not None
-    assert 4.0 <= data["average_rating_given"] <= 5.0
-    assert data["member_since"] is not None
-
-
-async def test_customer_stats_unauthenticated(client):
-    """GET /customer/stats without auth returns 401."""
-    resp = await client.get("/customer/stats")
-    assert resp.status_code == 401
 
 
 async def test_list_orders_date_range(customer_client, db_session, customer_user, test_service):

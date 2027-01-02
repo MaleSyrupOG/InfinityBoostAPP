@@ -1,5 +1,5 @@
 -- IBMacroStats - Macro Performance Tracking
--- Hooks into IBMacros after macro send, tracks keywords from sent macros,
+-- IBMacros tells it each macro that is sent. It counts it, tracks its keywords,
 -- listens for incoming whispers within a 5-minute window, and matches
 -- whisper content against tracked keywords to measure response rates.
 local IBTools = LibStub("AceAddon-3.0"):GetAddon("InfinityBoostTools")
@@ -31,7 +31,7 @@ function Module:OnEnable()
     self.cleanupTimer = self:ScheduleRepeatingTimer("CleanupExpiredTracks", 30)
 
     local cs = IBTools.colorString
-    print(cs .. " [Macro Stats] loaded.")
+    print(cs .. " [Macro Performance] loaded.")
 end
 
 function Module:OnDisable()
@@ -106,11 +106,8 @@ end
 function Module:RecordMacroSend(macroId, macroText, macroName)
     if not macroId or not macroText then return end
 
-    local keywords = ExtractKeywords(macroText)
-    if #keywords == 0 then return end
-
     self.activeTracks[macroId] = {
-        keywords = keywords,
+        keywords = ExtractKeywords(macroText), -- none, if all of its words are short: it was sent all the same
         sentAt = time(),
         responses = 0,
         name = macroName or macroId,
@@ -139,30 +136,27 @@ function Module:OnWhisperReceived(_, message, sender)
     local msgLower = message:lower()
     local now = time()
 
+    -- A whisper answers one macro: with the rotation several of them have the same words, and it is the last one that was sent
+    local answered, last
     for macroId, track in pairs(self.activeTracks) do
         -- Only match within the response window
-        if (now - track.sentAt) <= RESPONSE_WINDOW_SECONDS then
-            local matched = false
+        if (now - track.sentAt) <= RESPONSE_WINDOW_SECONDS and (not last or track.sentAt > last.sentAt) then
             for _, keyword in ipairs(track.keywords) do
                 if msgLower:find(keyword, 1, true) then
-                    matched = true
+                    answered, last = macroId, track
                     break
                 end
             end
-
-            if matched then
-                track.responses = track.responses + 1
-
-                -- Update persisted data
-                local perf = IBTools.db.char.macroPerformance
-                if perf[macroId] then
-                    perf[macroId].totalResponses = perf[macroId].totalResponses + 1
-                end
-
-                -- Only count once per whisper per macro
-                break
-            end
         end
+    end
+    if not answered then return end
+
+    last.responses = last.responses + 1
+
+    -- Update persisted data
+    local perf = IBTools.db.char.macroPerformance
+    if perf[answered] then
+        perf[answered].totalResponses = perf[answered].totalResponses + 1
     end
 end
 
@@ -184,9 +178,8 @@ end
 ------------------------------------------------------------------------
 
 function Module:DrawStatsWindow()
-    local StdUi = LibStub("StdUi")
-    local window = StdUi:Window(UIParent, 500, 400, "|cff00d4ffInfinityBoost|r Macro Performance")
-    window:SetFrameLevel(IBTools:GetNextFrameLevel())
+    local UI = IBTools.UI
+    local window = UI:Window(UIParent, 500, 400, "|cff00d4ffInfinityBoost|r Macro Performance")
     IBTools:RegisterWindow(window, "macrostats")
     window:SetClampedToScreen(true)
 
@@ -203,7 +196,7 @@ function Module:DrawStatsWindow()
     }
 
     for _, col in ipairs(colHeaders) do
-        local lbl = StdUi:Label(window, "|cffaaaaaa" .. col.label .. "|r", 10)
+        local lbl = UI:Label(window, "|cffaaaaaa" .. col.label .. "|r", 10)
         lbl:SetPoint("TOPLEFT", window, "TOPLEFT", col.x, headerY)
     end
 
@@ -227,12 +220,12 @@ function Module:DrawStatsWindow()
     self.statRows = {}
 
     -- Refresh button
-    local refreshBtn = StdUi:Button(window, 80, 25, "Refresh")
+    local refreshBtn = UI:Button(window, 80, 25, "Refresh")
     refreshBtn:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -15, 10)
     refreshBtn:SetScript("OnClick", function() Module:RefreshStatsDisplay() end)
 
     -- Reset button
-    local resetBtn = StdUi:Button(window, 80, 25, "Reset All")
+    local resetBtn = UI:Button(window, 80, 25, "Reset All")
     resetBtn:SetPoint("BOTTOMLEFT", window, "BOTTOMLEFT", 15, 10)
     resetBtn:SetScript("OnClick", function()
         StaticPopup_Show("IB_MACROSTATS_RESET")

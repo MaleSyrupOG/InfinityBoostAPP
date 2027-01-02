@@ -1,8 +1,11 @@
 @import "tailwindcss";
 
 @theme {
-  --font-display: 'Cinzel', Georgia, serif;
-  --font-body: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-display: 'Cinzel Variable', Georgia, serif;
+  --font-body: 'Inter Variable', system-ui, -apple-system, sans-serif;
+
+  /* Tailwind's gray-500 is below 4.5:1 on the card and accent surfaces. */
+  --color-gray-500: #868e9c;
 
   --color-wow-gold: #FFD100;
   --color-wow-alliance: #0078FF;
@@ -22,13 +25,56 @@
   --color-midnight-ember: #f97316;
 }
 
-body {
-  @apply bg-wow-bg text-white;
-  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+@layer base {
+  /* The calendars, the arrows and the lists of the browser are drawn for a dark page. */
+  html {
+    color-scheme: dark;
+  }
+
+  input[type='checkbox'],
+  input[type='radio'] {
+    accent-color: var(--color-wow-gold);
+  }
+
+  body {
+    @apply bg-wow-bg text-white;
+    font-family: var(--font-body);
+  }
+
+  h1, h2 {
+    font-family: var(--font-display);
+  }
 }
 
-h1, h2 {
-  font-family: 'Cinzel', Georgia, serif;
+/* Keep shared classes in a layer so page utilities can override them. */
+@layer components {
+  /* The main button of each moment, the others, and the one of something serious. On a phone each one has room for a finger. */
+  .btn-primary,
+  .btn-secondary,
+  .btn-danger {
+    @apply inline-block content-center text-center font-bold py-2.5 px-5 rounded-lg transition-all duration-300 max-md:min-h-[44px] disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  .btn-primary {
+    @apply bg-wow-gold text-black not-disabled:hover:bg-yellow-400 shadow-[0_0_15px_rgba(255,209,0,0.15)] not-disabled:hover:shadow-[0_0_25px_rgba(255,209,0,0.3)] not-disabled:hover:-translate-y-0.5 active:translate-y-0;
+  }
+
+  .btn-secondary {
+    @apply bg-midnight-purple text-white not-disabled:hover:bg-midnight-ethereal shadow-[0_0_15px_rgba(168,85,247,0.15)] not-disabled:hover:shadow-[0_0_25px_rgba(168,85,247,0.3)] not-disabled:hover:-translate-y-0.5 active:translate-y-0;
+  }
+
+  .btn-danger {
+    @apply border-2 border-red-500 text-red-400 py-2 not-disabled:hover:bg-red-500/20;
+  }
+
+  .card {
+    @apply bg-wow-card rounded-xl p-6 shadow-xl border border-midnight-void/30;
+  }
+
+  .input,
+  .select {
+    @apply bg-midnight-deep border border-midnight-purple/30 rounded-lg px-4 py-2.5 w-full focus:outline-none focus:border-midnight-ethereal focus:ring-2 focus:ring-midnight-ethereal/50 transition-all duration-200;
+  }
 }
 
 /* Subtle dot grid background texture */
@@ -40,26 +86,6 @@ body::after {
   pointer-events: none;
   background-image: radial-gradient(circle, rgba(165, 180, 252, 0.03) 1px, transparent 1px);
   background-size: 24px 24px;
-}
-
-.btn-primary {
-  @apply bg-wow-gold text-black font-bold py-2.5 px-5 rounded-lg hover:bg-yellow-400 transition-all duration-300 shadow-[0_0_15px_rgba(255,209,0,0.15)] hover:shadow-[0_0_25px_rgba(255,209,0,0.3)] hover:-translate-y-0.5 active:translate-y-0;
-}
-
-.btn-secondary {
-  @apply bg-midnight-purple text-white font-bold py-2.5 px-5 rounded-lg hover:bg-midnight-ethereal transition-all duration-300 shadow-[0_0_15px_rgba(168,85,247,0.15)] hover:shadow-[0_0_25px_rgba(168,85,247,0.3)] hover:-translate-y-0.5 active:translate-y-0;
-}
-
-.card {
-  @apply bg-wow-card rounded-xl p-6 shadow-xl border border-midnight-void/30;
-}
-
-.input {
-  @apply bg-midnight-deep border border-midnight-purple/30 rounded-lg px-4 py-2.5 w-full focus:outline-none focus:border-midnight-ethereal focus:ring-2 focus:ring-midnight-ethereal/50 transition-all duration-200;
-}
-
-.select {
-  @apply bg-midnight-deep border border-midnight-purple/30 rounded-lg px-4 py-2.5 w-full focus:outline-none focus:border-midnight-ethereal focus:ring-2 focus:ring-midnight-ethereal/50 transition-all duration-200;
 }
 
 /* Midnight Hero Gradient */
@@ -124,22 +150,6 @@ body::after {
   animation: void-pulse 4s ease-in-out infinite;
 }
 
-/* Notification animation */
-@keyframes slide-in {
-  from {
-    transform: translateX(100%);
-    opacity: 0;
-  }
-  to {
-    transform: translateX(0);
-    opacity: 1;
-  }
-}
-
-.animate-slide-in {
-  animation: slide-in 0.3s ease-out;
-}
-
 /* Scrollbar styling for midnight theme */
 ::-webkit-scrollbar {
   width: 8px;
@@ -157,16 +167,6 @@ body::after {
 
 ::-webkit-scrollbar-thumb:hover {
   background: #6b21a8;
-}
-
-/* Shimmer animation for flash sales */
-@keyframes shimmer {
-  0% { transform: translateX(-100%); }
-  100% { transform: translateX(100%); }
-}
-
-.animate-shimmer {
-  animation: shimmer 2s ease-in-out infinite;
 }
 
 /* Slide up animation for PWA install prompt */
@@ -199,56 +199,6 @@ body::after {
   animation: fade-in 0.2s ease-out forwards;
 }
 
-/* Bounce in animation for success icons */
-@keyframes bounce-in {
-  0% {
-    transform: scale(0);
-    opacity: 0;
-  }
-  50% {
-    transform: scale(1.2);
-  }
-  100% {
-    transform: scale(1);
-    opacity: 1;
-  }
-}
-
-.animate-bounce-in {
-  animation: bounce-in 0.4s ease-out forwards;
-}
-
-/* Toast slide-in from right */
-@keyframes toast-in {
-  from {
-    transform: translateX(100%);
-    opacity: 0;
-  }
-  to {
-    transform: translateX(0);
-    opacity: 1;
-  }
-}
-
-@keyframes toast-out {
-  from {
-    transform: translateX(0);
-    opacity: 1;
-  }
-  to {
-    transform: translateX(100%);
-    opacity: 0;
-  }
-}
-
-.animate-toast-in {
-  animation: toast-in 0.3s ease-out forwards;
-}
-
-.animate-toast-out {
-  animation: toast-out 0.2s ease-in forwards;
-}
-
 /* Slide panel from right */
 @keyframes slide-panel-in {
   from { transform: translateX(100%); }
@@ -257,11 +207,6 @@ body::after {
 
 .animate-slide-panel-in {
   animation: slide-panel-in 0.3s ease-out forwards;
-}
-
-/* Text glow for gold headings */
-.text-glow-gold {
-  text-shadow: 0 0 20px rgba(255, 209, 0, 0.4), 0 0 40px rgba(255, 209, 0, 0.2);
 }
 
 /* Text shimmer animation (gold-to-white cycling gradient) */
@@ -378,36 +323,6 @@ body::after {
   box-shadow: 0 0 20px rgba(96, 165, 250, 0.15);
 }
 
-/* Pulse glow for savings badges */
-@keyframes pulse-glow {
-  0%, 100% {
-    box-shadow: 0 0 5px rgba(34, 197, 94, 0.3);
-  }
-  50% {
-    box-shadow: 0 0 20px rgba(34, 197, 94, 0.5), 0 0 40px rgba(34, 197, 94, 0.2);
-  }
-}
-
-.pulse-glow {
-  animation: pulse-glow 2s ease-in-out infinite;
-}
-
-/* Live indicator green pulse dot */
-@keyframes live-pulse {
-  0%, 100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  50% {
-    opacity: 0.5;
-    transform: scale(1.5);
-  }
-}
-
-.live-dot {
-  animation: live-pulse 1.5s ease-in-out infinite;
-}
-
 /* Staggered entrance animations */
 @keyframes fade-in-up {
   from {
@@ -450,25 +365,6 @@ body::after {
 
 .service-card-glow:hover::after {
   opacity: 1;
-}
-
-/* Shimmer animation for badges/buttons */
-@keyframes shimmer-sweep {
-  0% { transform: translateX(-100%); }
-  100% { transform: translateX(100%); }
-}
-
-.shimmer-on-hover {
-  position: relative;
-  overflow: hidden;
-}
-
-.shimmer-on-hover:hover::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.15), transparent);
-  animation: shimmer-sweep 0.8s ease-in-out;
 }
 
 /* Infinity Loader Animations */
@@ -536,4 +432,18 @@ body::after {
 }  
 .animate-marquee:hover {  
   animation-play-state: paused;  
-} 
+}
+
+/* Keep dashboard scrolling inside its panel when the local selector is present. */
+#root:has(> .local-banner) > .h-screen {
+  height: calc(100dvh - 2.5rem);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

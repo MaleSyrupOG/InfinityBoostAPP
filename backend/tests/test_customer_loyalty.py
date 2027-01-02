@@ -1,18 +1,17 @@
 """Tests for customer loyalty tier system (Stories 7.4 + 7.5).
 
 Covers:
-- Service layer: get_customer_completed_count, evaluate_customer_loyalty,
-  assign_customer_tier, validate_loyalty_configs
+- Service layer: orders_that_count, evaluate_customer_loyalty,
+  assign_customer_tier
 - Integration: GET /customer/tier, GET /customer/tier/history,
   GET /admin/loyalty-tiers, PUT /admin/loyalty-tiers/{tier},
-  POST /admin/loyalty-tiers/evaluate/{user_id},
   POST /admin/loyalty-tiers/override/{user_id}
 - Discount: GET /customer/discount-preview, loyalty discount on order creation
 - Auth: unauthenticated access returns 401
 """
 
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 import pytest_asyncio
@@ -27,10 +26,9 @@ from app.models.order import Order, OrderStatus
 from app.models.user import User, UserRole
 from app.models.audit import AuditLog, AuditAction
 from app.services.customer_tier_service import (
-    get_customer_completed_count,
+    orders_that_count,
     evaluate_customer_loyalty,
     assign_customer_tier,
-    validate_loyalty_configs,
     get_active_loyalty_configs,
 )
 from app.utils.code_generation import generate_payment_code
@@ -113,7 +111,7 @@ class TestGetCustomerCompletedCount:
         self, db_session: AsyncSession, loyalty_customer: User,
         seed_loyalty_tier_configs,
     ):
-        count = await get_customer_completed_count(db_session, loyalty_customer.id)
+        count = await orders_that_count(db_session, loyalty_customer.id)
         assert count == 0
 
     @pytest.mark.asyncio(loop_scope="session")
@@ -145,7 +143,7 @@ class TestGetCustomerCompletedCount:
         db_session.add_all(orders)
         await db_session.flush()
 
-        count = await get_customer_completed_count(db_session, loyalty_customer.id)
+        count = await orders_that_count(db_session, loyalty_customer.id)
         assert count == 3
         await db_session.commit()
 
@@ -270,25 +268,6 @@ class TestAssignCustomerTier:
         await db_session.commit()
 
 
-class TestValidateLoyaltyConfigs:
-    def test_accepts_valid_configs(self):
-        configs = [
-            {"sort_order": 1, "min_completed_orders": 0},
-            {"sort_order": 2, "min_completed_orders": 5},
-            {"sort_order": 3, "min_completed_orders": 15},
-        ]
-        validate_loyalty_configs(configs)  # No exception
-
-    def test_rejects_non_monotonic(self):
-        configs = [
-            {"sort_order": 1, "min_completed_orders": 0},
-            {"sort_order": 2, "min_completed_orders": 10},
-            {"sort_order": 3, "min_completed_orders": 10},  # Not strictly increasing
-        ]
-        with pytest.raises(ValueError, match="strictly increasing"):
-            validate_loyalty_configs(configs)
-
-
 # ---------------------------------------------------------------------------
 # Integration tests: API endpoints
 # ---------------------------------------------------------------------------
@@ -320,6 +299,34 @@ class TestCustomerTierEndpoint:
         assert "page_size" in data
 
     @pytest.mark.asyncio(loop_scope="session")
+    async def test_a_customer_reads_why_their_tier_changed_when_they_look(
+        self, db_session, customer_client, customer_user, test_service, seed_loyalty_tier_configs,
+    ):
+        """They have the orders of a higher tier, and the end of the last one did not give it. The reason was "Self-healing promotion on tier
+        endpoint access": the ones that are saved read as the new ones, and what an admin wrote stays as it is."""
+        needs = await db_session.scalar(select(CustomerLoyaltyTierConfig.min_completed_orders).where(CustomerLoyaltyTierConfig.tier_level == CustomerLoyaltyTier.SILVER))
+        now = _utc_now_naive()
+        db_session.add_all([Order(
+            id=uuid.uuid4(), order_number=f"WOW-{uuid.uuid4().hex[:8].upper()}", verification_code=generate_payment_code(), customer_id=customer_user.id,
+            service_id=test_service.id, status=OrderStatus.COMPLETED, total_gold=10_000, gold_paid=10_000, character_name="Test", character_realm="Realm",
+            faction="alliance", region="eu", created_at=now, updated_at=now,
+        ) for _ in range(needs)])
+        db_session.add_all([CustomerTierHistory(
+            user_id=customer_user.id, old_tier="bronze", new_tier="silver", trigger=trigger, reason=reason, created_at=now - timedelta(days=days),
+        ) for days, trigger, reason in ((1, "admin_override", "A good customer"), (2, "order_completion", "Self-healing promotion on tier endpoint access"))])
+        await db_session.commit()
+
+        assert (await customer_client.get("/customer/tier")).json()["current_tier"] == "silver"
+
+        items = (await customer_client.get("/customer/tier/history")).json()["items"]
+        says = "Promoted for the orders completed so far"
+        assert [(one["new_tier"], one["reason"]) for one in items] == [("silver", says), ("silver", "A good customer"), ("silver", says)]
+        saved = await db_session.scalar(select(AuditLog.details).where(
+            AuditLog.resource_id == str(customer_user.id), AuditLog.action == AuditAction.LOYALTY_TIER_PROMOTED,
+        ).order_by(AuditLog.created_at.desc()).limit(1))
+        assert saved["reason"] == says
+
+    @pytest.mark.asyncio(loop_scope="session")
     async def test_unauthenticated_returns_401(
         self, client, seed_loyalty_tier_configs,
     ):
@@ -341,26 +348,19 @@ class TestAdminLoyaltyTierEndpoints:
         assert len(data) == 5
         assert data[0]["tier_level"] == "bronze"
 
+    @pytest.mark.usefixtures("the_owner")
     @pytest.mark.asyncio(loop_scope="session")
     async def test_update_loyalty_tier_validates_monotonicity(
         self, admin_client, seed_loyalty_tier_configs,
     ):
         # Try to set Silver's min_completed_orders to 0 (same as Bronze) — should fail
+        silver = (await admin_client.get("/admin/loyalty-tiers")).json()[1]
         resp = await admin_client.put("/admin/loyalty-tiers/silver", json={
+            "updated_at": silver["updated_at"],
             "min_completed_orders": 0,
             "discount_percentage": 3,
         })
         assert resp.status_code == 422
-
-    @pytest.mark.asyncio(loop_scope="session")
-    async def test_evaluate_customer_tier(
-        self, admin_client, customer_user, seed_loyalty_tier_configs,
-    ):
-        resp = await admin_client.post(f"/admin/loyalty-tiers/evaluate/{customer_user.id}")
-        assert resp.status_code == 200
-        data = resp.json()
-        assert "evaluated_tier" in data
-        assert "changed" in data
 
     @pytest.mark.asyncio(loop_scope="session")
     async def test_override_customer_tier(
@@ -635,12 +635,12 @@ class TestLoyaltyDiscountOnOrderCreation:
         self, test_app, gold_customer, test_service, db_session,
         seed_loyalty_tier_configs,
     ):
-        """Affiliate balance deducted first, then loyalty discount on remainder.
+        """Loyalty discount on the whole price, then the affiliate balance pays part of the rest.
 
         GOLD tier (5%), affiliate balance 10,000g, service 50,000g (EU):
-        1. After affiliate: 50,000 - 10,000 = 40,000g
-        2. Loyalty discount: 40,000 * 5 // 100 = 2,000g
-        3. Final: 40,000 - 2,000 = 38,000g
+        1. Loyalty discount: 50,000 * 5 // 100 = 2,500g
+        2. After the discount: 50,000 - 2,500 = 47,500g
+        3. Final: 47,500 - 10,000 = 37,500g
         """
         from app.models.marketing import Affiliate
 
@@ -667,27 +667,23 @@ class TestLoyaltyDiscountOnOrderCreation:
             assert resp.status_code == 200, resp.text
             data = resp.json()
 
-            # Affiliate balance was applied first
             assert data["affiliate_balance_used"] == 10000
-            # Loyalty discount applied on remaining amount (40,000g)
+            # Loyalty discount applied on the whole price, not on what the balance leaves
             assert data["loyalty_discount_percentage"] == 5
             assert data["loyalty_tier_at_creation"] == "gold"
-            post_affiliate = 50000 - 10000  # 40,000
-            expected_loyalty = post_affiliate * 5 // 100  # 2,000
-            assert data["loyalty_discount_gold"] == expected_loyalty
+            assert data["loyalty_discount_gold"] == 2500
             # Final total
-            assert data["total_gold"] == post_affiliate - expected_loyalty  # 38,000
+            assert data["total_gold"] == 37500
 
     @pytest.mark.asyncio(loop_scope="session")
     async def test_total_gold_never_below_zero(
         self, test_app, diamond_customer, test_service, db_session,
         seed_loyalty_tier_configs,
     ):
-        """Verify server-side max(total_gold, 0) guard via API call.
+        """The balance never takes more than what the loyalty discount leaves.
 
-        Create an affiliate with huge balance for diamond customer so affiliate
-        eats most of the price, then loyalty discount on the tiny remainder
-        should not go negative.
+        The diamond customer has nearly the whole price in balance, which is more
+        than the discounted price: the total is 0 and never negative.
         """
         from app.models.marketing import Affiliate
 
@@ -720,8 +716,7 @@ class TestLoyaltyDiscountOnOrderCreation:
             })
             assert resp.status_code == 200, resp.text
             data = resp.json()
-            assert data["total_gold"] >= 0
-            assert data["affiliate_balance_used"] > 0
+            assert (data["total_gold"], data["affiliate_balance_used"]) == (0, 44000)  # 12 % less than 50,000
 
     @pytest.mark.asyncio(loop_scope="session")
     async def test_existing_order_creation_still_works_without_tier(

@@ -14,9 +14,9 @@ from app.upload_validation import validate_image_upload
 from app.models.game import Game
 from app.models.service import Service
 from app.schemas.game import GameCreate, GameUpdate, GameResponse
-from app.services.auth import get_admin_user
 from app.permissions import require_permission, MANAGE_CATALOG
 from app.models.user import User
+from app.wording import counted
 
 logger = logging.getLogger(__name__)
 
@@ -49,13 +49,13 @@ async def list_games(db: AsyncSession = Depends(get_db)):
     """List active games (public). Sorted by sort_order."""
     cache_key = "games:list:active"
     
-    # Try cache first
-    cached = await redis_client.get(cache_key)
-    if cached:
-        try:
+    # Try cache first (gracefully degrade if Redis unavailable)
+    try:
+        cached = await redis_client.get(cache_key)
+        if cached:
             return json.loads(cached)
-        except Exception as e:
-            logger.error(f"Failed to parse cached games: {e}")
+    except Exception as e:
+        logger.error("Redis cache read failed for games: %s", e)
 
     result = await db.execute(
         select(Game)
@@ -103,22 +103,6 @@ async def list_all_games(
     counts = dict(count_result.all())
 
     return [_game_to_response(g, counts.get(g.id, 0)) for g in games]
-
-
-@router.get("/{game_id}", response_model=GameResponse)
-async def get_game(game_id: UUID, db: AsyncSession = Depends(get_db)):
-    """Get a specific game by ID."""
-    result = await db.execute(select(Game).where(Game.id == game_id))
-    game = result.scalar_one_or_none()
-    if not game:
-        raise HTTPException(status_code=404, detail="Game not found")
-
-    count_result = await db.execute(
-        select(func.count(Service.id)).where(Service.game_id == game_id)
-    )
-    service_count = count_result.scalar() or 0
-
-    return _game_to_response(game, service_count)
 
 
 @router.post("", response_model=GameResponse)
@@ -212,7 +196,7 @@ async def delete_game(
     if service_count > 0:
         raise HTTPException(
             status_code=400,
-            detail=f"Cannot delete game: {service_count} service(s) are assigned to it. Reassign or remove them first.",
+            detail=f"Cannot delete game: {counted(service_count, 'service is', 'services are')} assigned to it. Reassign or remove them first.",
         )
 
     await db.delete(game)
@@ -254,7 +238,7 @@ async def upload_game_image(
     content = b"".join(chunks)
 
     try:
-        ext = validate_image_upload(content)
+        content, ext = validate_image_upload(content)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 

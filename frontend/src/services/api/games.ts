@@ -34,8 +34,6 @@ export const gamesApi = {
     api.get<Game[]>('/games'),
   listAll: () =>
     api.get<Game[]>('/games/all'),
-  get: (id: string) =>
-    api.get<Game>(`/games/${id}`),
   create: (data: CreateGameData) =>
     api.post<Game>('/games', data),
   update: (id: string, data: Partial<CreateGameData>) =>

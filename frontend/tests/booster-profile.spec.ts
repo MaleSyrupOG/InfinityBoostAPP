@@ -28,7 +28,7 @@ const MOCK_BOOSTER = {
   discord_username: 'TestBooster',
   discord_avatar: null,
   booster_bio: 'Expert M+ and Raid booster with 5 years experience.',
-  booster_specialties: ['Mythic+', 'Raids', 'PvP'],
+  booster_specialties: ['mythic_plus', 'raid', 'pvp'],
   total_completed: 42,
   average_rating: 4.8,
   is_available: true,
@@ -93,11 +93,11 @@ const MOCK_EMPTY_REVIEWS = {
 
 async function mockBoosterApi(
   page: Page,
-  boosterData = MOCK_BOOSTER,
+  boosterData: typeof MOCK_BOOSTER | typeof MOCK_NEW_BOOSTER = MOCK_BOOSTER,
   reviewsData: typeof MOCK_REVIEWS | typeof MOCK_EMPTY_REVIEWS = MOCK_REVIEWS,
 ) {
   await page.route(
-    (url) => url.hostname === 'api.infinityboost.me' || url.pathname.startsWith('/api/'),
+    (url) => url.origin === 'http://localhost:8000' || url.pathname.startsWith('/api/'),
     async (route: Route) => {
       const url = route.request().url();
 
@@ -138,11 +138,11 @@ test.describe('Booster profile page (Story 1.4)', () => {
     await expect(page.getByText('Expert M+ and Raid booster')).toBeVisible();
     await expect(page.getByText('42')).toBeVisible(); // total completed
     await expect(page.getByText('4.8').first()).toBeVisible(); // avg rating (shown in profile card + stats)
-    await expect(page.getByText('Available Now')).toBeVisible();
+    await expect(page.getByText('Available', { exact: true })).toBeVisible();
 
     // Verify specialties (use exact to avoid matching review service names)
     await expect(page.getByText('Mythic+', { exact: true })).toBeVisible();
-    await expect(page.getByText('Raids', { exact: true })).toBeVisible();
+    await expect(page.locator('span').getByText('Raids', { exact: true })).toBeVisible();  // not the one of the menu
     await expect(page.getByText('PvP', { exact: true })).toBeVisible();
 
     expect(errors).toEqual([]);
@@ -154,7 +154,7 @@ test.describe('Booster profile page (Story 1.4)', () => {
     await page.waitForLoadState('networkidle');
 
     await expect(page.getByText('New Booster')).toBeVisible();
-    await expect(page.getByText('No reviews yet — this booster is just getting started!')).toBeVisible();
+    await expect(page.getByText('This booster is new in the team.')).toBeVisible();
   });
 
   test('reviews section renders with star ratings', async ({ page }) => {
@@ -190,14 +190,8 @@ test.describe('Booster profile page (Story 1.4)', () => {
     await page.goto(`/boosters/${BOOSTER_ID}`);
     await page.waitForLoadState('networkidle');
 
-    // Pagination should show (25 total / 10 per page = 3 pages)
-    const nextButton = page.getByRole('button', { name: 'Next page' });
-    await expect(nextButton).toBeVisible();
-
-    // Click page 2
-    const page2Button = page.getByRole('button', { name: '2' });
-    await expect(page2Button).toBeVisible();
-    await page2Button.click();
+    await expect(page.getByText('Page 1 of 3, 25 reviews')).toBeVisible();
+    await page.getByRole('button', { name: 'Next' }).click();
 
     // URL should update
     await page.waitForURL('**/boosters/**?page=2');
@@ -213,7 +207,7 @@ test.describe('Booster profile page (Story 1.4)', () => {
     await page.goto(`/boosters/${BOOSTER_ID}`);
     await page.waitForLoadState('networkidle');
 
-    await expect(page.getByText('No reviews yet for this booster.')).toBeVisible();
+    await expect(page.getByText('No Reviews Yet')).toBeVisible();
   });
 
   test('mobile layout (375px viewport)', async ({ page }) => {

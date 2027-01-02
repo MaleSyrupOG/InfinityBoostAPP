@@ -1,4 +1,9 @@
 import { test, expect, type ConsoleMessage, type Page } from '@playwright/test';
+import { formatLocalTime } from '../src/utils/orderTime';
+
+test.beforeEach(async ({ page }) => {
+  await page.routeWebSocket('**/ws/orders', () => {});
+});
 
 /**
  * Network errors are expected when running without a backend.
@@ -35,6 +40,9 @@ const MOCK_ADMIN = {
   discord_username: 'TestAdmin',
   discord_avatar: null,
   role: 'admin',
+  roles: ['customer', 'admin'],
+  is_owner: true,
+  has_seen_walkthrough: true,
   is_guild_member: true,
 };
 
@@ -44,6 +52,7 @@ const MOCK_CUSTOMER = {
   discord_username: 'TestCustomer',
   discord_avatar: null,
   role: 'customer',
+  roles: ['customer'],
   is_guild_member: true,
 };
 
@@ -204,12 +213,17 @@ async function mockAdminApis(page: Page, orderOverrides: Record<string, unknown>
       body: JSON.stringify({
         total_orders: 1, pending_orders: 0, confirmed_orders: 0,
         in_progress_orders: 1, completed_orders: 0, cancelled_orders: 0,
-        total_gold: 50000, total_users: 2, total_boosters: 1,
+        total_gold_earned: 50000, orders_today: 1, total_users: 2, total_boosters: 1,
       }),
     });
   });
 
-  await page.route('**/orders?*', async (route) => {
+  await page.route(`**/orders/${ORDER_ID}`, async (route) => {
+    if (!isApiRequest(route)) return route.fallback();
+    await route.fulfill({ json: order });
+  });
+
+  await page.route('**/orders/?*', async (route) => {
     if (!isApiRequest(route)) { await route.fallback(); return; }
     await route.fulfill({
       status: 200,
@@ -240,6 +254,90 @@ async function mockAdminApis(page: Page, orderOverrides: Record<string, unknown>
 }
 
 test.describe('Order Progress Tracker (Story 2.6)', () => {
+  test('admin sends a refund once and can replace a lost receipt code', async ({ page }) => {
+    await setupAdminAuth(page);
+    const refund = { status: 'pending', amount: 50000 };
+    await mockAdminApis(page, { status: 'cancelled', refund });
+    const requests: unknown[] = [];
+    await page.route('**/orders/*/refund/send', async route => {
+      requests.push(route.request().postDataJSON());
+      refund.status = 'awaiting_confirmation';
+      await route.fulfill({ json: { refund, code: 'REF-00000000000' + requests.length } });
+    });
+    await page.goto('/admin/orders/' + ORDER_ID);
+    const send = page.getByRole('button', { name: 'Generate Refund Code' });
+    await expect(send).toBeDisabled();
+    await page.getByRole('checkbox', { name: /I returned/ }).check();
+    await send.click();
+    await expect(page.getByText('REF-000000000001')).toBeVisible();
+    await expect(send).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByText('REF-000000000001')).toHaveCount(0);
+    await page.getByRole('checkbox', { name: /Invalidate/ }).check();
+    await page.getByRole('button', { name: 'Renew Code' }).click();
+    await expect(page.getByText('REF-000000000002')).toBeVisible();
+    expect(requests).toEqual([{ amount: 50000, reissue: false }, { amount: 50000, reissue: true }]);
+    // The customer confirms on another device without a WebSocket notification.
+    refund.status = 'refunded';
+    await expect(page.getByRole('region', { name: 'Order refund' }).getByText('Refunded', { exact: true })).toBeVisible({ timeout: 9000 });
+    await expect(page.getByText('REF-000000000002')).toHaveCount(0);
+  });
+
+  test('admin can cancel a paid order without issuing a refund', async ({ page }) => {
+    await setupAdminAuth(page);
+    const { order, history } = await mockAdminApis(page, { status: 'confirmed', current_step: null });
+    history.splice(2);
+    const changes: string[] = [];
+    await page.route(`**/orders/${ORDER_ID}**`, async route => {
+      const request = route.request();
+      if (request.method() === 'GET') return route.fallback();
+      const path = new URL(request.url()).pathname;
+      changes.push(request.method() + ' ' + path.slice(path.indexOf('/orders/')));
+      if (request.method() !== 'PATCH' || request.postDataJSON().status !== 'cancelled') {
+        return route.fulfill({ status: 403, json: { detail: 'Customer only' } });
+      }
+      order.status = 'cancelled';
+      await route.fulfill({ json: order });
+    });
+    await page.goto('/admin/orders/' + ORDER_ID);
+    await page.getByRole('button', { name: 'Cancel Order', exact: true }).click();
+    const dialog = page.getByRole('alertdialog');
+    await expect(dialog).toContainText(
+      'It goes back to the customer: an admin with Manage Payments gives it in the game, in Refund, on the page of the order, and the customer confirms it with a code.');
+    await dialog.getByRole('textbox', { name: 'Type CANCEL to confirm' }).fill('CANCEL');
+    await dialog.getByRole('button', { name: 'Cancel Order', exact: true }).click();
+    await expect.poll(() => changes.length).toBe(1);
+    expect(changes).toEqual(['PATCH /orders/' + ORDER_ID]);
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('span').filter({ hasText: /^Cancelled$/ }).first()).toBeVisible();
+  });
+
+  test('admin panel shows the current stage separately and refreshes on a step event', async ({ page }) => {
+    await setupAdminAuth(page);
+    const { order } = await mockAdminApis(page, {
+      current_step: 'waiting', updated_at: '2026-03-01T12:44:00', booster_id: 'booster-001',
+    });
+    let sendUpdate: (() => void) | undefined;
+    await page.routeWebSocket('**/ws/orders', socket => {
+      sendUpdate = () => socket.send(JSON.stringify({
+        type: 'step_update', data: { order_id: ORDER_ID, step: 'preparing' },
+      }));
+    });
+    await page.goto('/admin/orders');
+    await page.getByText('WOW-0060', { exact: true }).first().click();
+    const stage = page.getByRole('status', { name: 'Current stage' });
+    await expect(stage).toContainText('Waiting to Start');
+    await expect.poll(() => !!sendUpdate).toBe(true);
+    order.current_step = 'preparing';
+    sendUpdate!();
+    await expect(stage).toContainText('Preparing');
+    await page.getByRole('dialog').getByRole('link', { name: 'Open Order' }).click();
+    await expect(page).toHaveURL(new RegExp('/admin/orders/' + ORDER_ID));
+    await expect(stage).toContainText('Preparing');
+    // The hour of a stage is when the order got there, and not when something else changed in it
+    await expect(page.getByText(formatLocalTime('2026-03-01T11:00:00'), { exact: true })).toBeVisible();
+    await expect(page.getByText(formatLocalTime('2026-03-01T12:44:00'), { exact: true })).toHaveCount(0);
+  });
 
   test('admin order detail shows progress tracker with stages', async ({ page }) => {
     const errors = collectErrors(page);
@@ -250,9 +348,9 @@ test.describe('Order Progress Tracker (Story 2.6)', () => {
     await page.waitForLoadState('networkidle');
 
     // Progress section heading visible
-    await expect(page.getByText('Progress')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Progress', exact: true })).toBeVisible();
 
-    // Key stages should be visible (compact mode uses role=list)
+    // Key stages should be visible
     const progressList = page.getByRole('list').first();
     await expect(progressList).toBeVisible();
 
@@ -261,9 +359,9 @@ test.describe('Order Progress Tracker (Story 2.6)', () => {
     await expect(items).not.toHaveCount(0);
 
     // Specific stage labels should be visible
-    await expect(page.getByText('Pending Payment')).toBeVisible();
-    await expect(page.getByText('Payment Confirmed')).toBeVisible();
-    await expect(page.getByText('In Progress')).toBeVisible();
+    await expect(page.getByRole('listitem').getByText('Pending', { exact: true })).toBeVisible();
+    await expect(page.getByRole('listitem').getByText('Confirmed', { exact: true })).toBeVisible();
+    await expect(page.getByRole('listitem').getByText('Boosting', { exact: true })).toBeVisible();
 
     expect(errors).toEqual([]);
   });
@@ -277,21 +375,21 @@ test.describe('Order Progress Tracker (Story 2.6)', () => {
     await page.waitForLoadState('networkidle');
 
     // Override button should be visible
-    const overrideBtn = page.getByRole('button', { name: /override status/i });
+    const overrideBtn = page.getByRole('button', { name: /change status/i });
     await expect(overrideBtn).toBeVisible();
 
     // Click to open override form
     await overrideBtn.click();
 
     // Override form elements
-    await expect(page.getByText('Override Order Status')).toBeVisible();
-    await expect(page.getByLabel(/target status/i)).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Change Status' })).toBeVisible();
+    await expect(page.getByLabel('New Status')).toBeVisible();
     await expect(page.getByLabel(/reason/i)).toBeVisible();
 
     // Current status (in_progress) should NOT appear in dropdown
-    const select = page.getByLabel(/target status/i);
+    const select = page.getByLabel('New Status');
     const options = await select.locator('option').allTextContents();
-    const nonEmptyOptions = options.filter((o) => o !== 'Select status...');
+    const nonEmptyOptions = options.filter((o) => o !== 'Choose the new status');
     expect(nonEmptyOptions).not.toContain('In Progress');
     // Other statuses should be available
     expect(nonEmptyOptions.length).toBeGreaterThan(0);
@@ -318,14 +416,15 @@ test.describe('Order Progress Tracker (Story 2.6)', () => {
     await page.waitForLoadState('networkidle');
 
     // Open override form
-    await page.getByRole('button', { name: /override status/i }).click();
+    await page.getByRole('button', { name: /change status/i }).click();
 
     // Fill in the form
-    await page.getByLabel(/target status/i).selectOption('completed');
+    await page.getByLabel('New Status').selectOption('completed');
     await page.getByLabel(/reason/i).fill('Boost completed manually');
 
     // Submit should not be disabled
-    const submitBtn = page.getByRole('button', { name: /confirm override/i });
+    await page.locator('form').getByRole('button', { name: /change status/i }).click();
+    const submitBtn = page.getByRole('alertdialog').getByRole('button', { name: /change status/i });
     await expect(submitBtn).toBeEnabled();
     await submitBtn.click();
 
@@ -376,20 +475,15 @@ test.describe('Order Progress Tracker (Story 2.6)', () => {
       });
     });
 
-    await page.goto('/lookup');
-    await page.waitForLoadState('networkidle');
-
-    // Search for order
-    await page.getByPlaceholder(/enter order number/i).fill('WOW-0060');
-    await page.getByRole('button', { name: /search/i }).click();
+    await page.goto('/lookup?order=WOW-0060');
 
     // Wait for order to render
     await expect(page.getByText('WOW-0060')).toBeVisible();
 
-    // Progress tracker should be rendered (full mode, not compact)
+    // Progress tracker should be rendered
     // Check for stage labels
-    await expect(page.getByText('Pending Payment')).toBeVisible();
-    await expect(page.getByText('Payment Confirmed')).toBeVisible();
+    await expect(page.getByRole('listitem').getByText('Pending Payment', { exact: true })).toBeVisible();
+    await expect(page.getByRole('listitem').getByText('Payment Confirmed', { exact: true })).toBeVisible();
 
     expect(errors).toEqual([]);
   });
@@ -439,8 +533,8 @@ test.describe('Order Progress Tracker (Story 2.6)', () => {
     await page.goto(`/admin/orders/${ORDER_ID}`);
     await page.waitForLoadState('networkidle');
 
-    // Cancelled state shows the red banner
-    await expect(page.getByText('Order Cancelled')).toBeVisible();
+    // When, and why
+    await expect(page.getByText(/^Cancelled on Mar 1, 2026, .*Reason: Customer request$/)).toBeVisible();
 
     expect(errors).toEqual([]);
   });

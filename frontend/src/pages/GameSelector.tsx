@@ -1,49 +1,33 @@
 import { ChevronRight } from 'lucide-react'
-import InfinityLoader from '../components/InfinityLoader'
-import { DISCORD_INVITE_URL } from '../constants'
+import { pictureUrl } from '../components/CatalogPicture'
+import EmptyState from '../components/EmptyState'
 import type { Game } from '../services/api'
-import { API_URL } from '../services/api'
-
-function resolveImageUrl(url: string | null) {
-  if (!url) return null
-  if (url.startsWith('http')) return url
-  return `${API_URL}${url}`
-}
 
 interface GameSelectorProps {
   games: Game[]
-  gamesLoading: boolean
   onGameSelect: (gameId: string) => void
 }
 
-export default function GameSelector({ games, gamesLoading, onGameSelect }: GameSelectorProps) {
+export default function GameSelector({ games, onGameSelect }: GameSelectorProps) {
   return (
     <div className="py-8 sm:py-12">
       <div className="container mx-auto px-4">
         <div className="text-center mb-8 sm:mb-12">
-          <h1 className="text-2xl sm:text-4xl font-bold mb-3 sm:mb-4">Select Your Game</h1>
-          <p className="text-sm sm:text-base text-gray-400 max-w-2xl mx-auto">
-            Choose your game to browse our boosting services
-          </p>
+          <h1 className="text-3xl sm:text-4xl font-bold mb-3">Choose Your Game</h1>
+          <p className="text-gray-400 max-w-2xl mx-auto">Each game has its own services.</p>
         </div>
 
-        {gamesLoading ? (
-          <div className="flex justify-center py-12">
-            <InfinityLoader size="lg" color="gold" />
-          </div>
-        ) : games.length === 0 ? (
-          <div className="text-center py-12 text-gray-400">
-            No games available at the moment. Check back soon!
-          </div>
+        {games.length === 0 ? (
+          <EmptyState variant="generic" title="No Games Yet" />
         ) : (
           <div className={`grid grid-cols-1 ${games.length > 1 ? 'md:grid-cols-2' : ''} gap-6 max-w-3xl mx-auto justify-center`}>
-            {games.map((game, index) => (
-              <div
+            {games.map((game) => (
+              <button
                 key={game.id}
-                onClick={() => {
-                  if (game.is_active) onGameSelect(game.id)
-                }}
-                className={`group relative rounded-xl h-64 sm:h-80 overflow-hidden transition-all duration-300 bg-black ${
+                type="button"
+                disabled={!game.is_active}
+                onClick={() => onGameSelect(game.id)}
+                className={`group relative text-left rounded-xl h-64 sm:h-80 overflow-hidden transition-all duration-300 bg-black ${
                   game.is_active
                     ? 'cursor-pointer hover:scale-105 hover:shadow-2xl hover:shadow-wow-gold/20 hover:ring-2 hover:ring-wow-gold'
                     : 'cursor-not-allowed'
@@ -53,7 +37,7 @@ export default function GameSelector({ games, gamesLoading, onGameSelect }: Game
                 <div
                   className={`absolute inset-0 ${!game.is_active ? 'grayscale' : ''}`}
                   style={{
-                    backgroundImage: `url("${resolveImageUrl(game.image_url) || ''}")`,
+                    backgroundImage: game.image_url ? `url("${pictureUrl(game.image_url)}")` : undefined,
                     backgroundSize: 'cover',
                     backgroundPosition: 'center',
                   }}
@@ -68,13 +52,6 @@ export default function GameSelector({ games, gamesLoading, onGameSelect }: Game
                       : 'linear-gradient(to top, rgba(0,0,0,0.9) 0%, rgba(0,0,0,0.5) 50%, rgba(0,0,0,0.3) 100%)'
                   }}
                 />
-
-                {/* POPULAR badge on first game */}
-                {index === 0 && game.is_active && (
-                  <div className="absolute top-3 right-3 z-20 bg-wow-gold text-black text-xs font-bold px-2.5 py-1 rounded-full shadow-lg">
-                    POPULAR
-                  </div>
-                )}
 
                 {/* Coming Soon overlay for disabled games */}
                 {!game.is_active && (
@@ -105,26 +82,10 @@ export default function GameSelector({ games, gamesLoading, onGameSelect }: Game
                     </div>
                   )}
                 </div>
-              </div>
+              </button>
             ))}
           </div>
         )}
-
-        {/* More games coming soon */}
-        <div className="text-center mt-8">
-          <p className="text-midnight-silver/50 text-sm">
-            More games coming soon. Stay tuned on our{' '}
-            <a
-              href={DISCORD_INVITE_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-midnight-ethereal hover:text-wow-gold transition-colors"
-            >
-              Discord
-            </a>{' '}
-            for announcements.
-          </p>
-        </div>
       </div>
     </div>
   )

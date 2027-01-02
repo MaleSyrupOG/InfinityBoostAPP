@@ -6,7 +6,9 @@ __pycache__/
 .env
 .env.*
 *.log
+tests/
+pytest.ini
 .git/
 .gitignore
 *.md
-requirements.in
+requirements*.in

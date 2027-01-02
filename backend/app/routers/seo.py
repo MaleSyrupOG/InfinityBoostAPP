@@ -1,6 +1,7 @@
 """SEO endpoints: dynamic sitemap.xml and OG link preview generation."""
 from datetime import datetime, timezone
 from html import escape as html_escape
+from urllib.parse import urljoin
 from uuid import UUID
 from xml.sax.saxutils import escape
 
@@ -8,20 +9,20 @@ from fastapi import APIRouter, Depends, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.database import get_db
 from app.models.service import Service
-from app.models.marketing import Bundle
 from app.models.user import User
 from app.redis import redis_client
+from app.services.marketing_service import marketing_service
 
 router = APIRouter(tags=["seo"])
 
-BASE_URL = "https://infinityboost.me"
-DEFAULT_IMAGE = f"{BASE_URL}/WoW_The_War_Within_Clash_Alleria_Wallpaper_Logo_1080x1920.png"
-DEFAULT_TITLE = "Infinity Boost | Best WoW Boosting Services for In-Game Gold"
+# The same as index.html. Gold is how an order is paid, and never what is sold
+DEFAULT_TITLE = "Infinity Boost | WoW Boosting: Mythic+, Raids, PvP"
 DEFAULT_DESCRIPTION = (
-    "Best World of Warcraft boosting services paid with in-game gold. "
-    "Mythic+ dungeons, raid carries, PvP boost, leveling. Pay with gold, 100% safe!"
+    "World of Warcraft boosting services for Midnight, paid with in-game gold: "
+    "Mythic+, raids by the seat, PvP, leveling, achievements, and bundles."
 )
 
 SITEMAP_CACHE_KEY = "sitemap:xml"
@@ -37,10 +38,8 @@ _PRIVATE_PREFIXES = (
 STATIC_PAGES = [
     ("/", "daily", "1.0"),
     ("/services", "daily", "0.95"),
-    ("/bundles", "weekly", "0.85"),
+    ("/raids", "daily", "0.9"),
     ("/join-team", "monthly", "0.8"),
-    ("/become-advertiser", "monthly", "0.8"),
-    ("/order-lookup", "monthly", "0.7"),
     ("/affiliate", "monthly", "0.65"),
     ("/terms", "yearly", "0.3"),
     ("/privacy", "yearly", "0.3"),
@@ -51,6 +50,15 @@ STATIC_PAGES = [
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+def _site() -> str:
+    """The address of this website, where every page and the picture of all of them are."""
+    return get_settings().frontend_url.rstrip("/")
+
+
+def _default_image() -> str:
+    return f"{_site()}/og-image.png"
+
 
 def _format_date(dt: datetime) -> str:
     """Format datetime as YYYY-MM-DD for sitemap lastmod."""
@@ -71,11 +79,11 @@ def _build_url_entry(loc: str, lastmod: str, changefreq: str, priority: str) -> 
 def _resolve_image(image_url: str | None) -> str:
     """Resolve a relative upload path to an absolute URL for OG image."""
     if not image_url:
-        return DEFAULT_IMAGE
+        return _default_image()
     if image_url.startswith("http"):
         return image_url
-    # Relative path like /uploads/services/xxx.webp — prepend backend public URL
-    return f"https://api.infinityboost.me{image_url}"
+    # Relative path like /uploads/services/xxx.webp: the API serves it (main.py), where the website asks it. That can be under its own address
+    return urljoin(f"{_site()}/", get_settings().vite_api_url).rstrip("/") + image_url
 
 
 def _og_html(
@@ -113,8 +121,8 @@ def _og_html(
     )
 
 
-async def _cached_og(cache_key: str, builder) -> Response:
-    """Return cached OG HTML or generate and cache it."""
+async def _cached_og(cache_key: str, path: str, builder) -> Response:
+    """Return cached OG HTML or generate and cache it. What does not exist gets the one of the platform, and is not kept: an id can be any one."""
     try:
         cached = await redis_client.get(cache_key)
         if cached:
@@ -123,6 +131,8 @@ async def _cached_og(cache_key: str, builder) -> Response:
         pass
 
     html = await builder()
+    if html is None:
+        return Response(content=_generic_og(path), media_type="text/html")
 
     try:
         await redis_client.set(cache_key, html, ex=OG_CACHE_TTL)
@@ -134,8 +144,8 @@ async def _cached_og(cache_key: str, builder) -> Response:
 
 def _generic_og(path: str = "") -> str:
     """Return generic platform OG HTML with redirect."""
-    redirect_url = f"{BASE_URL}/{path}" if path else BASE_URL
-    return _og_html(DEFAULT_TITLE, DEFAULT_DESCRIPTION, DEFAULT_IMAGE, redirect_url, redirect_url)
+    redirect_url = f"{_site()}/{path}" if path else _site()
+    return _og_html(DEFAULT_TITLE, DEFAULT_DESCRIPTION, _default_image(), redirect_url, redirect_url)
 
 
 # ---------------------------------------------------------------------------
@@ -150,7 +160,7 @@ async def _generate_sitemap(db: AsyncSession) -> str:
 
     # Static pages
     for path, changefreq, priority in STATIC_PAGES:
-        entries.append(_build_url_entry(f"{BASE_URL}{path}", today, changefreq, priority))
+        entries.append(_build_url_entry(f"{_site()}{path}", today, changefreq, priority))
 
     # Active services
     result = await db.execute(
@@ -159,22 +169,14 @@ async def _generate_sitemap(db: AsyncSession) -> str:
     for service_id, created_at in result.all():
         lastmod = _format_date(created_at) if created_at else today
         entries.append(
-            _build_url_entry(f"{BASE_URL}/service/{service_id}", lastmod, "weekly", "0.8")
+            _build_url_entry(f"{_site()}/service/{service_id}", lastmod, "weekly", "0.8")
         )
 
-    # Active bundles (started and not expired)
-    now_naive = datetime.now(timezone.utc).replace(tzinfo=None)
-    result = await db.execute(
-        select(Bundle.id, Bundle.created_at).where(
-            Bundle.is_active.is_(True),
-            (Bundle.starts_at.is_(None)) | (Bundle.starts_at <= now_naive),
-            (Bundle.ends_at.is_(None)) | (Bundle.ends_at > now_naive),
-        )
-    )
-    for bundle_id, created_at in result.all():
-        lastmod = _format_date(created_at) if created_at else today
+    # The bundles of the catalogue: any other can have a page that says that it does not exist
+    for bundle in await marketing_service.get_active_bundles(db):
+        lastmod = _format_date(bundle.created_at) if bundle.created_at else today
         entries.append(
-            _build_url_entry(f"{BASE_URL}/bundle/{bundle_id}", lastmod, "weekly", "0.75")
+            _build_url_entry(f"{_site()}/bundle/{bundle.id}", lastmod, "weekly", "0.75")
         )
 
     xml = (
@@ -224,15 +226,15 @@ async def og_service(service_id: UUID, db: AsyncSession = Depends(get_db)):
         )
         row = result.first()
         if not row or not row.is_active:
-            return _generic_og(f"service/{service_id}")
+            return None
 
         title = f"{row.name} | Infinity Boost"
         desc = row.plain_description or (row.description[:300] if row.description else DEFAULT_DESCRIPTION)
         image = _resolve_image(row.image_url)
-        canonical = f"{BASE_URL}/service/{service_id}"
+        canonical = f"{_site()}/service/{service_id}"
         return _og_html(title, desc, image, canonical, canonical)
 
-    return await _cached_og(cache_key, _build)
+    return await _cached_og(cache_key, f"service/{service_id}", _build)
 
 
 @router.get("/og/bundle/{bundle_id}")
@@ -241,22 +243,17 @@ async def og_bundle(bundle_id: UUID, db: AsyncSession = Depends(get_db)):
     cache_key = f"og:bundle:{bundle_id}"
 
     async def _build():
-        result = await db.execute(
-            select(
-                Bundle.name, Bundle.description, Bundle.image_url, Bundle.is_active,
-            ).where(Bundle.id == bundle_id)
-        )
-        row = result.first()
+        row = await marketing_service.get_bundle_by_id(db, bundle_id, public=True)
         if not row or not row.is_active:
-            return _generic_og(f"bundle/{bundle_id}")
+            return None
 
         title = f"{row.name} | Bundle Deal | Infinity Boost"
-        desc = row.description or f"Save gold with the {row.name} bundle deal from Infinity Boost."
+        desc = row.description or f"{row.name}: several WoW boosting services together, paid with in-game gold."
         image = _resolve_image(row.image_url)
-        canonical = f"{BASE_URL}/bundle/{bundle_id}"
+        canonical = f"{_site()}/bundle/{bundle_id}"
         return _og_html(title, desc, image, canonical, canonical)
 
-    return await _cached_og(cache_key, _build)
+    return await _cached_og(cache_key, f"bundle/{bundle_id}", _build)
 
 
 @router.get("/og/booster/{booster_id}")
@@ -272,20 +269,20 @@ async def og_booster(booster_id: UUID, db: AsyncSession = Depends(get_db)):
         )
         row = result.first()
         if not row or not row.discord_username:
-            return _generic_og(f"boosters/{booster_id}")
+            return None
 
         # Only serve booster-specific OG for users who are actually boosters
         roles = row.roles or []
         if "booster" not in roles:
-            return _generic_og(f"boosters/{booster_id}")
+            return None
 
         name = row.discord_username
         title = f"{name} — Booster Profile | Infinity Boost"
         desc = row.booster_bio or f"View {name}'s booster profile, ratings, and reviews on Infinity Boost."
-        canonical = f"{BASE_URL}/boosters/{booster_id}"
-        return _og_html(title, desc, DEFAULT_IMAGE, canonical, canonical)
+        canonical = f"{_site()}/boosters/{booster_id}"
+        return _og_html(title, desc, _default_image(), canonical, canonical)
 
-    return await _cached_og(cache_key, _build)
+    return await _cached_og(cache_key, f"boosters/{booster_id}", _build)
 
 
 @router.get("/og/{path:path}")
@@ -297,13 +294,13 @@ async def og_catchall(path: str):
         return Response(content=_generic_og(), media_type="text/html")
 
     # Order lookup — generic, no order details
-    if stripped == "order-lookup" or stripped.startswith("order-lookup/"):
+    if stripped == "lookup":
         html = _og_html(
             "Track Your Order | Infinity Boost",
-            "Track your WoW boost order status in real-time on Infinity Boost.",
-            DEFAULT_IMAGE,
-            f"{BASE_URL}/{stripped}",
-            f"{BASE_URL}/{stripped}",
+            "Follow how your WoW boost goes, in real time.",
+            _default_image(),
+            f"{_site()}/{stripped}",
+            f"{_site()}/{stripped}",
         )
         return Response(content=html, media_type="text/html")
 

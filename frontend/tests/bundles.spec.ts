@@ -1,5 +1,9 @@
 import { test, expect, type Page, type ConsoleMessage, type Route } from '@playwright/test';
 
+test.beforeEach(async ({ page }) => {
+  await page.routeWebSocket('**/ws/orders', () => {});
+});
+
 /**
  * Network errors are expected when running without a backend.
  */
@@ -29,6 +33,9 @@ const MOCK_ADMIN_USER = {
   discord_id: '999999999',
   discord_username: 'TestAdmin',
   role: 'admin',
+  roles: ['customer', 'admin'],
+  is_owner: true,
+  has_seen_walkthrough: true,
   is_guild_member: true,
   avatar_url: null,
   created_at: '2026-01-01T00:00:00',
@@ -249,7 +256,7 @@ async function mockBundleApis(page: Page, bundles = ALL_BUNDLES) {
   };
 
   await page.route((url) => {
-    return url.hostname === 'api.infinityboost.me' || url.pathname.startsWith('/api/');
+    return url.origin === 'http://localhost:8000' || url.pathname.startsWith('/api/');
   }, handler);
 }
 
@@ -267,7 +274,7 @@ test.describe('Admin Bundles (Story 1.6)', () => {
     await setupAdminAuth(page);
     await mockBundleApis(page);
 
-    await page.goto('/admin/catalog/services');
+    await page.goto('/admin/catalog/bundles');
     await page.waitForLoadState('networkidle');
 
     // Should see both bundles
@@ -281,12 +288,12 @@ test.describe('Admin Bundles (Story 1.6)', () => {
     await setupAdminAuth(page);
     await mockBundleApis(page);
 
-    await page.goto('/admin/catalog/services');
+    await page.goto('/admin/catalog/bundles');
     await page.waitForLoadState('networkidle');
 
     // Check discount display
     await expect(page.getByText('15% off')).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText('20000g off')).toBeVisible();
+    await expect(page.getByText('20,000g off')).toBeVisible();
     expect(errors).toEqual([]);
   });
 
@@ -295,11 +302,11 @@ test.describe('Admin Bundles (Story 1.6)', () => {
     await setupAdminAuth(page);
     await mockBundleApis(page);
 
-    await page.goto('/admin/catalog/services');
+    await page.goto('/admin/catalog/bundles');
     await page.waitForLoadState('networkidle');
 
     // Check service counts
-    await expect(page.getByText('1 services included')).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText('1 service included')).toBeVisible({ timeout: 10000 });
     await expect(page.getByText('2 services included')).toBeVisible();
     expect(errors).toEqual([]);
   });
@@ -309,14 +316,13 @@ test.describe('Admin Bundles (Story 1.6)', () => {
     await setupAdminAuth(page);
     await mockBundleApis(page);
 
-    await page.goto('/admin/catalog/services');
+    await page.goto('/admin/catalog/bundles');
     await page.waitForLoadState('networkidle');
 
-    // Click "Add Bundle"
-    await page.getByText('+ Add Bundle').click();
+    await page.getByRole('button', { name: 'Create Bundle' }).click();
 
     // Form should open with key fields
-    await expect(page.getByText('Create New Bundle')).toBeVisible({ timeout: 5000 });
+    await expect(page.getByRole('heading', { name: 'Create Bundle' })).toBeVisible({ timeout: 5000 });
     await expect(page.getByText('Bundle Name')).toBeVisible();
     await expect(page.getByText('Discount Type')).toBeVisible();
     await expect(page.getByText('Included Services')).toBeVisible();
@@ -328,22 +334,22 @@ test.describe('Admin Bundles (Story 1.6)', () => {
     await setupAdminAuth(page);
     await mockBundleApis(page);
 
-    await page.goto('/admin/catalog/services');
+    await page.goto('/admin/catalog/bundles');
     await page.waitForLoadState('networkidle');
 
-    await page.getByText('+ Add Bundle').click();
-    await expect(page.getByText('Create New Bundle')).toBeVisible({ timeout: 5000 });
+    await page.getByRole('button', { name: 'Create Bundle' }).click();
+    await expect(page.getByRole('heading', { name: 'Create Bundle' })).toBeVisible({ timeout: 5000 });
 
     // Active services should appear as checkboxes in the form panel
     const panel = page.locator('[class*="SlidePanel"], [role="dialog"]').or(page.locator('form').filter({ hasText: 'Included Services' }));
     await expect(panel.getByText('Included Services')).toBeVisible({ timeout: 5000 });
 
     // Service checkboxes should be present
-    const checkboxes = page.locator('input[name="service_ids"]');
+    const checkboxes = page.getByRole('dialog').getByRole('checkbox');
     await expect(checkboxes).toHaveCount(2, { timeout: 5000 }); // Only active services (Mythic+10, Raid)
 
     // Price validation hint should be visible
-    await expect(page.getByText('Bundle price should be less than')).toBeVisible();
+    await expect(page.getByText('You get a warning if the bundle does not cost less than its services')).toBeVisible();
     expect(errors).toEqual([]);
   });
 
@@ -352,7 +358,7 @@ test.describe('Admin Bundles (Story 1.6)', () => {
     await setupAdminAuth(page);
     await mockBundleApis(page);
 
-    await page.goto('/admin/catalog/services');
+    await page.goto('/admin/catalog/bundles');
     await page.waitForLoadState('networkidle');
 
     // Both bundles are active
@@ -366,7 +372,7 @@ test.describe('Admin Bundles (Story 1.6)', () => {
     await setupAdminAuth(page);
     await mockBundleApis(page);
 
-    await page.goto('/admin/catalog/services');
+    await page.goto('/admin/catalog/bundles');
     await page.waitForLoadState('networkidle');
 
     // Wait for bundle cards to render
@@ -386,7 +392,7 @@ test.describe('Admin Bundles (Story 1.6)', () => {
     await setupAdminAuth(page);
     await mockBundleApis(page);
 
-    await page.goto('/admin/catalog/services');
+    await page.goto('/admin/catalog/bundles');
     await page.waitForLoadState('networkidle');
 
     // MOCK_ACTIVE_BUNDLE has times_purchased=5

@@ -1,7 +1,6 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { X } from 'lucide-react'
-import { lockScroll, unlockScroll } from './scrollLock'
+import { Behind, CloseButton, useWindow } from '../../ui/Modal'
 
 interface SlidePanelProps {
   isOpen: boolean
@@ -27,74 +26,28 @@ export function SlidePanel({
   width = 'md',
 }: SlidePanelProps) {
   const closeButtonRef = useRef<HTMLButtonElement>(null)
-
-  // Focus close button when panel opens
-  useEffect(() => {
-    if (isOpen) {
-      // Defer focus to after the portal renders
-      const id = requestAnimationFrame(() => {
-        closeButtonRef.current?.focus()
-      })
-      return () => cancelAnimationFrame(id)
-    }
-  }, [isOpen])
-
-  // Escape key handler
-  useEffect(() => {
-    if (!isOpen) return
-
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') {
-        onClose()
-      }
-    }
-
-    document.addEventListener('keydown', handleKeyDown)
-    return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [isOpen, onClose])
-
-  // Body scroll lock (shared counter)
-  useEffect(() => {
-    if (!isOpen) return
-
-    lockScroll()
-    return () => {
-      unlockScroll()
-    }
-  }, [isOpen])
+  const box = useWindow(isOpen, onClose, closeButtonRef)
 
   if (!isOpen) return null
 
   return createPortal(
     <div className="fixed inset-0 z-[80]" data-lenis-prevent>
-      {/* Backdrop */}
-      <div
-        className="absolute inset-0 bg-black/50 animate-fade-in"
-        onClick={onClose}
-        aria-hidden="true"
-      />
+      <Behind onClick={onClose} />
 
       {/* Panel */}
       <div
+        ref={box}
         className={`fixed right-0 top-0 bottom-0 ${widthClasses[width]} bg-wow-card border-l border-gray-700 shadow-2xl animate-slide-panel-in flex flex-col h-full`}
         role="dialog"
         aria-modal="true"
         aria-label={title}
       >
         {/* Sticky Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-700 bg-wow-card shrink-0">
-          <h2 className="text-lg font-semibold text-white truncate pr-4">
+        <div className="flex items-center justify-between gap-3 pl-6 pr-3 py-2 border-b border-gray-700 bg-wow-card shrink-0">
+          <h2 className="text-lg font-bold text-white min-w-0 break-words">
             {title}
           </h2>
-          <button
-            ref={closeButtonRef}
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded hover:bg-wow-accent/50 text-gray-400 hover:text-white transition-colors"
-            aria-label="Close panel"
-          >
-            <X size={20} />
-          </button>
+          <CloseButton ref={closeButtonRef} name="Close panel" onClick={onClose} />
         </div>
 
         {/* Scrollable Content */}

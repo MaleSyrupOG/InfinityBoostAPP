@@ -13,6 +13,7 @@ import pytest
 from app.models.customer import Review
 from app.models.order import Order, OrderStatus
 from app.models.user import User
+from app.services.booster_stats import forget_reviews_of
 from app.utils.code_generation import generate_payment_code
 
 
@@ -26,7 +27,9 @@ def _utc_now_naive() -> datetime:
 
 
 @pytest.fixture()
-def booster_reviews_url(booster_user):
+async def booster_reviews_url(booster_user):
+    """Without the answer that another file asked for: it stays five minutes in Redis."""
+    await forget_reviews_of([booster_user])
     return f"/customer/boosters/{booster_user.id}/reviews"
 
 
@@ -178,7 +181,7 @@ class TestGetBoosterReviews:
         assert resp.status_code == 404
 
     async def test_booster_with_no_reviews(
-        self, client, db_session, session_factory
+        self, client, db_session
     ):
         """Booster with zero reviews returns empty list and total=0."""
         from app.models.user import UserRole
@@ -195,9 +198,8 @@ class TestGetBoosterReviews:
             created_at=now,
             updated_at=now,
         )
-        async with session_factory() as s:
-            s.add(lonely_booster)
-            await s.commit()
+        db_session.add(lonely_booster)
+        await db_session.commit()
 
         resp = await client.get(f"/customer/boosters/{lonely_booster.id}/reviews")
         assert resp.status_code == 200

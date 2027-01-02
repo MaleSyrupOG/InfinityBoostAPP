@@ -33,6 +33,7 @@ const MOCK_BOOSTER = {
   discord_username: 'TestBooster',
   discord_avatar: null,
   role: 'booster',
+  roles: ['customer', 'booster'],
   is_guild_member: true,
 };
 
@@ -101,7 +102,7 @@ async function setupMyOrdersMocks(
     });
   });
 
-  await page.route('**/orders?*', async (route) => {
+  await page.route('**/orders/?*', async (route) => {
     if (!isApiRequest(route)) return route.fallback();
     const url = route.request().url();
     // Only return orders for the in_progress query; completed query gets empty list
@@ -175,12 +176,41 @@ async function setupMyOrdersMocks(
 }
 
 test.describe('Step Tracking — Progress Timeline & Advance', () => {
+  test('does not offer an incorrect step while loading progress', async ({ page }) => {
+    await setupMyOrdersMocks(page, { tracking: makeMockTracking('preparing') });
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    await page.route(`**/orders/${ORDER_ID}/tracking`, async route => {
+      await pending;
+      await route.fallback();
+    });
+    await page.goto('/booster/orders');
+    await page.getByText('Mythic+ 10 Carry').click();
+    try {
+      await expect(page.getByText('Update Progress')).toBeVisible();
+      await expect(page.getByText('Loading progress...')).toBeVisible();
+      await expect(page.getByRole('button', { name: /Advance to:/ })).toHaveCount(0);
+      await expect(page.getByText('CURRENT', { exact: true })).toHaveCount(0);
+    } finally {
+      release();
+    }
+    await expect(page.getByRole('button', { name: 'Advance to: Boosting' })).toBeVisible();
+  });
+
+  test('does not offer to restart an order if progress is unavailable', async ({ page }) => {
+    await setupMyOrdersMocks(page, { tracking: null });
+    await page.goto('/booster/orders');
+    await page.getByText('Mythic+ 10 Carry').click();
+    await expect(page.getByText("We couldn't load the progress of this order.")).toBeVisible();
+    await expect(page.getByRole('button', { name: /Advance to:/ })).toHaveCount(0);
+  });
+
   test('shows step progress timeline with correct states', async ({ page }) => {
     await setupMyOrdersMocks(page, { tracking: makeMockTracking('in_progress') });
     const errors = collectErrors(page);
 
     await page.goto('/booster/orders');
-    await page.waitForSelector('text=Your Assigned Orders');
+    await expect(page.getByRole('heading', { name: 'My Orders', exact: true })).toBeVisible();
 
     // Click the in-progress order
     await page.getByText('Mythic+ 10 Carry').click();
@@ -188,7 +218,10 @@ test.describe('Step Tracking — Progress Timeline & Advance', () => {
     // Timeline should show: WAITING (completed), PREPARING (completed), IN_PROGRESS (current), FINAL_STAGE (future)
     await expect(page.getByText('Update Progress').first()).toBeVisible();
     await expect(page.getByText('CURRENT').first()).toBeVisible();
-    await expect(page.getByText('In Progress').first()).toBeVisible();
+    await expect(page.getByText('Boosting').first()).toBeVisible();
+    // A screen reader does not see the colours
+    await expect(page.getByText('Done: ').locator('..')).toHaveText(['Done: Waiting to Start', 'Done: Preparing']);
+    await expect(page.locator('[aria-current="step"]')).toHaveText(/Boosting.*CURRENT/);
 
     expect(errors).toEqual([]);
   });
@@ -209,11 +242,11 @@ test.describe('Step Tracking — Progress Timeline & Advance', () => {
     });
 
     await page.goto('/booster/orders');
-    await page.waitForSelector('text=Your Assigned Orders');
+    await expect(page.getByRole('heading', { name: 'My Orders', exact: true })).toBeVisible();
     await page.getByText('Mythic+ 10 Carry').click();
 
     // When at PREPARING, next step is IN_PROGRESS
-    const advanceBtn = page.getByRole('button', { name: 'Advance to: In Progress' }).first();
+    const advanceBtn = page.getByRole('button', { name: 'Advance to: Boosting' }).first();
     await expect(advanceBtn).toBeVisible();
 
     // Click advance and verify API call
@@ -233,7 +266,7 @@ test.describe('Step Tracking — Progress Timeline & Advance', () => {
     const errors = collectErrors(page);
 
     await page.goto('/booster/orders');
-    await page.waitForSelector('text=Your Assigned Orders');
+    await expect(page.getByRole('heading', { name: 'My Orders', exact: true })).toBeVisible();
     await page.getByText('Mythic+ 10 Carry').click();
 
     // The advance button should not be visible (next step is 'completed', which is hidden)
@@ -251,7 +284,7 @@ test.describe('Step Tracking — Progress Timeline & Advance', () => {
     const errors = collectErrors(page);
 
     await page.goto('/booster/orders');
-    await page.waitForSelector('text=Your Assigned Orders');
+    await expect(page.getByRole('heading', { name: 'My Orders', exact: true })).toBeVisible();
     await page.getByText('Mythic+ 10 Carry').click();
 
     // Advance button should say "Advance to: Waiting for Completion"
@@ -260,12 +293,12 @@ test.describe('Step Tracking — Progress Timeline & Advance', () => {
 
     // Click it — confirmation dialog should appear
     await advanceBtn.click();
-    await expect(page.getByText('Mark as Ready for Completion?')).toBeVisible();
-    await expect(page.getByText('boost is finished and ready for admin review')).toBeVisible();
+    await expect(page.getByText('Mark as Ready?')).toBeVisible();
+    await expect(page.getByText('The admins are told that')).toBeVisible();
 
     // Cancel closes dialog
     await page.getByRole('button', { name: 'Cancel' }).click();
-    await expect(page.getByText('Mark as Ready for Completion?')).not.toBeVisible();
+    await expect(page.getByText('Mark as Ready?')).not.toBeVisible();
 
     expect(errors).toEqual([]);
   });
@@ -279,7 +312,7 @@ test.describe('Step Tracking — Progress Timeline & Advance', () => {
     const errors = collectErrors(page);
 
     await page.goto('/booster/orders');
-    await page.waitForSelector('text=Your Assigned Orders');
+    await expect(page.getByRole('heading', { name: 'My Orders', exact: true })).toBeVisible();
     await page.getByText('Mythic+ 10 Carry').click();
 
     // Click advance button
@@ -293,18 +326,37 @@ test.describe('Step Tracking — Progress Timeline & Advance', () => {
     expect(errors).toEqual([]);
   });
 
+  for (const [status, detail, said] of [
+    [400, 'Invalid step transition: WAITING -> FINAL_STAGE', 'Invalid step transition: WAITING -> FINAL_STAGE'],
+    [409, 'Expected version 1, current version is 2', 'This order has been reassigned'],
+  ] as const) {
+    test(`the page of the rolls says why a stage is refused with a ${status} too`, async ({ page }) => {
+      await setupMyOrdersMocks(page, { trackingPatchStatus: status, trackingPatchBody: { detail } });
+      await page.route('**/orders/rolling/active', (route) => route.fulfill({ json: [makeMockOrder()] }));
+      let reads = 0;
+      page.on('request', (request) => { if (request.method() === 'GET' && request.url().endsWith('/tracking')) reads += 1; });
+
+      await page.goto('/booster/queue');
+      await page.getByText('Mythic+ 10 Carry').click();
+      await page.getByRole('button', { name: 'Advance to: Preparing' }).first().click();
+
+      await expect(page.getByText(said).first()).toBeVisible();
+      await expect.poll(() => reads).toBeGreaterThan(1); // it shows the stage that the order has now
+    });
+  }
+
   test('timeline renders all six booster-visible steps', async ({ page }) => {
     await setupMyOrdersMocks(page, { tracking: makeMockTracking('waiting') });
     const errors = collectErrors(page);
 
     await page.goto('/booster/orders');
-    await page.waitForSelector('text=Your Assigned Orders');
+    await expect(page.getByRole('heading', { name: 'My Orders', exact: true })).toBeVisible();
     await page.getByText('Mythic+ 10 Carry').click();
 
     // Should show all 6 steps (BOOST_STEPS.slice(0, -1) excludes 'completed')
     await expect(page.getByText('Waiting to Start').first()).toBeVisible();
     await expect(page.getByText('Preparing').first()).toBeVisible();
-    await expect(page.getByText('In Progress').first()).toBeVisible();
+    await expect(page.getByText('Boosting').first()).toBeVisible();
     await expect(page.getByText('Final Stage').first()).toBeVisible();
     await expect(page.getByText('Wrapping Up').first()).toBeVisible();
     await expect(page.getByText('Waiting for Completion').first()).toBeVisible();
@@ -321,7 +373,7 @@ test.describe('Step Tracking — Progress Timeline & Advance', () => {
     const errors = collectErrors(page);
 
     await page.goto('/booster/orders');
-    await page.waitForSelector('text=Your Assigned Orders');
+    await expect(page.getByRole('heading', { name: 'My Orders', exact: true })).toBeVisible();
     await page.getByText('Mythic+ 10 Carry').click();
 
     const advanceBtn = page.getByRole('button', { name: 'Advance to: Preparing' }).first();
@@ -340,7 +392,7 @@ test.describe('Story 3.5 — Mark Order Complete', () => {
     const errors = collectErrors(page);
 
     await page.goto('/booster/orders');
-    await page.waitForSelector('text=Your Assigned Orders');
+    await expect(page.getByRole('heading', { name: 'My Orders', exact: true })).toBeVisible();
     await page.getByText('Mythic+ 10 Carry').click();
 
     await expect(page.getByRole('button', { name: 'Mark Order Complete' })).toBeVisible();
@@ -352,7 +404,7 @@ test.describe('Story 3.5 — Mark Order Complete', () => {
     const errors = collectErrors(page);
 
     await page.goto('/booster/orders');
-    await page.waitForSelector('text=Your Assigned Orders');
+    await expect(page.getByRole('heading', { name: 'My Orders', exact: true })).toBeVisible();
     await page.getByText('Mythic+ 10 Carry').click();
 
     await expect(page.getByText('Update Progress').first()).toBeVisible();
@@ -365,12 +417,12 @@ test.describe('Story 3.5 — Mark Order Complete', () => {
     const errors = collectErrors(page);
 
     await page.goto('/booster/orders');
-    await page.waitForSelector('text=Your Assigned Orders');
+    await expect(page.getByRole('heading', { name: 'My Orders', exact: true })).toBeVisible();
     await page.getByText('Mythic+ 10 Carry').click();
 
     await page.getByRole('button', { name: 'Mark Order Complete' }).click();
     await expect(page.getByText('Complete This Order?')).toBeVisible();
-    await expect(page.getByText('payout will be queued for admin processing')).toBeVisible();
+    await expect(page.getByText('your payout is in Earnings until an admin pays it')).toBeVisible();
     expect(errors).toEqual([]);
   });
 
@@ -379,7 +431,7 @@ test.describe('Story 3.5 — Mark Order Complete', () => {
     const errors = collectErrors(page);
 
     await page.goto('/booster/orders');
-    await page.waitForSelector('text=Your Assigned Orders');
+    await expect(page.getByRole('heading', { name: 'My Orders', exact: true })).toBeVisible();
     await page.getByText('Mythic+ 10 Carry').click();
 
     await page.getByRole('button', { name: 'Mark Order Complete' }).click();
@@ -413,7 +465,7 @@ test.describe('Story 3.5 — Mark Order Complete', () => {
     const errors = collectErrors(page);
 
     await page.goto('/booster/orders');
-    await page.waitForSelector('text=Your Assigned Orders');
+    await expect(page.getByRole('heading', { name: 'My Orders', exact: true })).toBeVisible();
     await page.getByText('Mythic+ 10 Carry').click();
 
     await page.getByRole('button', { name: 'Mark Order Complete' }).click();

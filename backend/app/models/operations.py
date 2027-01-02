@@ -1,120 +1,15 @@
-"""Operations models for scheduling, disputes, capacity, and SLA monitoring."""
+"""Operations models for disputes and SLA monitoring."""
 import uuid
 import enum
 from datetime import datetime, timezone
 from sqlalchemy import (
-    Column, String, Integer, Boolean, DateTime, Text, ForeignKey,
-    Enum as SQLEnum, JSON, Float, UniqueConstraint
+    BigInteger, String, Integer, Boolean, DateTime, Text, ForeignKey,
+    Enum as SQLEnum, JSON
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
-
-
-# ==================== BOOSTER SHIFT SCHEDULING ====================
-
-class ShiftStatus(str, enum.Enum):
-    AVAILABLE = "available"      # Booster signed up, slot open
-    BOOKED = "booked"            # Booster is working during this shift
-    COMPLETED = "completed"      # Shift ended
-    CANCELLED = "cancelled"      # Booster cancelled
-
-
-class BoosterShift(Base):
-    """Booster availability shifts for scheduling."""
-    __tablename__ = "booster_shifts"
-
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
-    booster_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("users.id"), index=True
-    )
-
-    # Shift timing
-    start_time: Mapped[datetime] = mapped_column(DateTime, index=True)
-    end_time: Mapped[datetime] = mapped_column(DateTime)
-
-    # Shift details
-    status: Mapped[ShiftStatus] = mapped_column(
-        SQLEnum(ShiftStatus), default=ShiftStatus.AVAILABLE
-    )
-    specialties: Mapped[list] = mapped_column(JSON, default=list)  # ["mythic_plus", "raid"]
-    max_orders: Mapped[int] = mapped_column(Integer, default=3)  # Max concurrent orders
-
-    # Tracking
-    orders_taken: Mapped[int] = mapped_column(Integer, default=0)
-    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
-
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), onupdate=lambda: datetime.now(timezone.utc).replace(tzinfo=None)
-    )
-
-    # Relationships
-    booster = relationship("User", foreign_keys=[booster_id])
-
-
-class ShiftTemplate(Base):
-    """Recurring shift templates for easy scheduling."""
-    __tablename__ = "shift_templates"
-
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
-    booster_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("users.id"), index=True
-    )
-
-    name: Mapped[str] = mapped_column(String(100))  # "Weekday Evenings"
-
-    # Weekly schedule (0=Monday, 6=Sunday)
-    days_of_week: Mapped[list] = mapped_column(JSON, default=list)  # [0, 1, 2, 3, 4]
-    start_hour: Mapped[int] = mapped_column(Integer)  # 18 (6 PM)
-    end_hour: Mapped[int] = mapped_column(Integer)    # 23 (11 PM)
-
-    specialties: Mapped[list] = mapped_column(JSON, default=list)
-    max_orders: Mapped[int] = mapped_column(Integer, default=3)
-
-    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
-
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
-
-
-# ==================== AUTO-ASSIGN SETTINGS ====================
-
-class AutoAssignConfig(Base):
-    """Configuration for automatic booster assignment algorithm."""
-    __tablename__ = "auto_assign_config"
-
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
-
-    # Feature toggle
-    is_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
-
-    # Weights for scoring (must sum to 100)
-    weight_specialty: Mapped[int] = mapped_column(Integer, default=30)    # Matches service category
-    weight_rating: Mapped[int] = mapped_column(Integer, default=25)       # Higher rating = better
-    weight_workload: Mapped[int] = mapped_column(Integer, default=20)     # Fewer orders = better
-    weight_availability: Mapped[int] = mapped_column(Integer, default=15) # On shift = better
-    weight_response_time: Mapped[int] = mapped_column(Integer, default=10) # Faster response = better
-
-    # Thresholds
-    min_rating: Mapped[float] = mapped_column(Float, default=4.0)  # Min rating to auto-assign
-    max_concurrent_orders: Mapped[int] = mapped_column(Integer, default=5)  # Max orders per booster
-
-    # Fallback
-    fallback_to_roll: Mapped[bool] = mapped_column(Boolean, default=True)  # If no match, use roll
-
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), onupdate=lambda: datetime.now(timezone.utc).replace(tzinfo=None)
-    )
-    updated_by: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("users.id"), nullable=True
-    )
 
 
 # ==================== DISPUTE RESOLUTION ====================
@@ -144,9 +39,9 @@ class DisputeResolution(str, enum.Enum):
     PARTIAL_REFUND = "partial_refund"
     REDO_SERVICE = "redo_service"
     BOOSTER_WARNING = "booster_warning"
-    BOOSTER_SUSPENDED = "booster_suspended"
+    BOOSTER_SUSPENDED = "booster_suspended"  # only in the old ones: a dispute suspends nobody
     NO_ACTION = "no_action"
-    CUSTOMER_BANNED = "customer_banned"
+    CUSTOMER_BANNED = "customer_banned"  # the same
 
 
 class Dispute(Base):
@@ -161,6 +56,7 @@ class Dispute(Base):
     order_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("orders.id"), index=True
     )
+    # Who opened it: the customer of the order, or an admin for them. The dispute is of that customer all the same (takes_part)
     customer_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id"), index=True
     )
@@ -177,7 +73,7 @@ class Dispute(Base):
     status: Mapped[DisputeStatus] = mapped_column(
         SQLEnum(DisputeStatus), default=DisputeStatus.OPEN
     )
-    priority: Mapped[int] = mapped_column(Integer, default=1)  # 1=low, 2=medium, 3=high
+    priority: Mapped[int] = mapped_column(Integer, default=1)  # nobody chooses it nor reads it any more
 
     # Assignment
     assigned_to: Mapped[uuid.UUID | None] = mapped_column(
@@ -189,7 +85,10 @@ class Dispute(Base):
         SQLEnum(DisputeResolution), nullable=True
     )
     resolution_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
-    refund_amount: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    refund_amount: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    # How much of it was balance, which its customer has again since then. The rest is gold, which an admin gives them in the game. None: it
+    # was solved before a dispute gave back any balance, or its seat waits for its run to be closed, or was cancelled while it did
+    refund_balance: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
     # Discord integration
     discord_channel_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
@@ -210,7 +109,9 @@ class Dispute(Base):
     booster = relationship("User", foreign_keys=[booster_id])
     assigned_admin = relationship("User", foreign_keys=[assigned_to])
     evidence = relationship("DisputeEvidence", back_populates="dispute", cascade="all, delete-orphan")
-    messages = relationship("DisputeMessage", back_populates="dispute", cascade="all, delete-orphan")
+
+    # Not a column. With what it gives back of its order, for whoever solves it now (services/dispute_refunds.py)
+    goes_back = None
 
 
 class DisputeEvidence(Base):
@@ -237,98 +138,6 @@ class DisputeEvidence(Base):
     # Relationships
     dispute = relationship("Dispute", back_populates="evidence")
     uploader = relationship("User", foreign_keys=[uploaded_by])
-
-
-class DisputeMessage(Base):
-    """Messages/comments on disputes."""
-    __tablename__ = "dispute_messages"
-
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
-    dispute_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("disputes.id", ondelete="CASCADE"), index=True
-    )
-
-    author_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("users.id")
-    )
-
-    message: Mapped[str] = mapped_column(Text)
-    is_internal: Mapped[bool] = mapped_column(Boolean, default=False)  # Admin-only notes
-
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
-
-    # Relationships
-    dispute = relationship("Dispute", back_populates="messages")
-    author = relationship("User", foreign_keys=[author_id])
-
-
-# ==================== CAPACITY/INVENTORY LIMITS ====================
-
-class ServiceCapacity(Base):
-    """Capacity limits per service."""
-    __tablename__ = "service_capacities"
-
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
-    service_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("services.id", ondelete="CASCADE"), unique=True
-    )
-
-    # Limits
-    max_daily_orders: Mapped[int | None] = mapped_column(Integer, nullable=True)  # None = unlimited
-    max_weekly_orders: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    max_concurrent_orders: Mapped[int | None] = mapped_column(Integer, nullable=True)
-
-    # Current counts (updated by triggers/service)
-    current_daily: Mapped[int] = mapped_column(Integer, default=0)
-    current_weekly: Mapped[int] = mapped_column(Integer, default=0)
-    current_concurrent: Mapped[int] = mapped_column(Integer, default=0)
-
-    # Reset tracking
-    daily_reset_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    weekly_reset_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), onupdate=lambda: datetime.now(timezone.utc).replace(tzinfo=None)
-    )
-
-    # Relationships
-    service = relationship("Service")
-
-
-class BoosterCapacity(Base):
-    """Capacity limits per booster."""
-    __tablename__ = "booster_capacities"
-
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
-    booster_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("users.id"), unique=True
-    )
-
-    # Limits (can override global defaults)
-    max_concurrent_orders: Mapped[int] = mapped_column(Integer, default=5)
-    max_daily_orders: Mapped[int | None] = mapped_column(Integer, nullable=True)
-
-    # Current state
-    current_concurrent: Mapped[int] = mapped_column(Integer, default=0)
-    current_daily: Mapped[int] = mapped_column(Integer, default=0)
-    daily_reset_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-
-    # Specialty limits (optional)
-    specialty_limits: Mapped[dict | None] = mapped_column(JSON, nullable=True)
-    # e.g., {"mythic_plus": 3, "raid": 2}
-
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), onupdate=lambda: datetime.now(timezone.utc).replace(tzinfo=None)
-    )
-
-    # Relationships
-    booster = relationship("User")
 
 
 # ==================== SLA MONITORING ====================
@@ -414,12 +223,6 @@ class SLABreach(Base):
 
 
 # Definitions for export
-DISPUTE_PRIORITY_LABELS = {
-    1: "Low",
-    2: "Medium",
-    3: "High"
-}
-
 SLA_BREACH_TYPES = {
     "assignment": "Booster Assignment",
     "start": "Service Start",

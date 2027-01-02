@@ -66,16 +66,16 @@ local function DayStart(daysAgo)
     return todayMidnight - (daysAgo * 86400)
 end
 
-local function IsToday(timestamp)
-    local now = time()
-    local todayMidnight = now - (now % 86400)
-    return timestamp >= todayMidnight
+--- The mails of the log, each one once: an old version wrote some of them twice.
+local function Mails()
+    return IBTools:GetModule("IBMailLog"):EachOnce(IBTools.db.char.mailLog or {})
 end
 
 --- Aggregate gold in and gold out from trade log and mail log.
 --- @param daysBack number  0 = today only, 7 = last 7 days, 30 = last 30 days
+--- @param mails table|nil  Mails(), if somebody has it already
 --- @return number goldIn, number goldOut
-function Module:AggregateGold(daysBack)
+function Module:AggregateGold(daysBack, mails)
     local cutoff
     if daysBack == 0 then
         cutoff = time() - (time() % 86400)
@@ -83,33 +83,33 @@ function Module:AggregateGold(daysBack)
         cutoff = DayStart(daysBack)
     end
 
-    local goldIn = 0
-    local goldOut = 0
+    local copperIn, copperOut = 0, 0
 
     -- Process trade log
     local tradeLog = IBTools.db.char.tradeLog or {}
     for _, entry in ipairs(tradeLog) do
         local ts = entry.timestamp or 0
         if ts >= cutoff then
-            local received = entry.goldReceived or entry.copperReceived or 0
-            local sent = entry.goldSent or entry.copperSent or 0
-            goldIn = goldIn + received
-            goldOut = goldOut + sent
+            copperIn = copperIn + (entry.theirGold or 0)
+            copperOut = copperOut + (entry.myGold or 0)
         end
     end
 
-    -- Process mail log
-    local mailLog = IBTools.db.char.mailLog or {}
-    for _, entry in ipairs(mailLog) do
+    -- Process mail log: what arrived is gold in, and what was sent is gold out. A mail that came back is in both
+    local CopperOf = IBTools:GetModule("IBMailLog").CopperOf
+    for _, entry in ipairs(mails or Mails()) do
         local ts = entry.timestamp or 0
         if ts >= cutoff then
-            local amount = entry.goldAmount or 0
-            -- Mail sends are outgoing gold
-            goldOut = goldOut + amount
+            if entry.direction == "received" then
+                copperIn = copperIn + CopperOf(entry)
+            else
+                copperOut = copperOut + CopperOf(entry)
+            end
         end
     end
 
-    return goldIn, goldOut
+    -- The window shows gold
+    return math.floor(copperIn / 10000), math.floor(copperOut / 10000)
 end
 
 ------------------------------------------------------------------------
@@ -117,9 +117,8 @@ end
 ------------------------------------------------------------------------
 
 function Module:DrawProfitWindow()
-    local StdUi = LibStub("StdUi")
-    local window = StdUi:Window(UIParent, 420, 350, "|cff00d4ffInfinityBoost|r Profit Tracker")
-    window:SetFrameLevel(IBTools:GetNextFrameLevel())
+    local UI = IBTools.UI
+    local window = UI:Window(UIParent, 420, 350, "|cff00d4ffInfinityBoost|r Profit Tracker")
     IBTools:RegisterWindow(window, "profittracker")
     window:SetClampedToScreen(true)
 
@@ -134,7 +133,7 @@ function Module:DrawProfitWindow()
     self.tabButtons = {}
 
     for i, period in ipairs(periods) do
-        local btn = StdUi:Button(window, tabWidth, 24, PERIOD_LABELS[period])
+        local btn = UI:Button(window, tabWidth, 24, PERIOD_LABELS[period])
         btn:SetPoint("TOPLEFT", window, "TOPLEFT", 15 + (i - 1) * (tabWidth + 5), yOffset)
         btn:SetScript("OnClick", function()
             Module.selectedPeriod = period
@@ -148,26 +147,26 @@ function Module:DrawProfitWindow()
     local summaryBg = CreateFrame("Frame", nil, window, "BackdropTemplate")
     summaryBg:SetSize(390, 180)
     summaryBg:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
-    StdUi:ApplyBackdrop(summaryBg)
+    UI:ApplyBackdrop(summaryBg)
     self.summaryBg = summaryBg
 
     -- Period title
-    local periodTitle = StdUi:Label(summaryBg, "", 14)
+    local periodTitle = UI:Label(summaryBg, "", 14)
     periodTitle:SetPoint("TOPLEFT", summaryBg, "TOPLEFT", 15, -10)
     self.periodTitle = periodTitle
 
     -- Gold In row
-    local goldInIcon = StdUi:Label(summaryBg, "|cff00ff00Gold In|r", 12)
+    local goldInIcon = UI:Label(summaryBg, "|cff00ff00Gold In|r", 12)
     goldInIcon:SetPoint("TOPLEFT", summaryBg, "TOPLEFT", 15, -40)
-    local goldInValue = StdUi:Label(summaryBg, "", 14)
+    local goldInValue = UI:Label(summaryBg, "", 14)
     goldInValue:SetPoint("TOPRIGHT", summaryBg, "TOPRIGHT", -15, -40)
     goldInValue:SetJustifyH("RIGHT")
     self.goldInValue = goldInValue
 
     -- Gold Out row
-    local goldOutIcon = StdUi:Label(summaryBg, "|cffff4444Gold Out|r", 12)
+    local goldOutIcon = UI:Label(summaryBg, "|cffff4444Gold Out|r", 12)
     goldOutIcon:SetPoint("TOPLEFT", summaryBg, "TOPLEFT", 15, -65)
-    local goldOutValue = StdUi:Label(summaryBg, "", 14)
+    local goldOutValue = UI:Label(summaryBg, "", 14)
     goldOutValue:SetPoint("TOPRIGHT", summaryBg, "TOPRIGHT", -15, -65)
     goldOutValue:SetJustifyH("RIGHT")
     self.goldOutValue = goldOutValue
@@ -180,25 +179,25 @@ function Module:DrawProfitWindow()
     sep:SetPoint("TOPRIGHT", summaryBg, "TOPRIGHT", -15, -88)
 
     -- Net Profit row
-    local netIcon = StdUi:Label(summaryBg, "|cffffffffNet Profit|r", 13)
+    local netIcon = UI:Label(summaryBg, "|cffffffffNet Profit|r", 13)
     netIcon:SetPoint("TOPLEFT", summaryBg, "TOPLEFT", 15, -100)
-    local netValue = StdUi:Label(summaryBg, "", 16)
+    local netValue = UI:Label(summaryBg, "", 16)
     netValue:SetPoint("TOPRIGHT", summaryBg, "TOPRIGHT", -15, -100)
     netValue:SetJustifyH("RIGHT")
     self.netValue = netValue
 
     -- Trade count
-    local tradeCountLabel = StdUi:Label(summaryBg, "", 11)
+    local tradeCountLabel = UI:Label(summaryBg, "", 11)
     tradeCountLabel:SetPoint("TOPLEFT", summaryBg, "TOPLEFT", 15, -130)
     self.tradeCountLabel = tradeCountLabel
 
     -- Mail count
-    local mailCountLabel = StdUi:Label(summaryBg, "", 11)
+    local mailCountLabel = UI:Label(summaryBg, "", 11)
     mailCountLabel:SetPoint("TOPLEFT", summaryBg, "TOPLEFT", 15, -148)
     self.mailCountLabel = mailCountLabel
 
     -- Refresh button
-    local refreshBtn = StdUi:Button(window, 80, 25, "Refresh")
+    local refreshBtn = UI:Button(window, 80, 25, "Refresh")
     refreshBtn:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -15, 10)
     refreshBtn:SetScript("OnClick", function()
         Module:RefreshDisplay()
@@ -232,7 +231,8 @@ function Module:RefreshDisplay()
         self.periodTitle:SetText("|cff00d4ff" .. (PERIOD_LABELS[period] or "Today") .. "|r")
     end
 
-    local goldIn, goldOut = self:AggregateGold(daysBack)
+    local mails = Mails()
+    local goldIn, goldOut = self:AggregateGold(daysBack, mails)
     local net = goldIn - goldOut
 
     -- Update values
@@ -266,8 +266,8 @@ function Module:RefreshDisplay()
     end
 
     local mailCount = 0
-    for _, entry in ipairs(IBTools.db.char.mailLog or {}) do
-        if (entry.timestamp or 0) >= cutoff then
+    for _, entry in ipairs(mails) do
+        if (entry.timestamp or 0) >= cutoff and entry.direction ~= "received" then
             mailCount = mailCount + 1
         end
     end

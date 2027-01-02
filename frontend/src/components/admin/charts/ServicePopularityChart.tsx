@@ -1,3 +1,4 @@
+import { counted, formatGold, goldColor } from '../../../utils/format'
 import { ReactNode } from 'react'
 import {
   BarChart,
@@ -14,7 +15,7 @@ interface ServiceData {
   service_id: string
   name: string
   category: string
-  total_orders: number
+  completed_orders: number
   total_revenue: number
 }
 
@@ -28,10 +29,10 @@ function renderServiceTooltip(props: { active?: boolean; payload?: ReadonlyArray
 
   const service = payload[0].payload as ServiceData
   return (
-    <div style={TOOLTIP_STYLE}>
+    <div style={TOOLTIP_STYLE} className="max-w-[180px] break-words">
       <div className="font-bold text-white mb-1">{service.name}</div>
-      <div className="text-wow-gold">{service.total_revenue.toLocaleString()}g</div>
-      <div className="text-[11px] text-gray-400">{service.total_orders} orders</div>
+      <div className={goldColor(service.total_revenue)}>{formatGold(service.total_revenue)}</div>
+      <div className="text-xs text-gray-400">{counted(service.completed_orders, 'order')}</div>
     </div>
   )
 }
@@ -40,7 +41,7 @@ export function ServicePopularityChart({ services }: ServicePopularityChartProps
   if (services.length === 0) {
     return (
       <div className="flex items-center justify-center h-[300px] text-gray-400">
-        No service data
+        No services sold in these days
       </div>
     )
   }
@@ -54,7 +55,7 @@ export function ServicePopularityChart({ services }: ServicePopularityChartProps
   return (
     <div>
       {services.length > 10 && (
-        <div className="text-xs text-gray-500 mb-2">
+        <div className="text-xs text-gray-400 mb-2">
           Showing top 10 of {services.length}
         </div>
       )}
@@ -62,7 +63,7 @@ export function ServicePopularityChart({ services }: ServicePopularityChartProps
         <BarChart
           data={ranked}
           layout="vertical"
-          margin={{ top: 5, right: 20, bottom: 5, left: 120 }}
+          margin={{ top: 5, right: 20, bottom: 5, left: 0 }}
         >
           <CartesianGrid
             horizontal={false}
@@ -75,7 +76,7 @@ export function ServicePopularityChart({ services }: ServicePopularityChartProps
             }
             axisLine={false}
             tickLine={false}
-            tick={{ fill: CHART_COLORS.axisText, fontSize: 11 }}
+            tick={{ fill: CHART_COLORS.axisText, fontSize: 12 }}
           />
           <YAxis
             type="category"

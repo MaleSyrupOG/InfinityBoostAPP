@@ -4,22 +4,54 @@ Web Push Notification Service
 Handles sending push notifications to subscribed users via Web Push API.
 """
 
+import asyncio
 import logging
-import os
 import json
+import re
 from datetime import datetime, timezone
 from uuid import UUID
+import requests
 from pywebpush import webpush, WebPushException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
+from app.config import get_settings
 from app.models.notification import PushSubscription
+from app.wording import in_utc
 
 logger = logging.getLogger(__name__)
 
 # VAPID configuration
-VAPID_PRIVATE_KEY = os.getenv("VAPID_PRIVATE_KEY", "")
-VAPID_PUBLIC_KEY = os.getenv("VAPID_PUBLIC_KEY", "")
-VAPID_CLAIMS_EMAIL = os.getenv("VAPID_CLAIMS_EMAIL", "admin@infinityboost.me")
+VAPID_PRIVATE_KEY = get_settings().vapid_private_key
+VAPID_PUBLIC_KEY = get_settings().vapid_public_key
+VAPID_CLAIMS_EMAIL = get_settings().vapid_claims_email
+
+# How long the push service of a browser can take to answer.
+TIMEOUT_SECONDS = 10
+
+# Where the browsers get their pushes: Google (Chrome, Opera, Samsung), Mozilla, Windows (Edge) and Apple. The address
+# comes from whoever subscribes, and this server sends a request to it.
+# From https://github.com/pushpad/known-push-services and the documentation of Microsoft and Apple.
+PUSH_HOSTS = ("fcm.googleapis.com", "android.googleapis.com", "jmt17.google.com", "updates.push.services.mozilla.com")
+PUSH_DOMAINS = (".notify.windows.com", ".push.apple.com")
+# The whole text, and nothing that two libraries could read in two ways: no user, no backslash, no other port.
+_ENDPOINT = re.compile(r"https://([a-z0-9][a-z0-9.-]*)(?::443)?/[A-Za-z0-9._~:/?#@!$&'()*+,;=%-]*", re.ASCII)
+
+
+def is_push_service(endpoint: str) -> bool:
+    address = _ENDPOINT.fullmatch(endpoint)
+    return bool(address) and (address[1] in PUSH_HOSTS or address[1].endswith(PUSH_DOMAINS))
+
+
+class _OneRequest(requests.Session):
+    """A push service answers by itself: a redirect would take the request somewhere that nobody checked."""
+
+    def request(self, *args, **kwargs):
+        return super().request(*args, **{**kwargs, "allow_redirects": False})
+
+
+def _send(**push) -> None:
+    with _OneRequest() as session:
+        webpush(requests_session=session, **push)
 
 
 async def send_push_notification(
@@ -61,6 +93,7 @@ async def send_push_notification(
         query = query.where(PushSubscription.notify_promotions == True)
     result = await db.execute(query)
     subscriptions = result.scalars().all()
+    await db.commit()  # it only read: each browser can take seconds to answer, and needs no connection
 
     if not subscriptions:
         return {"sent": 0, "failed": 0, "message": "No subscriptions found"}
@@ -85,6 +118,11 @@ async def send_push_notification(
     subscriptions_to_delete = []
 
     for subscription in subscriptions:
+        if not is_push_service(subscription.endpoint):  # saved before this was checked
+            subscriptions_to_delete.append(subscription)
+            logger.warning("Push subscription is not of a push service, deleting: %s", subscription.id)
+            continue
+
         subscription_info = {
             "endpoint": subscription.endpoint,
             "keys": {
@@ -94,24 +132,28 @@ async def send_push_notification(
         }
 
         try:
-            webpush(
+            # In a thread: it waits for the answer, and the whole API would wait with it.
+            await asyncio.to_thread(
+                _send,
                 subscription_info=subscription_info,
                 data=json.dumps(payload),
                 vapid_private_key=VAPID_PRIVATE_KEY,
-                vapid_claims={"sub": f"mailto:{VAPID_CLAIMS_EMAIL}"}
+                vapid_claims={"sub": f"mailto:{VAPID_CLAIMS_EMAIL}"},
+                timeout=TIMEOUT_SECONDS,
             )
             sent_count += 1
 
             # Update last used timestamp
             subscription.last_used_at = datetime.now(timezone.utc).replace(tzinfo=None)
 
-        except WebPushException as e:
+        except (WebPushException, requests.RequestException) as e:
             failed_count += 1
             error_msg = str(e)
             errors.append(error_msg)
 
             # If subscription is expired/invalid (410 Gone, 404 Not Found), mark for deletion
-            if e.response and e.response.status_code in [404, 410]:
+            # `is not None`: a response with an error is false
+            if e.response is not None and e.response.status_code in [404, 410]:
                 subscriptions_to_delete.append(subscription)
                 logger.info("Push subscription expired/invalid, deleting: %s", subscription.id)
             else:
@@ -131,98 +173,26 @@ async def send_push_notification(
     }
 
 
-async def send_push_to_role(
-    db: AsyncSession,
-    role: str,
-    title: str,
-    body: str,
-    url: str | None = None,
-    **kwargs
-) -> dict:
-    """
-    Send a push notification to all users with a specific role.
-    Useful for notifying all boosters about new orders.
-    """
-    from app.models.user import User, UserRole
-
-    # Get all users with the specified role who have push subscriptions
-    result = await db.execute(
-        select(User.id).where(
-            User.role == UserRole(role),
-            User.is_banned == False
-        )
-    )
-    user_ids = [row[0] for row in result.fetchall()]
-
-    total_sent = 0
-    total_failed = 0
-
-    for user_id in user_ids:
-        result = await send_push_notification(
-            db=db,
-            user_id=user_id,
-            title=title,
-            body=body,
-            url=url,
-            **kwargs
-        )
-        total_sent += result.get("sent", 0)
-        total_failed += result.get("failed", 0)
-
-    return {
-        "users_targeted": len(user_ids),
-        "sent": total_sent,
-        "failed": total_failed
-    }
+# Pushes still on their way: asyncio only keeps a weak reference to a task. Each one waits in a thread for
+# the browsers of somebody, and a whole team can be invited at once.
+on_their_way: set[asyncio.Task] = set()
+_a_few_at_once = asyncio.Semaphore(5)
 
 
-async def notify_new_order(db: AsyncSession, order_number: str, service_name: str, gold_amount: int):
-    """Notify all boosters about a new order available."""
-    return await send_push_to_role(
-        db=db,
-        role="booster",
-        title="New Order Available!",
-        body=f"{service_name} - {gold_amount:,}g",
-        url=f"/orders",
-        tag=f"new-order-{order_number}",
-        data={"type": "new_order", "order_number": order_number}
-    )
+async def _push(notice: dict) -> None:
+    from app.database import async_session
+
+    async with _a_few_at_once:
+        try:
+            async with async_session() as db:
+                await send_push_notification(db=db, **notice)
+                await db.commit()
+        except Exception:
+            logger.warning("Could not push %s", notice.get("tag"), exc_info=True)
 
 
-async def notify_order_assigned(db: AsyncSession, booster_id: UUID, order_number: str, service_name: str):
-    """Notify a booster that they've been assigned to an order."""
-    return await send_push_notification(
-        db=db,
-        user_id=booster_id,
-        title="Order Assigned!",
-        body=f"You've been assigned to {service_name} ({order_number})",
-        url=f"/orders",
-        tag=f"assigned-{order_number}",
-        data={"type": "order_assigned", "order_number": order_number}
-    )
-
-
-async def notify_order_update(
-    db: AsyncSession,
-    user_id: UUID,
-    order_number: str,
-    status: str,
-    service_name: str
-):
-    """Notify a customer about an order status update."""
-    status_messages = {
-        "confirmed": "Your order has been confirmed!",
-        "in_progress": "Your boost has started!",
-        "completed": "Your order is complete!",
-        "cancelled": "Your order has been cancelled."
-    }
-
-    return await send_push_notification(
-        db=db,
-        user_id=user_id,
-        title=f"Order {status.replace('_', ' ').title()}",
-        body=status_messages.get(status, f"Order {order_number} updated"),
-        url=f"/orders",
-        tag=f"order-{order_number}",
-        data={"type": "order_update", "order_number": order_number, "status": status}
-    )
+def push_soon(**notice) -> None:
+    """A push on its own, after the commit of what it tells: the push service can take seconds, and nobody waits for it."""
+    push = asyncio.create_task(_push({**notice, "body": in_utc(notice["body"])}))
+    on_their_way.add(push)
+    push.add_done_callback(on_their_way.discard)

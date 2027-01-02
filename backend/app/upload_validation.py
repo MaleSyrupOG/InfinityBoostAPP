@@ -10,17 +10,23 @@ This module uses the ``filetype`` library for magic byte detection and exposes
 two validators:
 
 * ``validate_image_upload`` -- for endpoints that accept only images (JPEG,
-  PNG, GIF, WebP) with a 5 MB limit.
+  PNG, GIF, WebP) with a 5 MB limit, unless the endpoint has its own.
 * ``validate_evidence_upload`` -- for dispute evidence that also accepts PDF,
   MP4, and WebM with a 10 MB limit.
 
 Both raise ``ValueError`` with a generic message on rejection to avoid
-leaking the server's allowlist to potential attackers.
+leaking the server's allowlist to potential attackers. Only a picture that is
+too large says so: whoever sends it can make it smaller.
+
+They return what has to be saved: a picture comes back without what the phone
+wrote in it (picture_notes.py).
 """
 
 from __future__ import annotations
 
 import filetype
+
+from app.picture_notes import TooManyPixels, without_notes
 
 # ---------------------------------------------------------------------------
 # Image uploads (service images, order screenshots)
@@ -57,36 +63,52 @@ MAX_EVIDENCE_SIZE: int = 10 * 1024 * 1024  # 10 MB
 GENERIC_REJECTION: str = "Upload failed. Please try a different file."
 
 
-def validate_image_upload(content: bytes) -> str:
+def _picture(content: bytes, mime: str) -> bytes:
+    try:
+        return without_notes(content, mime)
+    except TooManyPixels:
+        raise
+    except ValueError:  # it only begins like a picture
+        raise ValueError(GENERIC_REJECTION) from None
+
+
+def why_no_picture(refused: ValueError) -> str:
+    """For a route that only takes pictures: what whoever sends one reads."""
+    return str(refused) if isinstance(refused, TooManyPixels) else "Invalid image format"
+
+
+def validate_image_upload(content: bytes, max_size: int = MAX_IMAGE_SIZE) -> tuple[bytes, str]:
     """Validate an image upload by inspecting magic bytes.
 
     Parameters
     ----------
     content:
         Raw bytes of the uploaded file.
+    max_size:
+        The most that this endpoint takes.
 
     Returns
     -------
-    str
-        Canonical file extension to use when saving the file (e.g. ``"jpg"``).
+    tuple[bytes, str]
+        What to save, and the canonical file extension for it (e.g. ``"jpg"``).
 
     Raises
     ------
     ValueError
-        If the file exceeds *MAX_IMAGE_SIZE* or its magic bytes do not match
-        any entry in *ALLOWED_IMAGE_TYPES*.
+        If the file exceeds *max_size*, its magic bytes do not match
+        any entry in *ALLOWED_IMAGE_TYPES* or there is no picture after them.
     """
-    if len(content) > MAX_IMAGE_SIZE:
+    if len(content) > max_size:
         raise ValueError(GENERIC_REJECTION)
 
     kind = filetype.guess(content)
     if kind is None or kind.mime not in ALLOWED_IMAGE_TYPES:
         raise ValueError(GENERIC_REJECTION)
 
-    return ALLOWED_IMAGE_TYPES[kind.mime]
+    return _picture(content, kind.mime), ALLOWED_IMAGE_TYPES[kind.mime]
 
 
-def validate_evidence_upload(content: bytes) -> tuple[str, str]:
+def validate_evidence_upload(content: bytes) -> tuple[bytes, str, str]:
     """Validate a dispute evidence upload by inspecting magic bytes.
 
     Accepts a broader set of types than image-only uploads: images and PDF
@@ -99,16 +121,16 @@ def validate_evidence_upload(content: bytes) -> tuple[str, str]:
 
     Returns
     -------
-    tuple[str, str]
-        A ``(extension, file_type)`` pair where *extension* is the canonical
-        file extension (e.g. ``"pdf"``) and *file_type* is a category string:
-        ``"image"`` or ``"document"``.
+    tuple[bytes, str, str]
+        What to save, the canonical file extension for it (e.g. ``"pdf"``) and
+        a category string: ``"image"`` or ``"document"``.
 
     Raises
     ------
     ValueError
-        If the file exceeds *MAX_EVIDENCE_SIZE* or its magic bytes do not
-        match any entry in *ALLOWED_EVIDENCE_TYPES*.
+        If the file exceeds *MAX_EVIDENCE_SIZE*, its magic bytes do not
+        match any entry in *ALLOWED_EVIDENCE_TYPES* or it is a picture
+        with nothing after them.
     """
     if len(content) > MAX_EVIDENCE_SIZE:
         raise ValueError(GENERIC_REJECTION)
@@ -121,7 +143,8 @@ def validate_evidence_upload(content: bytes) -> tuple[str, str]:
 
     if kind.mime.startswith("image/"):
         file_type = "image"
+        content = _picture(content, kind.mime)
     else:
         file_type = "document"
 
-    return ext, file_type
+    return content, ext, file_type

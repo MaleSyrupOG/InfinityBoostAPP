@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { ArrowUp, ChevronDown } from 'lucide-react'
 
 interface LegalSection {
@@ -41,12 +42,12 @@ function LegalPageLayout({ title, lastUpdated, sections }: LegalPageLayoutProps)
   }, [sections])
 
   const scrollToSection = (id: string) => {
+    flushSync(() => setTocOpen(false))  // on a phone its list is over the text, which moves up without it
     const el = document.getElementById(id)
     if (el) {
       const offset = 80
       const top = el.getBoundingClientRect().top + window.scrollY - offset
       window.scrollTo({ top, behavior: 'smooth' })
-      setTocOpen(false)
     }
   }
 
@@ -55,18 +56,45 @@ function LegalPageLayout({ title, lastUpdated, sections }: LegalPageLayoutProps)
   }
 
   return (
-    <div ref={containerRef} className="max-w-6xl mx-auto px-4 py-12">
+    <div ref={containerRef} className="max-w-6xl mx-auto px-4 py-8 sm:py-12">
       {/* Header */}
       <div className="mb-8">
-        <h1 className="text-3xl font-bold text-wow-gold mb-2">{title}</h1>
+        <h1 className="text-3xl sm:text-4xl font-bold mb-2">{title}</h1>
         <p className="text-gray-400">Last updated: {lastUpdated}</p>
+      </div>
+
+      {/* On a phone the contents are over the text, closed */}
+      <div className="lg:hidden mb-6 rounded-lg border border-midnight-purple/30 bg-wow-card">
+        <button
+          type="button"
+          onClick={() => setTocOpen(!tocOpen)}
+          aria-expanded={tocOpen}
+          className="flex w-full items-center justify-between px-4 min-h-[44px] font-semibold"
+        >
+          Contents <ChevronDown className={`w-5 h-5 text-gray-400 transition-transform ${tocOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
+        </button>
+        {tocOpen && (
+          <ul className="px-1 pb-2">
+            {sections.map((section) => (
+              <li key={section.id}>
+                <button
+                  type="button"
+                  onClick={() => scrollToSection(section.id)}
+                  className="block w-full min-h-[44px] px-3 text-left text-sm text-midnight-silver/80 hover:text-white transition-colors"
+                >
+                  {section.title}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
       <div className="flex gap-8">
         {/* Sidebar TOC - desktop */}
         <aside className="hidden lg:block w-56 shrink-0">
           <nav className="sticky top-20">
-            <h3 className="text-xs font-semibold text-midnight-silver/50 uppercase tracking-wider mb-3">Contents</h3>
+            <h3 className="text-xs font-semibold text-midnight-silver/70 uppercase tracking-wider mb-3">Contents</h3>
             <ul className="space-y-1">
               {sections.map((section) => (
                 <li key={section.id}>
@@ -75,7 +103,7 @@ function LegalPageLayout({ title, lastUpdated, sections }: LegalPageLayoutProps)
                     className={`block w-full text-left text-sm py-1.5 px-3 rounded transition-colors ${
                       activeSection === section.id
                         ? 'text-wow-gold bg-wow-gold/10'
-                        : 'text-midnight-silver/60 hover:text-white hover:bg-midnight-purple/10'
+                        : 'text-midnight-silver/70 hover:text-white hover:bg-midnight-purple/10'
                     }`}
                   >
                     {section.title}
@@ -85,37 +113,6 @@ function LegalPageLayout({ title, lastUpdated, sections }: LegalPageLayoutProps)
             </ul>
           </nav>
         </aside>
-
-        {/* Mobile TOC - collapsible */}
-        <div className="lg:hidden fixed bottom-20 right-4 z-30">
-          {tocOpen && (
-            <div className="mb-2 bg-wow-card border border-midnight-purple/30 rounded-lg shadow-xl p-3 max-h-64 overflow-y-auto w-56">
-              <ul className="space-y-1">
-                {sections.map((section) => (
-                  <li key={section.id}>
-                    <button
-                      onClick={() => scrollToSection(section.id)}
-                      className={`block w-full text-left text-sm py-1.5 px-2 rounded transition-colors ${
-                        activeSection === section.id
-                          ? 'text-wow-gold bg-wow-gold/10'
-                          : 'text-midnight-silver/60 hover:text-white'
-                      }`}
-                    >
-                      {section.title}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-          <button
-            onClick={() => setTocOpen(!tocOpen)}
-            className="bg-midnight-purple text-white p-3 rounded-full shadow-lg hover:bg-midnight-ethereal transition-colors"
-            aria-label="Toggle table of contents"
-          >
-            <ChevronDown className={`w-5 h-5 transition-transform ${tocOpen ? 'rotate-180' : ''}`} />
-          </button>
-        </div>
 
         {/* Main content */}
         <div className="flex-1 min-w-0">

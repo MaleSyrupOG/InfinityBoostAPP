@@ -3,17 +3,32 @@ from discord import app_commands
 from discord.ext import commands
 import asyncio
 import logging
-from datetime import datetime, timedelta, timezone
+import math
+import re
 from config import Config
 from api_client import BackendAPIClient
+from cogs.base import can_act_as
 from error_handler import setup_error_handler
-from views import PayoutConfirmButton, set_bot as set_views_bot
+from views import AlreadyPaidButton, PaymentSentButton, PayoutConfirmButton, PayoutFlagButton, PayoutShowButton, set_bot as set_views_bot
 from webhook_handlers import set_bot as set_handlers_bot
 from webhook_server import start_webhook_server
 
+LOG_FORMAT = "%(asctime)s %(levelname)-8s [%(name)s] %(message)s"
+
+
+class PrivateFormatter(logging.Formatter):
+    """Takes the Discord IDs out of all that is written, the errors too: the log stays after an account is deleted. What happened is found by
+    its order or its hour. A channel is of nobody: it is written as Discord does, <#ID>."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        return re.sub(r"(?<![#\d])\d{17,20}(?!\d)", "[REDACTED_ID]", super().format(record))
+
+
+_to_the_log = logging.StreamHandler()
+_to_the_log.setFormatter(PrivateFormatter(LOG_FORMAT))
 logging.basicConfig(
     level=logging.INFO,
-    format="%(asctime)s %(levelname)-8s [%(name)s] %(message)s",
+    handlers=[_to_the_log],
 )
 logger = logging.getLogger(__name__)
 
@@ -35,8 +50,9 @@ class WoWBoostBot(commands.Bot):
         self.api_client: BackendAPIClient | None = None
         self.shared_api = None
         self.applications_api = None
+        self.in_discord = False  # /health says it to the monitoring
 
-    async def setup_hook(self):
+    async def load_components(self):
         # Create and start the shared HTTP client for backend communication
         self.api_client = BackendAPIClient(
             base_url=Config.API_URL,
@@ -55,13 +71,19 @@ class WoWBoostBot(commands.Bot):
         # Register DynamicItem for persistent buttons (survive bot restarts)
         from cogs.recruitment import InvitationButton
         from cogs.applications import AppReviewButton, AdvAppReviewButton
+        from run_buttons import RunButton
         self.add_dynamic_items(InvitationButton)
+        self.add_dynamic_items(RunButton)
+        self.add_dynamic_items(PaymentSentButton)
+        self.add_dynamic_items(AlreadyPaidButton)
         self.add_dynamic_items(PayoutConfirmButton)
+        self.add_dynamic_items(PayoutShowButton)
+        self.add_dynamic_items(PayoutFlagButton)
         self.add_dynamic_items(AppReviewButton)
         self.add_dynamic_items(AdvAppReviewButton)
 
         # Load cogs
-        cog_files = ["services", "orders", "admin", "tickets", "utilities", "applications", "advertiser", "recruitment", "payments", "characters", "macro_export", "order_export", "payout_export", "addon_imports", "presence"]
+        cog_files = ["services", "orders", "admin", "tickets", "screenshots", "utilities", "applications", "advertiser", "recruitment", "payments", "characters", "macro_export", "order_export", "payout_export", "addon_imports", "presence", "raids", "notices"]
         for cog in cog_files:
             try:
                 await self.load_extension(f"cogs.{cog}")
@@ -69,7 +91,9 @@ class WoWBoostBot(commands.Bot):
             except Exception as e:
                 logger.error("Failed to load cog %s: %s", cog, e, exc_info=True)
 
-        # Sync slash commands
+    async def setup_hook(self):
+        await self.load_components()
+        # Sync slash commands only when logged into Discord.
         if Config.GUILD_ID:
             guild = discord.Object(id=Config.GUILD_ID)
             self.tree.copy_global_to(guild=guild)
@@ -79,7 +103,14 @@ class WoWBoostBot(commands.Bot):
             await self.tree.sync()
             logger.info("Synced global commands")
 
+    async def on_disconnect(self):
+        self.in_discord = False
+
+    async def on_resumed(self):
+        self.in_discord = True
+
     async def on_ready(self):
+        self.in_discord = True
         logger.info("Bot is ready! Logged in as %s", self.user)
         await self.change_presence(
             activity=discord.Activity(
@@ -101,40 +132,6 @@ class WoWBoostBot(commands.Bot):
         else:
             logger.warning("[Tasks] No background tasks detected")
 
-        # Cleanup archived order tickets older than 24h (survives bot restarts)
-        asyncio.create_task(self._cleanup_archived_tickets())
-
-    async def _cleanup_archived_tickets(self):
-        """Scan for read-only order tickets older than 24h and delete them."""
-        await asyncio.sleep(10)  # Wait for caches to populate
-        cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
-        for guild in self.guilds:
-            if Config.TICKET_CATEGORY_ID:
-                category = guild.get_channel(Config.TICKET_CATEGORY_ID)
-                if not category:
-                    continue
-                for channel in category.text_channels:
-                    if not channel.name.startswith("order-"):
-                        continue
-                    # Check if channel is archived (all non-default overwrites have send_messages=False)
-                    non_default_overwrites = [
-                        ov for target, ov in channel.overwrites.items()
-                        if isinstance(target, (discord.Member, discord.Role)) and target != guild.default_role
-                    ]
-                    is_archived = bool(non_default_overwrites) and all(
-                        ov.send_messages is False for ov in non_default_overwrites
-                    )
-                    if not is_archived:
-                        continue
-                    # Check last message time
-                    try:
-                        last_msg = [msg async for msg in channel.history(limit=1)]
-                        if last_msg and last_msg[0].created_at < cutoff:
-                            await channel.delete(reason="Archived order ticket — 24h cleanup")
-                            logger.info("[Ticket] Cleaned up archived ticket %s", channel.name)
-                    except (discord.Forbidden, discord.HTTPException) as e:
-                        logger.warning("[Ticket] Cannot cleanup %s: %s", channel.name, e)
-
     async def close(self):
         if self.api_client is not None:
             await self.api_client.close()
@@ -148,23 +145,19 @@ set_views_bot(bot)
 set_handlers_bot(bot)
 
 
-@bot.tree.command(name="ping", description="Check if the bot is responsive")
+@bot.tree.command(name="ping", description="See if the bot answers")
 async def ping(interaction: discord.Interaction):
-    latency = round(bot.latency * 1000)
-    await interaction.response.send_message(f"Pong! Latency: {latency}ms", ephemeral=True)
+    latency = bot.latency
+    status = f"Latency: {round(latency * 1000)}ms" if math.isfinite(latency) else "Measuring latency..."
+    await interaction.response.send_message(f"Pong. {status}", ephemeral=True)
 
 
-@bot.tree.command(name="help", description="Show available commands")
+@bot.tree.command(name="help", description="See the commands that you can use")
 @app_commands.guild_only()
 async def help_command(interaction: discord.Interaction):
-    # Determine user roles for filtering
-    member = interaction.guild.get_member(interaction.user.id) if interaction.guild else None
-    is_booster = member and Config.BOOSTER_ROLE_ID and any(r.id == Config.BOOSTER_ROLE_ID for r in member.roles)
-    is_advertiser = member and Config.ADVERTISER_ROLE_ID and any(r.id == Config.ADVERTISER_ROLE_ID for r in member.roles)
-    is_admin = member and (
-        (Config.ADMIN_ROLE_ID and any(r.id == Config.ADMIN_ROLE_ID for r in member.roles))
-        or (member.guild_permissions.administrator)
-    )
+    # What each one can use. The admins can use all of them.
+    is_admin = can_act_as(interaction.user)
+    is_booster, is_advertiser = (can_act_as(interaction.user, role) for role in ("BOOSTER_ROLE_ID", "ADVERTISER_ROLE_ID"))
 
     embed = discord.Embed(
         title="Infinity Boost Commands",
@@ -175,61 +168,82 @@ async def help_command(interaction: discord.Interaction):
     embed.add_field(
         name="Customer Commands",
         value=(
-            "`/services` - Browse available services\n"
-            "`/order` - Create a new order\n"
-            "`/my-status` - Check your order status\n"
-            "`/my-orders` - View your order history\n"
-            "`/profile` - View your loyalty status & stats\n"
-            "`/referral` - Get your referral code\n"
-            "`/apply-referral` - Apply a referral code\n"
-            "`/apply-booster` - Apply to join our boosting team\n"
+            "`/services` - See what we sell, with its prices\n"
+            "`/raids` - The raid runs that come, sold by the seat\n"
+            "`/order` - Create an order\n"
+            "`/schedule` - Order for a day and an hour (UTC)\n"
+            "`/my-status` - See how your order goes\n"
+            "`/my-orders` - View your orders\n"
+            "`/profile` - View your loyalty tier and your figures\n"
+            "`/referral` - Get your code to bring a friend\n"
+            "`/apply-referral` - Use the code of a friend\n"
+            "`/apply-booster` - Apply to become a booster\n"
             "`/apply-advertiser` - Apply to become an advertiser"
         ),
         inline=False
     )
 
-    if is_booster or is_admin:
+    # They are no commands, so nobody finds them by writing /
+    buttons = [
+        "**Buy a seat** - Choose it, and read its price before you order",
+        *(["**Sign up** - Boost in it, after you read what it pays"] if is_booster else []),
+        "**My raid** - How you are in it, and how to say that you cannot come",
+        *(["**Manage** - Who goes, the start, how it went and the end, for its leader and the admins"] if is_booster else []),
+    ]
+    embed.add_field(
+        name="Raid Runs", inline=False,
+        value="\n".join([f"Each run has a message in <#{Config.RAIDS_CHANNEL_ID}>, with its buttons:", *buttons]) if Config.RAIDS_CHANNEL_ID
+        else f"[See the runs on the website]({Config.FRONTEND_URL}/raids)",
+    )
+
+    if is_booster:
         embed.add_field(
             name="Booster Commands",
             value=(
-                "`/booster available` - Toggle your availability\n"
-                "`/booster my-orders` - View your assigned orders\n"
-                "`/booster track` - Update tracking step for your order\n"
-                "`/booster progress` - Post a progress update\n"
-                "`/booster earnings` - View your earnings stats\n"
-                "`/my-earnings` - View your pending payments\n"
-                "`/confirm-payout` - Confirm payout receipt\n"
+                "`/booster available` - Say if you take orders now\n"
+                "`/booster specialties` - Say what you boost\n"
+                "`/booster my-orders` - View the orders that you boost\n"
+                "`/booster track` - Say which stage your order is at\n"
+                "`/booster complete` - Complete your order at its last stage\n"
+                "`/booster progress` - Tell the customer how it goes\n"
+                "`/booster earnings` - View what you have earned\n"
+                "`/my-payouts` - View the payouts to confirm\n"
+                "`/confirm-payout` - Confirm a payout\n"
                 "`/link-character` - Link your WoW character\n"
+                "`/verify-character` - Verify it with the addon\n"
+                "`/set-payout-alt` - Choose a payout character\n"
                 "`/my-character` - View your linked character\n"
-                "`/invite` - Invite boosters to a group order\n"
-                "`/start` - Start a group boost\n"
-                "`/leave` - Leave a group order"
+                "`/invite` - Invite boosters to the team of an order\n"
+                "`/remove` - Take a booster or an invitation out of a team\n"
+                "`/start` - Begin the boost of a team\n"
+                "`/leave` - Leave the team of an order"
             ),
             inline=False
         )
 
-    if is_booster or is_admin:
+    if is_booster or is_advertiser:
         embed.add_field(
-            name="Addon Integration",
+            name="Addon Commands",
             value=(
-                "`/order-export` - Export order data for addon\n"
-                "`/roster-export` - Export booster roster for addon\n"
-                "`/whisper-export` - Export whisper templates\n"
-                "`/report-session` - Submit addon session stats\n"
-                "`/log-trades` - Submit addon trade log\n"
-                "`/verify-gold` - Verify booster gold balance"
+                "`/order-export` - Invite and whisper everybody of orders, or of a raid run\n"
+                "`/roster-export` - The roster of orders, or of a raid run\n"
+                "`/whisper-export` - Whisper to the customers of orders, or of a raid run\n"
+                "`/report-session` - Send the figures of your session\n"
+                "`/log-trades` - Send your trade log"
             ),
             inline=False
         )
 
-    if is_advertiser or is_admin:
+    if is_advertiser:
         embed.add_field(
             name="Advertiser Commands",
             value=(
                 "`/book-order` - Book an order for a customer\n"
-                "`/my-ad-orders` - View orders you've booked\n"
-                "`/ad-earnings` - View your advertiser earnings\n"
-                "`/macro-export` - Generate addon price list"
+                "`/my-ad-orders` - View the orders that you have booked\n"
+                "`/ad-earnings` - View your commissions and your rate\n"
+                "`/hand-over` - The gold that you collect for an order\n"
+                "`/gold-sent` - Say what the addon sent by mail\n"
+                "`/macro-export` - The price list for the addon"
             ),
             inline=False
         )
@@ -238,22 +252,24 @@ async def help_command(interaction: discord.Interaction):
         embed.add_field(
             name="Admin Commands",
             value=(
-                "`/admin orders` - View all orders\n"
-                "`/admin assign` - Assign booster to order\n"
-                "`/admin confirm` - Confirm payment received\n"
+                "`/admin orders` - View the orders\n"
+                "`/admin assign` - Assign a booster to an order\n"
+                "`/admin confirm` - Write down the gold that arrived\n"
+                "`/admin refund` - Give back the gold of a cancelled order, or a part of a seat\n"
+                "`/admin arrived` - Write down what the addon saw in your mail\n"
                 "`/admin cancel` - Cancel an order\n"
-                "`/admin complete` - Mark order completed\n"
-                "`/admin setprice` - Set custom order price\n"
-                "`/admin payout` - Record a booster payout\n"
-                "`/admin payments` - View payment history\n"
-                "`/admin stats` - View statistics\n"
-                "`/admin summary` - Weekly performance summary\n"
-                "`/report` - Generate performance report\n"
-                "`/applications` - View pending applications\n"
-                "`/announce-prices` - Post price list in channel\n"
-                "`/payout-export` - Export payout list for addon\n"
-                "`/admin-link` - Link character for another user\n"
-                "`/close-ticket` - Close a support ticket"
+                "`/admin complete` - Complete an order\n"
+                "`/admin setprice` - Set the price of an order\n"
+                "`/admin payout` - Write down a payout paid by hand\n"
+                "`/admin payments` - View the gold of an order\n"
+                "`/leader` - Choose another leader for a team\n"
+                "`/admin stats` - View the figures\n"
+                "`/admin summary` - The figures and the best boosters\n"
+                "`/report` - Post how many orders there are\n"
+                "`/applications` - View the applications\n"
+                "`/announce-prices` - Post the price list for the addon\n"
+                "`/payout-export` - Open the payouts of orders, or of a raid run, for the addon\n"
+                "`/admin-link` - Change the character of a user"
             ),
             inline=False
         )
@@ -261,8 +277,10 @@ async def help_command(interaction: discord.Interaction):
     embed.add_field(
         name="Support",
         value=(
-            "`/ticket` - Create a support ticket\n"
-            "`/ping` - Check bot responsiveness"
+            "`/ticket` - Ask us anything\n"
+            "`/close-ticket` - Close your ticket, in it\n"
+            "`/recruit` - Get a message to look for people\n"
+            "`/ping` - See if the bot answers"
         ),
         inline=False
     )

@@ -1,7 +1,7 @@
 -- IBBuyerWhisperer - Buyer whisper management
--- Data model, buyer parsing, template system (Story 3.1)
--- Sequential whisper engine with retry (Story 3.2)
--- UI window with progress table (Story 3.3)
+-- Data model, buyer parsing, template system
+-- Sequential whisper engine with retry
+-- UI window with progress table
 local IBTools = LibStub("AceAddon-3.0"):GetAddon("InfinityBoostTools")
 local Module = IBTools:NewModule("IBBuyerWhisperer", "AceEvent-3.0", "AceTimer-3.0")
 
@@ -31,17 +31,10 @@ local STATUS_COLORS = {
 
 local DEFAULT_WHISPER_TEMPLATE = "Hi {buyer}, your boost is ready! Invite sent from {booster}. /w!"
 
-------------------------------------------------------------------------
--- Helpers
-------------------------------------------------------------------------
-
---- Strips all spaces from a realm name for API-compatible format.
-local function NormalizeRealm(realm)
-    return realm:gsub("%s+", "")
-end
+local RealmOfAName = IBTools.RealmOfAName
 
 ------------------------------------------------------------------------
--- Buyer Input Parsing (Story 3.1)
+-- Buyer Input Parsing
 ------------------------------------------------------------------------
 
 --- Parses raw text input into an array of buyer entries.
@@ -53,7 +46,7 @@ function Module:ParseBuyerInput(text)
         return {}
     end
 
-    local currentRealm = NormalizeRealm(GetRealmName())
+    local currentRealm = RealmOfAName(GetRealmName())
     local results = {}
     local seen = {}
 
@@ -77,7 +70,7 @@ function Module:ParseBuyerInput(text)
             local pName, pRealm = namePart:match("^(.-)%s*-%s*(.+)$")
             if pName and pName ~= "" and pRealm and pRealm ~= "" then
                 name = pName:match("^%s*(.-)%s*$")
-                realm = NormalizeRealm(pRealm:match("^%s*(.-)%s*$"))
+                realm = RealmOfAName(pRealm)
             else
                 name = namePart
                 realm = currentRealm
@@ -106,7 +99,7 @@ function Module:ParseBuyerInput(text)
 end
 
 ------------------------------------------------------------------------
--- Template System (Story 3.1)
+-- Template System
 ------------------------------------------------------------------------
 
 --- Resolves template variables: {buyer}, {booster}, {service}, {realm}.
@@ -121,7 +114,7 @@ function Module:ResolveTemplate(template, buyerName)
 end
 
 ------------------------------------------------------------------------
--- Buyer List Management (Story 3.1)
+-- Buyer List Management
 ------------------------------------------------------------------------
 
 --- Creates the buyer list from parsed entries. Resolves templates at build time.
@@ -208,7 +201,7 @@ function Module:GetBuyerStats()
 end
 
 ------------------------------------------------------------------------
--- Whisper Engine (Story 3.2)
+-- Whisper Engine
 ------------------------------------------------------------------------
 
 --- System message patterns for whisper error detection (English client).
@@ -290,7 +283,7 @@ function Module:WhisperNextEntry()
     local cs = IBTools.colorString
     print(cs .. " [Buyer Whisperer] Whispered: " .. nextEntry.fullName)
 
-    -- Refresh UI if window visible (Story 3.3 hook)
+    -- Refresh UI if window visible
     if self.whisperWindow and self.whisperWindow:IsShown() and self.RefreshWhisperTable then
         self:RefreshWhisperTable()
     end
@@ -479,28 +472,26 @@ function Module:OnDisable()
 end
 
 ------------------------------------------------------------------------
--- UI Definitions (Story 3.3)
+-- UI Definitions
 ------------------------------------------------------------------------
 
 function Module:DrawWhisperWindow()
-    local StdUi = LibStub("StdUi")
+    local UI = IBTools.UI
 
-    -- AC1: Window creation
-    local window = StdUi:Window(UIParent, 450, 470, "|cff00d4ffInfinityBoost|r Buyer Whisperer")
+    -- Window creation
+    local window = UI:Window(UIParent, 450, 470, "|cff00d4ffInfinityBoost|r Buyer Whisperer")
     window:SetPoint("CENTER")
-    window:SetFrameLevel(IBTools:GetNextFrameLevel())
     IBTools:RegisterWindow(window, "buyerwhisperer")
-    StdUi:MakeDraggable(window)
     _G["IBBuyerWhispererWindow"] = window
     tinsert(UISpecialFrames, "IBBuyerWhispererWindow")
 
     -- Resizable with ScrollTable row recalculation
     IBTools:MakeWindowResizable(window, {
-        positionKey = "whisper",
+        positionKey = "buyerwhisperer",
         minW = 450, minH = 470, maxW = 600, maxH = 650,
         onResize = function(frame, w, h)
             if Module.whisperScrollTable then
-                local TOP_OFFSET = 296
+                local TOP_OFFSET = 276
                 local BOTTOM_MARGIN = 15
                 local newRows = math.max(3, math.floor((h - TOP_OFFSET - BOTTOM_MARGIN) / 20))
                 if newRows ~= Module.whisperScrollTable.numberOfRows then
@@ -514,8 +505,8 @@ function Module:DrawWhisperWindow()
     local contentWidth = 430
     local yOffset = -40
 
-    -- AC2: Template Editor
-    local templateLabel = StdUi:Label(window, "Default Template:")
+    -- Template Editor
+    local templateLabel = UI:Label(window, "Default Template:")
     templateLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 10, yOffset)
 
     local infoFrame = CreateFrame("Frame", nil, window)
@@ -536,7 +527,7 @@ function Module:DrawWhisperWindow()
     infoFrame:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
     yOffset = yOffset - 18
-    local templateBox = StdUi:EditBox(window, contentWidth, 25)
+    local templateBox = UI:EditBox(window, contentWidth, 25)
     templateBox:SetPoint("TOPLEFT", window, "TOPLEFT", 10, yOffset)
     templateBox:SetText(self.defaultTemplate)
     templateBox:HookScript("OnEditFocusLost", function(editBox)
@@ -547,40 +538,40 @@ function Module:DrawWhisperWindow()
     end)
 
     yOffset = yOffset - 35
-    -- AC3: Buyer Input
-    local inputLabel = StdUi:Label(window, "Buyers (name or name:custom message):")
+    -- Buyer Input
+    local inputLabel = UI:Label(window, "Buyers (name or name:custom message):")
     inputLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 10, yOffset)
 
     yOffset = yOffset - 18
-    local inputBox = StdUi:MultiLineBox(window, contentWidth, 80)
+    local inputBox = UI:MultiLineBox(window, contentWidth, 80)
     inputBox:SetPoint("TOPLEFT", window, "TOPLEFT", 10, yOffset)
 
     yOffset = yOffset - 90
-    -- AC4: Action Buttons
-    local startBtn = StdUi:Button(window, 100, 24, "Start")
+    -- Action Buttons
+    local startBtn = UI:Button(window, 100, 24, "Start")
     startBtn:SetPoint("TOPLEFT", window, "TOPLEFT", 10, yOffset)
 
-    local cancelBtn = StdUi:Button(window, 100, 24, "Cancel")
+    local cancelBtn = UI:Button(window, 100, 24, "Cancel")
     cancelBtn:SetPoint("LEFT", startBtn, "RIGHT", 10, 0)
 
     yOffset = yOffset - 35
-    -- AC6: Progress Header
-    local progressLabel = StdUi:Label(window, "Progress: 0/0 sent")
+    -- Progress Header
+    local progressLabel = UI:Label(window, "Progress: 0/0 sent")
     progressLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 10, yOffset)
 
     yOffset = yOffset - 40
-    -- AC5: Progress Table
+    -- Progress Table
     local cols = {
         { name = "Name", width = 150, align = "LEFT", index = "name" },
         { name = "Status", width = 80, align = "LEFT", index = "status",
             color = function(st, value, rowData, columnData)
-                local c = STATUS_COLORS[value] or {r=1, g=1, b=1, a=1}
-                return c.r, c.g, c.b, c.a
+                -- The table takes a colour whole: with its numbers apart it failed, and only the first whisper left
+                return STATUS_COLORS[value] or {r=1, g=1, b=1, a=1}
             end
         },
         { name = "Message", width = 180, align = "LEFT", index = "message" }
     }
-    local scrollTable = StdUi:ScrollTable(window, cols, 8, 20)
+    local scrollTable = UI:ScrollTable(window, cols, 8, 20)
     scrollTable:SetPoint("TOPLEFT", window, "TOPLEFT", 10, yOffset)
     scrollTable:SetPoint("TOPRIGHT", window, "TOPRIGHT", -10, yOffset)
 
@@ -618,7 +609,7 @@ end
 function Module:BuildWhisperTableData()
     local data = {}
     for _, entry in ipairs(self.buyerList) do
-        -- LOW ISSUE FIX: Removed string.sub(), letting StdUi clip it natively.
+        -- LOW ISSUE FIX: Removed string.sub(), letting the table clip it natively.
         table.insert(data, {
             name = entry.fullName,
             status = entry.status,
@@ -683,11 +674,12 @@ end
 
 --- Toggles the whisper window. Called by /ib whisper dispatch.
 function Module:Toggle()
+    local wasOpen = self.whisperWindow and self.whisperWindow:IsShown() -- a new one is seen as soon as it is made
     if not self.whisperWindow then
         self:DrawWhisperWindow()
     end
 
-    if self.whisperWindow:IsShown() then
+    if wasOpen then
         self.whisperWindow:Hide()
     else
         self.whisperWindow:Show()

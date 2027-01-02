@@ -2,14 +2,13 @@ interface SEOProps {
   title: string;
   description: string;
   keywords: string;
-  canonical?: string;
   ogImage?: string;
   noIndex?: boolean;
   jsonLd?: Record<string, unknown>;
 }
 
-const BASE_URL = 'https://infinityboost.me';
-const DEFAULT_IMAGE = `${BASE_URL}/WoW_The_War_Within_Clash_Alleria_Wallpaper_Logo_1080x1920.webp`;
+const BASE_URL = import.meta.env.SITE_URL;
+const DEFAULT_IMAGE = `${BASE_URL}/og-image.png`;
 
 /** Escape < to prevent </script> injection in inline JSON-LD blocks */
 function safeJsonLd(data: Record<string, unknown>): string {
@@ -20,13 +19,12 @@ export function SEO({
   title,
   description,
   keywords,
-  canonical,
   ogImage = DEFAULT_IMAGE,
   noIndex = false,
   jsonLd
 }: SEOProps) {
   const fullTitle = title.includes('Infinity Boost') ? title : `${title} | Infinity Boost`;
-  const canonicalUrl = canonical || `${BASE_URL}${window.location.pathname}`;
+  const canonicalUrl = `${BASE_URL}${window.location.pathname}`;
 
   return (
     <>
@@ -65,7 +63,7 @@ export function SEO({
           "url": BASE_URL,
           "potentialAction": {
             "@type": "SearchAction",
-            "target": `${BASE_URL}/services?q={search_term_string}`,
+            "target": `${BASE_URL}/services?search={search_term_string}`,
             "query-input": "required name=search_term_string"
           }
         })}

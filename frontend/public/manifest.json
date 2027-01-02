@@ -39,7 +39,7 @@
     {
       "name": "My Orders",
       "short_name": "Orders",
-      "url": "/orders"
+      "url": "/dashboard"
     },
     {
       "name": "Browse Services",

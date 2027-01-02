@@ -12,7 +12,7 @@ build/
 *.log
 tests/
 alembic/
-requirements.in
+requirements*.in
 .git/
 .gitignore
 *.md

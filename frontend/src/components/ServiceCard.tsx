@@ -1,15 +1,27 @@
+import { formatPercent } from '../utils/format'
+import { saleText } from '../utils/price'
 import { Link } from 'react-router'
-import { Service, FlashSale } from '../services/api'
+import { categoryName, Service, FlashSale } from '../services/api'
+import CatalogPicture from './CatalogPicture'
+import DiscountPill from './DiscountPill'
+import TeamNotice from './TeamNotice'
+import { ROUTES } from '../constants/routes'
+import { REGION_LABELS, type Region } from '../types/region'
 
 interface ServiceCardProps {
   service: Service
-  categoryName?: string
-  categoryIcon?: string
+  /** The one of the price. */
+  region: Region
   formattedPrice: string
-  regionLabel: string
+  /** Of a raid: when its next run is, or that there is none. Nothing while it is not known. */
+  nextRun?: string
+  /** It is in the tab of its category, which the way back from its page goes to. */
+  isInItsTab: boolean
+  /** Also of who is not signed in: they sign in first. */
   onOrder: (service: Service) => void
   isAuthenticated: boolean
-  apiUrl?: string
+  /** It is not known who they are, so they cannot order yet, nor are they asked to sign in. */
+  isUnread: boolean
   flashSale?: FlashSale | null
   discountedPrice?: string
   loyaltyDiscount?: number
@@ -17,6 +29,8 @@ interface ServiceCardProps {
   loyaltyTierColor?: string
   loyaltyPrice?: string
 }
+
+const BUTTON = 'btn-primary shrink-0 whitespace-nowrap ml-auto text-sm px-2.5 min-h-[44px]'
 
 type RarityTier = 'common' | 'rare' | 'epic' | 'legendary'
 
@@ -37,23 +51,15 @@ function getCategoryGlow(category: string): string {
   }
 }
 
-function getScarcityBadge(id: number | string) {
-  const hash = String(id).charCodeAt(0) % 10;
-  if (hash === 1 || hash === 2) return { text: "Trending 🔥", color: "bg-orange-500/90 text-white shadow-orange-500/50" };
-  if (hash === 3) return { text: "Only 2 spots left! ⏳", color: "bg-red-500/90 text-white shadow-red-500/50" };
-  if (hash === 4) return { text: "Best Seller 💎", color: "bg-blue-500/90 text-white shadow-blue-500/50" };
-  return null;
-}
-
 export default function ServiceCard({
   service,
-  categoryName,
-  categoryIcon,
+  region,
   formattedPrice,
-  regionLabel,
+  nextRun,
+  isInItsTab,
   onOrder,
   isAuthenticated,
-  apiUrl,
+  isUnread,
   flashSale,
   discountedPrice,
   loyaltyDiscount,
@@ -63,111 +69,59 @@ export default function ServiceCard({
 }: ServiceCardProps) {
   const rarity = getRarityTier(service.price_eu)
   const glowClass = getCategoryGlow(service.category)
-  const scarcityBadge = getScarcityBadge(service.id)
+  const isRaid = !!service.raid_max_players  // its price is the one of its cheapest seat
+  const toPay = discountedPrice ?? loyaltyPrice ?? formattedPrice
+  const from = new URLSearchParams()
+  if (service.game_id) from.set('game', service.game_id)
+  if (isInItsTab) from.set('category', service.category)
 
   return (
     <article
-      className={`card service-card-glow card-interactive border transition-all duration-300 p-4 sm:p-6 hover:-translate-y-1 hover:shadow-[0_0_15px_rgba(255,215,0,0.2)] rarity-${rarity} ${glowClass} relative overflow-hidden`}
-      aria-label={`${service.name} - ${formattedPrice} gold`}
+      className={`card service-card-glow card-interactive flex flex-col border transition-all duration-300 p-4 sm:p-6 hover:-translate-y-1 hover:shadow-[0_0_15px_rgba(255,215,0,0.2)] rarity-${rarity} ${glowClass} relative overflow-hidden`}
+      aria-label={`${service.name} - ${isRaid ? 'from ' : ''}${toPay}`}
     >
-      <Link to={`/service/${service.id}`} className="block">
-        {/* Service Image */}
-        {service.image_url ? (
-          <div className="relative -mx-4 sm:-mx-6 -mt-4 sm:-mt-6 mb-4">
-            <img
-              src={`${apiUrl || 'http://localhost:8000'}${service.image_url}`}
-              alt={service.name}
-              className="w-full h-32 sm:h-40 object-cover"
-              onError={(e) => {
-                const img = e.currentTarget
-                img.style.display = 'none'
-                const fallback = img.nextElementSibling as HTMLElement | null
-                if (fallback) fallback.style.display = 'flex'
-              }}
-            />
-            <div
-              className="items-center justify-center w-full h-32 sm:h-40 bg-gradient-to-br from-wow-accent to-wow-card"
-              style={{ display: 'none' }}
-            >
-              <span className="text-3xl">{categoryIcon || '🎮'}</span>
-            </div>
-            <div className="absolute inset-0 bg-gradient-to-t from-wow-card to-transparent" />
-            <div className="absolute top-2 right-2 flex flex-col gap-1 items-end">
-              <span className="text-xs bg-wow-accent/90 px-2 py-1 rounded shadow-lg backdrop-blur-sm">
-                {categoryName}
-              </span>
-              {scarcityBadge && (
-                <span className={`text-xs px-2 py-1 rounded shadow-lg font-bold ${scarcityBadge.color} animate-pulse`}>
-                  {scarcityBadge.text}
-                </span>
-              )}
-            </div>
-          </div>
-        ) : (
-          <div className="flex items-center justify-between mb-3 sm:mb-4">
-            <span className="text-xl sm:text-2xl">
-              {categoryIcon || '🎮'}
-            </span>
-            <div className="flex flex-col gap-1 items-end">
-              <span className="text-xs bg-wow-accent px-2 py-1 rounded">
-                {categoryName}
-              </span>
-              {scarcityBadge && (
-                <span className={`text-xs px-2 py-1 rounded shadow-lg font-bold ${scarcityBadge.color} animate-pulse`}>
-                  {scarcityBadge.text}
-                </span>
-              )}
-            </div>
-          </div>
-        )}
+      <Link to={{ pathname: ROUTES.serviceDetail(service.id), search: from.toString() }} className="block">
+        <CatalogPicture src={service.image_url} alt={service.name} category={service.category} className="-mx-4 sm:-mx-6 -mt-4 sm:-mt-6 mb-4 h-32 sm:h-40">
+          <div className="absolute inset-0 bg-gradient-to-t from-wow-card to-transparent" />
+          <span className="absolute top-2 right-2 text-xs bg-wow-accent/90 px-2 py-1 rounded shadow-lg backdrop-blur-sm">
+            {categoryName(service.category)}
+          </span>
+        </CatalogPicture>
 
-        <h3 className="text-base sm:text-lg font-bold mb-1 sm:mb-2">{service.name}</h3>
+        <h3 className="text-base sm:text-lg font-bold mb-1 sm:mb-2 break-words">{service.name}</h3>
         <p className="text-gray-400 text-xs sm:text-sm mb-3 sm:mb-4 line-clamp-2">
           {service.plain_description || service.description}
         </p>
       </Link>
 
+      <TeamNotice boosters={service.default_boosters_required} className="text-xs mb-2" />
+      {isRaid && nextRun && <p className="text-xs sm:text-sm text-midnight-silver mb-2">{nextRun}</p>}
+
       {flashSale && (
-        <div className="mb-2 inline-flex items-center gap-1.5 bg-red-600/90 text-white text-xs font-bold px-2 py-1 rounded-full animate-pulse">
-          {flashSale.discount_type === 'percentage'
-            ? `${flashSale.discount_value}% OFF`
-            : `${flashSale.discount_value.toLocaleString()}g OFF`}
-        </div>
+        <div className="mb-2 flex"><DiscountPill>{saleText(flashSale)}</DiscountPill></div>
       )}
 
-      <div className="flex items-center justify-between mt-auto">
-        <div className="flex flex-col">
-          <div className="text-xs text-gray-400 uppercase tracking-wider mb-0.5 font-medium">
-            {regionLabel}
+      {/* At the end of the card, whatever it has over them. Next to a price of eight figures, the button goes under it */}
+      <div className="flex flex-wrap items-end justify-between gap-2 mt-auto">
+        <div className="min-w-0">
+          <div className="text-xs text-gray-400 mb-0.5 font-medium">Price in {REGION_LABELS[region]}</div>
+          {toPay !== formattedPrice && <div className="text-gray-400 line-through text-sm">{formattedPrice}</div>}
+          <div className="text-wow-gold text-lg font-black tracking-tight drop-shadow-md">
+            {isRaid && <span className="text-sm font-normal text-gray-400">From </span>}{toPay}
           </div>
-          {flashSale && discountedPrice ? (
-            <div className="flex items-center gap-2">
-              <span className="text-gray-500 line-through text-sm">{formattedPrice}g</span>
-              <span className="text-red-400 text-lg sm:text-xl font-black drop-shadow-md">{discountedPrice}g</span>
-            </div>
-          ) : loyaltyDiscount && loyaltyDiscount > 0 && loyaltyPrice ? (
-            <div className="flex flex-col">
-              <div className="flex items-center gap-2">
-                <span className="text-gray-500 line-through text-sm">{formattedPrice}g</span>
-                <span className="text-green-400 text-lg sm:text-xl font-black drop-shadow-md">{loyaltyPrice}g</span>
-              </div>
-              <span className="text-xs font-semibold" style={{ color: loyaltyTierColor || '#4ade80' }}>
-                {loyaltyTierDisplay} -{loyaltyDiscount}%
-              </span>
-            </div>
-          ) : (
-            <div className="text-wow-gold text-lg sm:text-xl font-black drop-shadow-md">
-              {formattedPrice}g
+          {!!loyaltyDiscount && (
+            <div className="text-xs font-semibold" style={{ color: loyaltyTierColor || '#4ade80' }}>
+              {loyaltyTierDisplay} -{formatPercent(loyaltyDiscount)}
             </div>
           )}
         </div>
-        <button
-          onClick={() => onOrder(service)}
-          className="btn-primary text-sm sm:text-base px-3 sm:px-4 min-h-[44px]"
-          disabled={!isAuthenticated}
-        >
-          {isAuthenticated ? 'Order' : 'Login'}
-        </button>
+        {isRaid ? (
+          <Link to={ROUTES.raidRuns(service.id)} className={BUTTON}>See Runs</Link>
+        ) : (
+          <button type="button" onClick={() => onOrder(service)} disabled={isUnread} className={BUTTON}>
+            {isAuthenticated || isUnread ? 'Order' : 'Sign In to Order'}
+          </button>
+        )}
       </div>
     </article>
   )

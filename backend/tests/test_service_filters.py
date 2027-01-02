@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 
 import pytest
 import pytest_asyncio
+from sqlalchemy import delete
 
 from app.models.service import Service, ServiceCategory
 
@@ -34,7 +35,7 @@ FILTER_SERVICE_IDS = {
 }
 
 
-@pytest_asyncio.fixture(scope="session", loop_scope="session")
+@pytest_asyncio.fixture(scope="module", loop_scope="session")
 async def filter_services(session_factory, _seed_data):
     """Create additional services for filter/search tests."""
     now = _utc_now_naive()
@@ -114,7 +115,10 @@ async def filter_services(session_factory, _seed_data):
         session.add_all(services)
         await session.commit()
 
-    return services
+    yield services
+    async with session_factory() as session:
+        await session.execute(delete(Service).where(Service.id.in_(FILTER_SERVICE_IDS.values())))
+        await session.commit()
 
 
 # ---------------------------------------------------------------------------

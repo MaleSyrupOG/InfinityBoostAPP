@@ -1,0 +1,115 @@
+import { useState, type FormEvent } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link } from 'react-router'
+import { customerApi } from '../../services/api'
+import { QUERY_KEYS } from '../../constants/queryKeys'
+import { ROUTES } from '../../constants/routes'
+import { apiReason } from '../../utils/apiError'
+import { formatGold } from '../../utils/format'
+import LinkAndCode from '../LinkAndCode'
+import QueryError from '../ui/QueryError'
+
+/** The code of a customer, with its link, and the one of whoever brought them. The API says the rule: the owner can change it. */
+export default function FriendRewardCard() {
+  const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
+    queryKey: QUERY_KEYS.referral,
+    queryFn: () => customerApi.getReferralInfo(),
+  })
+
+  if (isLoading) return <div className="card p-6 h-40 animate-pulse" aria-hidden="true" />
+
+  const info = data?.data
+  if (info && !info.reward && !info.used && info.referrals.length === 0) return null
+
+  return (
+    <div role="region" aria-label="Bring a Friend" className="card p-4 sm:p-6 space-y-4">
+      <h2 className="text-lg sm:text-xl font-bold text-white">Bring a Friend</h2>
+
+      {isError || !info ? (
+        <QueryError error={error} onRetry={() => refetch()} what="your code" retrying={isFetching} />
+      ) : (
+        <>
+          {info.reward && info.link && (
+            <>
+              <p className="text-white font-medium">{info.reward}</p>
+              <LinkAndCode link={info.link} code={info.referral_code} />
+              <p className="text-sm text-gray-300">Friends who open your link do not need to type the code.</p>
+            </>
+          )}
+          <p className="text-sm text-gray-400">{info.how_it_works}</p>
+
+          {info.referrals.length > 0 && (
+            <ul className="divide-y divide-gray-800 text-sm">
+              {info.referrals.map((friend) => (
+                <li key={`${friend.username}-${friend.joined_at}`} className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-2">
+                  <span className="text-white font-medium break-all">{friend.username}</span>
+                  {friend.claimed ? (
+                    <span className={friend.reward ? 'text-wow-gold' : 'text-gray-400'}>You got {formatGold(friend.reward)}</span>
+                  ) : (
+                    <span className="text-gray-400">Waiting for their order: {friend.promise}</span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {info.used && (
+            <p className="text-sm text-gray-300">
+              You used the code of a friend, and {info.used.claimed
+                ? `you got ${formatGold(info.used.reward)}.`
+                : `it waits for your order: ${info.used.promise}`}
+            </p>
+          )}
+          {info.can_use_code && <UseCode />}
+          {/* /referral says it too (bot/cogs/orders.py) */}
+          {info.reward && (
+            <p className="text-sm text-gray-400">
+              The <Link to={ROUTES.affiliate} className="text-wow-gold hover:underline">affiliate program</Link> is a separate one: you earn a commission on the orders that
+              your customers make themselves, as balance for your own. Its code only works before their first order too.
+            </p>
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+
+function UseCode() {
+  const queryClient = useQueryClient()
+  const [code, setCode] = useState('')
+  const using = useMutation({
+    mutationFn: () => customerApi.applyReferralCode(code.trim()),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: QUERY_KEYS.referral }),
+  })
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    using.mutate()
+  }
+
+  return (
+    <form onSubmit={submit} className="border-t border-gray-800 pt-4">
+      <label htmlFor="friend-code" className="block text-sm font-medium mb-1">Did a friend give you their code?</label>
+      <div className="flex flex-col sm:flex-row gap-2">
+        <input
+          id="friend-code"
+          className="input sm:max-w-xs"
+          maxLength={20}
+          value={code}
+          aria-describedby="friend-code-note"
+          onChange={(event) => {
+            setCode(event.target.value.toUpperCase())
+            using.reset()
+          }}
+        />
+        <button type="submit" className="btn-secondary disabled:opacity-50" disabled={!code.trim() || using.isPending}>
+          {using.isPending ? 'Checking...' : 'Use Code'}
+        </button>
+      </div>
+      <p id="friend-code-note" className="text-xs text-gray-500 mt-1">Before your first order. You can write it in the order too.</p>
+      {using.isError && (
+        <p role="alert" className="text-sm text-red-400 mt-2">{apiReason(using.error, 'The code could not be used. Please try again.')}</p>
+      )}
+    </form>
+  )
+}

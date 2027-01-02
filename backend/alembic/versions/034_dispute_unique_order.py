@@ -16,9 +16,16 @@ depends_on = None
 def upgrade() -> None:
     op.execute(
         """
-        CREATE UNIQUE INDEX IF NOT EXISTS uq_dispute_order_open
-        ON disputes (order_id)
-        WHERE status NOT IN ('CLOSED', 'RESOLVED')
+        DO $$
+        BEGIN
+            IF 'closed' = ANY(enum_range(NULL::disputestatus)::text[]) THEN
+                CREATE UNIQUE INDEX IF NOT EXISTS uq_dispute_order_open
+                ON disputes (order_id) WHERE status NOT IN ('closed', 'resolved');
+            ELSE
+                CREATE UNIQUE INDEX IF NOT EXISTS uq_dispute_order_open
+                ON disputes (order_id) WHERE status NOT IN ('CLOSED', 'RESOLVED');
+            END IF;
+        END $$;
         """
     )
 

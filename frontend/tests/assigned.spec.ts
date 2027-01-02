@@ -33,6 +33,7 @@ const MOCK_BOOSTER = {
   discord_username: 'TestBooster',
   discord_avatar: null,
   role: 'booster',
+  roles: ['customer', 'booster'],
   is_guild_member: true,
 };
 
@@ -42,6 +43,7 @@ const MOCK_CUSTOMER = {
   discord_username: 'TestCustomer',
   discord_avatar: null,
   role: 'customer',
+  roles: ['customer'],
   is_guild_member: true,
 };
 
@@ -113,7 +115,7 @@ async function setupAssignedMocks(
     });
   });
 
-  await page.route('**/orders?*', async (route) => {
+  await page.route('**/orders/?*', async (route) => {
     if (!isApiRequest(route)) return route.fallback();
     await route.fulfill({
       status: 200,
@@ -122,20 +124,23 @@ async function setupAssignedMocks(
     });
   });
 
+  await page.route('**/orders/my-completed**', (route) => route.fulfill({ json: { jobs: [], total: 0, page: 1, page_size: 10 } }));
+
   await page.addInitScript(() => {
     localStorage.setItem('token', 'mock-jwt-token');
   });
 }
 
-test.describe('AssignedPage — Assignment UI', () => {
+test.describe('My Orders — what waits for their answer', () => {
   test('shows empty state when no assignments exist', async ({ page }) => {
     await setupAssignedMocks(page, []);
     const errors = collectErrors(page);
 
-    await page.goto('/booster/assigned');
-    await page.waitForSelector('text=Pending Assignments');
+    await page.goto('/booster/orders');
+    await expect(page.getByRole('heading', { name: 'My Orders', exact: true })).toBeVisible();
 
-    await expect(page.getByText('No Pending Assignments')).toBeVisible();
+    await expect(page.getByText('No Orders Yet')).toBeVisible();
+    await expect(page.getByText('Waiting for your answer')).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 
@@ -144,8 +149,8 @@ test.describe('AssignedPage — Assignment UI', () => {
     await setupAssignedMocks(page, [order]);
     const errors = collectErrors(page);
 
-    await page.goto('/booster/assigned');
-    await page.waitForSelector('text=Pending Assignments');
+    await page.goto('/booster/orders');
+    await expect(page.getByRole('heading', { name: 'My Orders', exact: true })).toBeVisible();
 
     // Order should be visible in the list
     await expect(page.getByText('Mythic+ 10 Carry')).toBeVisible();
@@ -161,17 +166,17 @@ test.describe('AssignedPage — Assignment UI', () => {
     await setupAssignedMocks(page, [order]);
     const errors = collectErrors(page);
 
-    await page.goto('/booster/assigned');
-    await page.waitForSelector('text=Pending Assignments');
+    await page.goto('/booster/orders');
+    await expect(page.getByRole('heading', { name: 'My Orders', exact: true })).toBeVisible();
 
     // Click the order
     await page.getByText('Mythic+ 10 Carry').click();
 
-    // Detail panel should show (use .first() — responsive layout renders both desktop & mobile)
-    await expect(page.getByText('AWAITING ACCEPTANCE').first()).toBeVisible();
-    await expect(page.getByText('Your Payout').first()).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Accept Order' }).first()).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Decline' }).first()).toBeVisible();
+    // Detail panel should show
+    await expect(page.getByText('Accept within')).toBeVisible();
+    await expect(page.getByText('Your Payout')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Accept Order' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Decline' })).toBeVisible();
 
     // Character info
     await expect(page.getByText('AssignTestChar').first()).toBeVisible();
@@ -180,13 +185,13 @@ test.describe('AssignedPage — Assignment UI', () => {
     expect(errors).toEqual([]);
   });
 
-  test('expired assignment shows EXPIRED badge and disables buttons', async ({ page }) => {
+  test('an expired assignment has nothing to press', async ({ page }) => {
     const order = makeMockAssignedOrder({ invitation_expires_at: pastExpiry });
     await setupAssignedMocks(page, [order]);
     const errors = collectErrors(page);
 
-    await page.goto('/booster/assigned');
-    await page.waitForSelector('text=Pending Assignments');
+    await page.goto('/booster/orders');
+    await expect(page.getByRole('heading', { name: 'My Orders', exact: true })).toBeVisible();
 
     // List shows "Expired" text
     await expect(page.getByText('Expired').first()).toBeVisible();
@@ -194,13 +199,8 @@ test.describe('AssignedPage — Assignment UI', () => {
     // Click to view detail
     await page.getByText('Mythic+ 10 Carry').click();
 
-    // EXPIRED badge (use exact match + first to avoid strict mode with responsive layout)
-    await expect(page.getByText('EXPIRED', { exact: true }).first()).toBeVisible();
-    await expect(page.getByText('Assignment Expired').first()).toBeVisible();
-
-    // Buttons should be disabled (first — desktop panel)
-    await expect(page.getByRole('button', { name: 'Accept Order' }).first()).toBeDisabled();
-    await expect(page.getByRole('button', { name: 'Decline' }).first()).toBeDisabled();
+    await expect(page.getByText('The time to answer ran out')).toBeVisible();
+    await expect(page.getByRole('button', { name: /Accept|Decline/ })).toHaveCount(0);
 
     expect(errors).toEqual([]);
   });
@@ -210,22 +210,22 @@ test.describe('AssignedPage — Assignment UI', () => {
     await setupAssignedMocks(page, [order]);
     const errors = collectErrors(page);
 
-    await page.goto('/booster/assigned');
-    await page.waitForSelector('text=Pending Assignments');
+    await page.goto('/booster/orders');
+    await expect(page.getByRole('heading', { name: 'My Orders', exact: true })).toBeVisible();
 
     // Click order, then decline
     await page.getByText('Mythic+ 10 Carry').click();
     await page.getByRole('button', { name: 'Decline' }).click();
 
     // Confirmation dialog should appear
-    await expect(page.getByText('Decline Assignment?')).toBeVisible();
-    await expect(page.getByText('Are you sure?')).toBeVisible();
+    await expect(page.getByText('Decline Order?')).toBeVisible();
+    await expect(page.getByText('It goes back to the other boosters, who can roll for it.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Decline Order' })).toBeVisible();
 
     // Cancel closes the dialog
     await page.getByRole('button', { name: 'Cancel' }).click();
-    await expect(page.getByText('Decline Assignment?')).not.toBeVisible();
+    await expect(page.getByText('Decline Order?')).not.toBeVisible();
 
     expect(errors).toEqual([]);
   });
@@ -242,12 +242,11 @@ test.describe('AssignedPage — Assignment UI', () => {
     await setupAssignedMocks(page, orders);
     const errors = collectErrors(page);
 
-    await page.goto('/booster/assigned');
-    await page.waitForSelector('text=Pending Assignments');
+    await page.goto('/booster/orders');
+    await expect(page.getByRole('heading', { name: 'My Orders', exact: true })).toBeVisible();
 
     // Badge should show 2 in the sidebar
-    const badge = page.getByText('2').first();
-    await expect(badge).toBeVisible();
+    await expect(page.locator('aside').getByRole('link', { name: 'My Orders' }).filter({ visible: true })).toHaveText('My Orders2');
 
     // Both orders visible in list
     await expect(page.getByText('Mythic+ 10 Carry')).toBeVisible();

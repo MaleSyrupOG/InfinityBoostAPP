@@ -1,126 +1,151 @@
+import { Link } from 'react-router'
+import { ROUTES } from '../../constants/routes'
 import { Order } from '../../services/api'
-import { CheckCircle, XCircle, CreditCard, UserPlus, RefreshCw, Shield } from 'lucide-react'
+import { nextStage } from '../../utils/boostSteps'
+import { CheckCircle, ChevronsRight, CircleDashed, Dice6, XCircle, CreditCard, UserPlus, RefreshCw, Scale, Shield, Users } from 'lucide-react'
+
+/** What a button of the page opens under all of them. */
+export type OrderForm = 'payment' | 'reject' | 'team' | 'assign' | 'reassign' | 'partial' | 'dispute' | 'override'
+
+const SIZE = 'text-sm inline-flex items-center justify-center gap-1.5'
 
 interface OrderActionButtonsProps {
   order: Order
   hasPaymentSubmission: boolean
+  isWaitingWithBalance: boolean
   canRecordManualPayment: boolean
+  canChangeTeam: boolean
   canAssign: boolean
   canReassign: boolean
-  canComplete: boolean
+  /** In progress, and not a seat: a seat starts and ends with its run. */
+  isBeingDone: boolean
   canCancel: boolean
+  /** It is paid and not cancelled. The one that it has open goes before another one. */
+  canDispute: boolean
   completeOrderIsPending: boolean
+  advanceIsPending: boolean
+  /** Only in the local demo, whose rolls last for minutes. */
+  onEndRoll?: () => void
+  endRollIsPending: boolean
+  openForm: OrderForm | null
+  onForm: (form: OrderForm) => void
   onConfirmPayment: () => void
-  onRejectPayment: () => void
-  onRecordPayment: () => void
-  onAssignBooster: () => void
-  onReassignBooster: () => void
+  onAdvance: (step: string) => void
   onComplete: () => void
   onCancel: () => void
-  onPartialReview: () => void
-  onOverrideStatus: () => void
 }
 
 export default function OrderActionButtons({
   order,
   hasPaymentSubmission,
+  isWaitingWithBalance,
   canRecordManualPayment,
+  canChangeTeam,
   canAssign,
   canReassign,
-  canComplete,
+  isBeingDone,
   canCancel,
+  canDispute,
   completeOrderIsPending,
+  advanceIsPending,
+  onEndRoll,
+  endRollIsPending,
+  openForm,
+  onForm,
   onConfirmPayment,
-  onRejectPayment,
-  onRecordPayment,
-  onAssignBooster,
-  onReassignBooster,
+  onAdvance,
   onComplete,
   onCancel,
-  onPartialReview,
-  onOverrideStatus,
 }: OrderActionButtonsProps) {
+  const stage = isBeingDone ? nextStage(order.current_step) : undefined
+  const canConfirm = hasPaymentSubmission || isWaitingWithBalance
+  // What the order waits for. Everything else can be done, and is not what comes now. A roll ends by itself, and assigning somebody throws it away
+  const next = canConfirm ? 'confirm' : canRecordManualPayment ? 'payment' : onEndRoll ? 'roll' : canAssign && !['pending', 'rolling'].includes(order.status) ? 'assign'
+    : stage ? 'advance' : isBeingDone ? 'complete' : null
+  const look = (what: string) => `${next === what ? 'btn-primary' : 'btn-secondary'} ${SIZE}`
+  const opens = (form: OrderForm) => ({ type: 'button' as const, onClick: () => onForm(form), 'aria-expanded': openForm === form })
   return (
     <div className="flex flex-wrap gap-2">
-      {hasPaymentSubmission && (
-        <>
-          <button
-            onClick={onConfirmPayment}
-            className="text-sm bg-green-600 hover:bg-green-700 px-4 py-2 rounded font-medium transition-colors flex items-center gap-1.5"
-          >
-            <CheckCircle size={14} />
-            Confirm Payment
-          </button>
-          <button
-            onClick={onRejectPayment}
-            className="text-sm bg-red-600 hover:bg-red-700 px-4 py-2 rounded font-medium transition-colors flex items-center gap-1.5"
-          >
-            <XCircle size={14} />
-            Reject Payment
-          </button>
-        </>
+      {canConfirm && (
+        <button type="button" onClick={onConfirmPayment} className={look('confirm')}>
+          <CheckCircle size={14} />
+          Confirm Payment
+        </button>
       )}
       {canRecordManualPayment && (
-        <button
-          onClick={onRecordPayment}
-          className="text-sm bg-green-600 hover:bg-green-700 px-4 py-2 rounded font-medium transition-colors flex items-center gap-1.5"
-        >
+        <button {...opens('payment')} className={look('payment')}>
           <CreditCard size={14} />
           Record Payment
         </button>
       )}
+      {onEndRoll && (
+        <button type="button" onClick={onEndRoll} disabled={endRollIsPending} className={look('roll')}>
+          <Dice6 size={14} />
+          End Roll
+        </button>
+      )}
+      {stage && (
+        <button type="button" onClick={() => onAdvance(stage.value)} disabled={advanceIsPending} className={look('advance')}>
+          <ChevronsRight size={14} />
+          Advance to: {stage.label}
+        </button>
+      )}
+      {isBeingDone && (
+        <button type="button" onClick={onComplete} disabled={completeOrderIsPending} className={look('complete')}>
+          <CheckCircle size={14} />
+          Complete
+        </button>
+      )}
       {canAssign && (
-        <button
-          onClick={onAssignBooster}
-          className="text-sm bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded font-medium transition-colors flex items-center gap-1.5"
-        >
+        <button {...opens('assign')} className={look('assign')}>
           <UserPlus size={14} />
           Assign Booster
         </button>
       )}
       {canReassign && (
-        <button
-          onClick={onReassignBooster}
-          className="text-sm bg-purple-600 hover:bg-purple-700 px-4 py-2 rounded font-medium transition-colors flex items-center gap-1.5"
-        >
+        <button {...opens('reassign')} className={look('reassign')}>
           <RefreshCw size={14} />
           Reassign Booster
         </button>
       )}
-      {canComplete && (
-        <button
-          onClick={onComplete}
-          disabled={completeOrderIsPending}
-          className="text-sm bg-wow-gold text-black px-4 py-2 rounded font-medium hover:bg-wow-gold/80 transition-colors disabled:opacity-50 flex items-center gap-1.5"
-        >
-          <CheckCircle size={14} />
-          Complete
+      {canChangeTeam && (
+        <button {...opens('team')} className={look('team')}>
+          <Users size={14} />
+          Change Boosters Needed
+        </button>
+      )}
+      {hasPaymentSubmission && (
+        <button {...opens('reject')} className={`btn-danger ${SIZE}`}>
+          <XCircle size={14} />
+          Reject Payment
         </button>
       )}
       {canCancel && (
-        <button
-          onClick={onCancel}
-          className="text-sm border border-red-500 text-red-400 px-4 py-2 rounded font-medium hover:bg-red-500/20 transition-colors flex items-center gap-1.5"
-        >
+        <button type="button" onClick={onCancel} className={`btn-danger ${SIZE}`}>
           <XCircle size={14} />
-          Cancel
+          Cancel Order
         </button>
       )}
-      {order.status === 'in_progress' && (
-        <button
-          onClick={onPartialReview}
-          className="text-sm border border-yellow-500 text-yellow-400 px-4 py-2 rounded font-medium hover:bg-yellow-500/20 transition-colors flex items-center gap-1.5"
-        >
-          <Shield size={14} />
-          Review Partial
+      {isBeingDone && (
+        <button {...opens('partial')} className={look('partial')}>
+          <CircleDashed size={14} />
+          Partly Done
         </button>
       )}
-      <button
-        onClick={onOverrideStatus}
-        className="text-sm border border-orange-500 text-orange-400 px-4 py-2 rounded font-medium hover:bg-orange-500/20 transition-colors flex items-center gap-1.5"
-      >
+      {order.open_dispute_id ? (
+        <Link to={ROUTES.adminDispute(order.open_dispute_id)} className={`btn-secondary ${SIZE}`}>
+          <Scale size={14} />
+          See the Dispute
+        </Link>
+      ) : canDispute && (
+        <button {...opens('dispute')} className={look('dispute')}>
+          <Scale size={14} />
+          Open a Dispute
+        </button>
+      )}
+      <button {...opens('override')} className={look('override')}>
         <Shield size={14} />
-        Override Status
+        Change Status
       </button>
     </div>
   )

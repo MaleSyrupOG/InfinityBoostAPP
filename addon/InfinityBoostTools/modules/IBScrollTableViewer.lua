@@ -28,6 +28,7 @@ end
 --- Iterates log entries for a module, handling single-char and all-chars merge.
 --- @param module table  The Ace module (must have .showAllCharacters, .searchBox)
 --- @param config table  { dbLogKey = "mailLog", processEntry = function(entry, charPrefix, searchText) }
+---                      and entriesOf = function(log), if not all of them are shown
 --- @return table  Array of row data sorted by _timestamp descending
 function IBTools:BuildLogData(module, config)
     local searchText = (module.searchBox and module.searchBox:GetText() or ""):lower()
@@ -37,6 +38,7 @@ function IBTools:BuildLogData(module, config)
         for profileKey, charData in pairs(IBTools.db.sv.char or {}) do
             local charLog = charData[config.dbLogKey]
             if charLog then
+                if config.entriesOf then charLog = config.entriesOf(charLog) end
                 local charName = profileKey:match("^(.-)%s*%-") or profileKey
                 local prefix = "[" .. charName .. "]"
                 for i = 1, #charLog do
@@ -49,6 +51,7 @@ function IBTools:BuildLogData(module, config)
         end
     else
         local log = IBTools.db.char[config.dbLogKey] or {}
+        if config.entriesOf then log = config.entriesOf(log) end
         for i = 1, #log do
             local row = config.processEntry(log[i], nil, searchText)
             if row then
@@ -71,7 +74,7 @@ end
 
 --- Scales ScrollTable columns to fill available width.
 --- Only the widest column absorbs extra space; other columns stay at original widths.
---- @param scrollTable table  StdUi ScrollTable
+--- @param scrollTable table  UI:ScrollTable
 --- @param availableWidth number  Pixel width available for columns
 function IBTools:ScaleScrollTableColumns(scrollTable, availableWidth)
     if not scrollTable or not scrollTable.columns then return end
@@ -104,19 +107,12 @@ function IBTools:ScaleScrollTableColumns(scrollTable, availableWidth)
 end
 
 --- Makes a window resizable with a bottom-right drag handle and size persistence.
---- @param window Frame  The StdUi window frame
---- @param opts table  { positionKey, minW, minH, maxW, maxH, onResize }
+--- @param window Frame  A UI:Window
+--- @param opts table  { positionKey, minW, minH, maxW, maxH, onResize }. The key is the one of RegisterWindow
 function IBTools:MakeWindowResizable(window, opts)
-    -- StdUi Window objects expose MakeResizable; bail if missing
-    if not window.MakeResizable then return end
-
-    local ok, err = pcall(function()
-        window:MakeResizable("BOTTOMRIGHT")
-    end)
-    if not ok then
-        print("|cffff0000[IBTools] MakeResizable failed: " .. tostring(err) .. "|r")
-        return
-    end
+    local handle = window:MakeResizable("BOTTOMRIGHT")
+    -- After the window stopped: the game moves its point then
+    handle:HookScript("OnMouseUp", function() IBTools:SaveWindow(window, opts.positionKey) end)
 
     -- SetResizeBounds (WoW 10.0+); fall back to deprecated API if unavailable
     if window.SetResizeBounds then
@@ -132,22 +128,12 @@ function IBTools:MakeWindowResizable(window, opts)
         window:SetSize(math.max(curW, opts.minW), math.max(curH, opts.minH))
     end
 
-    window:HookScript("OnSizeChanged", function(frame, width, height)
-        -- Visual update fires immediately for responsive feel
-        if opts.onResize then opts.onResize(frame, width, height) end
-        -- DB save is debounced to avoid spamming during drag
-        if frame._resizeTimer then frame._resizeTimer:Cancel() end
-        frame._resizeTimer = C_Timer.NewTimer(0.2, function()
-            frame._resizeTimer = nil
-            if not frame._skipSizeSave then
-                local pos = IBTools.db.char.windowPositions[opts.positionKey]
-                if pos then
-                    pos[5] = math.floor(frame:GetWidth())
-                    pos[6] = math.floor(frame:GetHeight())
-                end
-            end
-        end)
-    end)
+    if not opts.onResize then return end
+    window:HookScript("OnSizeChanged", opts.onResize)
+    local pos = IBTools.db.char.windowPositions[opts.positionKey]
+    if pos and pos[5] and pos[6] then -- what is inside is made after this, as it is without a saved size
+        C_Timer.After(0, function() opts.onResize(window, window:GetSize()) end)
+    end
 end
 
 ------------------------------------------------------------------------
@@ -160,16 +146,15 @@ end
 ---   title            string   Appended to "|cff00d4ffInfinityBoost|r " for window title
 ---   globalName       string   _G key and UISpecialFrames entry
 ---   positionKey      string   IBTools.db.char.windowPositions sub-key
----   columns          table    StdUi ScrollTable column definitions
+---   columns          table    The columns of UI:ScrollTable
 ---   tooltipBuilder   function(rowData)  Populates GameTooltip lines (called after ClearLines)
 ---   clearDialogKey      string  StaticPopupDialogs key for "Clear Log"
 ---   clearAllDialogKey   string  StaticPopupDialogs key for "Clear All"
 function IBTools:CreateScrollTableViewer(module, config)
-    local StdUi = LibStub("StdUi")
+    local UI = IBTools.UI
 
     -- Window (700x450)
-    local window = StdUi:Window(UIParent, 700, 450, "|cff00d4ffInfinityBoost|r " .. config.title)
-    window:SetFrameLevel(IBTools:GetNextFrameLevel())
+    local window = UI:Window(UIParent, 700, 450, "|cff00d4ffInfinityBoost|r " .. config.title)
     IBTools:RegisterWindow(window, config.positionKey)
     window:SetClampedToScreen(true)
     _G[config.globalName] = window
@@ -192,29 +177,16 @@ function IBTools:CreateScrollTableViewer(module, config)
         end,
     })
 
-    -- Fire initial resize if size was restored from saved data
-    if pos and pos[5] and pos[6] then
-        C_Timer.After(0, function()
-            if module.logScrollTable then
-                local TOP_OFFSET = 91
-                local BOTTOM_MARGIN = 40
-                local newRows = math.max(5, math.floor((pos[6] - TOP_OFFSET - BOTTOM_MARGIN) / 20))
-                module.logScrollTable:SetDisplayRows(newRows, 20)
-                IBTools:ScaleScrollTableColumns(module.logScrollTable, pos[5] - 20)
-            end
-        end)
-    end
-
     module.logWindow = window
     module.showAllCharacters = false
 
     local yOffset = -35
 
     -- Search bar (300px, 24h, 300ms debounce)
-    local searchBox = StdUi:EditBox(window, 300, 24, "")
+    local searchBox = UI:EditBox(window, 300, 24, "")
     searchBox:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
 
-    local searchPlaceholder = StdUi:Label(searchBox, "Search...", nil, nil, 280, 14)
+    local searchPlaceholder = UI:Label(searchBox, "Search...", nil, nil, 280, 14)
     searchPlaceholder:SetPoint("LEFT", searchBox, "LEFT", 6, 0)
     searchPlaceholder:SetTextColor(0.5, 0.5, 0.5, 0.7)
     module.searchPlaceholder = searchPlaceholder
@@ -239,7 +211,7 @@ function IBTools:CreateScrollTableViewer(module, config)
     module.searchBox = searchBox
 
     -- "All Characters" checkbox
-    local allCharsCheck = StdUi:Checkbox(window, "All Characters")
+    local allCharsCheck = UI:Checkbox(window, "All Characters")
     allCharsCheck:SetPoint("LEFT", searchBox, "RIGHT", 15, 0)
     allCharsCheck:SetChecked(false)
     allCharsCheck:HookScript("OnClick", function()
@@ -251,7 +223,7 @@ function IBTools:CreateScrollTableViewer(module, config)
     yOffset = yOffset - 56  -- 24px search bar + 20px ScrollTable header + 12px padding
 
     -- ScrollTable (14 rows, 20px row height)
-    local scrollTable = StdUi:ScrollTable(window, config.columns, 14, 20)
+    local scrollTable = UI:ScrollTable(window, config.columns, 14, 20)
     scrollTable:SetPoint("TOPLEFT", window, "TOPLEFT", 10, yOffset)
     scrollTable:SetPoint("TOPRIGHT", window, "TOPRIGHT", -10, yOffset)
     module.logScrollTable = scrollTable
@@ -259,7 +231,7 @@ function IBTools:CreateScrollTableViewer(module, config)
     -- Row tooltip via RegisterEvents
     local events = {
         OnEnter = function(st, cellFrame, rowFrame, rowData, columnData, rowIndex)
-            st:SetHighLightColor(rowFrame, st.stdUi.config.highlight.color)
+            st:SetHighLightColor(rowFrame, UI.HIGHLIGHT)
             GameTooltip:SetOwner(rowFrame, "ANCHOR_CURSOR")
             GameTooltip:ClearLines()
             config.tooltipBuilder(rowData)
@@ -283,19 +255,19 @@ function IBTools:CreateScrollTableViewer(module, config)
     scrollTable:RegisterEvents(events, nil, true)
 
     -- Summary label (bottom-left)
-    local summaryLabel = StdUi:Label(window, "", nil, nil, 450, 14)
+    local summaryLabel = UI:Label(window, "", nil, nil, 450, 14)
     summaryLabel:SetPoint("BOTTOMLEFT", window, "BOTTOMLEFT", 15, 12)
     module.summaryLabel = summaryLabel
 
     -- Clear buttons (bottom-right)
     local btnHeight = 25
-    local clearAllBtn = StdUi:Button(window, 80, btnHeight, "Clear All")
+    local clearAllBtn = UI:Button(window, 80, btnHeight, "Clear All")
     clearAllBtn:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -15, 8)
     clearAllBtn:SetScript("OnClick", function()
         StaticPopup_Show(config.clearAllDialogKey)
     end)
 
-    local clearBtn = StdUi:Button(window, 100, btnHeight, "Clear Log")
+    local clearBtn = UI:Button(window, 100, btnHeight, "Clear Log")
     clearBtn:SetPoint("RIGHT", clearAllBtn, "LEFT", -6, 0)
     clearBtn:SetScript("OnClick", function()
         StaticPopup_Show(config.clearDialogKey)

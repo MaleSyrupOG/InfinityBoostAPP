@@ -1,7 +1,7 @@
 import uuid
 import enum
 from datetime import datetime, timezone
-from sqlalchemy import String, Text, Enum, DateTime, BigInteger, Integer, Boolean, ForeignKey, Index
+from sqlalchemy import String, Text, Enum, DateTime, BigInteger, Integer, Boolean, CheckConstraint, ForeignKey, Index
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from app.database import Base
@@ -12,15 +12,24 @@ class ServiceCategory(str, enum.Enum):
     RAID = "RAID"
     PVP = "PVP"
     LEVELING = "LEVELING"
-    GOLD = "GOLD"
     ACHIEVEMENT = "ACHIEVEMENT"
-    GIFT_CARD = "GIFT_CARD"
+    GIFT_CARD = "GIFT_CARD"  # not sold any more (SoldCategory): only for the orders of before
 
 
 class OptionType(str, enum.Enum):
     SELECT = "select"
     NUMBER = "number"
     BOOLEAN = "boolean"
+
+
+# The most units of an option in one order, if the service does not set its own maximum.
+MAX_QUANTITY = 1_000_000
+
+# The most boosters one order can ask for, the leader included.
+MAX_BOOSTERS = 40
+
+# How many players fit in a raid. Fewer have no run: it needs two boosters and a customer.
+MIN_RAID_PLAYERS, MAX_RAID_PLAYERS = 3, 40
 
 
 class Service(Base):
@@ -34,7 +43,7 @@ class Service(Base):
     description: Mapped[str] = mapped_column(Text)
     plain_description: Mapped[str | None] = mapped_column(Text, nullable=True)
 
-    # Base prices per region (stored in gold)
+    # Base prices per region (stored in gold). Of a raid, what its cheapest seat costs (services/raid_prices.py).
     price_eu: Mapped[int] = mapped_column(BigInteger, default=0)
     price_us: Mapped[int] = mapped_column(BigInteger, default=0)
     price_kr: Mapped[int] = mapped_column(BigInteger, default=0)
@@ -52,6 +61,9 @@ class Service(Base):
     role_template: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     invitation_timeout_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
+    # A service with this is a raid: it is sold in its runs, by its price list, and nowhere else.
+    raid_max_players: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
     # Game association
     game_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("games.id", ondelete="SET NULL"), nullable=True
@@ -66,10 +78,15 @@ class Service(Base):
     options: Mapped[list["ServiceOption"]] = relationship(
         "ServiceOption", back_populates="service", cascade="all, delete-orphan"
     )
+    raid_prices: Mapped[list["RaidPrice"]] = relationship(
+        "RaidPrice", cascade="all, delete-orphan", order_by="RaidPrice.sort_order"
+    )
     orders: Mapped[list["Order"]] = relationship("Order", back_populates="service")
 
     __table_args__ = (
         Index("idx_services_game_id", "game_id"),
+        CheckConstraint(f"default_boosters_required BETWEEN 1 AND {MAX_BOOSTERS}", name="ck_services_boosters_range"),
+        CheckConstraint(f"raid_max_players BETWEEN {MIN_RAID_PLAYERS} AND {MAX_RAID_PLAYERS}", name="ck_services_raid_players"),
     )
 
     def get_price(self, region: str) -> int:
@@ -114,6 +131,11 @@ class ServiceOption(Base):
 
     # Relationship
     service: Mapped["Service"] = relationship("Service", back_populates="options")
+
+    @property
+    def choice_list(self) -> list[dict]:
+        """The choices of a SELECT. Services imported in the past have them as a plain list."""
+        return self.choices if isinstance(self.choices, list) else (self.choices or {}).get("items") or []
 
     def __repr__(self):
         return f"<ServiceOption {self.name} for {self.service_id}>"

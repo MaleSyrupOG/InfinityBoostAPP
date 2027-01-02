@@ -1,0 +1,128 @@
+name: infinityboost-checks
+
+# Disposable data only. Do not mount these containers on the application network.
+services:
+  db:
+    image: postgres:15.20-alpine@sha256:9b8a3e9df409af98166c2faa940273f65a7a09fe4d5639c12027106aaaf3f8c1
+    environment:
+      POSTGRES_DB: ib_test
+      POSTGRES_PASSWORD: local_checks_only
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "ib_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 25
+  redis:
+    image: redis:7.4.12-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    tmpfs:
+      - /data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 25
+  test:
+    build: {context: ../backend, target: test}
+    image: ib-local-checks:dev
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+asyncpg://postgres:local_checks_only@db:5432/ib_test
+      TEST_DATABASE_URL: postgresql+asyncpg://postgres:local_checks_only@db:5432/ib_test
+      TEST_REDIS_URL: redis://redis:6379/2
+      REDIS_URL: redis://redis:6379/2
+      SECRET_KEY: ephemeral-internal-test-key-for-this-container-only
+      BOT_API_KEY: ephemeral-internal-bot-testing-only
+      BOT_WEBHOOK_URL: ""
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ../backend/tests:/app/tests:ro
+      - ../backend/app:/app/app:ro
+      - ../backend/alembic:/app/alembic:ro
+      - ../backend/alembic.ini:/app/alembic.ini:ro
+      # What the notices of the backend need on the other sides: the routes and the looks of the bot, and the pages of the web
+      - ../bot/webhook_server.py:/bot/webhook_server.py:ro
+      - ../bot/looks.py:/bot/looks.py:ro
+      - ../frontend/src/App.tsx:/frontend/src/App.tsx:ro
+      # The stages of an order, which have the same words on both sides
+      - ../frontend/src/utils/boostSteps.ts:/frontend/src/utils/boostSteps.ts:ro
+      # The words of a payout, and the names of the categories
+      - ../frontend/src/utils/payouts.ts:/frontend/src/utils/payouts.ts:ro
+      - ../frontend/src/services/api/services.ts:/frontend/src/services/api/services.ts:ro
+      # The questions of the form to join the team
+      - ../frontend/src/utils/applications.ts:/frontend/src/utils/applications.ts:ro
+      # What a real server gives to the backend and to the bot, and what the bot reads
+      - ../docker-compose.yml:/docker-compose.yml:ro
+      - ../backend/Dockerfile:/backend/Dockerfile:ro
+      - ./compose.yaml:/local/compose.yaml:ro
+      - ../bot/config.py:/bot/config.py:ro
+      - ../.env.example:/.env.example:ro
+      # Its images are the ones of the demo and of the copies, and its alarms look for what the backend sends
+      - ./compose.yaml:/local/compose.yaml:ro
+      - ../postgres/Dockerfile:/postgres/Dockerfile:ro
+      - ../postgres/init-user.sql:/postgres/init-user.sql:ro
+      - ../backend/Dockerfile:/backend/Dockerfile:ro
+      - ../bot/Dockerfile:/bot/Dockerfile:ro
+      - ../frontend/Dockerfile:/frontend/Dockerfile:ro
+      - ../monitoring:/monitoring:ro
+      # The copies of its data
+      - ../scripts/backup.sh:/scripts/backup.sh:ro
+      - ../scripts/restore.sh:/scripts/restore.sh:ro
+      # How long the way in from the Internet waits
+      - ../proxy/Caddyfile:/proxy/Caddyfile:ro
+      - ../frontend/vite.config.ts:/frontend/vite.config.ts:ro
+      # The pieces of the crowd that need no server
+      - ./crowd_check.py:/local/crowd_check.py:ro
+      # What the copy of the app for a client gets
+      - ../whitelabel/templates:/whitelabel/templates:ro
+      - ../whitelabel/lib:/whitelabel/lib:ro
+      - ../whitelabel/tenants/example:/whitelabel/tenants/example:ro
+      # The addon reads what the backend and the bot write, and the other way round: test_addon.py runs its files
+      - ../addon/InfinityBoostTools:/addon/InfinityBoostTools:ro
+      - ../bot/addon_codes.py:/bot/addon_codes.py:ro
+      - ../companion/companion_app.py:/companion/companion_app.py:ro
+      - ../scripts/addon_zip.py:/scripts/addon_zip.py:ro
+      # Its guides, with the commands that they name
+      - ../addon/DISCORD_GUIDE.md:/addon/DISCORD_GUIDE.md:ro
+      - ../addon/SETUP_GUIDE.md:/addon/SETUP_GUIDE.md:ro
+    command: ["python", "-m", "pytest", "-p", "no:cacheprovider", "--tb=short", "-q"]
+  bot-test:
+    # Pure unit tests: no database, no Redis, no Discord. The image is rebuilt
+    # on every run, so the code under test is the current bot/. Only the tests
+    # are mounted: they stay out of the image, like the backend's.
+    build: {context: ../bot, target: test}
+    image: ib-local-bot-checks:dev
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ../bot/tests:/app/tests:ro
+      - ../bot/pytest.ini:/app/pytest.ini:ro
+      # The names and the colours of the web, which are the ones of the bot, and the list of its commands
+      - ../frontend/src/utils/status.ts:/frontend/src/utils/status.ts:ro
+      - ../frontend/src/utils/boostSteps.ts:/frontend/src/utils/boostSteps.ts:ro
+      - ../frontend/src/utils/payouts.ts:/frontend/src/utils/payouts.ts:ro
+      - ../frontend/src/components/PriceSum.tsx:/frontend/src/components/PriceSum.tsx:ro
+      - ../frontend/src/components/OrderModal.tsx:/frontend/src/components/OrderModal.tsx:ro
+      - ../frontend/src/components/raids/BuySeat.tsx:/frontend/src/components/raids/BuySeat.tsx:ro
+      - ../frontend/src/services/api/services.ts:/frontend/src/services/api/services.ts:ro
+      # The names of the pages that its messages link to
+      - ../frontend/src/utils/panels.ts:/frontend/src/utils/panels.ts:ro
+      - ../frontend/src/constants/routes.ts:/frontend/src/constants/routes.ts:ro
+      # The questions and the words of the form to join the team
+      - ../frontend/src/utils/applications.ts:/frontend/src/utils/applications.ts:ro
+      - ../docs/discord-bot-commands.md:/docs/discord-bot-commands.md:ro
+      # The guides of the addon name them too, and the bot names what the addon exports
+      - ../addon/DISCORD_GUIDE.md:/addon/DISCORD_GUIDE.md:ro
+      - ../addon/SETUP_GUIDE.md:/addon/SETUP_GUIDE.md:ro
+      - ../addon/InfinityBoostTools/InfinityBoostTools.lua:/addon/InfinityBoostTools/InfinityBoostTools.lua:ro
+      - ../addon/InfinityBoostTools/InfinityBoostTools.toc:/addon/InfinityBoostTools/InfinityBoostTools.toc:ro
+    command: ["python", "-m", "pytest", "-p", "no:cacheprovider", "--tb=short", "-q"]
+
+networks:
+  default:
+    internal: true

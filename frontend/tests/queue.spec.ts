@@ -33,6 +33,7 @@ const MOCK_BOOSTER = {
   discord_username: 'TestBooster',
   discord_avatar: null,
   role: 'booster',
+  roles: ['customer', 'booster'],
   is_guild_member: true,
 };
 
@@ -91,7 +92,7 @@ async function setupBoosterMocks(page: Page, queueOrders: unknown[] = []) {
   });
 
   // Mock booster order stats
-  await page.route('**/orders?*', async (route) => {
+  await page.route('**/orders/?*', async (route) => {
     if (!isApiRequest(route)) return route.fallback();
     await route.fulfill({
       status: 200,
@@ -114,6 +115,7 @@ test.describe('QueuePage', () => {
         id: '00000000-0000-0000-0000-000000000091',
         order_number: 'WOW-0091',
         service_name: 'Raid Carry',
+        total_gold: 200000,
         payout_gold: 130000,
         region: 'us',
       }),
@@ -122,13 +124,13 @@ test.describe('QueuePage', () => {
     const errors = collectErrors(page);
 
     await page.goto('/booster/queue');
-    await page.waitForSelector('text=Available Orders');
+    await expect(page.getByRole('heading', { name: 'Available Orders', exact: true })).toBeVisible();
 
     // Check first order card — total gold + payout gold + region
     await expect(page.getByText('Mythic+ 10 Carry')).toBeVisible();
-    await expect(page.getByText('100,000g')).toBeVisible(); // total_gold
+    await expect(page.getByText('100,000g')).toHaveCount(0); // what the customer pays is in the order, with its name
     await expect(page.getByText('65,000g')).toBeVisible();  // payout_gold
-    await expect(page.getByText('EU')).toBeVisible();
+    await expect(page.getByText('Testchar-Silvermoon (EU)')).toBeVisible();
 
     // Check second order card
     await expect(page.getByText('Raid Carry')).toBeVisible();
@@ -142,10 +144,10 @@ test.describe('QueuePage', () => {
     const errors = collectErrors(page);
 
     await page.goto('/booster/queue');
-    await page.waitForSelector('text=Available Orders');
+    await expect(page.getByRole('heading', { name: 'Available Orders', exact: true })).toBeVisible();
 
-    await expect(page.getByText('No Orders Available')).toBeVisible();
-    await expect(page.getByText('No orders available right now')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'No Orders Available' })).toBeVisible();
+    await expect(page.getByText('The ones that open for a roll are shown here and in Discord.')).toBeVisible();
 
     expect(errors).toEqual([]);
   });
@@ -157,28 +159,29 @@ test.describe('QueuePage', () => {
     const errors = collectErrors(page);
 
     await page.goto('/booster/queue');
-    await page.waitForSelector('text=Available Orders');
+    await expect(page.getByRole('heading', { name: 'Available Orders', exact: true })).toBeVisible();
 
     // Order card should be visible
     await expect(page.getByText('Mythic+ 10 Carry')).toBeVisible();
     await expect(page.getByText('65,000g')).toBeVisible();
 
     // Desktop detail panel should be hidden on mobile
-    const desktopPanel = page.locator('.lg\\:col-span-2.hidden.lg\\:block');
+    const desktopPanel = page.getByRole('heading', { name: 'Select an Order', includeHidden: true });
+    await expect(desktopPanel).toHaveCount(1);
     await expect(desktopPanel).toBeHidden();
 
     expect(errors).toEqual([]);
   });
 
-  test('Available Queue appears in booster sidebar', async ({ page }) => {
+  test('Available Orders appears in booster sidebar', async ({ page }) => {
     await setupBoosterMocks(page, []);
     const errors = collectErrors(page);
 
     await page.goto('/booster/queue');
-    await page.waitForSelector('text=Available Orders');
+    await expect(page.getByRole('heading', { name: 'Available Orders', exact: true })).toBeVisible();
 
     // Sidebar nav item should be visible on desktop
-    const sidebarLink = page.getByRole('link', { name: 'Available Queue' });
+    const sidebarLink = page.getByRole('link', { name: 'Available Orders' });
     await expect(sidebarLink).toBeVisible();
 
     expect(errors).toEqual([]);
@@ -191,7 +194,7 @@ test.describe('QueuePage', () => {
     const errors = collectErrors(page);
 
     await page.goto('/booster/queue');
-    await page.waitForSelector('text=Available Orders');
+    await expect(page.getByRole('heading', { name: 'Available Orders', exact: true })).toBeVisible();
 
     // Initially shows "Select an Order"
     await expect(page.getByText('Select an Order')).toBeVisible();
@@ -200,9 +203,9 @@ test.describe('QueuePage', () => {
     await page.getByText('Mythic+ 10 Carry').click();
 
     // Detail panel should show order info
-    await expect(page.getByText('WOW-0090')).toBeVisible();
-    await expect(page.getByText('Your Payout:')).toBeVisible();
-    await expect(page.getByText('CONFIRMED')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'WOW-0090' })).toBeVisible();
+    await expect(page.getByText('Your Payout', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText('Confirmed', { exact: true }).first()).toBeVisible();
 
     expect(errors).toEqual([]);
   });
@@ -239,7 +242,7 @@ test.describe('QueuePage', () => {
       });
     });
 
-    await page.route('**/orders?*', async (route) => {
+    await page.route('**/orders/?*', async (route) => {
       if (!isApiRequest(route)) return route.fallback();
       await route.fulfill({
         status: 200,
@@ -257,7 +260,7 @@ test.describe('QueuePage', () => {
     await page.goto('/booster/queue');
 
     // Should show loading state initially
-    await expect(page.getByText('Available Orders')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Available Orders' })).toBeVisible();
 
     // Resolve the queue data
     resolveQueue!(undefined);

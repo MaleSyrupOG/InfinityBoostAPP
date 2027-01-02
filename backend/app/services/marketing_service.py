@@ -1,28 +1,47 @@
-"""Marketing service for bundles, flash sales, affiliates, and seasonal events."""
+"""Marketing service for bundles, flash sales and affiliates."""
 import logging
 import uuid
-import secrets
+from collections.abc import Sequence
 
 logger = logging.getLogger(__name__)
 from datetime import datetime, timedelta, timezone
-from sqlalchemy import select, and_, or_, func, exists
+from sqlalchemy import select, and_, or_, exists, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models.marketing import (
     Bundle, BundleItem, FlashSale,
-    Affiliate, AffiliateReferral, AffiliateEarning, AffiliatePayout,
+    Affiliate, AffiliateReferral, AffiliateEarning,
     AffiliateTier, AFFILIATE_TIERS,
-    SeasonalEvent, EventSpecialService, EventReward, EventRewardClaim
 )
+from app.models.order import Order
 from app.models.service import Service
 from app.models.user import User
+from app.permissions import price_others_looked_at, said_that_it_was_paid
 
 
 class MarketingService:
     """Service for all marketing features."""
 
     # ==================== BUNDLE DEALS ====================
+
+    @classmethod
+    def _bundle_sale_rules(cls) -> dict:
+        """What a bundle needs to be for sale. The key is what a customer reads when it is not so.
+
+        The catalogue, the page of a bundle and its order use these same ones.
+        """
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        return {
+            "This bundle is not available": Bundle.is_active == True,
+            "This bundle is not on sale yet": or_(Bundle.starts_at == None, Bundle.starts_at <= now),
+            "This bundle has ended": or_(Bundle.ends_at == None, Bundle.ends_at > now),
+            "This bundle is sold out": or_(
+                Bundle.max_purchases == None, Bundle.times_purchased < Bundle.max_purchases
+            ),
+            "This bundle includes a service that is not available": cls._all_services_active_subquery(),
+        }
 
     @staticmethod
     def _all_services_active_subquery():
@@ -40,27 +59,23 @@ class MarketingService:
         )
 
     async def get_active_bundles(self, db: AsyncSession, region: str = "eu") -> list[Bundle]:
-        """Get all currently active bundles.
-
-        Excludes bundles where any component service is disabled.
-        """
-        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        """Get all the bundles that are for sale."""
         result = await db.execute(
             select(Bundle)
             .options(selectinload(Bundle.items).selectinload(BundleItem.service))
-            .where(
-                and_(
-                    Bundle.is_active == True,
-                    or_(Bundle.starts_at == None, Bundle.starts_at <= now),
-                    or_(Bundle.ends_at == None, Bundle.ends_at > now),
-                    or_(Bundle.max_purchases == None, Bundle.times_purchased < Bundle.max_purchases),
-                    self._all_services_active_subquery(),
-                )
-            )
+            .where(*self._bundle_sale_rules().values())
             .order_by(Bundle.sort_order)
             .limit(100)
         )
         return list(result.scalars().all())
+
+    async def bundles_for_sale(self, db: AsyncSession, bundles: Sequence[Bundle]) -> set[uuid.UUID]:
+        """Which of these bundles a customer can buy now."""
+        return set(await db.scalars(
+            select(Bundle.id).where(
+                Bundle.id.in_([bundle.id for bundle in bundles]), *self._bundle_sale_rules().values()
+            )
+        ))
 
     async def get_bundle_by_id(
         self, db: AsyncSession, bundle_id: uuid.UUID, *, public: bool = False
@@ -120,7 +135,7 @@ class MarketingService:
         for idx, item in enumerate(service_items):
             bundle_item = BundleItem(
                 bundle_id=bundle.id,
-                service_id=uuid.UUID(item["service_id"]),
+                service_id=item["service_id"],
                 quantity=item.get("quantity", 1),
                 preset_options=item.get("preset_options"),
                 sort_order=idx
@@ -134,19 +149,36 @@ class MarketingService:
             await db.flush()
         return bundle
 
-    async def purchase_bundle(self, db: AsyncSession, bundle_id: uuid.UUID) -> bool:
-        """Record a bundle purchase with atomic counter increment."""
-        from sqlalchemy import update as sa_update
-        bundle = await self.get_bundle_by_id(db, bundle_id)
-        if bundle and bundle.is_available():
-            await db.execute(
-                sa_update(Bundle).where(Bundle.id == bundle_id).values(
-                    times_purchased=Bundle.times_purchased + 1
-                )
-            )
-            await db.commit()
-            return True
-        return False
+    async def purchase_bundle(self, db: AsyncSession, bundle_id: uuid.UUID) -> None:
+        """Count one purchase of a bundle. Raises ValueError with the reason if it is not for sale.
+
+        The caller commits: the purchase and its order are saved together or not at all. A second
+        customer waits for the first one here, and the limit is checked on what that one left.
+        """
+        rules = self._bundle_sale_rules()
+        result = await db.execute(
+            update(Bundle)
+            .where(Bundle.id == bundle_id, *rules.values())
+            .values(times_purchased=Bundle.times_purchased + 1)
+            .execution_options(synchronize_session=False)
+        )
+        if result.rowcount == 1:
+            return
+        met = (await db.execute(select(*rules.values()).where(Bundle.id == bundle_id))).one_or_none() or ()
+        # The last one is for a bundle that was deleted just now, or is for sale again.
+        raise ValueError(next(
+            (reason for reason, is_met in zip(rules, met) if not is_met),
+            "This bundle is not available right now. Please try again",
+        ))
+
+    async def give_back_bundle(self, db: AsyncSession, bundle_id: uuid.UUID) -> None:
+        """Uncount the purchase of an order that is cancelled. The caller commits."""
+        await db.execute(
+            update(Bundle)
+            .where(Bundle.id == bundle_id, Bundle.times_purchased > 0)
+            .values(times_purchased=Bundle.times_purchased - 1)
+            .execution_options(synchronize_session=False)
+        )
 
     async def update_bundle(
         self, db: AsyncSession, bundle_id: uuid.UUID,
@@ -154,14 +186,15 @@ class MarketingService:
         discount_type: str | None = None, discount_value: int | None = None,
         service_items: list[dict] | None = None, region_prices: dict | None = None,
         image_url: str | None = None, is_active: bool | None = None,
-        starts_at: datetime | None = None, ends_at: datetime | None = None,
-        max_purchases: int | None = None,
+        starts_at: datetime | str | None = "UNSET", ends_at: datetime | str | None = "UNSET",
+        max_purchases: int | str | None = "UNSET",
         game_id: uuid.UUID | str | None = "UNSET",
         commit: bool = True,
     ) -> Bundle | None:
         """Update an existing bundle.
 
         Args:
+            starts_at, ends_at, max_purchases, game_id: None takes them off the bundle.
             commit: When False, flushes but does not commit — caller is
                     responsible for committing (e.g. to include audit logs
                     in the same transaction).
@@ -182,14 +215,14 @@ class MarketingService:
             bundle.image_url = image_url
         if is_active is not None:
             bundle.is_active = is_active
-        if starts_at is not None:
+        if starts_at != "UNSET":
             bundle.starts_at = starts_at
-        if ends_at is not None:
+        if ends_at != "UNSET":
             bundle.ends_at = ends_at
-        if max_purchases is not None:
+        if max_purchases != "UNSET":
             bundle.max_purchases = max_purchases
         if game_id != "UNSET":
-            bundle.game_id = uuid.UUID(game_id) if isinstance(game_id, str) and game_id else game_id
+            bundle.game_id = game_id
         if region_prices:
             if "eu" in region_prices:
                 bundle.price_eu = region_prices["eu"]
@@ -210,7 +243,7 @@ class MarketingService:
             for idx, item in enumerate(service_items):
                 bundle_item = BundleItem(
                     bundle_id=bundle.id,
-                    service_id=uuid.UUID(item["service_id"]),
+                    service_id=item["service_id"],
                     quantity=item.get("quantity", 1),
                     preset_options=item.get("preset_options"),
                     sort_order=idx
@@ -259,19 +292,21 @@ class MarketingService:
 
     # ==================== FLASH SALES ====================
 
+    @staticmethod
+    def _flash_sale_applies_now():
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        return and_(
+            FlashSale.is_active == True,
+            FlashSale.starts_at <= now,
+            FlashSale.ends_at > now,
+            or_(FlashSale.max_uses == None, FlashSale.times_used < FlashSale.max_uses)
+        )
+
     async def get_active_flash_sales(self, db: AsyncSession) -> list[FlashSale]:
         """Get currently active flash sales."""
-        now = datetime.now(timezone.utc).replace(tzinfo=None)
         result = await db.execute(
             select(FlashSale)
-            .where(
-                and_(
-                    FlashSale.is_active == True,
-                    FlashSale.starts_at <= now,
-                    FlashSale.ends_at > now,
-                    or_(FlashSale.max_uses == None, FlashSale.times_used < FlashSale.max_uses)
-                )
-            )
+            .where(self._flash_sale_applies_now())
             .order_by(FlashSale.homepage_priority.desc(), FlashSale.ends_at)
             .limit(100)
         )
@@ -282,11 +317,8 @@ class MarketingService:
         sales = await self.get_active_flash_sales(db)
         return [s for s in sales if s.show_on_homepage]
 
-    async def get_flash_sale_for_service(
-        self, db: AsyncSession, service_id: uuid.UUID, category: str | None = None
-    ) -> FlashSale | None:
-        """Check if a service has an active flash sale."""
-        sales = await self.get_active_flash_sales(db)
+    @staticmethod
+    def _sale_of(sales: list[FlashSale], service_id: uuid.UUID, category: str | None) -> FlashSale | None:
         for sale in sales:
             if sale.applies_to == "all":
                 return sale
@@ -296,6 +328,17 @@ class MarketingService:
                 if str(service_id) in sale.service_ids:
                     return sale
         return None
+
+    async def get_flash_sale_for_service(
+        self, db: AsyncSession, service_id: uuid.UUID, category: str | None = None
+    ) -> FlashSale | None:
+        """Check if a service has an active flash sale."""
+        return self._sale_of(await self.get_active_flash_sales(db), service_id, category)
+
+    async def get_flash_sales_of(self, db: AsyncSession, services: Sequence[Service]) -> dict[uuid.UUID, FlashSale | None]:
+        """The sale of each service, with one query for the whole catalogue."""
+        sales = await self.get_active_flash_sales(db)
+        return {service.id: self._sale_of(sales, service.id, service.category.value) for service in services}
 
     async def get_all_flash_sales(self, db: AsyncSession) -> list[FlashSale]:
         """Get all flash sales (including inactive/expired) for admin."""
@@ -334,7 +377,7 @@ class MarketingService:
             service_ids=service_ids,
             starts_at=starts_at,
             ends_at=ends_at,
-            max_uses=max_uses,
+            max_uses=max_uses or None,  # 0: without a limit, as the form says
             show_on_homepage=show_on_homepage,
             homepage_priority=homepage_priority,
             created_by=created_by
@@ -349,8 +392,8 @@ class MarketingService:
 
     async def update_flash_sale(
         self, db: AsyncSession, sale_id: uuid.UUID,
-        name: str | None = None, description: str | None = None,
-        banner_image_url: str | None = None,
+        name: str | None = None, description: str | None = "UNSET",
+        banner_image_url: str | None = "UNSET",
         discount_type: str | None = None, discount_value: int | None = None,
         applies_to: str | None = None, category: str | None = None,
         service_ids: list[str] | None = "UNSET",
@@ -364,6 +407,7 @@ class MarketingService:
         """Update an existing flash sale.
 
         Args:
+            description, banner_image_url: None or an empty text takes them off the sale.
             commit: When False, flushes but does not commit — caller is
                     responsible for committing (e.g. to include audit logs
                     in the same transaction).
@@ -375,10 +419,10 @@ class MarketingService:
 
         if name is not None:
             sale.name = name
-        if description is not None:
-            sale.description = description
-        if banner_image_url is not None:
-            sale.banner_image_url = banner_image_url
+        if description != "UNSET":
+            sale.description = description or None
+        if banner_image_url != "UNSET":
+            sale.banner_image_url = banner_image_url or None
         if discount_type is not None:
             sale.discount_type = discount_type
         if discount_value is not None:
@@ -396,7 +440,7 @@ class MarketingService:
         if is_active is not None:
             sale.is_active = is_active
         if max_uses is not None:
-            sale.max_uses = max_uses
+            sale.max_uses = max_uses or None
         if show_on_homepage is not None:
             sale.show_on_homepage = show_on_homepage
         if homepage_priority is not None:
@@ -421,21 +465,27 @@ class MarketingService:
         return sale
 
     async def use_flash_sale(self, db: AsyncSession, sale_id: uuid.UUID) -> bool:
-        """Record usage of a flash sale with atomic counter increment."""
-        from sqlalchemy import update as sa_update
+        """Count one use of a sale, or return False if it no longer applies.
+
+        The caller commits: the use and its order are saved together or not at all. A second
+        purchase waits for the first one here, and the limit is checked on what that one left.
+        """
         result = await db.execute(
-            select(FlashSale).where(FlashSale.id == sale_id).with_for_update()
+            update(FlashSale)
+            .where(FlashSale.id == sale_id, self._flash_sale_applies_now())
+            .values(times_used=FlashSale.times_used + 1)
+            .execution_options(synchronize_session=False)
         )
-        sale = result.scalar_one_or_none()
-        if sale and sale.is_available():
-            await db.execute(
-                sa_update(FlashSale).where(FlashSale.id == sale_id).values(
-                    times_used=FlashSale.times_used + 1
-                )
-            )
-            await db.commit()
-            return True
-        return False
+        return result.rowcount == 1
+
+    async def give_back_flash_sale(self, db: AsyncSession, sale_id: uuid.UUID) -> None:
+        """Uncount the use of an order that is cancelled. The caller commits."""
+        await db.execute(
+            update(FlashSale)
+            .where(FlashSale.id == sale_id, FlashSale.times_used > 0)
+            .values(times_used=FlashSale.times_used - 1)
+            .execution_options(synchronize_session=False)
+        )
 
     # ==================== AFFILIATE PROGRAM ====================
 
@@ -478,9 +528,9 @@ class MarketingService:
 
     async def track_referral(
         self, db: AsyncSession, affiliate_code: str, referred_user_id: uuid.UUID,
-        source: str | None = None
+        source: str | None = None,
     ) -> AffiliateReferral | None:
-        """Track a new referral."""
+        """Track a new referral. The caller commits: it is saved with the order that brings the code, or not at all."""
         affiliate = await self.get_affiliate_by_code(db, affiliate_code)
         if not affiliate or not affiliate.is_active:
             return None
@@ -502,75 +552,24 @@ class MarketingService:
             referral_code_used=affiliate.get_active_code(),
             referral_source=source
         )
-        db.add(referral)
-        affiliate.total_referrals += 1
-        await db.commit()
-        await db.refresh(referral)
+        try:
+            async with db.begin_nested():  # a customer has one: their link can be saving it at this moment, and their order goes on
+                db.add(referral)
+                await db.flush()
+        except IntegrityError:
+            return None
+        await db.execute(
+            update(Affiliate).where(Affiliate.id == affiliate.id).values(total_referrals=Affiliate.total_referrals + 1))
         return referral
-
-    async def record_referral_purchase(
-        self, db: AsyncSession, referred_user_id: uuid.UUID,
-        order_id: uuid.UUID, order_gold: int
-    ) -> AffiliateEarning | None:
-        """Record a purchase by a referred user and calculate commission."""
-        # Find the referral
-        result = await db.execute(
-            select(AffiliateReferral)
-            .options(selectinload(AffiliateReferral.affiliate))
-            .where(AffiliateReferral.referred_user_id == referred_user_id)
-        )
-        referral = result.scalar_one_or_none()
-        if not referral:
-            return None
-
-        affiliate = referral.affiliate
-        if not affiliate.is_active:
-            return None
-
-        # Update referral stats
-        if not referral.has_purchased:
-            referral.has_purchased = True
-            referral.first_purchase_at = datetime.now(timezone.utc).replace(tzinfo=None)
-            affiliate.successful_referrals += 1
-
-        referral.total_purchases += 1
-        referral.total_gold_spent += order_gold
-
-        # Calculate commission
-        commission_rate = affiliate.get_commission_rate()
-        commission_gold = int(order_gold * commission_rate / 100)
-
-        # Create earning record
-        earning = AffiliateEarning(
-            affiliate_id=affiliate.id,
-            referral_id=referral.id,
-            order_id=order_id,
-            order_gold=order_gold,
-            commission_rate=commission_rate,
-            commission_gold=commission_gold
-        )
-        db.add(earning)
-
-        # Update affiliate totals
-        affiliate.total_gold_generated += order_gold
-        affiliate.total_earnings += commission_gold
-        affiliate.available_balance += commission_gold
-
-        # Check for tier upgrade
-        await self._check_affiliate_tier_upgrade(db, affiliate)
-
-        await db.commit()
-        await db.refresh(earning)
-        return earning
 
     async def _check_affiliate_tier_upgrade(self, db: AsyncSession, affiliate: Affiliate):
         """Check if affiliate qualifies for tier upgrade."""
-        current_tier = affiliate.tier
+        order = list(AffiliateTier)  # their names in alphabetical order are not the order of the tiers
         for tier in reversed(list(AffiliateTier)):  # Check from highest to lowest
             tier_def = AFFILIATE_TIERS[tier]
             if (affiliate.successful_referrals >= tier_def["min_referrals"] and
                 affiliate.total_gold_generated >= tier_def["min_total_gold"]):
-                if tier.value > current_tier.value:
+                if order.index(tier) > order.index(affiliate.tier):
                     affiliate.tier = tier
                     affiliate.tier_updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
                 break
@@ -600,23 +599,6 @@ class MarketingService:
         )
         result = await db.execute(earnings_query)
         recent_earnings = list(result.scalars().all())
-
-        # Earnings breakdown by status
-        pending_result = await db.execute(
-            select(func.coalesce(func.sum(AffiliateEarning.commission_gold), 0))
-            .where(AffiliateEarning.affiliate_id == affiliate.id, AffiliateEarning.status == "pending", *date_filters)
-        )
-        pending_earnings = int(pending_result.scalar() or 0)
-
-        confirmed_result = await db.execute(
-            select(func.coalesce(func.sum(AffiliateEarning.commission_gold), 0))
-            .where(
-                AffiliateEarning.affiliate_id == affiliate.id,
-                AffiliateEarning.status.in_(["approved", "paid"]),
-                *date_filters,
-            )
-        )
-        confirmed_earnings = int(confirmed_result.scalar() or 0)
 
         # Get referrals list with anonymized customer names (date-filtered consistently)
         from app.models.user import User
@@ -664,8 +646,6 @@ class MarketingService:
             "next_tier": next_tier,
             "recent_earnings": recent_earnings,
             "referrals": referrals,
-            "pending_earnings": pending_earnings,
-            "confirmed_earnings": confirmed_earnings,
             "conversion_rate": conversion_rate,
             "referral_link": f"?ref={affiliate.get_active_code()}"
         }
@@ -690,16 +670,31 @@ class MarketingService:
         )
         if existing.scalar_one_or_none():
             return False
+        # The order window takes the codes of the friends too, and one code is of one person.
+        if await db.scalar(select(User.id).where(User.referral_code == code_upper)):
+            return False
 
         affiliate.custom_code = code_upper
         await db.commit()
         return True
 
+    @staticmethod
+    async def _keep_affiliate(db: AsyncSession, affiliate_id: uuid.UUID) -> Affiliate:
+        """The affiliate as they are now, and only for this transaction until it ends.
+
+        Their orders take gold from the same row, and the session can hold it from before one of them. key_share: see
+        settle_cancellation.
+        """
+        return (await db.scalars(
+            select(Affiliate).where(Affiliate.id == affiliate_id).with_for_update(key_share=True)
+            .execution_options(populate_existing=True)
+        )).one()
+
     async def process_affiliate_commission(
         self, db: AsyncSession, order_id: uuid.UUID, customer_id: uuid.UUID, order_gold: int
     ) -> AffiliateEarning | None:
         """
-        Process affiliate commission when an order is completed.
+        Process affiliate commission when an order is completed. It is a part of what somebody else has said that the order costs.
         Returns the earning record if commission was awarded, None otherwise.
         """
         # Check if customer was referred
@@ -722,6 +717,9 @@ class MarketingService:
         # Check if affiliate is active
         if not affiliate.is_active:
             return None
+        order = await db.get(Order, order_id)
+        if not await self._may_earn(db, affiliate, order):
+            return None
 
         # Check if commission already exists for this order
         existing = await db.execute(
@@ -729,6 +727,9 @@ class MarketingService:
         )
         if existing.scalar_one_or_none():
             return None  # Already processed
+
+        order_gold = min(order_gold, await price_others_looked_at(db, await db.get(User, affiliate.user_id), order))
+        affiliate = await self._keep_affiliate(db, affiliate.id)
 
         # Calculate commission
         commission_rate = affiliate.get_commission_rate()
@@ -749,10 +750,15 @@ class MarketingService:
         )
         db.add(earning)
 
+        await self._count_commission(db, affiliate, referral, earning)
+        return earning
+
+    async def _count_commission(self, db: AsyncSession, affiliate: Affiliate, referral: AffiliateReferral, earning: AffiliateEarning) -> None:
+        """It is of the affiliate from now on, in their balance and in their figures. They are locked."""
         # Update affiliate stats
-        affiliate.total_gold_generated += order_gold
-        affiliate.total_earnings += commission_gold
-        affiliate.available_balance += commission_gold
+        affiliate.total_gold_generated += earning.order_gold
+        affiliate.total_earnings += earning.commission_gold
+        affiliate.credit(earning.commission_gold)
 
         # Update referral stats
         if not referral.has_purchased:
@@ -761,14 +767,34 @@ class MarketingService:
             affiliate.successful_referrals += 1
 
         referral.total_purchases += 1
-        referral.total_gold_spent += order_gold
+        referral.total_gold_spent += earning.order_gold
 
         # Check for tier upgrade
         await self._check_affiliate_tier_upgrade(db, affiliate)
 
         await db.flush()
 
-        return earning
+    async def give_commission_again(self, db: AsyncSession, order: Order) -> bool:
+        """The gold of a completed order is in it again, all of it, because its return was a mistake: the commission that was taken back for that
+        comes back as it was. Once: until it is taken back again there is none to bring back. False: there was none, some gold is missing, or it is
+        not for them."""
+        taken = select(AffiliateEarning).where(AffiliateEarning.order_id == order.id, AffiliateEarning.status == "cancelled")
+        earning = await db.scalar(taken)
+        # It can be of a part of the price (price_others_looked_at), and it waits for all of it as any other one
+        if not earning or (order.gold_paid or 0) < max(earning.order_gold, order.total_gold):
+            return False
+        affiliate = await self._keep_affiliate(db, earning.affiliate_id)
+        await db.refresh(earning)  # as in reverse_affiliate_commission: two admins can write the gold down at once
+        if earning.status != "cancelled" or not affiliate.is_active or not await self._may_earn(db, affiliate, order):
+            return False
+        earning.status = "pending"
+        await self._count_commission(db, affiliate, await db.get(AffiliateReferral, earning.referral_id), earning)
+        return True
+
+    @staticmethod
+    async def _may_earn(db: AsyncSession, affiliate: Affiliate, order: Order) -> bool:
+        """Not if they are the admin who said that this order was paid."""
+        return not await said_that_it_was_paid(db, order.id, await db.get(User, affiliate.user_id))
 
     async def reverse_affiliate_commission(
         self, db: AsyncSession, order_id: uuid.UUID
@@ -776,11 +802,11 @@ class MarketingService:
         """Reverse affiliate commission when an order is cancelled or refunded.
 
         Sets AffiliateEarning status to 'cancelled', decrements affiliate stats,
-        and decrements referral purchase count. Returns True if a reversal was made.
+        and decrements referral purchase count. What they had spent of it is what
+        they owe from then on. Returns True if a reversal was made.
         """
         result = await db.execute(
             select(AffiliateEarning)
-            .options(selectinload(AffiliateEarning.affiliate))
             .where(
                 AffiliateEarning.order_id == order_id,
                 AffiliateEarning.status != "cancelled",
@@ -791,7 +817,10 @@ class MarketingService:
         if not earning:
             return False
 
-        affiliate = earning.affiliate
+        affiliate = await self._keep_affiliate(db, earning.affiliate_id)
+        await db.refresh(earning)  # as it is now that nobody else can change it: two admins can take it back at once
+        if earning.status == "cancelled":
+            return False
 
         # Load referral separately (no ORM relationship on AffiliateEarning)
         referral = None
@@ -808,7 +837,7 @@ class MarketingService:
         if affiliate:
             affiliate.total_gold_generated = max(0, affiliate.total_gold_generated - earning.order_gold)
             affiliate.total_earnings = max(0, affiliate.total_earnings - earning.commission_gold)
-            affiliate.available_balance = max(0, affiliate.available_balance - earning.commission_gold)
+            affiliate.take_back(earning.commission_gold)
 
         # Decrement referral purchase count
         if referral:
@@ -829,177 +858,6 @@ class MarketingService:
             order_id, earning.commission_gold, affiliate.id if affiliate else "unknown",
         )
         return True
-
-    # ==================== SEASONAL EVENTS ====================
-
-    async def get_active_events(self, db: AsyncSession) -> list[SeasonalEvent]:
-        """Get currently active seasonal events."""
-        now = datetime.now(timezone.utc).replace(tzinfo=None)
-        result = await db.execute(
-            select(SeasonalEvent)
-            .options(
-                selectinload(SeasonalEvent.special_services).selectinload(EventSpecialService.service),
-                selectinload(SeasonalEvent.rewards)
-            )
-            .where(
-                and_(
-                    SeasonalEvent.is_active == True,
-                    SeasonalEvent.starts_at <= now,
-                    SeasonalEvent.ends_at > now
-                )
-            )
-            .limit(100)
-        )
-        return list(result.scalars().all())
-
-    async def get_event_by_id(self, db: AsyncSession, event_id: uuid.UUID) -> SeasonalEvent | None:
-        """Get a specific event with all related data."""
-        result = await db.execute(
-            select(SeasonalEvent)
-            .options(
-                selectinload(SeasonalEvent.special_services).selectinload(EventSpecialService.service),
-                selectinload(SeasonalEvent.rewards)
-            )
-            .where(SeasonalEvent.id == event_id)
-        )
-        return result.scalar_one_or_none()
-
-    async def create_seasonal_event(
-        self, db: AsyncSession, name: str, description: str, theme: str,
-        starts_at: datetime, ends_at: datetime,
-        banner_image_url: str | None = None, theme_colors: dict | None = None,
-        global_discount_type: str | None = None, global_discount_value: int | None = None,
-        created_by: uuid.UUID | None = None
-    ) -> SeasonalEvent:
-        """Create a new seasonal event."""
-        event = SeasonalEvent(
-            name=name,
-            description=description,
-            theme=theme,
-            banner_image_url=banner_image_url,
-            theme_colors=theme_colors,
-            starts_at=starts_at,
-            ends_at=ends_at,
-            global_discount_type=global_discount_type,
-            global_discount_value=global_discount_value,
-            created_by=created_by
-        )
-        db.add(event)
-        await db.commit()
-        await db.refresh(event)
-        return event
-
-    async def add_event_special_service(
-        self, db: AsyncSession, event_id: uuid.UUID,
-        service_id: uuid.UUID, special_discount: int | None = None
-    ) -> EventSpecialService:
-        """Add a special service to an event."""
-        special = EventSpecialService(
-            event_id=event_id,
-            service_id=service_id,
-            special_discount=special_discount
-        )
-        db.add(special)
-        await db.commit()
-        await db.refresh(special)
-        return special
-
-    async def add_event_reward(
-        self, db: AsyncSession, event_id: uuid.UUID,
-        name: str, description: str, trigger_type: str,
-        reward_type: str, reward_value: int,
-        trigger_value: int | None = None, icon: str | None = None,
-        max_claims: int | None = None, total_max_claims: int | None = None
-    ) -> EventReward:
-        """Add a reward to an event."""
-        reward = EventReward(
-            event_id=event_id,
-            name=name,
-            description=description,
-            icon=icon,
-            trigger_type=trigger_type,
-            trigger_value=trigger_value,
-            reward_type=reward_type,
-            reward_value=reward_value,
-            max_claims=max_claims,
-            total_max_claims=total_max_claims
-        )
-        db.add(reward)
-        await db.commit()
-        await db.refresh(reward)
-        return reward
-
-    async def claim_event_reward(
-        self, db: AsyncSession, reward_id: uuid.UUID, user_id: uuid.UUID,
-        order_id: uuid.UUID | None = None
-    ) -> tuple[EventRewardClaim | None, str | None]:
-        """Claim an event reward."""
-        result = await db.execute(
-            select(EventReward)
-            .options(selectinload(EventReward.event))
-            .where(EventReward.id == reward_id)
-        )
-        reward = result.scalar_one_or_none()
-        if not reward:
-            return None, "Reward not found"
-
-        if not reward.event.is_running():
-            return None, "Event is not currently active"
-
-        # Check total claims limit
-        if reward.total_max_claims and reward.times_claimed >= reward.total_max_claims:
-            return None, "This reward has reached its maximum claims"
-
-        # Check per-user claims limit
-        if reward.max_claims:
-            result = await db.execute(
-                select(func.count(EventRewardClaim.id))
-                .where(
-                    and_(
-                        EventRewardClaim.event_reward_id == reward_id,
-                        EventRewardClaim.user_id == user_id
-                    )
-                )
-            )
-            user_claims = result.scalar()
-            if user_claims >= reward.max_claims:
-                return None, "You have already claimed this reward the maximum number of times"
-
-        # Create claim
-        claim = EventRewardClaim(
-            event_reward_id=reward_id,
-            user_id=user_id,
-            order_id=order_id
-        )
-        db.add(claim)
-        reward.times_claimed += 1
-
-        # Apply reward
-        await self._apply_event_reward(db, user_id, reward)
-
-        await db.commit()
-        await db.refresh(claim)
-        return claim, None
-
-    async def _apply_event_reward(
-        self, db: AsyncSession, user_id: uuid.UUID, reward: EventReward
-    ):
-        """Apply the reward to the user (gamification removed - no-op)."""
-        # Gamification system removed - event rewards are no longer applied
-        pass
-
-    async def check_event_rewards_for_order(
-        self, db: AsyncSession, user_id: uuid.UUID, order_id: uuid.UUID, order_gold: int
-    ):
-        """Check and claim any event rewards triggered by an order."""
-        events = await self.get_active_events(db)
-        for event in events:
-            for reward in event.rewards:
-                if reward.trigger_type == "order_complete":
-                    await self.claim_event_reward(db, reward.id, user_id, order_id)
-                elif reward.trigger_type == "spend_threshold":
-                    if order_gold >= (reward.trigger_value or 0):
-                        await self.claim_event_reward(db, reward.id, user_id, order_id)
 
 
 # Global service instance

@@ -15,6 +15,8 @@ export interface OrderFavorite {
   times_used: number
   last_used_at: string | null
   created_at: string
+  /** Those of the next order. */
+  required_boosters: number
 }
 
 export interface CreateFavoriteData {
@@ -58,10 +60,12 @@ export interface OrderETA {
 export interface OrderScreenshot {
   id: string
   order_id: string
+  /** The link of the file. It ends after some minutes: PrivateImage asks for another. */
   image_url: string
   caption: string | null
   booster_name: string
   created_at: string
+  can_delete: boolean
 }
 
 export const customerExperienceApi = {
@@ -69,8 +73,6 @@ export const customerExperienceApi = {
   getFavorites: () => api.get<OrderFavorite[]>('/customer/favorites'),
   createFavorite: (data: CreateFavoriteData) => api.post<OrderFavorite>('/customer/favorites', data),
   deleteFavorite: (id: string) => api.delete(`/customer/favorites/${id}`),
-  reorderFromFavorite: (favoriteId: string, notes?: string) =>
-    api.post(`/customer/favorites/${favoriteId}/reorder`, null, { params: { notes } }),
 
   // Live Tracking
   getTracking: (orderId: string) => api.get<LiveTracking>(`/orders/${orderId}/tracking`),

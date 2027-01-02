@@ -2,6 +2,7 @@ import uuid
 import enum
 import secrets
 from datetime import datetime, timezone
+from typing import Literal, get_args
 from sqlalchemy import String, Enum, DateTime, Text, Integer, BigInteger, Boolean
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.dialects.postgresql import UUID, JSONB
@@ -19,6 +20,11 @@ class UserRole(str, enum.Enum):
     BOOSTER = "booster"
     ADVERTISER = "advertiser"
     ADMIN = "admin"
+
+
+# What somebody can say that they boost: the kinds of service (ServiceCategory) that are work for a booster, in small letters
+Specialty = Literal["mythic_plus", "raid", "pvp", "leveling", "achievement"]
+BOOSTER_SPECIALTIES: tuple[str, ...] = get_args(Specialty)
 
 
 def generate_referral_code() -> str:
@@ -52,7 +58,7 @@ class User(Base):
     warning_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     is_guild_member: Mapped[bool] = mapped_column(default=False)  # Discord server member
     discord_roles: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON array of Discord role IDs
-    admin_permissions: Mapped[list | None] = mapped_column(JSONB, nullable=True)  # e.g. ["MANAGE_ORDERS"] or ["*"] for superadmin
+    admin_permissions: Mapped[list | None] = mapped_column(JSONB, nullable=True)  # e.g. ["MANAGE_ORDERS"]. The owner has all of them without it
     roles: Mapped[list | None] = mapped_column(JSONB, nullable=True)  # e.g. ["customer", "booster", "advertiser"]
     has_seen_walkthrough: Mapped[bool] = mapped_column(Boolean, server_default="false", default=False)
 
@@ -84,7 +90,7 @@ class User(Base):
 
     # Email preferences
     email_order_updates: Mapped[bool] = mapped_column(Boolean, default=True)
-    email_marketing: Mapped[bool] = mapped_column(Boolean, default=False)
+    email_marketing: Mapped[bool] = mapped_column(Boolean, default=False)  # what they answered while it was asked. No such email is sent
 
     # Referral system
     referral_code: Mapped[str | None] = mapped_column(
@@ -94,12 +100,27 @@ class User(Base):
 
     # Booster profile fields
     booster_bio: Mapped[str | None] = mapped_column(Text, nullable=True)
-    booster_specialties: Mapped[str | None] = mapped_column(String(255), nullable=True)  # Comma-separated
+    booster_specialties: Mapped[str | None] = mapped_column(String(255), nullable=True)  # BOOSTER_SPECIALTIES, with commas
     total_completed: Mapped[int] = mapped_column(Integer, default=0)
     average_rating: Mapped[float | None] = mapped_column(nullable=True)
 
     # WoW role capabilities for booster recruitment (e.g., ["tank", "mdps"])
     wow_roles: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+
+    @property
+    def specialties(self) -> list[str]:
+        """What they said that they boost, one by one."""
+        return [one.strip() for one in (self.booster_specialties or "").split(",") if one.strip()]
+
+    @specialties.setter
+    def specialties(self, chosen: list[str]) -> None:
+        """In the order of the list, once each. None of them is an answer too, and it is saved: they do not say it."""
+        self.booster_specialties = ",".join(one for one in BOOSTER_SPECIALTIES if one in chosen)
+
+    @property
+    def said_specialties(self) -> list[str] | None:
+        """None: nobody has asked them yet, so their panel does."""
+        return None if self.booster_specialties is None else self.specialties
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=_utc_now_naive
@@ -107,6 +128,8 @@ class User(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=_utc_now_naive, onupdate=_utc_now_naive
     )
+    # It is of nobody any more: the history of somebody whose account was deleted, without anything of them (services/accounts.py)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     # Relationships
     customer_orders: Mapped[list["Order"]] = relationship(
@@ -119,7 +142,7 @@ class User(Base):
         "Order", back_populates="advertiser", foreign_keys="Order.advertiser_id"
     )
     confirmed_transactions: Mapped[list["Transaction"]] = relationship(
-        "Transaction", back_populates="confirmed_by_user"
+        "Transaction", back_populates="confirmed_by_user", foreign_keys="Transaction.confirmed_by"
     )
     notifications: Mapped[list["Notification"]] = relationship(
         "Notification", back_populates="user", cascade="all, delete-orphan"

@@ -1,4 +1,10 @@
 import { test, expect, type ConsoleMessage, type Page } from '@playwright/test';
+import { sayWhere } from './shop';
+import { CLASSES } from './raids-data';
+
+test.beforeEach(async ({ page }) => {
+  await page.routeWebSocket('**/ws/orders', () => {});
+});
 
 /**
  * Network errors are expected when running without a backend.
@@ -48,9 +54,9 @@ const MOCK_SERVICE = {
       name: 'Armor Stack',
       option_type: 'select',
       choices: { items: [
-        { value: 'cloth', label: 'Cloth', price_modifier: 0 },
-        { value: 'leather', label: 'Leather', price_modifier: 0 },
-        { value: 'plate', label: 'Plate', price_modifier: 5000 },
+        { value: 'cloth', label: 'Cloth', price_modifier: 1 },
+        { value: 'leather', label: 'Leather', price_modifier: 1 },
+        { value: 'plate', label: 'Plate', price_modifier: 1.5 },
       ]},
       min_value: null,
       max_value: null,
@@ -82,6 +88,7 @@ const MOCK_USER = {
   discord_username: 'TestUser',
   discord_avatar: null,
   role: 'customer',
+  roles: ['customer'],
   is_guild_member: true,
 };
 
@@ -111,7 +118,9 @@ async function mockApis(page: Page, serviceData = MOCK_SERVICE) {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify(serviceData),
+      body: JSON.stringify(url.endsWith('/price')
+        ? { total_gold: serviceData.price_eu, full_price: serviceData.price_eu, sale_name: null }
+        : serviceData),
     });
   });
 
@@ -123,6 +132,12 @@ async function mockApis(page: Page, serviceData = MOCK_SERVICE) {
       contentType: 'application/json',
       body: JSON.stringify(MOCK_USER),
     });
+  });
+
+  // The classes of the game: the only list is the one of the API
+  await page.route('**/config/classes', async (route) => {
+    if (!isApiRequest(route)) { await route.fallback(); return; }
+    await route.fulfill({ json: CLASSES });
   });
 
   // Mock affiliate balance
@@ -180,13 +195,13 @@ test.describe('Order creation form (Story 2.1)', () => {
     expect(errors).toEqual([]);
   });
 
-  test('form submission with valid data shows confirmation', async ({ page }) => {
+  test('form submission with valid data opens the page of the order', async ({ page }) => {
     await setupAuth(page);
     await mockApis(page);
 
-    // Mock order creation endpoint
-    await page.route('**/orders', async (route) => {
-      if (route.request().method() === 'POST') {
+    // Mock order creation endpoint, and the page of the order
+    await page.route(/\/orders\/(lookup\/WOW-0042)?$/, async (route) => {
+      if (route.request().method() === 'POST' || route.request().url().endsWith('WOW-0042')) {
         await route.fulfill({
           status: 200,
           contentType: 'application/json',
@@ -233,21 +248,17 @@ test.describe('Order creation form (Story 2.1)', () => {
     await page.getByLabel(/character name/i).fill('Arthas');
     await page.getByLabel(/realm/i).fill('Silvermoon');
     await page.getByLabel(/class/i).selectOption('paladin');
+    await sayWhere(page);
 
     // Submit the form
     await page.getByRole('button', { name: /^order for/i }).click();
 
-    // Verify confirmation shown
-    await expect(page.getByText('Order Created!')).toBeVisible();
-    await expect(page.getByText('WOW-0042')).toBeVisible();
-
-    // Verify character details summary in confirmation
+    // Verify that they are at the page of their order
+    await expect(page).toHaveURL('/lookup?order=WOW-0042');
+    await expect(page.getByRole('heading', { name: 'WOW-0042' })).toBeVisible();
     await expect(page.getByText('Arthas')).toBeVisible();
     await expect(page.getByText('Silvermoon')).toBeVisible();
-    await expect(page.getByText('PENDING')).toBeVisible();
-
-    // Verify "View My Orders" button exists
-    await expect(page.getByRole('button', { name: /view my orders/i })).toBeVisible();
+    await expect(page.getByText('Pending Payment').first()).toBeVisible();
   });
 
   test('inline validation errors display for empty required fields', async ({ page }) => {
@@ -302,7 +313,7 @@ test.describe('Order creation form (Story 2.1)', () => {
     await mockApis(page);
 
     // Mock order creation with a delayed response
-    await page.route('**/orders', async (route) => {
+    await page.route('**/orders/', async (route) => {
       if (route.request().method() === 'POST') {
         // Delay response to observe loading state
         await new Promise((resolve) => setTimeout(resolve, 500));
@@ -349,8 +360,7 @@ test.describe('Order creation form (Story 2.1)', () => {
     await page.getByRole('button', { name: /order now/i }).click();
     await page.getByLabel(/character name/i).fill('Thrall');
     await page.getByLabel(/realm/i).fill('Silvermoon');
-    // Switch to Horde
-    await page.getByText('Horde').click();
+    await sayWhere(page, { faction: 'Horde' });
 
     // Submit
     await page.getByRole('button', { name: /^order for/i }).click();
@@ -358,8 +368,8 @@ test.describe('Order creation form (Story 2.1)', () => {
     // Verify loading state shown
     await expect(page.getByText('Creating...')).toBeVisible();
 
-    // Wait for order confirmation
-    await expect(page.getByText('Order Created!')).toBeVisible({ timeout: 5000 });
+    // Wait for the page of the order
+    await expect(page).toHaveURL('/lookup?order=WOW-0043');
   });
 });
 
@@ -392,72 +402,8 @@ test.describe('Payment verification code display (Story 2.3)', () => {
     required_boosters: 1,
   };
 
-  async function submitOrder(page: Page) {
-    await setupAuth(page);
-    await mockApis(page);
-
-    await page.route('**/orders', async (route) => {
-      if (route.request().method() === 'POST') {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify(MOCK_ORDER_RESPONSE),
-        });
-      } else {
-        await route.fallback();
-      }
-    });
-
-    await page.goto(`/service/${MOCK_SERVICE.id}`);
-    await page.waitForLoadState('networkidle');
-
-    await page.getByRole('button', { name: /order now/i }).click();
-    await page.getByLabel(/character name/i).fill('Arthas');
-    await page.getByLabel(/realm/i).fill('Silvermoon');
-    await page.getByLabel(/class/i).selectOption('paladin');
-    await page.getByRole('button', { name: /^order for/i }).click();
-
-    await expect(page.getByText('Order Created!')).toBeVisible();
-  }
-
-  test('order confirmation displays verification code', async ({ page }) => {
-    await submitOrder(page);
-
-    // Verify the verification code section is visible
-    const codeSection = page.getByLabel('Payment verification code');
-    await expect(codeSection).toBeVisible();
-
-    // Verify the code text is displayed
-    await expect(codeSection.getByText('PAY-TK7HW3')).toBeVisible();
-
-    // Verify the label text
-    await expect(codeSection.getByText('Payment Verification Code:')).toBeVisible();
-
-    // Verify copy button exists with correct aria-label
-    await expect(codeSection.getByRole('button', { name: 'Copy verification code' })).toBeVisible();
-  });
-
-  test('copy button copies verification code to clipboard', async ({ page, context }) => {
-    // Grant clipboard permission
+  test('order lookup page displays verification code, and copies it', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-
-    await submitOrder(page);
-
-    const codeSection = page.getByLabel('Payment verification code');
-    const copyButton = codeSection.getByRole('button', { name: 'Copy verification code' });
-
-    // Click copy button
-    await copyButton.click();
-
-    // Verify clipboard content
-    const clipboardText = await page.evaluate(() => navigator.clipboard.readText());
-    expect(clipboardText).toBe('PAY-TK7HW3');
-
-    // Verify the button title changed to "Copied!"
-    await expect(copyButton).toHaveAttribute('title', 'Copied!');
-  });
-
-  test('order lookup page displays verification code', async ({ page }) => {
     await setupAuth(page);
 
     // Mock auth /me endpoint
@@ -490,23 +436,21 @@ test.describe('Payment verification code display (Story 2.3)', () => {
       });
     });
 
-    await page.goto('/lookup');
-    await page.waitForLoadState('networkidle');
-
-    // Enter order number and search
-    await page.getByPlaceholder(/enter.*order/i).fill('WOW-0099');
-    await page.getByRole('button', { name: /look.*up|search|find/i }).click();
+    await page.goto('/lookup?order=WOW-0099');
 
     // Wait for order to load
     await expect(page.getByText('WOW-0099')).toBeVisible();
 
     // Verify verification code is displayed
-    const codeSection = page.getByLabel('Payment verification code');
+    const codeSection = page.locator('dl > div').filter({ hasText: 'Payment Code' });
     await expect(codeSection).toBeVisible();
     await expect(codeSection.getByText('PAY-TK7HW3')).toBeVisible();
 
-    // Verify copy button exists
-    await expect(codeSection.getByRole('button', { name: 'Copy verification code' })).toBeVisible();
+    // Click copy button and verify clipboard content
+    const copyButton = codeSection.getByRole('button', { name: 'Copy payment code' });
+    await copyButton.click();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('PAY-TK7HW3');
+    await expect(page.locator('[data-sonner-toast]')).toContainText('Code copied');
   });
 });
 
@@ -533,7 +477,7 @@ test.describe('Payment submission (Story 2.4)', () => {
     created_at: '2026-03-01T00:00:00',
     updated_at: '2026-03-01T00:00:00',
     completed_at: null,
-    payment_submitted_at: null,
+    payment_submitted_at: null as string | null,
     roll_ends_at: null,
     roll_count: 0,
     assembly_status: null,
@@ -574,25 +518,21 @@ test.describe('Payment submission (Story 2.4)', () => {
   test('payment instructions displayed for pending order', async ({ page }) => {
     await setupOrderLookup(page);
 
-    await page.goto('/lookup');
-    await page.waitForLoadState('networkidle');
-
-    await page.getByPlaceholder(/enter.*order/i).fill('WOW-0100');
-    await page.getByRole('button', { name: /look.*up|search|find/i }).click();
+    await page.goto('/lookup?order=WOW-0100');
 
     await expect(page.getByText('WOW-0100')).toBeVisible();
 
     // Verify payment instructions are displayed
     await expect(page.getByText('How to Pay:')).toBeVisible();
-    await expect(page.getByText(/verification code/i)).toBeVisible();
-    await expect(page.getByText('PAY-ABC123')).toBeVisible();
-    await expect(page.getByText('80,000g')).toBeVisible();
+    await expect(page.getByText('Payment Code', { exact: true })).toBeVisible();
+    await expect(page.locator('dl > div').filter({ hasText: 'Payment Code' }).getByText('PAY-ABC123')).toBeVisible();
+    await expect(page.getByText('80,000g', { exact: true }).first()).toBeVisible();
 
     // Verify the submit button is present
-    await expect(page.getByRole('button', { name: /mark payment submitted/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /i sent the gold/i })).toBeVisible();
   });
 
-  test('mark payment submitted button updates UI', async ({ page }) => {
+  test('the button that says that the gold was sent updates UI', async ({ page }) => {
     await setupOrderLookup(page);
 
     // Mock submit-payment endpoint
@@ -608,26 +548,21 @@ test.describe('Payment submission (Story 2.4)', () => {
       });
     });
 
-    await page.goto('/lookup');
-    await page.waitForLoadState('networkidle');
-
-    await page.getByPlaceholder(/enter.*order/i).fill('WOW-0100');
-    await page.getByRole('button', { name: /look.*up|search|find/i }).click();
+    await page.goto('/lookup?order=WOW-0100');
 
     await expect(page.getByText('WOW-0100')).toBeVisible();
 
-    // Click mark payment submitted
-    await page.getByRole('button', { name: /mark payment submitted/i }).click();
+    // Click it
+    await page.getByRole('button', { name: /i sent the gold/i }).click();
 
     // Confirmation dialog should appear
-    await expect(page.getByText(/are you sure/i)).toBeVisible();
+    await expect(page.getByText(/have you made the trade/i)).toBeVisible();
 
     // Confirm
-    await page.getByRole('button', { name: /yes, i've paid/i }).click();
+    await page.getByRole('button', { name: /yes, i sent it/i }).click();
 
     // After confirmation, should show submitted state
-    await expect(page.getByText(/payment submitted/i)).toBeVisible();
-    await expect(page.getByText(/awaiting admin confirmation/i)).toBeVisible();
+    await expect(page.getByText(/sent the gold\. An admin is checking it\.$/)).toBeVisible();
   });
 
   test('already submitted order shows submitted state', async ({ page }) => {
@@ -637,19 +572,14 @@ test.describe('Payment submission (Story 2.4)', () => {
     };
     await setupOrderLookup(page, submittedOrder);
 
-    await page.goto('/lookup');
-    await page.waitForLoadState('networkidle');
-
-    await page.getByPlaceholder(/enter.*order/i).fill('WOW-0100');
-    await page.getByRole('button', { name: /look.*up|search|find/i }).click();
+    await page.goto('/lookup?order=WOW-0100');
 
     await expect(page.getByText('WOW-0100')).toBeVisible();
 
     // Should show submitted state, not the submit button
-    await expect(page.getByText(/payment submitted/i)).toBeVisible();
-    await expect(page.getByText(/awaiting admin confirmation/i)).toBeVisible();
+    await expect(page.getByText(/sent the gold\. An admin is checking it\.$/)).toBeVisible();
 
-    // Mark Payment Submitted button should NOT be visible
-    await expect(page.getByRole('button', { name: /mark payment submitted/i })).not.toBeVisible();
+    // The button that says it should NOT be visible
+    await expect(page.getByRole('button', { name: /i sent the gold/i })).not.toBeVisible();
   });
 });
